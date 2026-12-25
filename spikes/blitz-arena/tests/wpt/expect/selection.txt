@@ -21,9 +21,17 @@
 /selection/anonymous/details-ancestor.html	OK	1/1
 /selection/anonymous/details-mutate.html	OK	1/1
 /selection/anonymous/setBaseAndExtent-start-or-end-in-anonymous-shadow-container.html	OK	11/11
-/selection/bidi/caret-around-contenteditable-false.tentative.html	OK	1/19	passes
+/selection/bidi/caret-around-contenteditable-false.tentative.html	OK	4/19	passes
+	PASS	Adjacent non-editable RTL inline span without spaces: word ArrowRight sweep
+	PASS	Embedded LTR in RTL before inline contenteditable=false: Left+Right reversible
+	PASS	Embedded RTL in LTR before inline contenteditable=false: Left+Right reversible
 	PASS	Wait for document load
-/selection/bidi/caret-multiline-plaintext.tentative.html	OK	1/13	passes
+/selection/bidi/caret-multiline-plaintext.tentative.html	OK	6/13	passes
+	PASS	Opposite-script plaintext paragraphs (abc / Hebrew / abc): Shift+ArrowRight round-trip
+	PASS	Opposite-script plaintext paragraphs (abc / Hebrew / abc): Shift+word grow and shrink
+	PASS	Opposite-script plaintext paragraphs (abc / Hebrew / abc): plain ArrowRight sweep
+	PASS	Opposite-script plaintext paragraphs (abc / Hebrew / abc): word ArrowRight sweep
+	PASS	Single LTR plaintext line with embedded RTL run: ArrowRight sweep
 	PASS	Wait for document load
 /selection/bidi/modify-extend-by-character.html	OK	18/28
 	FAIL	LTR-RTL context in LTR paragraph: extend left 3 chars
@@ -61,11 +69,11 @@
 	PASS	RTL+LTR text with left direction in ltr context (which was previously rtl)
 	PASS	RTL+LTR+RTL text with left direction in ltr context
 	PASS	RTL+LTR+RTL text with left direction in ltr context (which was previously rtl)
-/selection/bidi/textarea-bidi-line-start.tentative.html	OK	1/3	passes
-	PASS	Wait for document load
-/selection/bidi/textarea-bidi-navigation.tentative.html	OK	2/7	passes
-	PASS	Wait for document load
-	PASS	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): word ArrowRight sweep
+/selection/bidi/textarea-bidi-line-start.tentative.html	OK	2/3
+	FAIL	textarea dir=ltr unicode-bidi:plaintext (Hello / Hebrew): Left and Right distinct at line 2 start
+/selection/bidi/textarea-bidi-navigation.tentative.html	OK	5/7
+	FAIL	textarea dir=rtl unicode-bidi:plaintext blank line: plain ArrowLeft sweep
+	FAIL	textarea dir=rtl unicode-bidi:plaintext digit-only line: plain ArrowLeft sweep
 /selection/canvas-click.html	OK	1/1
 /selection/canvas-drag.html	OK	1/1
 /selection/caret-position-should-be-correct-while-moveup-movedown.html	OK	0/24	passes
@@ -180,8 +188,8 @@
 	FAIL	secondary mouse button down should move caret, but its button up shouldn't move caret
 /selection/contenteditable/modifying-selection-with-primary-mouse-button.tentative.html	OK	6/7
 	FAIL	Shift + Primary click should extend the selection
-/selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	1/3	passes
-	PASS	selection-outside-focused-editing-host
+/selection/contenteditable/selection-outside-focused-editing-host.tentative.html	OK	2/3
+	FAIL	Modifying selection should do nothing
 /selection/deleteFromDocument-HTMLDetails.html	OK	30/30
 /selection/deleteFromDocument.html	OK	60/60
 /selection/document-selectionchange.html	OK	4/5
@@ -196,18 +204,50 @@
 /selection/extend-exception.html	OK	1/1
 /selection/extend-selection-backward-on-input.html	OK	1/1
 /selection/extend-selection-in-shadow-tree.html	OK	0/1	passes
-/selection/fire-selectionchange-event-on-deleting-single-character-inside-inline-element.html	OK	2/3
-	FAIL	selectionchange fires for multi-character deletion from contenteditable inline element (baseline)
+/selection/fire-selectionchange-event-on-deleting-single-character-inside-inline-element.html	OK	3/3
 /selection/fire-selectionchange-event-on-document-if-textcontrol-element-is-in-shadow-tree.html	OK	0/1	passes
 /selection/fire-selectionchange-event-on-pressing-backspace.html	OK	0/2	passes
-/selection/fire-selectionchange-event-on-textcontrol-element-on-pressing-backspace.html	OK	0/1	passes
+/selection/fire-selectionchange-event-on-textcontrol-element-on-pressing-backspace.html	OK	1/1
 /selection/getRangeAt.html	OK	4/4
 /selection/getSelection.html	OK	14/18
 	FAIL	getSelection() on HTML document with null defaultView must be null
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe immediately after appendChild
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe onload
 	FAIL	getSelection() on XML document with null defaultView must be null
-/selection/idlharness.window.html	OK	0/1	passes
+/selection/idlharness.window.html	OK	79/112
+	FAIL	Document interface: attribute onselectionchange
+	FAIL	Document interface: attribute onselectstart
+	FAIL	Document interface: operation getSelection()
+	FAIL	HTMLElement interface: attribute onselectionchange
+	FAIL	HTMLElement interface: attribute onselectstart
+	FAIL	Selection interface: attribute anchorNode
+	FAIL	Selection interface: attribute anchorOffset
+	FAIL	Selection interface: attribute direction
+	FAIL	Selection interface: attribute focusNode
+	FAIL	Selection interface: attribute focusOffset
+	FAIL	Selection interface: attribute isCollapsed
+	FAIL	Selection interface: attribute rangeCount
+	FAIL	Selection interface: attribute type
+	FAIL	Selection interface: operation addRange(Range)
+	FAIL	Selection interface: operation collapse(Node?, optional unsigned long)
+	FAIL	Selection interface: operation collapseToEnd()
+	FAIL	Selection interface: operation collapseToStart()
+	FAIL	Selection interface: operation containsNode(Node, optional boolean)
+	FAIL	Selection interface: operation deleteFromDocument()
+	FAIL	Selection interface: operation empty()
+	FAIL	Selection interface: operation extend(Node, optional unsigned long)
+	FAIL	Selection interface: operation getComposedRanges(optional GetComposedRangesOptions)
+	FAIL	Selection interface: operation getRangeAt(unsigned long)
+	FAIL	Selection interface: operation modify(optional DOMString, optional DOMString, optional DOMString)
+	FAIL	Selection interface: operation removeAllRanges()
+	FAIL	Selection interface: operation removeRange(Range)
+	FAIL	Selection interface: operation selectAllChildren(Node)
+	FAIL	Selection interface: operation setBaseAndExtent(Node, unsigned long, Node, unsigned long)
+	FAIL	Selection interface: operation setPosition(Node?, optional unsigned long)
+	FAIL	Selection interface: stringifier
+	FAIL	Window interface: attribute onselectionchange
+	FAIL	Window interface: attribute onselectstart
+	FAIL	Window interface: operation getSelection()
 /selection/isCollapsed.html	OK	29/29
 /selection/longpress-selection.html	OK	1/4	passes
 	PASS	Gesture long-press with pending user-select change to none should not select text
@@ -220,13 +260,11 @@
 	PASS	Jump linefeed forward
 	PASS	Stop at previous word boundary when whitespaces are trimmed
 /selection/move-by-word-korean.html	OK	0/4	passes
-/selection/move-by-word-with-symbol.html	OK	2/6	passes
-	PASS	Symbols should be included while moving forward by word in input element
-	PASS	Symbols should be included while moving forward by word in textarea element
+/selection/move-by-word-with-symbol.html	OK	0/6	passes
 /selection/move-paragraph-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-paragraphboundary-cross-editing-boundary.tentative.html	OK	0/2	passes
 /selection/move-selection-range-into-different-root.tentative.html	OK	16/16
-/selection/onselectionchange-on-distinct-text-controls.html	OK	0/2	passes
+/selection/onselectionchange-on-distinct-text-controls.html	OK	2/2
 /selection/onselectionchange-on-document.html	OK	4/4
 /selection/onselectstart-on-key-in-contenteditable.html?preventDefault=no	OK	30/30
 /selection/onselectstart-on-key-in-contenteditable.html?preventDefault=yes	OK	30/30
@@ -277,7 +315,7 @@
 /selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=false	OK	2/2
 /selection/selection-modify-across-table-containing-thead.html?granularity=word&editable=true	OK	2/2
 /selection/selection-modify-extend-word-generated-content.html	OK	2/2
-/selection/selection-nested-video.html	TIMEOUT	0/1	passes
+/selection/selection-nested-video.html	ERROR	0/1	passes
 /selection/selection-range-after-editinghost-removed.html	OK	4/4
 /selection/selection-range-after-textcontrol-removed.html?textControl=number	OK	2/2
 /selection/selection-range-after-textcontrol-removed.html?textControl=password	OK	2/2
@@ -337,39 +375,21 @@
 	PASS	Selection in light tree is not collapsed
 /selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	1/1
 /selection/stringifier.tentative.html	OK	1/1
-/selection/stringifier_editable_element.tentative.html	TIMEOUT	0/12	passes
-/selection/textcontrols/click-input-after-iframe-focus.html	OK	0/1	passes
+/selection/stringifier_editable_element.tentative.html	ERROR	1/12	passes
+	PASS	toString() should return empty when the focus is not on the editable content
+/selection/textcontrols/click-input-after-iframe-focus.html	OK	1/1
 /selection/textcontrols/focus.html	OK	0/1	passes
-/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=password	OK	1/3	passes
-	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
-/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=text	OK	1/3	passes
-	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
-/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=textarea	OK	1/3	passes
-	PASS	Selection should've already been initialized in the text control when `focus` event is dispatched
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=password	OK	3/3
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=text	OK	3/3
+/selection/textcontrols/initial-selection-during-focus-event-propagation.html?element=textarea	OK	3/3
 /selection/textcontrols/onselectionchange-content-attribute.html	OK	2/2
-/selection/textcontrols/selectionchange-bubble.html	TIMEOUT	0/4	passes
+/selection/textcontrols/selectionchange-bubble.html	OK	4/4
 /selection/textcontrols/selectionchange-on-shadow-dom.html	OK	0/1	passes
-/selection/textcontrols/selectionchange.html	OK	16/60	passes
-	PASS	Calling setRangeText() on empty the disconnected input element
-	PASS	Calling setRangeText() on empty the disconnected textarea element
-	PASS	Calling setRangeText() on empty the input element
-	PASS	Calling setRangeText() on empty the textarea element
-	PASS	Setting initial zero selection range on the disconnected input element
-	PASS	Setting initial zero selection range on the disconnected textarea element
-	PASS	Setting initial zero selection range on the input element
-	PASS	Setting initial zero selection range on the textarea element
-	PASS	Setting initial zero selectionEnd value on the disconnected input element
-	PASS	Setting initial zero selectionEnd value on the disconnected textarea element
-	PASS	Setting initial zero selectionEnd value on the input element
-	PASS	Setting initial zero selectionEnd value on the textarea element
-	PASS	Setting initial zero selectionStart value on the disconnected input element
-	PASS	Setting initial zero selectionStart value on the disconnected textarea element
-	PASS	Setting initial zero selectionStart value on the input element
-	PASS	Setting initial zero selectionStart value on the textarea element
+/selection/textcontrols/selectionchange.html	OK	60/60
 /selection/toString-br.tentative.html	OK	2/10	passes
 	PASS	Selection.toString() ignores non-HTML <br> elements
 	PASS	Selection.toString() returns empty string for collapsed selection inside <br>
 /selection/toString-ff-bug-001.html	OK	1/1
 /selection/toString-user-select-none.html	OK	0/3	passes
 /selection/type.html	OK	29/29
-/selection/user-select-on-input-and-contenteditable.html	OK	0/5	passes
+/selection/user-select-on-input-and-contenteditable.html	OK	5/5

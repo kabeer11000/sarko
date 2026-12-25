@@ -19,12 +19,27 @@
     if (r) r();
     return 0;
   };
+  // The worker reads only the test page's queue: a same-origin frame queues its steps there,
+  // with pointer positions moved into the top viewport.
   function run(steps) {
+    var host = null, ox = 0, oy = 0;
+    try {
+      for (var w = window; w !== w.parent && w.frameElement; w = w.parent) {
+        var r = w.frameElement.getBoundingClientRect();
+        ox += r.left + w.frameElement.clientLeft;
+        oy += r.top + w.frameElement.clientTop;
+        host = w.parent;
+      }
+    } catch (e) { host = null; }
+    if (host && host.__sarko_td_run) {
+      return host.__sarko_td_run(steps.map(function (s) { return s[0] === 1 || s[0] === 7 ? [s[0], s[1] + ox, s[2] + oy, s[3], s[4]] : s; }));
+    }
     var b = nextBatch++;
     if (!steps.length) steps.push([6, 0, 0, 0, 0]);
     steps.forEach(function (s, i) { q.push(s[0], s[1], s[2], s[3], s[4], i === steps.length - 1 ? b : 0); });
     return new Promise(function (resolve) { waiting[b] = resolve; });
   }
+  self.__sarko_td_run = run;
   function center(el) {
     var r = el.getBoundingClientRect();
     return [r.left + r.width / 2, r.top + r.height / 2];

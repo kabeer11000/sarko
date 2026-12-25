@@ -20,6 +20,8 @@
 //!   885 containsNode(node, partial)
 //!   890 execCommand(cmd, value) 891 queryCommandEnabled 892 Indeterm 893 State
 //!   894 Supported 895 Value
+//!   898 mutation log(mode, i): 0 start, 1 -> [kind,target,node,prev,next]*, 2 old value i,
+//!       3 attribute name i, 4 stop
 //!   896 clipboard read(script?, origin) -> text or null  897 clipboard write(script?, origin, text)
 
 pub mod caret;
@@ -44,6 +46,8 @@ pub struct State {
     /// The selection version and focus Blitz's highlight/caret last mirrored (caret.rs).
     pub painted: u64,
     pub painted_focus: Option<NodeId>,
+    /// Mutations of the native edit in progress, for MutationObservers (op 898).
+    pub log: Option<Vec<hooks::Record>>,
 }
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -255,9 +259,14 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         883 => Ret::Str(selection::range_of(r).map(|(s, e)| range::to_string(r, s, e)).unwrap_or_default()),
         884 => unit(selection::collapse_to(r, arg(0).int() != 0)),
         885 => Ret::Bool(node(r, arg(0)).is_some_and(|n| selection::contains_node(r, n, arg(1).int() != 0))),
-        890..=895 => exec::native(r, op, arg(0).str(), arg(1)),
+        890..=895 => {
+            // A key press (selection.js userEdit), not a script's execCommand.
+            r.js.editing.exec.user = op == 890 && arg(2).num() == 1.0;
+            exec::native(r, op, arg(0).str(), arg(1))
+        }
         896 => clipboard_read(arg(0).num() == 1.0, arg(1).str()),
         897 => Ret::Bool(clipboard_write(arg(0).num() == 1.0, arg(1).str(), arg(2).str())),
+        898 => hooks::log_op(r, arg(0).int() as i32, arg(1).int().max(0) as usize),
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

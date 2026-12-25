@@ -110,11 +110,11 @@
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'intersectsNode': parameter 1 is not of type 'Node'.");
       return N(860, rid(this), n.__sarko_id);
     }
-    deleteContents() { chk(N(862, rid(this))); bump(); }
-    extractContents() { const f = wrap(chk(N(863, rid(this)))); bump(); return f; }
+    deleteContents() { const id = rid(this); logged(() => chk(N(862, id))); bump(); }
+    extractContents() { const id = rid(this); const f = wrap(logged(() => chk(N(863, id)))); bump(); return f; }
     cloneContents() { return wrap(chk(N(864, rid(this)))); }
-    insertNode(n) { need(arguments, 1, 'insertNode'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'insertNode': parameter 1 is not of type 'Node'."); chk(N(865, rid(this), n.__sarko_id)); bump(); }
-    surroundContents(n) { need(arguments, 1, 'surroundContents'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'surroundContents': parameter 1 is not of type 'Node'."); chk(N(866, rid(this), n.__sarko_id)); bump(); }
+    insertNode(n) { need(arguments, 1, 'insertNode'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'insertNode': parameter 1 is not of type 'Node'."); const id = rid(this); logged(() => chk(N(865, id, n.__sarko_id))); bump(); }
+    surroundContents(n) { need(arguments, 1, 'surroundContents'); if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'surroundContents': parameter 1 is not of type 'Node'."); const id = rid(this); logged(() => chk(N(866, id, n.__sarko_id))); bump(); }
     cloneRange() { const id = N(867, rid(this)); const r = Object.create(Range.prototype); RID.set(r, id); gone.register(r, id); return r; }
     detach() {}
     toString() { return N(861, rid(this)); }
@@ -136,6 +136,26 @@
   // MutationObserver records (platform.js keeps the observer registry).
   const moQueue = globalThis.__sarko_mo_queue;
   delete globalThis.__sarko_mo_queue;
+  // Native edits (execCommand, Range mutators) change the tree without the wrapped DOM
+  // members: log them natively and queue their records.
+  const logged = (run) => {
+    if (!moQueue?.observing()) return run();
+    N(898, 0);
+    try { return run(); } finally {
+      const v = N(898, 1);
+      for (let i = 0; i < v.length; i += 5) {
+        const [kind, t, n, prev, next] = v.slice(i, i + 5), k = i / 5;
+        const at = (id) => (id < 0 ? null : wrap(id));
+        if (kind < 2) moQueue('childList', wrap(t), { [kind ? 'addedNodes' : 'removedNodes']: [wrap(n)], previousSibling: at(prev), nextSibling: at(next) }, (o) => o.childList);
+        else if (kind === 2) moQueue('characterData', wrap(t), { oldValue: N(898, 2, k) }, (o) => o.characterData);
+        else {
+          const name = N(898, 3, k);
+          moQueue('attributes', wrap(t), { attributeName: name, oldValue: N(898, 2, k) }, (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name)));
+        }
+      }
+      N(898, 4);
+    }
+  };
   const cdChange = (t, op) => {
     const old = moQueue ? t.data : null;
     chk(op());
@@ -157,7 +177,7 @@
   CD.replaceData = function (o, c, s) { need(arguments, 3, 'replaceData'); const id = cd(this); cdChange(this, () => N(870, id, u32(o), u32(c), String(s))); };
   Object.defineProperty(CD, 'length', { get() { return this.data.length; }, configurable: true });
   const TP = globalThis.Text.prototype;
-  TP.splitText = function (o) { need(arguments, 1, 'splitText'); const t = wrap(chk(N(871, cd(this), u32(o)))); bump(); return t; };
+  TP.splitText = function (o) { need(arguments, 1, 'splitText'); const id = cd(this); const t = wrap(chk(logged(() => N(871, id, u32(o))))); bump(); return t; };
   Object.defineProperty(TP, 'wholeText', {
     get() {
       let a = this;
@@ -168,7 +188,7 @@
     },
     configurable: true,
   });
-  NodeC.prototype.normalize = function () { N(872, this.__sarko_id); bump(); };
+  NodeC.prototype.normalize = function () { const id = this.__sarko_id; logged(() => N(872, id)); bump(); };
 
   // ------------------------------------------------------------------ Selection
   let cached = { id: -1, obj: null };
@@ -228,7 +248,7 @@
     }
     setBaseAndExtent(a, ao, f, fo) { need(arguments, 4, 'setBaseAndExtent'); done(N(879, node(a, 'setBaseAndExtent', true), u32(ao), node(f, 'setBaseAndExtent', true), u32(fo))); }
     selectAllChildren(n) { need(arguments, 1, 'selectAllChildren'); done(N(880, node(n, 'selectAllChildren'))); }
-    deleteFromDocument() { done(N(881)); }
+    deleteFromDocument() { done(logged(() => N(881))); }
     containsNode(n, partial) {
       need(arguments, 1, 'containsNode');
       if (!(n instanceof NodeC)) throw new TypeError("Failed to execute 'containsNode': parameter 1 is not of type 'Node'.");
@@ -338,11 +358,14 @@
     const c = String(cmd).toLowerCase();
     const t = TC && inControl(TC.exec, c, value);
     if (t !== undefined) return t;
+    // Text controls have no rich text settings to change.
+    const control = TC?.active();
+    if ((c === 'stylewithcss' || c === 'defaultparagraphseparator') && control && !hostOf(control.parentNode)) return false;
     if (c === 'copy' || c === 'cut' || c === 'paste') return clipAction(c, 1);
     const host = hostOf(selection.anchorNode);
     // Browsers fire input for an enabled command even when its value was rejected.
     const enabled = host && c in INPUT_TYPE && N(891, String(cmd), '') === true;
-    const r = ex(890, cmd, value);
+    const r = logged(() => ex(890, cmd, value));
     bump();
     if ((r || enabled) && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
     return r;
@@ -354,18 +377,181 @@
   // The ranges an edit will change (InputEvent.getTargetRanges()): the selection, or for a
   // deletion at a collapsed caret what the deletion removes (`gran`: character / word).
   const staticOf = (r) => new StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset });
+  // Target ranges of a deletion (getTargetRanges()), as Blink computes them (WPT
+  // input-events/*-get-target-ranges-*): the removed content, plus the collapsible white-space
+  // that a block join or a removed line break would make visible.
+  const WS = /^[ \t\n\r\f]*$/;
+  const isText = (n) => n.nodeType === 3;
+  const indexOf = (n) => { let i = 0; while ((n = n.previousSibling)) i++; return i; };
+  const lengthOf = (n) => (n.nodeType === 1 ? n.childNodes.length : n.data.length);
+  const isPre = (t) => /^(pre|pre-wrap|break-spaces|pre-line)$/.test(getComputedStyle(t.parentNode).whiteSpace);
+  const isBlockEl = (n) => n.nodeType === 1 && !/^(inline|contents|ruby|none)/.test(getComputedStyle(n).display);
+  const isAtom = (n) => n.nodeType === 1 && (/^(br|img|hr|input|select|textarea|video|audio|canvas|iframe|object|embed|svg)$/i.test(n.localName) || ceState(n) === false);
+  const trimmedEnd = (t) => (isPre(t) ? t.data.length : t.data.replace(/[ \t\n\r\f]+$/, '').length);
+  const leadingWs = (t) => (isPre(t) ? 0 : /^[ \t\n\r\f]*/.exec(t.data)[0].length);
+  // A <br> with nothing after it in its block paints no line.
+  const paddingBr = (br, host) => {
+    for (let n = br; n !== host && !isBlockEl(n); n = n.parentNode) {
+      for (let x = n.nextSibling; x; x = x.nextSibling) {
+        if (isText(x) ? !WS.test(x.data) : x.nodeType === 1) return isBlockEl(x);
+      }
+    }
+    return true;
+  };
+  // The next thing a caret at (n, o) would delete going `back` or forward: a character of a
+  // text node or an atom, and whether a block boundary lies between.
+  function nextContent(host, n, o, back) {
+    let crossed = false, lineEnd = null;
+    for (;;) {
+      if (isText(n)) {
+        const rest = back ? n.data.slice(0, o) : n.data.slice(o);
+        // White-space at the edge of a block is not rendered.
+        if (rest && !(WS.test(rest) && !isPre(n) && (crossed || atEdge(host, n, back)))) return { n, o, crossed, lineEnd };
+      } else if (back ? o > 0 : o < n.childNodes.length) {
+        const c = n.childNodes[back ? o - 1 : o];
+        if (isAtom(c)) {
+          if (c.localName === 'br' && paddingBr(c, host) && !(back && crossed)) {
+            if (!back) lineEnd = lineEnd || [n, o];
+            o += back ? -1 : 1;
+            continue;
+          }
+          return { atom: c, crossed, lineEnd };
+        }
+        if (c.nodeType === 1 || isText(c)) {
+          if (isBlockEl(c)) crossed = true;
+          n = c;
+          o = back ? lengthOf(c) : 0;
+        } else o += back ? -1 : 1;
+        continue;
+      }
+      if (n === host || !n.parentNode) return null;
+      if (isBlockEl(n)) crossed = true;
+      o = indexOf(n) + (back ? 0 : 1);
+      n = n.parentNode;
+    }
+  }
+  // Nothing rendered lies between text node t and its block's start (back) / end.
+  function atEdge(host, t, back) {
+    for (let n = t; n !== host && !isBlockEl(n); n = n.parentNode) {
+      const s = back ? n.previousSibling : n.nextSibling;
+      if (s) return isBlockEl(s) || (s.nodeType === 1 && (s.localName === 'br' || s.localName === 'hr'));
+    }
+    return true;
+  }
+  function deletionRange(host, n, o, back) {
+    const caret = [n, o];
+    // Backspace in the empty only item of a list removes the list.
+    const item = isText(n) ? n.parentNode : n;
+    if (back && /^li$/.test(item.localName) && !item.textContent && item.childNodes.length <= 1) {
+      const list = item.parentNode;
+      if (list !== host && /^(ul|ol)$/.test(list.localName) && list.children.length === 1) {
+        const i = indexOf(list);
+        return [[list.parentNode, i], [list.parentNode, i + 1]];
+      }
+    }
+    const hit = nextContent(host, n, o, back);
+    if (!hit) return [caret, caret];
+    const { atom, crossed } = hit;
+    let { lineEnd } = hit;
+    // Between two sibling blocks the join starts at the caret, not before the line's <br>.
+    if (lineEnd) {
+      const block = (x) => { while (!isBlockEl(x) && x !== host) x = x.parentNode; return x; };
+      const a = block(lineEnd[0]), b = block((atom || hit.n).parentNode);
+      if (!a.contains(b) && !b.contains(a)) lineEnd = null;
+    }
+    // A deletion does not reach from outside a table into it, or from cell to cell.
+    const cell = (x) => { while (x && !(x.nodeType === 1 && /^(td|th|caption)$/.test(x.localName))) x = x.parentNode; return x; };
+    if (cell(n) !== cell(atom || hit.n)) return [caret, caret];
+    // Where the caret's own side of the range ends: past the white-space that would show.
+    const near = () => {
+      // Forward over a line-ending <br>: the range starts before it.
+      if (lineEnd) return lineEnd;
+      if (!isText(n)) return caret;
+      if (back) { const w = leadingWs(n); return [n, WS.test(n.data.slice(0, o)) ? w : o]; }
+      return [n, WS.test(n.data.slice(o)) ? trimmedEnd(n) : o];
+    };
+    if (atom) {
+      const p = atom.parentNode;
+      let i = indexOf(atom);
+      // In a list item every trailing <br> goes with the join.
+      if (crossed && back && /^(li|dt|dd)$/.test(p.localName)) while (i && p.childNodes[i - 1].localName === 'br') i--;
+      let start = lineEnd || [p, i], end = [p, i + 1];
+      if (atom.localName === 'br' || (atom.localName === 'hr' && back)) {
+        const prev = atom.previousSibling, next = atom.nextSibling;
+        if (atom.localName === 'hr') {
+          if (prev && isText(prev) && trimmedEnd(prev) < prev.data.length) start = [prev, trimmedEnd(prev)];
+          else if (prev && prev.localName === 'br') start = [p, i - 1];
+        }
+        if (next && isText(next) && leadingWs(next)) end = [next, leadingWs(next)];
+      }
+      if (!crossed) return [start, end];
+      // Joining blocks: from the atom to the caret (or the other way round).
+      return back ? [atom.localName === 'br' && paddingBr(atom, host) ? [p, i] : [p, i + 1], near()] : [near(), [p, i]];
+    }
+    const t = hit.n;
+    if (crossed) {
+      // White-space before a preformatted block stays visible after the join.
+      return back ? [[t, isText(n) && isPre(n) ? hit.o : Math.min(trimmedEnd(t), hit.o)], near()] : [near(), [t, Math.max(leadingWs(t), hit.o)]];
+    }
+    let from = hit.o, to = hit.o;
+    if (back) from -= from > 1 && /[\udc00-\udfff]/.test(t.data[from - 1]) ? 2 : 1;
+    else to += /[\ud800-\udbff]/.test(t.data[to]) ? 2 : 1;
+    // Removing a text node's last character removes the inline elements it leaves empty.
+    if (to - from === t.data.length) {
+      let e = t;
+      while (e.parentNode !== host && !isBlockEl(e.parentNode) && e.parentNode.childNodes.length === 1) e = e.parentNode;
+      if (e !== t) {
+        const p = e.parentNode, i = indexOf(e);
+        const inside = e.contains(caret[0]);
+        return back ? [[p, i], inside ? [p, i + 1] : caret] : [inside ? [p, i] : caret, [p, i + 1]];
+      }
+    }
+    return [[t, from], [t, to]];
+  }
+  // A selection being deleted: white-space a block join would expose is part of it.
+  function selectionDeletionRange(r) {
+    let { startContainer: a, startOffset: ao, endContainer: b, endOffset: bo } = r;
+    if (a === b && a.nodeType === 1) {
+      const f = a.childNodes[ao], l = a.childNodes[bo - 1];
+      if (f && l && isText(f) && isText(l) && !WS.test(f.data) && !WS.test(l.data)) { a = f; ao = 0; b = l; bo = l.data.length; }
+      // Selecting the last item (or nested list) of a list deletes its text, not the item.
+      else if (f && bo - ao === 1 && ao === a.childNodes.length - 1 && /^(li|ul|ol)$/.test(f.localName)) {
+        let t = f;
+        while (t.nodeType === 1 && t.childNodes.length === 1) t = t.firstChild;
+        if (isText(t)) { a = b = t; ao = 0; bo = t.data.length; }
+      }
+    }
+    const block = (n) => { while (n && !isBlockEl(n)) n = n.parentNode; return n; };
+    if (a === b && a.nodeType === 1 && bo - ao === 1 && a.childNodes[ao]?.localName === 'hr') {
+      const prev = a.childNodes[ao - 1], next = a.childNodes[bo];
+      if (prev && isText(prev) && trimmedEnd(prev) < prev.data.length) { a = prev; ao = trimmedEnd(prev); }
+      if (next && isText(next) && leadingWs(next)) { b = next; bo = leadingWs(next); }
+    } else if (block(a) !== block(b) || r.cloneContents().querySelector('hr')) {
+      if (isText(a) && ao && WS.test(a.data.slice(ao))) ao = Math.min(ao, trimmedEnd(a));
+      if (isText(b) && WS.test(b.data.slice(0, bo))) bo = Math.max(bo, leadingWs(b));
+    }
+    return new StaticRange({ startContainer: a, startOffset: ao, endContainer: b, endOffset: bo });
+  }
   function targetRanges(inputType, gran) {
     if (!selection.rangeCount) return [];
-    if (!selection.isCollapsed || !inputType.startsWith('delete')) {
+    const del = inputType.startsWith('delete'), back = inputType.endsWith('Backward');
+    if (!selection.isCollapsed || !del) {
       const out = [];
-      for (let i = 0; i < selection.rangeCount; i++) out.push(staticOf(selection.getRangeAt(i)));
+      for (let i = 0; i < selection.rangeCount; i++) {
+        const r = selection.getRangeAt(i);
+        out.push(del && !r.collapsed ? selectionDeletionRange(r) : staticOf(r));
+      }
       return out;
     }
-    const [n, o] = [selection.anchorNode, selection.anchorOffset];
-    selection.modify('extend', inputType.endsWith('Backward') ? 'backward' : 'forward', gran || 'character');
-    const r = staticOf(selection.getRangeAt(0));
-    selection.collapse(n, o);
-    return [r];
+    const n = selection.anchorNode, o = selection.anchorOffset;
+    if (gran === 'word') {
+      selection.modify('extend', back ? 'backward' : 'forward', gran);
+      const r = staticOf(selection.getRangeAt(0));
+      selection.collapse(n, o);
+      return [r];
+    }
+    const [[a, ao], [b, bo]] = deletionRange(hostOf(n), n, o, back);
+    return [new StaticRange({ startContainer: a, startOffset: ao, endContainer: b, endOffset: bo })];
   }
   function userEdit(inputType, cmd, data, dt, before, noBefore, gran) {
     const host = hostOf(selection.anchorNode);
@@ -375,14 +561,37 @@
     const ranges = noBefore ? [] : targetRanges(inputType, gran);
     if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true, targetRanges: ranges }, init))) return 1;
     if (before) before();
-    N(890, cmd, data === null ? '' : String(data));
+    // A deletion with nothing to delete fires no input event.
+    let watch = null;
+    if (ranges.length === 1 && ranges[0].collapsed && inputType.startsWith('delete') && host.firstChild) {
+      watch = new globalThis.MutationObserver(() => {});
+      watch.observe(host, { subtree: true, childList: true, characterData: true, attributes: true });
+    }
+    logged(() => N(890, cmd, data === null ? '' : String(data), 1));
     bump();
     // ponytail: input fires also when the command changed nothing (Chromium skips it then,
     // except in an empty host); needs the editing commands to report whether they acted.
-    fire(host, 'input', globalThis.InputEvent, init);
+    const idle = watch && !watch.takeRecords().length;
+    watch?.disconnect();
+    if (!idle) fire(host, 'input', globalThis.InputEvent, init);
     return 1;
   }
   const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); }, false, ctrl ? 'word' : 'character');
+  // Home / End. ponytail: the line is the run of text between <br>s in the caret's block,
+  // not the laid-out line.
+  function lineEdge(end, extend) {
+    let n = selection.focusNode;
+    if (!n) return 0;
+    let block = n;
+    while (block.parentNode && !isBlockEl(block)) block = block.parentNode;
+    const walk = document.createTreeWalker(block, 5);
+    walk.currentNode = n.nodeType === 1 ? n.childNodes[selection.focusOffset] || n : n;
+    let edge = walk.currentNode.nodeType === 3 ? walk.currentNode : null;
+    for (let x; (x = end ? walk.nextNode() : walk.previousNode()) && x.localName !== 'br' && !(x !== block && isBlockEl(x));) if (x.nodeType === 3 && block.contains(x)) edge = x;
+    if (!edge) return 0;
+    selection[extend ? 'extend' : 'collapse'](edge, end ? edge.length : 0);
+    return 1;
+  }
   globalThis.__sarko_edit_key = (bits, key) => {
     const ctrl = bits & 1, shift = bits & 2, alt = bits & 4;
     if (ctrl && !alt) {
@@ -406,7 +615,8 @@
       // A plaintext-only host has no paragraphs: Enter inserts a line break (HTML 6.8.1).
       case 'Enter': return shift || (document.designMode !== 'on' && /^plaintext-only$/i.test((hostOf(selection.anchorNode) || document.body).getAttribute('contenteditable') || '')) ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
     }
-    // ponytail: ArrowUp/Down, Home/End and undo are not handled (they need line layout / an undo stack).
+    if (key === 'Home' || key === 'End') return lineEdge(key === 'End', shift);
+    // ponytail: ArrowUp/Down and undo are not handled (they need line layout / an undo stack).
     if (!ctrl && !alt && [...key].length === 1) return userEdit('insertText', 'inserttext', key);
     return 0;
   };

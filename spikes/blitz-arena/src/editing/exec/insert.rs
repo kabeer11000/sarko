@@ -382,6 +382,44 @@ fn insert_paragraph(r: &mut Root) -> bool {
     true
 }
 
+/// Before a typed character, and before the overrides are recorded around the command.
+pub(super) fn before_typing(r: &mut Root) {
+    if let Some((s, e)) = active(r) {
+        if r.js.editing.exec.user && s == e && r.js.editing.exec.typed != Some((s.node, s.off)) {
+            leave_link(r, s.node, s.off);
+        }
+    }
+}
+
+/// Text typed at a caret on the edge of a link goes outside it, as browsers do
+/// (WPT editing/other/typing-around-link-element-*).
+fn leave_link(r: &mut Root, node: N, off: usize) {
+    for at_end in [true, false] {
+        let edge = |r: &Root, n: N| if at_end { off == dom::length(r, n) } else { off == 0 };
+        if !edge(r, node) {
+            continue;
+        }
+        let mut n = node;
+        while let Some(p) = dom::parent(r, n) {
+            if !is_editable(r, Some(n)) {
+                break;
+            }
+            if is_tag(r, Some(n), "a") && dom::attr(r, n, "href").is_some() {
+                let i = dom::index(r, n) + usize::from(at_end);
+                set_both(r, bp(p, i), bp(p, i));
+                // Nor is the link re-made around what is typed next.
+                r.js.editing.exec.drop_value_override("createlink");
+                return;
+            }
+            let sibling = if at_end { dom::next_sibling(r, n) } else { dom::prev_sibling(r, n) };
+            if sibling.is_some() {
+                break;
+            }
+            n = p;
+        }
+    }
+}
+
 fn insert_text(r: &mut Root, value: &str) -> bool {
     out_of_void(r);
     delete_selection(r, Flags { strip_wrappers: false, ..DEFAULT });
@@ -565,7 +603,11 @@ pub fn action(r: &mut Root, cmd: &'static str, value: &str) -> Option<bool> {
         "insertimage" => insert_image(r, value),
         "insertlinebreak" => insert_line_break(r),
         "insertparagraph" => insert_paragraph(r),
-        "inserttext" => insert_text(r, value),
+        "inserttext" => {
+            let done = insert_text(r, value);
+            r.js.editing.exec.typed = active(r).map(|(s, _)| (s.node, s.off));
+            done
+        }
         _ => return None,
     })
 }

@@ -53,6 +53,8 @@ pub fn run_one(app: &mut App, base: &str, url: &str, limit: Duration) -> Value {
 }
 
 pub fn main(app: &mut App) {
+    // Copy/paste tests never touch (or read) the user's clipboard.
+    crate::input::use_fake_clipboard();
     // SARKO_WPT_SERVER=http://127.0.0.1:8000: an upstream wptserve (scripts/wpt/wptserve.sh).
     let base = std::env::var("SARKO_WPT_SERVER").unwrap_or_else(|_| format!("http://127.0.0.1:{}", super::serve::start(super::root())));
     // Reftests: an 800x600 viewport painted by an offscreen renderer (reftest.rs).

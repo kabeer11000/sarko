@@ -163,9 +163,28 @@ fn block_of(r: &mut Root, n: N) -> O {
     Some(b)
 }
 
+/// A boundary inside a <select>, moved after it (a range's start) or before it (its end).
+fn outside_select(r: &Root, b: range::Bp, start: bool) -> range::Bp {
+    let mut n = Some(b.node);
+    while let Some(x) = n {
+        if is_tag(r, Some(x), "select") {
+            let Some(p) = dom::parent(r, x) else { break };
+            return bp(p, dom::index(r, x) + usize::from(start));
+        }
+        n = dom::parent(r, x);
+    }
+    b
+}
+
 /// https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
 pub fn delete_selection(r: &mut Root, f: Flags) {
     let Some((s, e)) = active(r) else { return };
+    // A <select> is one object: a range never deletes part of its options.
+    let (s2, e2) = (outside_select(r, s, true), outside_select(r, e, false));
+    if (s2, e2) != (s, e) {
+        set_both(r, s2, e2);
+    }
+    let (s, e) = (s2, e2);
     canonicalize_whitespace(r, s.node, s.off, true);
     let (_, e) = active(r).unwrap_or((s, e));
     canonicalize_whitespace(r, e.node, e.off, true);

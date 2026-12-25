@@ -328,6 +328,10 @@ pub fn replace_data(r: &mut Root, n: N, off: usize, count: usize, new: &str) -> 
     s.push_str(&old[..a]);
     s.push_str(new);
     s.push_str(&old[b..]);
+    if r.js.editing.log.is_some() {
+        let old = data(r, n).to_string();
+        super::hooks::changed(r, n, None, Some(&old));
+    }
     r.doc.mutate().set_node_text(n, &s);
     r.js.dirty = true;
     super::hooks::data_replaced(r, n, off, count, u16len(new));
@@ -400,11 +404,20 @@ pub fn attr<'a>(r: &'a Root, n: N, name: &str) -> Option<&'a str> {
     crate::jsdom::find_attr(&r.doc, n, name)
 }
 
+fn log_attr(r: &mut Root, n: N, name: &str) {
+    if r.js.editing.log.is_some() {
+        let old = attr(r, n, name).map(str::to_string);
+        super::hooks::changed(r, n, Some(name), old.as_deref());
+    }
+}
+
 pub fn set_attr(r: &mut Root, n: N, name: &str, value: &str) {
+    log_attr(r, n, name);
     crate::jsdom::set_attr(r, n, name, value);
 }
 
 pub fn remove_attr(r: &mut Root, n: N, name: &str) {
+    log_attr(r, n, name);
     let qn = crate::jsdom::attr_name(&r.doc, n, name);
     r.doc.mutate().clear_attribute(n, qn);
     r.js.dirty = true;

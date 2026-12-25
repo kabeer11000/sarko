@@ -33,6 +33,10 @@ pub struct ExecState {
     /// The active range slot while a command runs (the reference's globalRange).
     pub active: Option<usize>,
     depth: u32,
+    /// The running command is user input (typing), not execCommand.
+    pub user: bool,
+    /// Where the last insertText left the caret: typing on there stays inside a link.
+    typed: Option<(super::dom::N, usize)>,
     state_ov: Vec<(&'static str, bool)>,
     value_ov: Vec<(&'static str, String)>,
     ov_range: Option<(Bp, Bp)>,
@@ -40,9 +44,15 @@ pub struct ExecState {
     pub colors: HashMap<String, V>,
 }
 
+impl ExecState {
+    pub fn drop_value_override(&mut self, command: &str) {
+        self.value_ov.retain(|o| o.0 != command);
+    }
+}
+
 impl Default for ExecState {
     fn default() -> Self {
-        ExecState { css: false, sep: "div", design_mode: false, active: None, depth: 0, state_ov: Vec::new(), value_ov: Vec::new(), ov_range: None, colors: HashMap::new() }
+        ExecState { css: false, sep: "div", design_mode: false, active: None, depth: 0, user: false, typed: None, state_ov: Vec::new(), value_ov: Vec::new(), ov_range: None, colors: HashMap::new() }
     }
 }
 
@@ -200,7 +210,12 @@ fn enabled_inner(r: &mut Root, c: &str) -> bool {
             // A plaintext-only editing host takes no rich text formatting.
             // https://w3c.github.io/editing/docs/execCommand/ (plaintext-only, HTML 6.8.1)
             // designMode ignores contenteditable (editing/plaintext-only/plaintext-only-in-designMode).
-            let plain = !r.js.editing.exec.design_mode && util::editing_host_of(r, Some(s.node)).and_then(|h| super::dom::attr(r, h, "contenteditable")).is_some_and(|v| v.eq_ignore_ascii_case("plaintext-only"));
+            // The outermost host of the chain decides (a nested one does not change the mode).
+            let mut host = util::editing_host_of(r, Some(s.node));
+            while let Some(outer) = host.and_then(|h| util::editing_host_of(r, super::dom::parent(r, h))) {
+                host = Some(outer);
+            }
+            let plain = !r.js.editing.exec.design_mode && host.and_then(|h| super::dom::attr(r, h, "contenteditable")).is_some_and(|v| v.eq_ignore_ascii_case("plaintext-only"));
             return !(plain && !PLAINTEXT_OK.contains(&c));
         }
         a = super::dom::parent(r, x);
@@ -224,6 +239,9 @@ pub fn exec(r: &mut Root, cmd: &str, value: &str) -> bool {
 
 /// A command's action, with the preservesOverrides wrapper.
 pub fn action(r: &mut Root, c: &'static str, value: &str) -> bool {
+    if c == "inserttext" {
+        insert::before_typing(r);
+    }
     if PRESERVES_OVERRIDES.contains(&c) {
         let ov = block::record_current_overrides(r);
         let ret = raw_action(r, c, value);

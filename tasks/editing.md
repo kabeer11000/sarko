@@ -147,3 +147,30 @@ parallel WPT workers: flaky under --wpt-jobs > 1).
 - `Selection.modify` is character/word over DOM text, not layout lines or bidi.
 - Hibernation: all range/selection/exec state is in the arena (JsState); `--jsrevive` checks
   a live Range and the Selection still track mutations after a cross-process revive.
+
+## 2026-12-25: WPT push round (editing/other, input-events, plaintext-only)
+
+| dir | before (master exe) | after |
+|---|---|---|
+| editing/other | 15087/16761 | 15327/16761 |
+| editing/plaintext-only | 1442/1609 | 1458/1609 |
+| input-events | 2440/3366 | 2757/3366 |
+| editing/run, whitespaces, selection | unchanged | |
+
+- getTargetRanges() of deletions is computed from the DOM as Blink does it
+  (selection.js `deletionRange`), not by Selection.modify.
+- Native edits (execCommand, Range mutators, splitText, normalize) now produce MutationObserver
+  records (editing/hooks.rs log, op 898). No input event when a deletion had nothing to delete.
+- Text typed (not execCommand) at a caret on a link's edge goes outside the link; Home/End
+  move by <br>-delimited line. A range never deletes part of a <select>. The outermost host
+  decides plaintext-only. styleWithCSS / defaultParagraphSeparator are no-ops in text controls.
+- Runner: same-origin frames forward testdriver steps to the test page (16 timeouts gone);
+  workers use an in-memory clipboard (they read and overwrote the user's before).
+- Gates: --jstest, --jsrevive, --interaction, --forms pass. --selftest not run.
+
+Open (subtests failing): typing around links with inline styles or in designMode iframes (~300;
+the designMode setup trips the test's leaf walk, likely the one-document-per-tab frame DOM),
+insertParagraph white-space/inline wrappers (~240), trailing line break of inline hosts (~110),
+insertParagraph/delete in children of head/html (~200), execCommand("paste") in text controls
+(policy default deny, 32), input-events join behaviour of list items (innerHTML, ~200) and
+multi-cell selections.
