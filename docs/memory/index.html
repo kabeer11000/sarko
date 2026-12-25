@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How Sarko allocates memory - The Sarko Project</title>
-<meta name="description" content="Diagrams of Sarko's tab arenas: reserve and commit, size classes, allocator routing, SpiderMonkey memory, snapshot and revive.">
+<meta name="description" content="How Sarko gives each tab its own slot of memory: reserve and commit, the 64 slot limit, routing, size classes, snapshot and revive.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <script src="/mobile.js" defer></script>
@@ -25,6 +25,7 @@ pre code { overflow-wrap: normal; }
 .scroll { overflow-x: auto; }
 @media (max-width: 48rem) { .src + pre { font-size: 0.72rem; padding: 0.7rem 0.75rem; } .src { padding: 0.35rem 0.75rem; } table { font-size: 0.82rem; } }
 .k { color: #8430ce; } .s { color: #137333; } .n { color: #a0480a; } .c { color: #5f6368; font-style: italic; } .f { color: #1558b0; } .t { color: #00696e; }
+.pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.5rem; font-size: 0.925rem; margin: 1.5rem 0; }
 </style>
 </head>
 <body>
@@ -35,12 +36,53 @@ pre code { overflow-wrap: normal; }
 <div class="layout">
 <nav aria-label="Main"><a href="/">Home</a> <a href="/download/">Download</a> <a href="/docs/" aria-current="page">Documentation</a> <a href="/status/">Status</a> <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko">Source code</a></nav>
 <main>
-<p class="meta"><a href="/docs/">Documentation</a>. Code as of commit <code>8cdfaa57</code>.</p>
+<p class="meta"><a href="/docs/">Documentation</a>. Page 2 of 3. Code as of commit <code>8cdfaa57</code>.</p>
 <h1>How Sarko allocates memory</h1>
-<p>From physical pages up to a snapshot on disk, one layer at a time. New to the words? Start with <a href="/docs/basics/">Sarko basics</a>.</p>
-<p class="toc"><a href="#reserve">Reserve and commit</a> <a href="#slot">The slot</a> <a href="#small">Small blocks</a> <a href="#large">Large blocks</a> <a href="#route">Routing</a> <a href="#engine">SpiderMonkey</a> <a href="#snapshot">Snapshot</a> <a href="#revive">Revive</a></p>
-<h2 id="reserve">1. Addresses are not memory</h2>
-<p>A program sees <em>virtual</em> addresses. Windows decides which of them have physical memory behind them. Sarko first <em>reserves</em> a range (claims the addresses), then <em>commits</em> parts of it (makes them usable).</p>
+<p>To put a tab on disk and bring it back (<a href="/docs/basics/#idea">the idea</a>), Sarko has to know exactly which bytes are the tab, and it has to be able to put them back where they were. This page explains how memory is handed out so that both are easy. For you as a user it is why a hibernated tab can return with its state intact instead of reloading.</p>
+<p><b>Where this sits.</b> Below the DOM, the styles and the JavaScript engine, above the operating system. All of them ask for memory; this layer decides where it comes from.</p>
+<p><b>By the end</b> you will know where the <a href="/docs/basics/#example">example tab</a>'s bytes are, how its string is allocated, what is written to disk, and what limits this design puts on the browser. It helps to have read <a href="/docs/basics/">page 1</a>: address, pointer, arena, slot, heap and thread are explained there.</p>
+<p class="toc"><a href="#naive">The naive way</a> <a href="#idea">The idea</a> <a href="#reserve">Opening the tab</a> <a href="#limit">64 slots</a> <a href="#route">Routing</a> <a href="#slot">The header</a> <a href="#small">Our string</a> <a href="#large">Large blocks</a> <a href="#helpers">Threads</a> <a href="#engine">JavaScript</a> <a href="#snapshot">Hibernate</a> <a href="#revive">Revive</a> <a href="#limits">Limits</a></p>
+
+<h2 id="naive">Why not just use the normal heap?</h2>
+<p>A program normally has one heap. Each request takes whatever free spot fits, so the bytes of our tab end up scattered between the bytes of every other tab and of the browser itself.</p>
+<p>To hibernate the tab you would have to find all of its pieces: start from the page, follow every pointer, and know the layout of every type you meet, including private C++ types inside the JavaScript engine. Then, on the way back, some of the old addresses would already be taken by something else, so every pointer would have to be found again and changed.</p>
+
+<h2 id="idea">What is the idea?</h2>
+<p>Decide <em>before</em> the first byte is allocated. Each tab gets its own slot, a fixed range of addresses, with its own allocator working only inside it. Whatever the tab allocates lands there. "Which bytes are the tab" then has a one-line answer: the used part of its slot. And since nothing else ever uses those addresses, the bytes can go back to the same place.</p>
+<figure>
+<svg viewBox="0 0 360 424" role="img" aria-labelledby="ov-title ov-desc">
+<title id="ov-title">One tab, one slot</title>
+<desc id="ov-desc">Page code allocates, the router sends the request to the tab slot, the slot is written to a file and mapped back.</desc>
+<defs><marker id="ov-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="56" y="8" width="248" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180" y="31" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Page code asks for memory</text><text x="180" y="48" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">for example a 25-byte string</text><path d="M180,60 L180,92" fill="none" stroke="#5f6368" marker-end="url(#ov-a)"/><rect x="56" y="92" width="248" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180" y="115" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Router: which tab is running?</text><text x="180" y="132" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">this thread&#x27;s current arena</text><path d="M180,144 L180,176" fill="none" stroke="#5f6368" marker-end="url(#ov-a)"/><rect x="56" y="176" width="248" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180" y="199" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">The tab&#x27;s slot</text><text x="180" y="216" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">own allocator, own bookkeeping,</text><text x="180" y="232" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">fixed address</text><path d="M180,244 L180,276" fill="none" stroke="#5f6368" marker-end="url(#ov-a)"/><text x="192" y="266" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">hibernate</text><rect x="56" y="276" width="248" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180" y="299" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Snapshot file</text><text x="180" y="316" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">only the parts in use</text><path d="M180,328 L180,360" fill="none" stroke="#5f6368" marker-end="url(#ov-a)"/><text x="192" y="350" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">revive</text><rect x="56" y="360" width="248" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180" y="383" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Same slot, same addresses</text><text x="180" y="400" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">read from the file on demand</text>
+</svg>
+<figcaption>The overview. Each section below covers one of these boxes or arrows.</figcaption>
+</figure>
+
+<h2 id="reserve">What does opening a tab cost?</h2>
+<p>This is the "tab's slot" box of the <a href="#idea">overview</a>. A program sees <em>virtual</em> addresses, and the operating system decides which of them have physical memory (RAM) behind them, in units of one <em>page</em> (4 KiB; 16 KiB on Apple hardware). Memory is obtained in two steps: <em>reserve</em> claims a range of addresses, <em>commit</em> makes part of it usable. Even a committed page takes RAM only when first touched.</p>
+<p>Opening the example tab reserves all 4 GiB of slot 2 and commits just the first 1 MiB:</p>
+<p class="src">src/arena.rs, lines 694-712</p>
+<pre><code><span class="k">if</span> !<span class="k">unsafe</span> { os::<span class="f">reserve</span>(base, <span class="t">SLOT_SIZE</span>) } {
+    <span class="k">return</span> <span class="f">Err</span>(io::<span class="t">Error</span>::<span class="f">other</span>(<span class="f">format</span>!(<span class="s">"cannot reserve arena slot {} at {base:#x}: {}"</span>, claim.<span class="n">0</span>, io::<span class="t">Error</span>::<span class="f">last_os_error</span>())));
+}
+<span class="k">if</span> !<span class="k">unsafe</span> { os::<span class="f">commit</span>(base, <span class="t">COMMIT_CHUNK</span>, <span class="t">PAGE_READWRITE</span>) } {
+    <span class="k">let</span> e = io::<span class="t">Error</span>::<span class="f">last_os_error</span>();
+    <span class="k">unsafe</span> { os::<span class="f">release</span>(base, <span class="t">SLOT_SIZE</span>) };
+    <span class="k">return</span> <span class="f">Err</span>(e);
+}
+<span class="k">let</span> h = <span class="k">unsafe</span> { <span class="f">header</span>(claim.<span class="n">0</span>) };
+<span class="c">// Committed memory is zeroed, so only non-zero fields need setting.</span>
+h.magic = <span class="t">MAGIC</span>;
+h.version = <span class="t">VERSION</span>;
+h.slot = claim.<span class="n">0</span> <span class="k">as</span> <span class="t">u32</span>;
+<span class="c">// The rest of the header's page holds the first page table (13 MiB of slot coverage).</span>
+h.table = base + <span class="t">HEADER_SIZE</span>;
+h.table_len = <span class="t">PAGE</span> - <span class="t">HEADER_SIZE</span>;
+h.top = <span class="t">PAGE</span>;
+h.committed = <span class="t">COMMIT_CHUNK</span>;
+<span class="f">Ok</span>(<span class="t">Arena</span> { claim: <span class="f">Some</span>(claim), backing: <span class="t">Backing</span>::<span class="t">Fresh</span> })</code></pre>
+<p><code>h</code> is the header, the bookkeeping at the start of the slot. <code>top</code> marks where unused space begins; here it is one page in, because the header takes the first page. As <code>top</code> moves up, more is committed, 1 MiB at a time.</p>
 <figure>
 <svg viewBox="0 0 360 360" role="img" aria-labelledby="ram-title ram-desc">
 <title id="ram-title">Reserve, commit and physical memory</title>
@@ -50,8 +92,115 @@ pre code { overflow-wrap: normal; }
 </svg>
 <figcaption>Sizes not to scale. A 4 GiB slot costs almost nothing until it is used.</figcaption>
 </figure>
-<h2 id="slot">2. One slot per tab</h2>
-<p>Each arena is a 4 GiB slot with its own allocator. All the allocator's bookkeeping is in the header at the start of the slot, so a snapshot of the slot is also a snapshot of the allocator.</p>
+
+<h2 id="limit">Why 64 slots of 4 GiB, and what if they run out?</h2>
+<h3>The 4 GiB is address space, not RAM</h3>
+<p>A slot is <em>reserved</em> addresses. The reservation costs no RAM and nothing in a snapshot; only the parts that get used do. It has to be claimed in one piece and up front, because a slot cannot grow later: the next one starts right behind it, and nothing inside can be moved without breaking pointers.</p>
+<p>So it is sized generously. The source gives one reason for 4 GiB: decoded images are kept inside the arena for now. Much of the range is also taken by the JavaScript engine's reservation for compiled machine code, 2044 MiB of addresses per tab. And 4 GiB can run out: a source comment records that freed blocks, before neighbouring ones were merged (<a href="#large">below</a>), once filled a YouTube tab's slot while only 909 MB was in use.</p>
+<p>For 64 the source gives no reason; it is a constant:</p>
+<p class="src">src/arena.rs, lines 22-25</p>
+<pre><code><span class="k">pub</span> <span class="k">const</span> <span class="t">BASE</span>: <span class="t">usize</span> = <span class="n">0x1000_0000_0000</span>;
+<span class="c">// ponytail: decoded images live in the arena for now; 4 GiB slots until they move out.</span>
+<span class="k">pub</span> <span class="k">const</span> <span class="t">SLOT_SIZE</span>: <span class="t">usize</span> = <span class="n">1</span> &lt;&lt; <span class="n">32</span>;
+<span class="k">pub</span> <span class="k">const</span> <span class="t">MAX_SLOTS</span>: <span class="t">usize</span> = <span class="n">64</span>;</code></pre>
+<h3>Who takes a slot?</h3>
+<figure>
+<svg viewBox="0 0 360 296" role="img" aria-labelledby="slots-title slots-desc">
+<title id="slots-title">Who holds the 64 slots</title>
+<desc id="slots-desc">Slot 0 holds shared start-up data, slot 1 the toolbar, and slots 2 to 63 hold pages.</desc>
+<defs><marker id="slots-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<rect x="8" y="8" width="344" height="48" rx="6" fill="#fff" stroke="#dadce0"/><text x="180" y="29" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 0: shared start-up data</text><text x="180" y="46" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">made once, then sealed</text><rect x="8" y="64" width="344" height="48" rx="6" fill="#fff" stroke="#dadce0"/><text x="180" y="85" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 1: the browser toolbar</text><text x="180" y="102" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">rebuilt each start, never hibernated</text><rect x="8" y="120" width="344" height="48" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180" y="141" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slot 2: our example tab</text><text x="180" y="158" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">0x1002_0000_0000</text><rect x="8" y="176" width="344" height="64" rx="6" fill="#fff" stroke="#dadce0"/><text x="180" y="197" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Slots 3 to 63: everything else</text><text x="180" y="214" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">other tabs, live or hibernated,</text><text x="180" y="230" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">pages kept for Back and Forward</text><text x="8" y="264" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">64 slots x 4 GiB = 256 GiB of addresses,</text><text x="8" y="282" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">from 0x1000_0000_0000 to 0x1040_0000_0000.</text>
+</svg>
+<figcaption>As laid out by the desktop browser.</figcaption>
+</figure>
+<div class="scroll"><table>
+<thead><tr><th>Holder</th><th>How long</th></tr></thead>
+<tbody>
+<tr><td>Shared start-up data (slot 0)</td><td>the whole run</td></tr>
+<tr><td>Toolbar (slot 1)</td><td>the whole run</td></tr>
+<tr><td>Each tab with a page, <b>live or hibernated</b></td><td>until the tab is closed</td></tr>
+<tr><td>A second one while a tab navigates from a shown page to a new one</td><td>until the old page is let go</td></tr>
+<tr><td>Pages kept for the Back and Forward buttons (at most 6)</td><td>until dropped: too old (10 minutes), too many, or the tab closes</td></tr>
+</tbody>
+</table></div>
+<p><b>Hibernating frees the memory but not the slot.</b> The tab must return to the same addresses, so its number stays claimed. The limit therefore counts open pages, not busy ones: at most 62 pages in the browser, fewer while some are kept for Back and Forward. A tab's iframes live in the tab's own slot and take no extra one.</p>
+<h3>What happens when none is free?</h3>
+<p>Claiming a slot returns the error <code>all arena slots in use</code>:</p>
+<p class="src">src/arena.rs, lines 606-611</p>
+<pre><code><span class="k">impl</span> <span class="t">Claim</span> {
+    <span class="k">fn</span> <span class="f">any</span>() -&gt; io::<span class="t">Result</span>&lt;<span class="t">Claim</span>&gt; {
+        (<span class="n">0..MAX_SLOTS</span>)
+            .<span class="f">find_map</span>(|s| <span class="t">Claim</span>::<span class="f">exact</span>(s).<span class="f">ok</span>())
+            .<span class="f">ok_or_else</span>(|| io::<span class="t">Error</span>::<span class="f">other</span>(<span class="s">"all arena slots in use"</span>))
+    }</code></pre>
+<p>The browser does not make room. It puts <code>cannot create arena: all arena slots in use</code> in its status line, and it does not close another tab or try again by itself:</p>
+<p class="src">spikes/blitz-arena/src/engine.rs, lines 471-477</p>
+<pre><code><span class="k">let</span> arena = <span class="k">match</span> arena {
+    <span class="f">Ok</span>(a) =&gt; a,
+    <span class="f">Err</span>(e) =&gt; {
+        <span class="k">self</span>.status = <span class="f">format</span>!(<span class="s">"cannot create arena: {e}"</span>);
+        <span class="k">return</span>;
+    }
+};</code></pre>
+<ul>
+<li><b>Opening a new tab:</b> the tab appears but stays empty.</li>
+<li><b>Following a link in a tab that shows a page:</b> the new page needs a second slot, so this fails too, and the old page has already been unloaded and is dropped. The tab is left without a page. Dropping it frees one slot, so reloading the tab then works.</li>
+</ul>
+<p>This is what the code at this commit does, read from the source; no test exercises it. It is a shortcoming: discarding a kept page or saying so before unloading would be kinder. With one process per tab (<code>SARKO_PROCESS=1</code>) every tab has a process, and so a set of 64 slots, to itself.</p>
+
+<h2 id="route">How does an allocation find the tab's slot?</h2>
+<p>This is the "router" box of the <a href="#idea">overview</a>. Code that builds a string does not say which tab it works for. Instead each thread has a "current arena". <code>Arena::enter</code> sets it for the duration of one piece of work and restores the old value afterwards; <code>arena::outside</code> sets it to "none".</p>
+<p class="src">src/arena.rs, lines 579-588</p>
+<pre><code><span class="k">fn</span> with_current&lt;<span class="t">R</span>&gt;(slot: <span class="t">usize</span>, f: <span class="k">impl</span> <span class="f">FnOnce</span>() -&gt; <span class="t">R</span>) -&gt; <span class="t">R</span> {
+    <span class="k">struct</span> <span class="f">Restore</span>(<span class="t">usize</span>);
+    <span class="k">impl</span> <span class="t">Drop</span> <span class="k">for</span> <span class="t">Restore</span> {
+        <span class="k">fn</span> <span class="f">drop</span>(&amp;<span class="k">mut</span> <span class="k">self</span>) {
+            <span class="k">let</span> _ = <span class="t">CURRENT</span>.<span class="f">try_with</span>(|c| c.<span class="f">set</span>(<span class="k">self</span>.<span class="n">0</span>));
+        }
+    }
+    <span class="k">let</span> _restore = <span class="f">Restore</span>(<span class="t">CURRENT</span>.<span class="f">with</span>(|c| c.<span class="f">replace</span>(slot)));
+    <span class="f">f</span>()
+}</code></pre>
+<p>Sarko replaces Rust's <em>global allocator</em>, the function every <code>Box</code>, <code>Vec</code> and <code>String</code> calls, with one that looks at that value:</p>
+<p class="src">src/arena.rs, lines 532-545</p>
+<pre><code><span class="k">unsafe</span> <span class="k">impl</span> <span class="t">GlobalAlloc</span> <span class="k">for</span> <span class="t">Router</span> {
+    <span class="k">unsafe</span> <span class="k">fn</span> <span class="f">alloc</span>(&amp;<span class="k">self</span>, layout: <span class="t">Layout</span>) -&gt; *<span class="k">mut</span> <span class="t">u8</span> {
+        <span class="k">match</span> <span class="f">current</span>() {
+            <span class="t">NONE</span> =&gt; <span class="k">unsafe</span> { <span class="t">System</span>.<span class="f">alloc</span>(layout) },
+            slot =&gt; <span class="k">unsafe</span> { shared::<span class="f">router_alloc</span>(slot, layout) },
+        }
+    }
+    <span class="k">unsafe</span> <span class="k">fn</span> <span class="f">dealloc</span>(&amp;<span class="k">self</span>, ptr: *<span class="k">mut</span> <span class="t">u8</span>, layout: <span class="t">Layout</span>) {
+        <span class="k">if</span> <span class="k">let</span> <span class="f">Some</span>(slot) = <span class="f">slot_of</span>(ptr <span class="k">as</span> <span class="t">usize</span>) {
+            <span class="k">unsafe</span> { shared::<span class="f">router_free</span>(slot, ptr, layout) }
+        } <span class="k">else</span> {
+            <span class="k">unsafe</span> { <span class="t">System</span>.<span class="f">dealloc</span>(ptr, layout) }
+        }
+    }</code></pre>
+<p>Allocating asks the <em>thread</em>. Freeing asks the <em>address</em>: a pointer inside a slot goes back to that slot's allocator, whoever is freeing it.</p>
+<figure>
+<svg viewBox="0 0 360 424" role="img" aria-labelledby="route-title route-desc">
+<title id="route-title">The global allocator routes by thread</title>
+<desc id="route-desc">Allocation goes to the current arena of the thread, or to the system heap. Freeing is routed by the address of the block.</desc>
+<defs><marker id="route-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
+<text x="8" y="18" font-size="12" fill="#202124" font-weight="600" text-anchor="start">Allocate: ask the thread</text><rect x="60" y="28" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="50" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Rust code allocates</text><text x="180.0" y="66" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">Box, Vec, String, ...</text><path d="M110,80 L110,140" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><path d="M250,80 L250,140" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><text x="102" y="104" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">arena</text><text x="102" y="120" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">entered</text><text x="258" y="112" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">none</text><rect x="8" y="144" width="164" height="56" rx="6" fill="#fff" stroke="#202124"/><text x="90.0" y="168" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">That tab arena</text><text x="90.0" y="184" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">slot lock, then alloc</text><rect x="188" y="144" width="164" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="270.0" y="168" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">System heap</text><text x="270.0" y="184" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">the usual one</text><text x="8" y="240" font-size="12" fill="#202124" font-weight="600" text-anchor="start">Free or resize: ask the address</text><rect x="60" y="250" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="272" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">A pointer is freed</text><text x="180.0" y="288" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">is it inside a slot?</text><path d="M110,302 L110,358" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><path d="M250,302 L250,358" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><text x="102" y="334" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">yes</text><text x="258" y="334" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">no</text><rect x="8" y="362" width="164" height="56" rx="6" fill="#fff" stroke="#202124"/><text x="90.0" y="386" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">That slot</text><text x="90.0" y="402" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">whoever the caller is</text><rect x="188" y="362" width="164" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="270.0" y="394" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">System heap</text>
+</svg>
+<figcaption>Arena::enter sets the current arena for a closure; arena::outside clears it for one.</figcaption>
+</figure>
+
+<h2 id="slot">What is inside the slot?</h2>
+<p>The allocator needs to remember which pieces are free. Sarko keeps all of that in the header, inside the slot, so that saving the slot saves the allocator too. The main fields (some are left out here):</p>
+<pre><code><span class="k">struct</span> <span class="t">Header</span> {
+    magic: <span class="t">u64</span>,        <span class="c">// marks a Sarko arena</span>
+    build_id: <span class="t">u64</span>,     <span class="c">// which build of the engine wrote it</span>
+    top: <span class="t">usize</span>,        <span class="c">// where unused space begins</span>
+    committed: <span class="t">usize</span>,  <span class="c">// bytes currently backed by memory</span>
+    root: <span class="t">usize</span>,       <span class="c">// pointer to the page</span>
+    free: [<span class="t">usize</span>; <span class="n">40</span>], <span class="c">// free small blocks, one list per size</span>
+    large: <span class="t">usize</span>,      <span class="c">// free large blocks</span>
+    <span class="c">// ...</span>
+}</code></pre>
+<p class="meta">Abridged from <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena.rs"><code>src/arena.rs</code></a>.</p>
 <figure>
 <svg viewBox="0 0 360 468" role="img" aria-labelledby="slotmap-title slotmap-desc">
 <title id="slotmap-title">Inside a slot, as the allocator sees it</title>
@@ -59,20 +208,23 @@ pre code { overflow-wrap: normal; }
 <defs><marker id="slotmap-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
 <text x="8" y="16" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">slot base</text><rect x="8" y="24" width="344" height="62" rx="6" fill="#fff" stroke="#dadce0"/><text x="180.0" y="43" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Header</text><text x="180.0" y="59" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">40 free lists, large free list,</text><text x="180.0" y="75" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">top, committed, page table</text><rect x="8" y="94" width="344" height="44" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="112" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Run: one page of 112-byte blocks</text><text x="180.0" y="128" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">36 blocks, some free</text><rect x="8" y="146" width="344" height="44" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="164" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Run: one page of 32-byte blocks</text><text x="180.0" y="180" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">no per-block header</text><rect x="8" y="198" width="344" height="44" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="216" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Large block, over 32 KiB</text><text x="180.0" y="232" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">16-byte header: size, offset</text><rect x="8" y="250" width="344" height="62" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="269" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Free large block</text><text x="180.0" y="285" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">keeps [next, size] in its first page;</text><text x="180.0" y="301" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">whole 64 KiB pieces inside are given back</text><rect x="8" y="320" width="344" height="44" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="338" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Large block</text><text x="180.0" y="354" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">in use</text><path d="M8,376 L352,376" stroke="#1a73e8" stroke-width="2" fill="none"/><text x="352" y="394" font-size="12" fill="#1a73e8" font-weight="400" text-anchor="end">top: next new run or block</text><rect x="8" y="404" width="344" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="428" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Committed slack, then reserved</text><text x="180.0" y="444" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">up to the end of the 4 GiB slot</text>
 </svg>
-<figcaption>Small and large allocations share one upward-growing region. The page table says which class each run page is.</figcaption>
+<figcaption>Small and large allocations share one upward-growing region. The page table, explained in the next section, says which class each run page is.</figcaption>
 </figure>
-<h2 id="small">3. Small blocks: up to 32 KiB</h2>
-<p>Requests are rounded up to one of 40 size classes (16 bytes to 32 KiB). Blocks of one class are cut from a <em>run</em> of pages.</p>
+
+<h2 id="small">How is our 25-byte string allocated?</h2>
+<p>While the script runs, <code>getAttribute</code> copies the link's <code>href</code>, <code>https://example.com/docs/</code>, into a new Rust <code>String</code> (<a href="/docs/spidermonkey/#call">why</a>). The thread is inside the tab, so the request for 25 bytes reaches slot 2.</p>
+<p>Requests up to 32 KiB are rounded up to one of 40 fixed <em>size classes</em>: 16, 32, 48 and so on. 25 becomes 32. Each class gets its memory in a <em>run</em>, a few whole pages cut into equal blocks (for 32 bytes, one 4 KiB page of 128 blocks). A table in the slot notes the class of every run page, so a block needs no label of its own.</p>
 <figure>
 <svg viewBox="0 0 360 420" role="img" aria-labelledby="small-title small-desc">
 <title id="small-title">How a small allocation is served</title>
 <desc id="small-desc">A request is rounded to a size class, then served from the free list, the newest run, or a new run.</desc>
 <defs><marker id="small-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
-<rect x="60" y="8" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="30" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Ask for 100 bytes</text><text x="180.0" y="46" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">rounded up to class 112</text><path d="M180,60 L180,84" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><rect x="60" y="88" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="110" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">1. Free list of 112</text><text x="180.0" y="126" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">pop the head</text><path d="M180,140 L180,176" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="164" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">empty</text><rect x="60" y="180" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="202" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">2. Rest of newest run</text><text x="180.0" y="218" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">take the next block</text><path d="M180,232 L180,268" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="256" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">used up</text><rect x="60" y="272" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="294" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">3. New run at the top</text><text x="180.0" y="310" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">one page, mark it in the table</text><path d="M180,324 L180,360" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="348" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">slot full</text><rect x="60" y="364" width="240" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="386" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">4. Cut a free large block</text><text x="180.0" y="402" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">else the allocation fails</text>
+<rect x="60" y="8" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="30" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Ask for 25 bytes</text><text x="180.0" y="46" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">rounded up to class 32</text><path d="M180,60 L180,84" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><rect x="60" y="88" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="110" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">1. Free list of 32</text><text x="180.0" y="126" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">pop the head</text><path d="M180,140 L180,176" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="164" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">empty</text><rect x="60" y="180" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="202" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">2. Rest of newest run</text><text x="180.0" y="218" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">take the next block</text><path d="M180,232 L180,268" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="256" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">used up</text><rect x="60" y="272" width="240" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="294" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">3. New run at the top</text><text x="180.0" y="310" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">one page, mark it in the table</text><path d="M180,324 L180,360" fill="none" stroke="#5f6368" marker-end="url(#small-a)"/><text x="190" y="348" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">slot full</text><rect x="60" y="364" width="240" height="52" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="180.0" y="386" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">4. Cut a free large block</text><text x="180.0" y="402" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">else the allocation fails</text>
 </svg>
 <figcaption>Freeing a small block pushes it on its class list. Its page is never given back: it stays that class.</figcaption>
 </figure>
-<p class="src">src/arena.rs, lines 280-307</p>
+<p>The allocator tries the sources in that order. A <em>free list</em> is a chain of returned blocks, each holding the address of the next.</p>
+<p class="src">src/arena.rs, lines 280-292</p>
 <pre><code><span class="k">unsafe</span> <span class="k">fn</span> <span class="f">alloc_small</span>(h: &amp;<span class="k">mut</span> <span class="t">Header</span>, slot: <span class="t">usize</span>, c: <span class="t">usize</span>) -&gt; <span class="t">usize</span> {
     <span class="k">let</span> size = <span class="t">CLASSES</span>[c];
     <span class="k">let</span> head = h.free[c];
@@ -85,25 +237,11 @@ pre code { overflow-wrap: normal; }
         h.run_next[c] += size;
         <span class="k">return</span> b;
     }
-    <span class="k">let</span> <span class="k">mut</span> len = <span class="t">RUN</span>[c];
-    <span class="k">let</span> <span class="k">mut</span> run = <span class="k">unsafe</span> { <span class="f">bump</span>(h, slot, len, <span class="t">PAGE</span>) };
-    <span class="k">if</span> run == <span class="n">0</span> {
-        <span class="c">// Slot full: a run from a free large block (it stays small-class memory for good).</span>
-        (run, len) = <span class="k">unsafe</span> { <span class="f">take_large</span>(h, len) };
-        <span class="k">if</span> run == <span class="n">0</span> {
-            <span class="k">return</span> <span class="n">0</span>;
-        }
-    }
-    <span class="k">if</span> !<span class="k">unsafe</span> { <span class="f">mark_run</span>(h, slot, run, len, c) } {
-        <span class="k">return</span> <span class="n">0</span>; <span class="c">// ponytail: the run leaks; only when the slot cannot hold the table either</span>
-    }
-    h.run_next[c] = run + size;
-    h.run_end[c] = run + len;
-    run
-}</code></pre>
-<p>Helper threads that allocate very often (the style workers) keep a small per-thread cache of blocks, taking the slot lock once per batch. The cache is emptied before a snapshot.</p>
-<h2 id="large">4. Large blocks: over 32 KiB</h2>
-<p>Large blocks are whole pages with a 16-byte header, kept on one free list sorted by address.</p>
+    <span class="k">let</span> <span class="k">mut</span> len = <span class="t">RUN</span>[c];</code></pre>
+<p>(<code>bump</code> is "take space at <code>top</code> and move <code>top</code> up".) The String lives only until its text has been copied into a JavaScript string. It is then freed, and its 32-byte block becomes the head of the class-32 list, ready for the next request of 17 to 32 bytes.</p>
+
+<h2 id="large">What about big requests?</h2>
+<p>The page's images or a large script need more than 32 KiB. Those get whole pages with a 16-byte header giving the size, and freed ones are kept on a single list in address order. Freed neighbours are merged, so that a buffer that keeps doubling does not leave behind a trail of holes that are each too small for the next size.</p>
 <figure>
 <svg viewBox="0 0 360 420" role="img" aria-labelledby="large-title large-desc">
 <title id="large-title">What freeing a large block does</title>
@@ -113,55 +251,15 @@ pre code { overflow-wrap: normal; }
 </svg>
 <figcaption>Without merging, growing buffers left a slot full of fragments too small to reuse.</figcaption>
 </figure>
-<h2 id="route">5. Which heap gets an allocation</h2>
-<p>Sarko replaces Rust's global allocator. Page code does not choose a heap: whatever arena the thread has entered receives the allocation.</p>
-<figure>
-<svg viewBox="0 0 360 424" role="img" aria-labelledby="route-title route-desc">
-<title id="route-title">The global allocator routes by thread</title>
-<desc id="route-desc">Allocation goes to the current arena of the thread, or to the system heap. Freeing is routed by the address of the block.</desc>
-<defs><marker id="route-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
-<text x="8" y="18" font-size="12" fill="#202124" font-weight="600" text-anchor="start">Allocate: ask the thread</text><rect x="60" y="28" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="50" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Rust code allocates</text><text x="180.0" y="66" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">Box, Vec, String, ...</text><path d="M110,80 L110,140" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><path d="M250,80 L250,140" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><text x="102" y="104" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">arena</text><text x="102" y="120" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">entered</text><text x="258" y="112" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">none</text><rect x="8" y="144" width="164" height="56" rx="6" fill="#fff" stroke="#202124"/><text x="90.0" y="168" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">That tab arena</text><text x="90.0" y="184" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">slot lock, then alloc</text><rect x="188" y="144" width="164" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="270.0" y="168" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">System heap</text><text x="270.0" y="184" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">the usual one</text><text x="8" y="240" font-size="12" fill="#202124" font-weight="600" text-anchor="start">Free or resize: ask the address</text><rect x="60" y="250" width="240" height="52" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="272" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">A pointer is freed</text><text x="180.0" y="288" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">is it inside a slot?</text><path d="M110,302 L110,358" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><path d="M250,302 L250,358" fill="none" stroke="#5f6368" marker-end="url(#route-a)"/><text x="102" y="334" font-size="12" fill="#5f6368" font-weight="400" text-anchor="end">yes</text><text x="258" y="334" font-size="12" fill="#5f6368" font-weight="400" text-anchor="start">no</text><rect x="8" y="362" width="164" height="56" rx="6" fill="#fff" stroke="#202124"/><text x="90.0" y="386" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">That slot</text><text x="90.0" y="402" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">whoever the caller is</text><rect x="188" y="362" width="164" height="56" rx="6" fill="#f1f3f4" stroke="#5f6368" stroke-dasharray="4,3"/><text x="270.0" y="394" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">System heap</text>
-</svg>
-<figcaption>Arena::enter sets the current arena for a closure; arena::outside clears it for one.</figcaption>
-</figure>
-<p class="src">src/arena.rs, lines 532-555</p>
-<pre><code><span class="k">unsafe</span> <span class="k">impl</span> <span class="t">GlobalAlloc</span> <span class="k">for</span> <span class="t">Router</span> {
-    <span class="k">unsafe</span> <span class="k">fn</span> <span class="f">alloc</span>(&amp;<span class="k">self</span>, layout: <span class="t">Layout</span>) -&gt; *<span class="k">mut</span> <span class="t">u8</span> {
-        <span class="k">match</span> <span class="f">current</span>() {
-            <span class="t">NONE</span> =&gt; <span class="k">unsafe</span> { <span class="t">System</span>.<span class="f">alloc</span>(layout) },
-            slot =&gt; <span class="k">unsafe</span> { shared::<span class="f">router_alloc</span>(slot, layout) },
-        }
-    }
-    <span class="k">unsafe</span> <span class="k">fn</span> <span class="f">dealloc</span>(&amp;<span class="k">self</span>, ptr: *<span class="k">mut</span> <span class="t">u8</span>, layout: <span class="t">Layout</span>) {
-        <span class="k">if</span> <span class="k">let</span> <span class="t">Some</span>(slot) = <span class="f">slot_of</span>(ptr <span class="k">as</span> <span class="t">usize</span>) {
-            <span class="k">unsafe</span> { shared::<span class="f">router_free</span>(slot, ptr, layout) }
-        } <span class="k">else</span> {
-            <span class="k">unsafe</span> { <span class="t">System</span>.<span class="f">dealloc</span>(ptr, layout) }
-        }
-    }
-    <span class="k">unsafe</span> <span class="k">fn</span> <span class="f">realloc</span>(&amp;<span class="k">self</span>, ptr: *<span class="k">mut</span> <span class="t">u8</span>, layout: <span class="t">Layout</span>, new_size: <span class="t">usize</span>) -&gt; *<span class="k">mut</span> <span class="t">u8</span> {
-        <span class="c">// Memory stays where it was born: a system Vec grown inside an arena scope stays</span>
-        <span class="c">// on the system heap. Page code must build its data inside the scope.</span>
-        <span class="k">if</span> <span class="k">let</span> <span class="t">Some</span>(slot) = <span class="f">slot_of</span>(ptr <span class="k">as</span> <span class="t">usize</span>) {
-            shared::<span class="f">locked</span>(slot, || <span class="k">unsafe</span> { <span class="f">arena_realloc</span>(ptr, layout.<span class="f">align</span>(), new_size) })
-        } <span class="k">else</span> {
-            <span class="k">unsafe</span> { <span class="t">System</span>.<span class="f">realloc</span>(ptr, layout, new_size) }
-        }
-    }
-}</code></pre>
-<h2 id="engine">6. SpiderMonkey's memory</h2>
-<p>SpiderMonkey is C++ and does not use Rust's allocator. Sarko rewrites its import table entries, so its calls for memory reach the functions below. The <a href="/docs/spidermonkey/#hooks">walkthrough</a> shows the hooks.</p>
-<figure>
-<svg viewBox="0 0 360 480" role="img" aria-labelledby="redir-title redir-desc">
-<title id="redir-title">How SpiderMonkey memory lands in the arena</title>
-<desc id="redir-desc">SpiderMonkey calls the C runtime and Windows. Sarko patches those imports and points each kind of request into the tab slot.</desc>
-<defs><marker id="redir-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5f6368"/></marker></defs>
-<rect x="8" y="8" width="344" height="52" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="30" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">SpiderMonkey (prebuilt C++)</text><text x="180.0" y="46" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">unchanged; its imports are patched</text><path d="M62,60 L62,92" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M180,60 L180,92" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M298,60 L298,92" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><rect x="8" y="96" width="108" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="62.0" y="118" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">malloc,</text><text x="62.0" y="134" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">free, realloc</text><text x="62.0" y="150" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">(C heap)</text><rect x="126" y="96" width="108" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="180.0" y="118" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Reserve</text><text x="180.0" y="134" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">for the GC</text><text x="180.0" y="150" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">(chunks)</text><rect x="244" y="96" width="108" height="68" rx="6" fill="#f8fbff" stroke="#1a73e8"/><text x="298.0" y="118" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">Reserve</text><text x="298.0" y="134" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">the JIT pool</text><text x="298.0" y="150" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">2044 MiB</text><path d="M62,164 L62,212" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M180,164 L180,212" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M298,164 L298,212" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><rect x="8" y="216" width="108" height="68" rx="6" fill="#fff" stroke="#202124"/><text x="62.0" y="238" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">alloc_in</text><text x="62.0" y="254" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">ordinary</text><text x="62.0" y="270" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">arena block</text><rect x="126" y="216" width="108" height="68" rx="6" fill="#fff" stroke="#202124"/><text x="180.0" y="238" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">carve</text><text x="180.0" y="254" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">pieces of</text><text x="180.0" y="270" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">16 MiB sets</text><rect x="244" y="216" width="108" height="68" rx="6" fill="#fff" stroke="#202124"/><text x="298.0" y="238" font-size="13" fill="#202124" font-weight="600" text-anchor="middle">reserve_in</text><text x="298.0" y="254" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">address range</text><text x="298.0" y="270" font-size="12" fill="#5f6368" font-weight="400" text-anchor="middle">only</text><path d="M62,284 L62,328" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M180,284 L180,328" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><path d="M298,284 L298,328" fill="none" stroke="#5f6368" marker-end="url(#redir-a)"/><rect x="8" y="332" width="344" height="92" rx="8" fill="#f8fbff" stroke="#1a73e8"/><text x="20" y="354" font-size="13" fill="#1a73e8" font-weight="600" text-anchor="start">The tab slot</text><text x="180" y="378" font-size="12" fill="#202124" font-weight="400" text-anchor="middle">commit and decommit calls inside the slot</text><text x="180" y="398" font-size="12" fill="#202124" font-weight="400" text-anchor="middle">are handled by the hooks</text><text x="8" y="452" font-size="12" fill="#202124" font-weight="400" text-anchor="start">On a thread that is in no tab, malloc and</text><text x="8" y="470" font-size="12" fill="#202124" font-weight="400" text-anchor="start">reservations go to Windows as usual.</text>
-</svg>
-<figcaption>Without this, the engine's memory would sit outside the arena and be missing after a revive.</figcaption>
-</figure>
-<h2 id="snapshot">7. Snapshot: what is written</h2>
-<p>A snapshot is taken at a quiet moment, after per-thread caches are flushed. It does not copy 4 GiB: it walks the slot up to the top and keeps what is in use.</p>
+
+<h2 id="helpers">What if several threads allocate at once?</h2>
+<p>Besides the thread running the page, helpers (style calculation, JavaScript garbage collection) work inside the same slot. Each slot has one lock around its allocator. The style workers allocate so often that each keeps a small private stock of blocks and takes the lock once per batch. They must hand the stock back before the page's work ends, so that no snapshot catches blocks in limbo.</p>
+
+<h2 id="engine">Does JavaScript's memory land here too?</h2>
+<p>It must, or a revived tab would have a page and no script state. SpiderMonkey is C++ and does not use Rust's allocator, so Sarko redirects its requests for memory into the same slot. The string <code>url</code> in our example lives in SpiderMonkey's own heap, inside slot 2. <a href="/docs/spidermonkey/#hooks">How the redirection works</a> is on page 3.</p>
+
+<h2 id="snapshot">What does hibernating write?</h2>
+<p>This is the "hibernate" arrow of the <a href="#idea">overview</a>. It happens only at a <em>quiescent point</em>: no page code running, helpers finished. Sarko does not copy 4 GiB. It goes through the slot up to <code>top</code> in pieces of 64 KiB (<em>chunks</em>) and keeps a chunk only if it holds non-zero bytes that are not inside a free large block. Reserved, never-used ranges cost nothing.</p>
 <figure>
 <svg viewBox="0 0 360 472" role="img" aria-labelledby="snap-title snap-desc">
 <title id="snap-title">Which memory a snapshot writes</title>
@@ -171,7 +269,14 @@ pre code { overflow-wrap: normal; }
 </svg>
 <figcaption>Chunk 0 (the header) is always kept. A table at the end lists the stored runs and the protection of every page.</figcaption>
 </figure>
-<h2 id="revive">8. Revive: map, then fault in</h2>
+<p>The file is the kept chunks, one after another, followed by a table saying which address each came from and how each page was protected (readable, writable, executable):</p>
+<pre><code>[ kept 64 KiB chunks; the first one holds the header ]
+[ table: chunk positions, page protections, loaded libraries ]
+[ padding ][ footer: where the table is, and a magic number ]</code></pre>
+<p>For our tab this includes the header with its free lists, the DOM with the link, and the JavaScript heap with <code>url</code>. The freed 32-byte block is in there too, still on its list. The memory is then released, and the tab keeps only its claim on slot 2. A tab that was itself revived from this file rewrites just the pages changed since.</p>
+
+<h2 id="revive">What does reviving do?</h2>
+<p>Sarko claims slot 2 again and <em>maps</em> the file there: it tells the operating system that these addresses hold the contents of these parts of the file. The file is not read up front: the first touch of a page brings it in. The mapping is <em>copy-on-write</em>: a write changes a private copy, not the file.</p>
 <figure>
 <svg viewBox="0 0 360 448" role="img" aria-labelledby="revive-title revive-desc">
 <title id="revive-title">What revive does with the file</title>
@@ -181,14 +286,21 @@ pre code { overflow-wrap: normal; }
 </svg>
 <figcaption>Nothing is parsed or rebuilt object by object: the old pointers are valid because the addresses are the same.</figcaption>
 </figure>
-<p>Two other steps can happen here. Committed pages that were not stored are committed again, empty. If Windows loaded the program or its libraries somewhere else since the snapshot, pointers into them are <a href="/docs/basics/#rebase">rebased</a>, which touches the pages that hold them.</p>
-<h2 id="limits">Limits</h2>
+<p>Before mapping, Sarko checks that the file was written by the same build for the same platform. If Windows has since loaded the program or its libraries elsewhere (after a reboot), pointers into them are adjusted after mapping and before anything runs (<a href="/docs/basics/#rebase">rebasing</a>). If a check fails, the tab reloads from its URL.</p>
+<p>Now <code>url</code> is at the address it had before, and every pointer to it is still right. Waking the JavaScript engine is the one step left (<a href="/docs/spidermonkey/#hibernate">page 3</a>).</p>
+
+<h2 id="limits">What are the limits?</h2>
 <ul>
-<li>A freed small block is only reused by its own class; small-block pages are not returned to Windows until the tab is hibernated or closed.</li>
+<li>At most 64 slots per process, and running out is handled poorly (<a href="#limit">above</a>).</li>
+<li>A slot cannot exceed 4 GiB. When an ordinary Rust allocation fails because the slot is full, the process ends.</li>
+<li>A freed small block is only reused for its own size class, and small-block pages are not given back to the operating system while the tab is live.</li>
 <li>One lock per slot covers its allocator.</li>
-<li>A slot holds at most 4 GiB, and a process at most 64 slots.</li>
-<li>Freed pages inside a mapped view cannot be decommitted; they are made inaccessible, and a private copy made earlier stays until the view goes.</li>
+<li>Freed pages inside a mapped file cannot be released individually; they are made inaccessible, and a private copy made earlier stays until the mapping goes.</li>
+<li>The design depends on the file being revived by the same build. An update loses hibernated state, and tabs reload.</li>
 </ul>
+<h2 id="next">What to read next</h2>
+<p><a href="/docs/spidermonkey/">SpiderMonkey in Sarko</a>: the hardest tenant to move into a slot, and the full story of <code>getAttribute</code>. Source: <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena.rs"><code>arena.rs</code></a> and <a target="_blank" rel="noopener" href="https://github.com/kabeer11000/sarko/blob/8cdfaa5716d160df2f429090f0ca46612f869dda/src/arena_snapshot.rs"><code>arena_snapshot.rs</code></a>.</p>
+<p class="pager"><a href="/docs/basics/">Previous: Sarko basics</a><a href="/docs/spidermonkey/">Next: SpiderMonkey in Sarko</a></p>
 <footer>&copy; 2026 Kabeers Network and the Sarko Project authors.</footer>
 </main>
 </div>
