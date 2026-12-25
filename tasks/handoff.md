@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2026-12-25 afternoon (lead): owner goal -- WPT 95% total, performance on par with Edge
+- Owner: cut releases on own judgment after significant uplift. Released alpha-20261225-3 (offsetParent
+  panic, GC abort on a stale reflector cell, one-strike GPU fallback, idle CPU).
+  Release needs MOZJS_ARCHIVE: run it through scripts/build-slot.sh with CARGO_TARGET_DIR=C:/sarko-build/release.
+- Running: agents for CSS reftests, html/dom testharness, editing/input-events, GPU cost per scroll frame.
+- Open: stale reflector cause unknown; scroll ~1 fps on WARP (gate --low-power), owner tests on Intel UHD;
+  idle CPU Wikipedia 170 ms/s vs Edge 7. Ideas: tasks/perf-ideas.md.
+
 ## 2026-12-25 morning (lead): Maps jitter fixed, backlog agent
 - web/canvas_blit.rs: axis-aligned drawImage/clearRect bypass vello (36 ms per 2304x1536 raster).
   Real-window Maps, p99 frame: pan 50 -> 20 ms, zoom 104 -> 53 ms. Repro:
