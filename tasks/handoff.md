@@ -39,6 +39,17 @@
   (module load error), so 496.6 MB was a partial page. The gate now skips comparisons against a
   page that never loaded (same applies to github). Layer textures on x are ~35-45 MB and stay.
   A fresh baseline (--save-baseline, quiet machine) would restore regression cover for both.
+- OPEN, compat (reddit at 1200px loses both sidebars): shadow sheets are rewritten to
+  `sarko-shadow-root... .x`, which also matches the page's elements under a <slot>, with extra
+  specificity (a shadow `.hidden` beats the page's `.m\:block`). Fix written, NOT landed:
+  tasks/patches/shadow-slot-style-leak.patch (reddit visual 81.9/24.8 -> 89.7/74.8, shadow-dom and
+  css-scoping WPT unchanged at 9051). With it reddit dies 0xc0000005 in most gate runs (HEAD 6/6
+  clean); one dump is in SpiderMonkey GCRuntime::moveToNextSweepGroup, one a write at
+  0x1002005fd4f8 (released tab memory?). Same with SARKO_PARALLEL_STYLE=0. A single load plus 4
+  hibernate cycles did not reproduce it. Unknown whether the patch is at fault or the sidebar
+  content reaches an existing bug. Next: page-heap style run with arena decommit off.
+- Gate: Edge references regenerated at viewport 1200x762.4 (the visual check had been skipped on
+  every site); old ones in C:/sarko-build/lead-scratch/edge-refs-751. 7 pass, 4 over, 0 regressed.
 - CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
