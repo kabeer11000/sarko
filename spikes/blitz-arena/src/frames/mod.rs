@@ -822,7 +822,7 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
     if alive() {
         deliver(f);
     }
-    if alive() && root(f).js.loaded() && !root(f).frame.load_fired {
+    if alive() && root(f).js.load_fired() && !root(f).frame.load_fired {
         root(f).frame.load_fired = true;
         let (parent, node) = (root(f).frame.parent as *mut Root, root(f).frame.node);
         if root(parent).js.has_ctx() {

@@ -177,3 +177,59 @@ fetch/api/abort, fetch/api/basic and xhr identical to master (16, 23, 478). --js
 --sleep, --interaction, --selftest pass.
 Left: a read blocked on a silent server (long poll) lasts until the client's 30 s timeout;
 frame fetches are not streamed, so they finish.
+
+## 2026-12-25: CSS reftests, layout/paint round (master, uncommitted)
+Full css/ reftest run: 12143 -> 12473 / 18478 (65.7% -> 67.5%, 4 jobs; baseline
+expect/css.reftest.txt now holds all of it). Selftest, --jstest, --interaction pass. Fixed:
+- `border-image` was not painted at all (blitz-paint render/border_image.rs; image kept in
+  `ElementData::border_images`).
+- `<embed src>`, `<object data>` and `<video poster>` images were not loaded or shown.
+- Inline list markers were missing on empty items.
+- `::before`/`::after` of inline elements nested two or more deep were never created.
+- `:lang()` matched nothing. `open-quote`/`close-quote` generated nothing (layout/quotes.rs).
+- `counter-reset: reversed(name)` for custom names, sibling scope.
+
+Open, by size (failing files at the start of the round):
+- line-clamp across nested blocks (css-overflow, about 150): the clamp only counts the
+  container's own lines.
+- anonymous table boxes (css/CSS2 table-anonymous-objects 148 plus most `*-applies-to-*`):
+  construct.rs/table.rs need the CSS 2.2 17.2.1 fixup (`::-servo-anonymous-table*`).
+- multicol: column-height, nesting, balance, spanners (about 350).
+- CSS transforms on elements inside SVG (css-transforms svg-*, about 90).
+- content-visibility and contain-intrinsic-size (gecko-only properties in Stylo, about 60).
+- sideways writing modes slr/srl (about 40), `::marker` content and line-height (about 15).
+
+## 2026-12-25: platform / DOM batch (uncommitted)
+| dir | before (start of batch) | after |
+|---|--:|--:|
+| html/semantics (subtests) | 11891 / 18886 (63.0%) | 13497 / 19132 (70.5%) |
+| html/semantics/embedded-content/the-img-element | 195 / 1815 | about 1370 / 1800 |
+| html/dom | 60618 / 65433 (Dec 22) | 61639 / 65427 |
+| dom/nodes | 6366 / 10226 (Dec 22) | 6748 / 10223 |
+
+Done:
+- Responsive images (vendor/blitz-dom/src/sarko_srcset.rs): srcset, sizes (Stylo SourceSizeList),
+  picture/source, density-corrected natural and layout size, currentSrc (op 1198), reselection on
+  viewport change; crossorigin / referrerpolicy changes restart the request.
+- Window `load` now follows DOMContentLoaded and waits for <img> requests and events
+  (jsdom.rs window_load); iframe load follows it.
+- img.width/height are the rendered or natural size; SVG images without dimensions are 300x150.
+- form.elements (HTMLFormControlsCollection, RadioNodeList), form named and indexed getters,
+  select.options (HTMLOptionsCollection), select[i], select.namedItem/length, label/legend/option.form.
+- click() does nothing on disabled controls or re-entrantly and fires a PointerEvent.
+- fetchPriority, HTMLMeterElement values, Image/Audio/Option prototypes, onreadystatechange,
+  URL reflection against the element's base.
+
+Known regressions against the old baselines (left out of the baseline update): loading=lazy
+tests that passed because srcset images never loaded (lazy loading is not implemented);
+relevant-mutations "removed from picture" / "source removed" (no reselection on removal);
+6 render-blocking / 5 query-encoding files whose harness status changed (server pipe/.py);
+others in focus, interestfor CSS and event-handler tests that look unrelated (check against the
+other streams' uncommitted work).
+Not run: cargo test (-p sarko, and the srcset unit test), bench, --media/--anim/--process.
+
+Open clusters (html/semantics): template-for (~700, tentative processing-instruction patching),
+color input colorspace/alpha (~180), :valid/:invalid element states are never set (CSS and
+matches()), loading=lazy, form submission tests needing .py handlers (~240), link load/error
+events for bad status / content type (~200), script module types (~500 across many causes),
+customizable select (~400), :heading (~100).

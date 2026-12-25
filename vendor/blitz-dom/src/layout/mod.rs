@@ -33,6 +33,7 @@ pub(crate) mod inline;
 pub(crate) mod list;
 pub(crate) mod paint_tree;
 pub(crate) mod placeholder; // sarko patch
+mod quotes; // sarko patch
 pub(crate) mod replaced;
 pub mod select; // sarko patch
 pub(crate) mod table;
@@ -40,7 +41,7 @@ pub(crate) mod table;
 pub(crate) mod writing_mode;
 
 use self::replaced::{
-    IntrinsicSizes, ReplacedContext, compute_replaced_layout, is_replaced_element,
+    IntrinsicSizes, ReplacedContext, compute_replaced_layout, is_replaced,
 };
 use self::table::TableTreeWrapper;
 
@@ -282,6 +283,8 @@ impl LayoutPassState<'_> {
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::tree::LayoutOutput {
         let orthogonal_percent_basis = self.orthogonal_percent_basis_of(dom_node_id(node_id));
+        // sarko patch: natural size in CSS px (srcset density).
+        let density = self.doc.sarko_image_density(dom_node_id(node_id));
         let node = &mut self.nodes[dom_node_id(node_id)];
 
         let font_styles = node.primary_styles().map(|style| {
@@ -444,7 +447,7 @@ impl LayoutPassState<'_> {
                     }
                 }
 
-                if is_replaced_element(&element_data.name.local) {
+                if is_replaced(element_data) {
                     // Width/height attributes are presentational hints mapped to the CSS
                     // width/height properties by
                     // `synthesize_presentational_hints_for_legacy_attributes`, so they
@@ -464,7 +467,7 @@ impl LayoutPassState<'_> {
                     let (intrinsic_sizes, default_object_size) = match &element_data.special_data {
                         SpecialElementData::Image(image_data) => match &**image_data {
                             ImageData::Raster(image) => {
-                                let (width, height) = (image.width as f32, image.height as f32);
+                                let (width, height) = (image.width as f32 / density, image.height as f32 / density);
                                 (
                                     IntrinsicSizes {
                                         width: Some(width),
@@ -491,8 +494,8 @@ impl LayoutPassState<'_> {
                                 }
                                 (
                                     IntrinsicSizes {
-                                        width,
-                                        height,
+                                        width: width.map(|w| w / density),
+                                        height: height.map(|h| h / density),
                                         ratio: Some(svg.aspect_ratio()),
                                     },
                                     DEFAULT_OBJECT_SIZE,

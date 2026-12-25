@@ -38,7 +38,8 @@ pub(crate) fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// 1181 (count) sets how many elements popover.js watches; 1182-1194 forms.rs;
 /// 1195 (on) document.write in progress (prelude.js); 1196 (on) setHTMLUnsafe runScripts
 /// for the next innerHTML parse (webstd/shadow.js); 1197 (node) marks the scripts under node
-/// "already started" (parsed with scripting disabled: Document.parseHTMLUnsafe, platform.js).
+/// "already started" (parsed with scripting disabled: Document.parseHTMLUnsafe, platform.js);
+/// 1198 (node) an <img>'s currentSrc (blitz-dom sarko_srcset).
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     match op {
@@ -69,6 +70,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Ret::Undef
         }
+        1198 => Ret::Str(a.first().and_then(crate::jsdom::id_of).map_or_else(String::new, |n| r.doc.sarko_current_src(n).to_string())),
         _ => Ret::Undef,
     }
 }

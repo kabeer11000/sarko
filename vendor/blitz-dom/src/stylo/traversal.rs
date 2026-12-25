@@ -561,5 +561,10 @@ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
             &style.get_background().background_image.0,
             &el.background_images,
         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
+            || match &style.get_border().border_image_source {
+                // sarko patch: `none` is stored as an empty list
+                Image::None => !el.border_images.is_empty(),
+                source => out_of_sync(std::slice::from_ref(source), &el.border_images),
+            }
     })
 }

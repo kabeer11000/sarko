@@ -258,7 +258,7 @@ fn walk(nodes: &NodeTree, id: NodeId) -> Step {
             let transparent = match (display.outside(), display.inside()) {
                 (DisplayOutside::None, DisplayInside::Contents) => true,
                 (DisplayOutside::Inline, DisplayInside::Flow) => {
-                    !is_inline_box_element(&el.name.local) && el.name.local != local_name!("br")
+                    !is_inline_box_element(el) && el.name.local != local_name!("br")
                 }
                 _ => false,
             };

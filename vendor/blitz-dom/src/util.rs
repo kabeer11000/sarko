@@ -48,6 +48,8 @@ use std::sync::{Arc, Mutex};
 pub enum ImageLayerKind {
     Background,
     Mask,
+    /// sarko patch: `border-image-source`, a list of one.
+    Border,
 }
 
 impl ImageLayerKind {
@@ -55,6 +57,7 @@ impl ImageLayerKind {
         match self {
             Self::Background => ImageType::Background(idx),
             Self::Mask => ImageType::Mask(idx),
+            Self::Border => ImageType::Border(idx),
         }
     }
 }
@@ -64,6 +67,7 @@ pub enum ImageType {
     Image,
     Background(usize),
     Mask(usize),
+    Border(usize),
 }
 
 /// A point

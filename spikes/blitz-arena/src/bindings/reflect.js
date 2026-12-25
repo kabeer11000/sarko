@@ -29,7 +29,7 @@
     switch (t) {
       case 'string': return { get [n]() { const v = get(this, a); return v === null ? '' : v; }, set [n](v) { set(this, a, d.treatNullAsEmptyString && v === null ? '' : String(v)); } };
       case 'url': return {
-        get [n]() { const v = get(this, a); if (v === null) return ''; try { return new URL(v, document.baseURI).href; } catch (e) { return v; } },
+        get [n]() { const v = get(this, a); if (v === null) return ''; try { return new URL(v, this.baseURI).href; } catch (e) { return v; } },
         set [n](v) { set(this, a, String(v)); },
       };
       case 'boolean': return { get [n]() { return get(this, a) !== null; }, set [n](v) { if (v) set(this, a, ''); else del(this, a); } };
@@ -111,6 +111,9 @@
     const P = classOf(tag).prototype;
     for (const [name, d] of Object.entries(attrs)) if (!handled(P, name)) define(P, name, d);
   }
+  // Attributes newer than the generated table.
+  const priority = { type: 'enum', keywords: ['high', 'low', 'auto'], defaultVal: 'auto', invalidVal: 'auto', domAttrName: 'fetchpriority' };
+  for (const tag of ['img', 'link', 'script']) if (!handled(classOf(tag).prototype, 'fetchPriority')) define(classOf(tag).prototype, 'fetchPriority', priority);
   for (const [name, d] of Object.entries(R.global)) define(HE.prototype, name, name === 'tabIndex' ? Object.assign({}, d, { defaultVal: -1 }) : d);
   // tabIndex default: 0 for elements that are focusable by default.
   for (const tag of ['a', 'area', 'button', 'input', 'select', 'textarea', 'iframe', 'object']) {

@@ -369,15 +369,15 @@
 /shadow-dom/reference-target/tentative/label-for.html	OK	0/14	passes
 /shadow-dom/reference-target/tentative/label-lifetime.html	OK	0/3	passes
 /shadow-dom/reference-target/tentative/popovertarget.html	OK	0/3	passes
-/shadow-dom/reference-target/tentative/property-reflection-idl-setters.html	OK	150/150
-/shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html	OK	144/150
+/shadow-dom/reference-target/tentative/property-reflection-idl-setters.html	OK	195/195
+/shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html	OK	189/195
 	FAIL	button.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	fieldset.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	input.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	object.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	select.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	textarea.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
-/shadow-dom/reference-target/tentative/property-reflection.html	OK	144/151
+/shadow-dom/reference-target/tentative/property-reflection.html	OK	189/196
 	FAIL	The .labels property of the referenced input element should point to the referencing label element
 	FAIL	button.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target
 	FAIL	fieldset.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target

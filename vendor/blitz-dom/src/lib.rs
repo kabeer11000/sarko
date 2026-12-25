@@ -63,6 +63,7 @@ pub use stylo::traversal::{SARKO_STYLE_ARENA, StyleArena};
 mod resolve;
 /// Computation of resolved CSS property values (`getComputedStyle()`)
 mod resolved_style;
+mod sarko_srcset; // sarko patch: responsive image source selection
 /// Scrolling of nodes and the viewport, and scroll animations.
 mod scrolling;
 mod selection;

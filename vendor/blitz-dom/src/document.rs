@@ -492,6 +492,8 @@ pub struct BaseDocument {
     /// `naturalWidth`. Cleared for an element when it starts a new load.
     pub sarko_image_events: Vec<(NodeId, bool)>,
     pub sarko_image_ok: HashMap<NodeId, bool>,
+    /// sarko patch: each `<img>`'s selected source (resolved URL, pixel density, request policy).
+    pub(crate) sarko_image_source: HashMap<NodeId, (String, f32, String)>,
     /// sarko patch: `<style>` elements whose sheet must be (re)built, parsed lazily by
     /// `flush_pending_styles` (before style resolution, CSSOM access and the embedder's
     /// event tick) instead of on every mutation batch. Shadow styles are rewritten (scoped,
@@ -705,6 +707,7 @@ impl BaseDocument {
             pending_images: HashMap::new(),
             sarko_image_events: Vec::new(),
             sarko_image_ok: HashMap::new(),
+            sarko_image_source: HashMap::new(),
             sarko_pending_styles: Vec::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
@@ -837,8 +840,18 @@ impl BaseDocument {
     /// in which case `node_id` is queued for it. Callers check `image_cache` first.
     /// sarko patch: record an `<img>` request result (see `sarko_image_events`).
     pub(crate) fn sarko_image_result(&mut self, node_id: NodeId, ok: bool) {
+        // a video's poster is not the video: no load or error event for it
+        if self.nodes.get(node_id).is_some_and(|n| n.data.is_element_with_tag_name(&local_name!("video"))) {
+            return;
+        }
         self.sarko_image_ok.insert(node_id, ok);
         self.sarko_image_events.push((node_id, ok));
+    }
+
+    /// sarko patch: `<img>` requests or their events are outstanding (they delay window `load`).
+    pub fn sarko_images_loading(&self) -> bool {
+        !self.sarko_image_events.is_empty()
+            || self.pending_images.values().flatten().any(|(_, k)| matches!(k, ImageType::Image))
     }
 
     /// sarko patch: `<img>` state for the embedder: (natural width, natural height, state) with
@@ -846,15 +859,26 @@ impl BaseDocument {
     pub fn sarko_image_state(&self, node_id: NodeId) -> (u32, u32, u8) {
         let Some(node) = self.get_node(node_id) else { return (0, 0, 0) };
         let loading = self.pending_images.values().any(|w| w.iter().any(|(n, k)| *n == node_id && matches!(k, ImageType::Image)));
-        let size = match node.element_data().and_then(|e| e.image_data()) {
-            Some(crate::node::ImageData::Raster(r)) => (r.width, r.height),
+        // Natural size in CSS px: image px over the selected source's density. An SVG without
+        // declared dimensions gets the default sizing of a 300x150 object (not density
+        // corrected, per HTML).
+        let d = self.sarko_image_density(node_id);
+        let corrected = |v: f32| v / d;
+        let (w, h) = match node.element_data().and_then(|e| e.image_data()) {
+            Some(crate::node::ImageData::Raster(r)) => (corrected(r.width as f32), corrected(r.height as f32)),
             #[cfg(feature = "svg")]
             Some(crate::node::ImageData::Svg(svg)) => {
-                let s = svg.tree.size();
-                (s.width() as u32, s.height() as u32)
+                let ratio = svg.viewbox_aspect_ratio().filter(|r| r.is_finite() && *r > 0.0);
+                match (svg.intrinsic_width().map(corrected), svg.intrinsic_height().map(corrected)) {
+                    (Some(w), Some(h)) => (w, h),
+                    (Some(w), None) => (w, ratio.map_or(150.0, |r| w / r)),
+                    (None, Some(h)) => (ratio.map_or(300.0, |r| h * r), h),
+                    (None, None) => ratio.map_or((300.0, 150.0), |r| if r >= 2.0 { (300.0, 300.0 / r) } else { (150.0 * r, 150.0) }),
+                }
             }
-            _ => (0, 0),
+            _ => (0.0, 0.0),
         };
+        let size = (w.round() as u32, h.round() as u32);
         match (loading, self.sarko_image_ok.get(&node_id)) {
             (true, _) => (0, 0, 1),
             (false, Some(true)) => (size.0, size.1, 2),
@@ -2144,11 +2168,12 @@ impl BaseDocument {
                     node.insert_damage(ALL_DAMAGE);
                     self.sarko_image_result(node_id, true); // sarko patch: `load` event
                 }
-                ImageType::Background(idx) | ImageType::Mask(idx) => {
+                ImageType::Background(idx) | ImageType::Mask(idx) | ImageType::Border(idx) => {
                     let layer_image = node.element_data_mut().and_then(|el| {
                         let images = match image_type {
                             ImageType::Background(_) => &mut el.background_images,
                             ImageType::Mask(_) => &mut el.mask_images,
+                            ImageType::Border(_) => &mut el.border_images,
                             ImageType::Image => unreachable!(),
                         };
                         images.get_mut(idx)
@@ -3012,6 +3037,14 @@ impl BaseDocument {
         let changes = DeviceChanges::from_viewports(&self.viewport, &viewport);
         self.viewport = viewport;
         self.queue_device_changes(changes);
+        // sarko patch: the environment changed: `sizes`, `media` and densities pick again.
+        let responsive: Vec<NodeId> = self.sarko_image_source.keys().copied().filter(|id| self.get_node(*id).is_some() && self.sarko_selection_changed(*id)).collect();
+        if !responsive.is_empty() {
+            let mut mutr = self.mutate();
+            for id in responsive {
+                mutr.load_image(id);
+            }
+        }
     }
 
     /// Returns the current CSS media type used to evaluate `@media` rules.

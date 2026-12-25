@@ -305,7 +305,7 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Fullscreen => self.element_state().contains(ElementState::FULLSCREEN),
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
             NonTSPseudoClass::Indeterminate => false,
-            NonTSPseudoClass::Lang(_) => false,
+            NonTSPseudoClass::Lang(ref lang) => self.match_element_lang(None, lang),
             NonTSPseudoClass::CustomState(_) => false,
             NonTSPseudoClass::Link => self.element_state().contains(ElementState::UNVISITED),
             NonTSPseudoClass::PlaceholderShown => false,
@@ -683,16 +683,27 @@ impl<'a> TElement for BlitzNode<'a> {
             .map(|a| a.value.clone())
     }
 
+    // sarko patch: `:lang()`
     fn lang_attr(&self) -> Option<style::selector_parser::AttrValue> {
-        None
+        let attrs = self.attrs()?;
+        let find = |ns: markup5ever::Namespace| {
+            attrs.iter().find(|a| &*a.name.local == "lang" && a.name.ns == ns)
+        };
+        find(markup5ever::ns!(xml))
+            .or_else(|| find(markup5ever::ns!()))
+            .map(|a| style::selector_parser::AttrValue::from(&*a.value))
     }
 
     fn match_element_lang(
         &self,
-        _override_lang: Option<Option<style::selector_parser::AttrValue>>,
-        _value: &style::selector_parser::Lang,
+        override_lang: Option<Option<style::selector_parser::AttrValue>>,
+        value: &style::selector_parser::Lang,
     ) -> bool {
-        false
+        let lang = override_lang.unwrap_or_else(|| {
+            std::iter::successors(Some(*self), |el| el.parent_element())
+                .find_map(|el| el.lang_attr())
+        });
+        lang.is_some_and(|lang| lang_matches(value, &lang))
     }
 
     fn is_html_document_body_element(&self) -> bool {
@@ -811,4 +822,32 @@ impl std::hash::Hash for BlitzNode<'_> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(self.id.as_u64())
     }
+}
+
+/// sarko patch: RFC 4647 extended filtering of the language tag `tag` against `range`, as
+/// `:lang()` wants it (Selectors 4 section 7.2). An empty tag is an unknown language.
+fn lang_matches(range: &str, tag: &str) -> bool {
+    if tag.is_empty() {
+        return range.is_empty();
+    }
+    let mut tags = tag.split('-');
+    let mut ranges = range.split('-');
+    let (first, Some(tag_first)) = (ranges.next().unwrap_or_default(), tags.next()) else {
+        return false;
+    };
+    if first != "*" && !first.eq_ignore_ascii_case(tag_first) {
+        return false;
+    }
+    ranges.filter(|r| *r != "*").all(|r| {
+        // Skip subtags up to the wanted one, but never past a singleton.
+        for t in tags.by_ref() {
+            if r.eq_ignore_ascii_case(t) {
+                return true;
+            }
+            if t.len() == 1 {
+                return false;
+            }
+        }
+        false
+    })
 }

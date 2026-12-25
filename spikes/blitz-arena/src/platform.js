@@ -388,20 +388,88 @@
     s.names = [];
     for (const e of s.items) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) {
       // (an array index is never a name, even past the end)
-      if (k && !(k in c) && !(String(k >>> 0) === k && k !== '4294967295')) { Object.defineProperty(c, k, { value: e, configurable: true }); s.names.push(k); }
+      if (k && !(k in c) && !(String(k >>> 0) === k && k !== '4294967295')) { Object.defineProperty(c, k, { value: s.group ? s.group(k) : e, configurable: true }); s.names.push(k); }
     }
     return s.items;
   };
   getter(15);
   Object.defineProperty(HTMLCollection.prototype, 'length', { get() { const s = LIVE.get(this); return s ? items(s).length : 0; }, configurable: true });
-  const collection = (query) => {
-    const c = Object.create(HTMLCollection.prototype);
-    const s = { c, query, gen: -1, items: [], names: [] };
+  const collection = (query, proto = HTMLCollection.prototype, group) => {
+    const c = Object.create(proto);
+    const s = { c, query, gen: -1, items: [], names: [], group };
     LIVE.set(c, s);
     items(s);
     return c;
   };
   Object.defineProperty(globalThis, '__sarko_collection', { value: collection, configurable: true });
+
+  // HTMLFormControlsCollection, RadioNodeList, HTMLOptionsCollection and the named / indexed
+  // getters of <form> and <select> (HTML 4.10.3, 2.6.2).
+  class HTMLFormControlsCollection extends HTMLCollection {}
+  class HTMLOptionsCollection extends HTMLCollection {}
+  class RadioNodeList extends NodeList {
+    get value() { const r = Array.prototype.find.call(this, (e) => e.localName === 'input' && e.type === 'radio' && e.checked); return r ? r.getAttribute('value') ?? 'on' : ''; }
+    set value(v) { v = String(v); const r = Array.prototype.find.call(this, (e) => e.localName === 'input' && e.type === 'radio' && (e.getAttribute('value') ?? 'on') === v); if (r) r.checked = true; }
+  }
+  for (const C of [HTMLFormControlsCollection, HTMLOptionsCollection, RadioNodeList]) Object.defineProperty(globalThis, C.name, { value: C, writable: true, configurable: true });
+  const radioList = (items) => { const l = new RadioNodeList(); for (let i = 0; i < items.length; i++) l[i] = items[i]; return l; };
+  const byName = (list, n) => Array.prototype.filter.call(list, (e) => e.id === n || e.getAttribute('name') === n);
+  const oneOrList = (hits) => hits.length > 1 ? radioList(hits) : hits[0] || null;
+  Object.defineProperty(HTMLFormControlsCollection.prototype, 'namedItem', { value(n) { n = String(n); return n ? oneOrList(byName(this, n)) : null; }, writable: true, enumerable: true, configurable: true });
+  const cache = new WeakMap();
+  const once = (node, make) => cache.get(node) || (cache.set(node, make()), cache.get(node));
+  const LISTED = 'input,button,select,textarea,fieldset,output,object';
+  const controls = (form) => once(form, () => {
+    const query = () => (form.isConnected ? form.getRootNode() : form).querySelectorAll(LISTED).filter((e) => e.form === form && !(e.localName === 'input' && e.type === 'image'));
+    const c = collection(query, HTMLFormControlsCollection.prototype, (k) => oneOrList(byName(query(), k)));
+    return c;
+  });
+  // A prototype link below HTMLElement.prototype that answers property names nothing else has.
+  const exotic = (C, look) => {
+    if (!C) return;
+    Object.setPrototypeOf(C.prototype, new Proxy(Object.create(Object.getPrototypeOf(C.prototype)), {
+      get(t, k, r) { if (typeof k !== 'string' || k in t) return Reflect.get(t, k, r); const v = look(r, k); return v === null ? undefined : v; },
+    }));
+  };
+  // Called once the element classes exist.
+  const formCollections = () => {
+  const Form = globalThis.HTMLFormElement, Select = globalThis.HTMLSelectElement;
+  const own = (C, k, d) => C && Object.defineProperty(C.prototype, k, Object.assign({ configurable: true, enumerable: true }, d));
+  own(Form, 'elements', { get() { const c = controls(this); c.length; return c; } }); // reading length refreshes the named properties
+  exotic(Form, (form, k) => {
+    if (form === Form.prototype || form.__sarko_id === undefined) return null;
+    const list = controls(form);
+    if (String(k >>> 0) === k) return list[k] ?? null;
+    return oneOrList(byName(list, k)) || oneOrList(byName(form.querySelectorAll('img'), k));
+  });
+  const options = (select) => once(select, () => {
+    const c = collection(() => select.querySelectorAll('option'), HTMLOptionsCollection.prototype);
+    Object.defineProperties(c, {
+      selectedIndex: { get: () => select.selectedIndex, set: (v) => { select.selectedIndex = v; }, configurable: true },
+      add: { value: (o, before) => select.add(o, before), writable: true, configurable: true },
+      remove: { value: (i) => { const o = select.querySelectorAll('option')[i]; if (o) o.remove(); }, writable: true, configurable: true },
+      length: {
+        get: () => select.querySelectorAll('option').length,
+        set: (n) => {
+          const list = select.querySelectorAll('option');
+          n = Number(n) >>> 0;
+          if (n > 100000) return;
+          for (let i = list.length - 1; i >= n; i--) list[i].remove();
+          for (let i = list.length; i < n; i++) select.appendChild(document.createElement('option'));
+        },
+        configurable: true,
+      },
+    });
+    return c;
+  });
+  own(Select, 'options', { get() { const c = options(this); c.length; return c; } });
+  // label.form / legend.form / option.form: the form of the control, fieldset or select.
+  const via = (C, find) => own(C, 'form', { get() { const e = find(this); return (e && e.form) || null; } });
+  via(globalThis.HTMLLabelElement, (l) => l.control);
+  via(globalThis.HTMLLegendElement, (l) => (l.parentNode && l.parentNode.localName === 'fieldset' ? l.parentNode : null));
+  via(globalThis.HTMLOptionElement, (o) => o.closest('select'));
+  exotic(Select, (select, k) => (String(k >>> 0) === k && select.__sarko_id !== undefined ? select.querySelectorAll('option')[k] ?? null : null));
+  };
 
   // https://dom.spec.whatwg.org/#concept-getelementsbytagname: a qualified name, never a selector.
   // The qualified name (prefix:localName): nodeName uppercases it for HTML elements, localName keeps the case.
@@ -599,9 +667,10 @@
     HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
     HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
-    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'] };
+    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'], HTMLMeterElement: ['meter'], HTMLLegendElement: ['legend'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
   // The tag -> interface map for bindings/reflect.js (adds the interfaces it lacks).
+  formCollections();
   Object.defineProperty(globalThis, '__sarko_tagClass', { value: tagClass, configurable: true });
   const Media = def('HTMLMediaElement', [], class extends HTMLElement {
     play() { return Promise.resolve(); } pause() {} load() {} canPlayType() { return ''; }
@@ -1137,6 +1206,23 @@
       complete: { get() { return st(this)[2] !== 1; }, configurable: true, enumerable: true },
       naturalWidth: { get() { return st(this)[0]; }, configurable: true, enumerable: true },
       naturalHeight: { get() { return st(this)[1]; }, configurable: true, enumerable: true },
+      // HTML dom-img-width: the rendered content size, else the natural size (else the attribute).
+      ...Object.fromEntries(['width', 'height'].map((k) => [k, {
+        get() {
+          if (this.isConnected) {
+            const cs = getComputedStyle(this);
+            if (this.offsetWidth || this.offsetHeight) {
+              const v = parseFloat(cs[k]);
+              if (Number.isFinite(v)) return Math.round(v);
+            }
+          }
+          const a = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(k) || '');
+          return a ? Number(a[1]) : st(this)[k === 'width' ? 0 : 1];
+        },
+        set(v) { this.setAttribute(k, v >>> 0); }, configurable: true, enumerable: true,
+      }])),
+      // The source srcset/sizes/<picture> selected (blitz-dom sarko_srcset.rs).
+      currentSrc: { get() { return N(1198, this.__sarko_id); }, configurable: true, enumerable: true },
     });
     // https://html.spec.whatwg.org/#dom-img-decode: resolves once the image is available
     // (decoding is done by then: the native load decodes), EncodingError when it is broken or
@@ -1176,6 +1262,10 @@
   };
   globalThis.Audio = globalThis.Audio || function Audio() { return document.createElement('audio'); };
   globalThis.Option = globalThis.Option || function Option(text, value) { const o = document.createElement('option'); o.textContent = text || ''; if (value !== undefined) o.setAttribute('value', value); return o; };
+  // Legacy factory functions share their interface's prototype.
+  for (const [f, i] of [['Image', 'HTMLImageElement'], ['Audio', 'HTMLAudioElement'], ['Option', 'HTMLOptionElement']]) {
+    if (globalThis[i] && globalThis[f].prototype !== globalThis[i].prototype) Object.defineProperty(globalThis[f], 'prototype', { value: globalThis[i].prototype });
+  }
   globalThis.Worker = globalThis.Worker || class Worker { constructor() { this.onmessage = null; } postMessage() {} terminate() {} addEventListener() {} };
 })();
 
@@ -1536,6 +1626,7 @@
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
   globalThis.MutationRecord = function MutationRecord() {};
   // editing (webstd/selection.js): records for the native CharacterData / splitText paths.
+  queue.observing = () => regs.length > 0;
   Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });
 
   const child = (o) => o.childList;

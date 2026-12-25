@@ -52,6 +52,8 @@ struct Walk<'a> {
     /// Scope of counters used before any reset: the whole document, as browsers do (and
     /// WPT expects), rather than CSS 2.1's "as if reset on that element".
     root: NodeId,
+    /// Nesting level of quotation marks, in document order.
+    quote_depth: usize,
 }
 
 /// Recompute counters if this frame constructs boxes or an @counter-style changed. Returns
@@ -73,6 +75,7 @@ pub(crate) fn resolve_counters(doc: &mut BaseDocument, root: NodeId) -> bool {
             out: CounterCache::default(),
             list_item: Atom::from("list-item"),
             root,
+            quote_depth: 0,
         };
         walk.element(root, root);
         walk.out
@@ -159,10 +162,7 @@ impl Walk<'_> {
         }
         self.apply(None, host, style);
         let items = &items.items[..items.alt_start];
-        if !items
-            .iter()
-            .any(|i| matches!(i, ContentItem::Counter(..) | ContentItem::Counters(..)))
-        {
+        if !items.iter().any(|i| !matches!(i, ContentItem::String(..) | ContentItem::Image(..))) {
             return;
         }
         let mut text = String::new();
@@ -184,7 +184,22 @@ impl Walk<'_> {
                         text.push_str(&self.styles.representation(c.value, style));
                     }
                 }
-                // ponytail: quotes and images in `content` are not generated here.
+                ContentItem::OpenQuote => {
+                    let quotes = &style.get_list().quotes;
+                    text.push_str(&super::quotes::mark(self.doc, host, quotes, self.quote_depth, true));
+                    self.quote_depth += 1;
+                }
+                ContentItem::CloseQuote => {
+                    // Nothing to close: no mark and the depth stays.
+                    if self.quote_depth > 0 {
+                        self.quote_depth -= 1;
+                        let quotes = &style.get_list().quotes;
+                        text.push_str(&super::quotes::mark(self.doc, host, quotes, self.quote_depth, false));
+                    }
+                }
+                ContentItem::NoOpenQuote => self.quote_depth += 1,
+                ContentItem::NoCloseQuote => self.quote_depth = self.quote_depth.saturating_sub(1),
+                // ponytail: images in `content` are not generated here.
                 _ => {}
             }
         }
@@ -212,13 +227,13 @@ impl Walk<'_> {
                     reversed = true;
                     value = match start {
                         Some(s) => s.saturating_add(1),
-                        None => self.reversed_start(id.unwrap()),
+                        None => self.reversed_start(id.unwrap(), &pair.name.0),
                     };
                 } else if let Some(s) = start {
                     value = s.saturating_sub(1);
                 }
-            } else if reversed && value == i32::MIN && same(&pair.name.0, &list_item) {
-                value = id.map_or(1, |id| self.reversed_start(id));
+            } else if reversed && value == i32::MIN {
+                value = id.map_or(1, |id| self.reversed_start(id, &pair.name.0));
             }
             self.instantiate(&pair.name.0, value, scope, reversed);
         }
@@ -286,30 +301,42 @@ impl Walk<'_> {
         }
     }
 
-    /// The initial value of a reversed `list-item` counter created by `id` ("reversed()"
+    /// The initial value of a reversed counter `name` created by `id` ("reversed()"
     /// without a value), chosen as browsers and WPT (css-lists/li-value-reversed-*) do: the
     /// last increment in scope lands on its own magnitude (three plain items show 3, 2, 1;
     /// `-1, -1, -2` shows 5, 4, 2). When something sets the counter (`counter-set`,
     /// `<li value>`), the increments before the setter count down to the set value minus the
     /// setter's own step (or the last step if it has none). Nested lists (which reset their own
-    /// counter) and display:none subtrees are not in scope.
-    fn reversed_start(&self, id: NodeId) -> i32 {
+    /// counter) and display:none subtrees are not in scope. The scope is the element and its
+    /// descendants and, except for a list, its following siblings.
+    fn reversed_start(&self, id: NodeId, name: &Atom) -> i32 {
         let doc = self.doc;
+        let list_item = same(name, &self.list_item);
+        let is_list = doc.nodes[id]
+            .element_data()
+            .is_some_and(|e| matches!(&*e.name.local, "ol" | "ul" | "menu"));
         let (mut sum, mut last) = (0i64, -1i64);
-        let mut todo: Vec<NodeId> = doc.nodes[id].children.iter().rev().copied().collect();
+        let mut todo: Vec<NodeId> = Vec::new();
+        if let Some(parent) = doc.nodes[id].parent.filter(|_| !is_list) {
+            let siblings = &doc.nodes[parent].children;
+            let after = siblings.iter().position(|c| *c == id).map_or(siblings.len(), |i| i + 1);
+            todo.extend(siblings[after..].iter().rev().copied());
+        }
+        todo.push(id);
         while let Some(n) = todo.pop() {
             let node = &doc.nodes[n];
             let Some(style) = node.primary_styles() else { continue };
             let display = style.get_box().display;
             let c = style.get_counters();
-            if display.is_none() || c.counter_reset.iter().any(|p| same(&p.name.0, &self.list_item)) {
+            if display.is_none() || (n != id && c.counter_reset.iter().any(|p| same(&p.name.0, name))) {
                 continue;
             }
-            let explicit = c.counter_increment.iter().find(|p| same(&p.name.0, &self.list_item));
-            let inc = explicit.map_or(if display.is_list_item() { -1 } else { 0 }, |p| i64::from(p.value));
-            let set = c.counter_set.iter().find(|p| same(&p.name.0, &self.list_item)).map(|p| p.value).or_else(|| {
+            let explicit = c.counter_increment.iter().find(|p| same(&p.name.0, name));
+            let implicit = if list_item && display.is_list_item() { -1 } else { 0 };
+            let inc = explicit.map_or(implicit, |p| i64::from(p.value));
+            let set = c.counter_set.iter().find(|p| same(&p.name.0, name)).map(|p| p.value).or_else(|| {
                 node.element_data()
-                    .filter(|e| e.name.local == local_name!("li"))
+                    .filter(|e| list_item && e.name.local == local_name!("li"))
                     .and_then(|e| e.attr_parsed::<i32>(local_name!("value")))
             });
             if let Some(v) = set {

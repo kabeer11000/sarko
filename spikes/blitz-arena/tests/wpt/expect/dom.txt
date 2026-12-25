@@ -6,12 +6,12 @@
 /dom/abort/event.any.html	OK	16/16
 /dom/abort/reason-constructor.html	OK	1/1
 /dom/abort/timeout.any.html	OK	3/3
-/dom/attributes-are-nodes.html	OK	0/4	passes
+/dom/attributes-are-nodes.html	OK	1/4	passes
+	PASS	Attrs are subclasses of Nodes
 /dom/collections/HTMLCollection-as-prototype.html	OK	0/2	passes
 /dom/collections/HTMLCollection-delete.html	OK	1/4	passes
 	PASS	Loose id
-/dom/collections/HTMLCollection-detached-root-gc.html	OK	4/5
-	FAIL	children
+/dom/collections/HTMLCollection-detached-root-gc.html	OK	5/5
 /dom/collections/HTMLCollection-empty-name.html	OK	7/7
 /dom/collections/HTMLCollection-iterator.html	OK	3/6
 	FAIL	HTMLCollection does not have iterable's entries method.
@@ -103,10 +103,9 @@
 /dom/events/Event-dispatch-multiple-cancelBubble.html	OK	1/1
 /dom/events/Event-dispatch-multiple-stopPropagation.html	OK	1/1
 /dom/events/Event-dispatch-omitted-capture.html	OK	1/1
-/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	5/9
+/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	6/9
 	TIMEOUT	CSS Animation animationstart, animationiteration, animationend fire on disabled form elements
 	NOTRUN	CSS Animation's animationcancel event fires on disabled form elements
-	FAIL	Calling click() on disabled elements must not dispatch events.
 	NOTRUN	Real clicks on disabled elements must not dispatch events.
 /dom/events/Event-dispatch-order-at-target.html	OK	5/5
 /dom/events/Event-dispatch-order.html	OK	1/1
@@ -289,7 +288,7 @@
 /dom/events/scrolling/scrollend-event-fired-to-window.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html	ERROR	0/1
-/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html	TIMEOUT	0/6	passes
+/dom/events/scrolling/scrollend-event-fires-to-iframe-window.html	OK	0/6	passes
 /dom/events/scrolling/scrollend-event-for-user-scroll.html	TIMEOUT	0/5	passes
 /dom/events/scrolling/scrollend-event-handler-content-attributes.html	TIMEOUT	1/4	passes
 	PASS	Tests scrollend event is not fired to document body event handler content attribute.
@@ -327,11 +326,110 @@
 /dom/events/window-composed-path.html	OK	1/1
 /dom/events/window-event-restored-after-throwing-onerror.html	OK	1/1
 /dom/historical-mutation-events.html	OK	10/10
-/dom/historical.html	OK	78/80
-	FAIL	Attr member must be removed: isId
-	FAIL	Attr member must be removed: schemaTypeInfo
+/dom/historical.html	OK	80/80
 /dom/idlharness.window.html?exclude=Node	OK	0/1	passes
-/dom/idlharness.window.html?include=Node	OK	0/1	passes
+/dom/idlharness.window.html?include=Node	OK	512/613
+	FAIL	Node interface: attribute baseURI
+	FAIL	Node interface: attribute isConnected
+	FAIL	Node interface: attribute nodeValue
+	FAIL	Node interface: attribute ownerDocument
+	FAIL	Node interface: calling appendChild(Node) on document.doctype with too few arguments must throw TypeError
+	FAIL	Node interface: calling insertBefore(Node, Node?) on document.doctype with too few arguments must throw TypeError
+	FAIL	Node interface: calling replaceChild(Node, Node) on document.doctype with too few arguments must throw TypeError
+	FAIL	Node interface: constant ATTRIBUTE_NODE on interface object
+	FAIL	Node interface: constant ATTRIBUTE_NODE on interface prototype object
+	FAIL	Node interface: constant CDATA_SECTION_NODE on interface object
+	FAIL	Node interface: constant CDATA_SECTION_NODE on interface prototype object
+	FAIL	Node interface: constant COMMENT_NODE on interface object
+	FAIL	Node interface: constant COMMENT_NODE on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_FRAGMENT_NODE on interface object
+	FAIL	Node interface: constant DOCUMENT_FRAGMENT_NODE on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_NODE on interface object
+	FAIL	Node interface: constant DOCUMENT_NODE on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINED_BY on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINED_BY on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINS on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINS on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_DISCONNECTED on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_DISCONNECTED on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_FOLLOWING on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_FOLLOWING on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_POSITION_PRECEDING on interface object
+	FAIL	Node interface: constant DOCUMENT_POSITION_PRECEDING on interface prototype object
+	FAIL	Node interface: constant DOCUMENT_TYPE_NODE on interface object
+	FAIL	Node interface: constant DOCUMENT_TYPE_NODE on interface prototype object
+	FAIL	Node interface: constant ELEMENT_NODE on interface object
+	FAIL	Node interface: constant ELEMENT_NODE on interface prototype object
+	FAIL	Node interface: constant ENTITY_NODE on interface object
+	FAIL	Node interface: constant ENTITY_NODE on interface prototype object
+	FAIL	Node interface: constant ENTITY_REFERENCE_NODE on interface object
+	FAIL	Node interface: constant ENTITY_REFERENCE_NODE on interface prototype object
+	FAIL	Node interface: constant NOTATION_NODE on interface object
+	FAIL	Node interface: constant NOTATION_NODE on interface prototype object
+	FAIL	Node interface: constant PROCESSING_INSTRUCTION_NODE on interface object
+	FAIL	Node interface: constant PROCESSING_INSTRUCTION_NODE on interface prototype object
+	FAIL	Node interface: constant TEXT_NODE on interface object
+	FAIL	Node interface: constant TEXT_NODE on interface prototype object
+	FAIL	Node interface: document.createComment("abc") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: document.createComment("abc") must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: document.createComment("abc") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: document.createComment("abc") must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: document.createDocumentFragment() must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: document.createDocumentFragment() must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: document.createDocumentFragment() must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: document.createDocumentFragment() must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: document.createTextNode("abc") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: document.createTextNode("abc") must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: document.createTextNode("abc") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: document.createTextNode("abc") must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "appendChild(Node)" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "insertBefore(Node, Node?)" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "nodeName" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "nodeType" with the proper type
+	FAIL	Node interface: document.doctype must inherit property "replaceChild(Node, Node)" with the proper type
+	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "childNodes" with the proper type
+	FAIL	Node interface: element must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: element must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: element must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: element must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: existence and properties of interface object
+	FAIL	Node interface: new Document() must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: new Document() must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: new Document() must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: new Document() must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: new Document() must inherit property "nodeName" with the proper type
+	FAIL	Node interface: new Document() must inherit property "nodeType" with the proper type
+	FAIL	Node interface: new Document() must inherit property "ownerDocument" with the proper type
+	FAIL	Node interface: operation cloneNode(optional boolean)
+	FAIL	Node interface: operation getRootNode(optional GetRootNodeOptions)
+	FAIL	Node interface: operation isDefaultNamespace(DOMString?)
+	FAIL	Node interface: operation isEqualNode(Node?)
+	FAIL	Node interface: operation isSameNode(Node?)
+	FAIL	Node interface: operation lookupNamespaceURI(DOMString?)
+	FAIL	Node interface: operation lookupPrefix(DOMString?)
+	FAIL	Node interface: operation normalize()
+	FAIL	Node interface: operation replaceChild(Node, Node)
+	FAIL	Node interface: xmlDoc must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "NOTATION_NODE" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "nodeName" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "nodeType" with the proper type
+	FAIL	Node interface: xmlDoc must inherit property "ownerDocument" with the proper type
+	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
+	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "ENTITY_NODE" with the proper type
+	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
+	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "NOTATION_NODE" with the proper type
 /dom/interface-objects.html	ERROR	1/2
 	FAIL	Interface objects properties should not be Enumerable
 /dom/lists/DOMTokenList-Iterable.html	OK	6/6
@@ -685,17 +783,7 @@
 /dom/nodes/Element-matches-disabled-pseudo-class.html	OK	1/11	passes
 	PASS	Input in enabled fieldset should match :enabled pseudo-class
 /dom/nodes/Element-matches-namespaced-elements.html	OK	6/6
-/dom/nodes/Element-matches.html	OK	658/669
-	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching inherited language (1) (with no refNodes): #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching inherited language (with no refNodes): #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with exact value (1) (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	In-document Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+/dom/nodes/Element-matches.html	OK	668/669
 	FAIL	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
 /dom/nodes/Element-nextElementSibling.html	OK	1/1
 /dom/nodes/Element-previousElementSibling.html	OK	1/1
@@ -712,17 +800,7 @@
 	FAIL	tagName should be updated when changing ownerDocument
 	FAIL	tagName should be updated when changing ownerDocument (createDocument with prefix)
 	FAIL	tagName should be updated when changing ownerDocument (createDocument without prefix)
-/dom/nodes/Element-webkitMatchesSelector.html	OK	658/669
-	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	Detached Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	Fragment Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	Fragment Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching inherited language (1) (with no refNodes): #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching inherited language (with no refNodes): #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (1) (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
+/dom/nodes/Element-webkitMatchesSelector.html	OK	668/669
 	FAIL	In-document Element.webkitMatchesSelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
 /dom/nodes/MutationObserver-attributes.html	OK	39/42
 	FAIL	attributes Element.removeAttributeNS: removal mutation
@@ -732,29 +810,16 @@
 /dom/nodes/MutationObserver-callback-order.window.html	OK	1/3	passes
 	PASS	The mutation observer microtask is only queued once a record is queued for an observer
 /dom/nodes/MutationObserver-callback-tricky.html	OK	2/2
-/dom/nodes/MutationObserver-characterData.html	TIMEOUT	19/23
-	TIMEOUT	characterData Range.deleteContents: child and data removal mutation
-	TIMEOUT	characterData Range.deleteContents: child and data removal mutation (2)
-	TIMEOUT	characterData Range.extractContents: child and data removal mutation
-	TIMEOUT	characterData Range.extractContents: child and data removal mutation (2)
-/dom/nodes/MutationObserver-childList.html	TIMEOUT	23/40
+/dom/nodes/MutationObserver-characterData.html	OK	23/23
+/dom/nodes/MutationObserver-childList.html	TIMEOUT	32/40
 	TIMEOUT	childList Node.appendChild: fragment removal mutations
 	TIMEOUT	childList Node.insertBefore: fragment removal mutations
-	TIMEOUT	childList Node.normalize mutation
-	TIMEOUT	childList Node.normalize mutations
 	FAIL	childList Node.replaceChild: internal replacement mutation
 	FAIL	childList Node.replaceChild: replacement mutation
 	FAIL	childList Node.replaceChild: self internal replacement mutation
 	FAIL	childList Node.textContent: textContent no mutation
 	FAIL	childList ParentNode.replaceChildren: move an existing child
 	FAIL	childList ParentNode.replaceChildren: self replacement of only child
-	TIMEOUT	childList Range.deleteContents: child and data removal mutation
-	TIMEOUT	childList Range.deleteContents: child removal mutation
-	TIMEOUT	childList Range.extractContents: child and data removal mutation
-	TIMEOUT	childList Range.extractContents: child removal mutation
-	TIMEOUT	childList Range.insertNode: child insertion mutation
-	TIMEOUT	childList Range.insertNode: children insertion mutation
-	TIMEOUT	childList Range.surroundContents: children removal and addition mutation
 /dom/nodes/MutationObserver-cross-realm-callback-report-exception.html	TIMEOUT	0/1
 /dom/nodes/MutationObserver-disconnect.html	OK	2/2
 /dom/nodes/MutationObserver-document.html	OK	1/4	passes
@@ -841,10 +906,9 @@
 /dom/nodes/Node-nodeName.html	OK	6/6
 /dom/nodes/Node-nodeValue.html	OK	7/7
 /dom/nodes/Node-normalize-2.html	OK	2/2
-/dom/nodes/Node-normalize.html	OK	4/8
+/dom/nodes/Node-normalize.html	OK	5/8
 	FAIL	Non-text nodes with empty textContent values.
 	FAIL	normalize() appends each nonempty text sibling's data immediately before removing it
-	FAIL	normalize() merges text inside an element before merging its following text siblings
 	FAIL	normalize() removes a trailing empty text node without changing the preceding text node
 /dom/nodes/Node-parentElement.html	OK	12/12
 /dom/nodes/Node-parentNode.html	OK	5/5
@@ -925,50 +989,30 @@
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1931/1975
+/dom/nodes/ParentNode-querySelector-All.html	OK	1951/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Detached Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
 	FAIL	Detached Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Detached Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
 	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Document.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
-	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Document.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
-	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Document.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Fragment.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
 	FAIL	Fragment.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	Fragment.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
 	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.querySelector: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching inherited language: #pseudo-lang-div1:lang(en)
-	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with exact value: #pseudo-lang-div2:lang(fr)
-	FAIL	In-document Element.querySelectorAll: :lang pseudo-class selector, matching specified language with partial value: #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
@@ -1268,8 +1312,12 @@
 /dom/nodes/moveBefore/focus-preserve.html	OK	0/5	passes
 /dom/nodes/moveBefore/focus-within.html	OK	0/5	passes
 /dom/nodes/moveBefore/form-associated-custom-element-reset.html	OK	0/4	passes
-/dom/nodes/moveBefore/form-owner-after-move.html	OK	4/28	passes
+/dom/nodes/moveBefore/form-owner-after-move.html	OK	8/28	passes
+	PASS	Moving an ancestor of an img into a form associates the img with the form
 	PASS	Moving an ancestor of an input into a form associates the input with the form
+	PASS	Moving an img from one form to another associates it with the new form
+	PASS	Moving an img into a form associates it with the form
+	PASS	Moving an img out of a form disassociates it
 	PASS	Moving an input from one form to another associates it with the new form
 	PASS	Moving an input into a form associates it with the form
 	PASS	Moving an input out of a form disassociates it
@@ -1300,7 +1348,7 @@
 /dom/nodes/moveBefore/moveBefore-img-fallback-shadow-detach.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-into-disconnecting-subtree-iframe.html	OK	0/5	passes
 /dom/nodes/moveBefore/moveBefore-into-display-none.html	OK	1/1
-/dom/nodes/moveBefore/moveBefore-lang.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-lang.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-legend-into-content-visibility-hidden.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-name-map.html	OK	1/3	passes
 	PASS	moveBefore() correctly updates window map
@@ -1388,7 +1436,9 @@
 /dom/nodes/svg-template-querySelector.html	OK	3/3
 /dom/observable/tentative/crashtests/observable-gc.any.html	OK	0/8	passes
 /dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	0/1	passes
-/dom/observable/tentative/idlharness.html	OK	0/1	passes
+/dom/observable/tentative/idlharness.html	OK	2/36	passes
+	PASS	idl_test setup
+	PASS	idl_test validation
 /dom/observable/tentative/observable-catch.any.html	OK	0/9	passes
 /dom/observable/tentative/observable-constructor.any.html	OK	0/44	passes
 /dom/observable/tentative/observable-constructor.window.html	TIMEOUT	0/4	passes
@@ -1418,7 +1468,11 @@
 /dom/observable/tentative/observable-takeUntil.window.html	TIMEOUT	0/2	passes
 /dom/observable/tentative/observable-toArray.any.html	OK	0/6	passes
 /dom/ranges/Range-adopt-test.html	OK	4/4
-/dom/ranges/Range-attribute-nodes.html	OK	0/26	passes
+/dom/ranges/Range-attribute-nodes.html	OK	4/26	passes
+	PASS	comparePoint() with an Attr node not sharing the range's root throws WrongDocumentError
+	PASS	insertNode() with an Attr node argument throws HierarchyRequestError
+	PASS	intersectsNode() with an Attr node not sharing the range's root returns false
+	PASS	isPointInRange() with an Attr node not sharing the range's root returns false
 /dom/ranges/Range-attributes.html	OK	1/1
 /dom/ranges/Range-cloneContents-around-shadow.html	OK	25/25
 /dom/ranges/Range-cloneContents-around-shadow.tentative.html	OK	2/5	passes
@@ -1472,9 +1526,8 @@
 /dom/ranges/Range-set.html	ERROR	0/1
 /dom/ranges/Range-stringifier.html	OK	5/5
 /dom/ranges/Range-surroundContents.html	ERROR	0/1
-/dom/ranges/StaticRange-constructor.html	OK	15/17
+/dom/ranges/StaticRange-constructor.html	OK	16/17
 	FAIL	Construct static range with CDATASection container
-	FAIL	Throw on DocumentType or Attr container
 /dom/ranges/tentative/OpaqueRange-auto-disconnect.html	OK	0/17	passes
 /dom/ranges/tentative/OpaqueRange-basic.html	OK	0/3	passes
 /dom/ranges/tentative/OpaqueRange-disconnect.html	OK	0/5	passes
@@ -1520,5 +1573,13 @@
 /dom/traversal/TreeWalker.html	ERROR	0/1
 /dom/window-extends-event-target.html	OK	1/3	passes
 	PASS	window.addEventListener treats nullish `this` as `window`
-/dom/xpath-evaluation-detached-nodes.html	TIMEOUT	0/18	passes
-/dom/xpath-result-single-node-value-nullable.html	OK	0/1	passes
+/dom/xpath-evaluation-detached-nodes.html	OK	11/19
+	FAIL	ANY_UNORDERED_NODE_TYPE with union of connected element and detached attribute
+	FAIL	FIRST_ORDERED_NODE_TYPE with union of connected element and detached attribute
+	FAIL	ORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
+	FAIL	ORDERED_NODE_SNAPSHOT_TYPE with self-union on detached attribute
+	FAIL	ORDERED_NODE_SNAPSHOT_TYPE with union of connected element and detached attribute
+	FAIL	Positional predicate [1] on union containing detached attribute
+	FAIL	String value evaluation with node-set containing detached attribute
+	FAIL	UNORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
+/dom/xpath-result-single-node-value-nullable.html	OK	1/1

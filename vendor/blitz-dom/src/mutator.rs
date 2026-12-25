@@ -50,6 +50,7 @@ pub enum AppendTextErr {
 /// function for borrow-checker reasons.
 enum SpecialOp {
     LoadImage(NodeId),
+    SourceChanged(NodeId), // sarko patch: a <source> entered a tree
     LoadIframe(NodeId),
     LoadStylesheet(NodeId),
     UnloadStylesheet(NodeId),
@@ -498,7 +499,7 @@ impl DocumentMutator<'_> {
         if !node.flags.is_in_document() {
             // sarko patch: HTML runs "update the image data" when an <img>'s src changes whether
             // or not it is connected (`new Image().src = url` preloads and fires load/error).
-            let img_src = (tag, attr) == tag_and_attr!("img", "src") && element.name.ns == ns!(html);
+            let img_src = sarko_image_attr(element, attr);
             // Except checkedness, which is read back from the checkbox state once it exists
             if (tag, attr) == tag_and_attr!("input", "checked")
                 && element.checkbox_input_checked().is_some()
@@ -506,7 +507,7 @@ impl DocumentMutator<'_> {
                 element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
             }
             if img_src {
-                self.load_image(node_id);
+                self.sarko_source_changed(node_id);
             }
             return;
         }
@@ -519,8 +520,11 @@ impl DocumentMutator<'_> {
 
         if (tag, attr) == tag_and_attr!("input", "checked") {
             element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
-        } else if (tag, attr) == tag_and_attr!("img", "src")
-            || (cfg!(feature = "svg")
+        } else if sarko_policy_attr(element, attr) {
+            self.sarko_policy_changed(node_id);
+        } else if sarko_image_attr(element, attr) {
+            self.sarko_source_changed(node_id); // sarko patch: src, srcset, sizes, <source>
+        } else if (cfg!(feature = "svg")
                 && element.name.ns == ns!(svg)
                 && matches!(&**tag, "image" | "feImage")
                 && *attr == local_name!("href"))
@@ -609,6 +613,9 @@ impl DocumentMutator<'_> {
                 .attribute_changed(&name.local, old_value, None);
         }
 
+        let image_source = sarko_image_attr(element, &name.local); // sarko patch
+        let image_policy = sarko_policy_attr(element, &name.local);
+
         if name.ns == ns!() && name.local == local_name!("id") {
             element.id = None;
         }
@@ -645,6 +652,15 @@ impl DocumentMutator<'_> {
                     "",
                 );
             }
+        }
+
+        if image_policy {
+            self.sarko_policy_changed(node_id);
+            return;
+        }
+        if image_source {
+            self.sarko_source_changed(node_id); // sarko patch
+            return;
         }
 
         let tag = &element.name.local;
@@ -1382,6 +1398,7 @@ impl<'doc> DocumentMutator<'doc> {
         for op in ops.drain(0..) {
             match op {
                 SpecialOp::LoadImage(node_id) => self.load_image(node_id),
+                SpecialOp::SourceChanged(node_id) => self.sarko_source_changed(node_id), // sarko patch
                 SpecialOp::LoadIframe(node_id) => self.load_iframe(node_id),
                 SpecialOp::LoadStylesheet(node_id) => self.load_linked_stylesheet(node_id),
                 SpecialOp::UnloadStylesheet(node_id) => self.unload_stylesheet(node_id),
@@ -1431,7 +1448,9 @@ impl<'doc> DocumentMutator<'doc> {
                 }
                 _ if has_custom_widget => {}
                 "link" => self.eager_op_queue.push(SpecialOp::LoadStylesheet(node_id)),
-                "img" => self.eager_op_queue.push(SpecialOp::LoadImage(node_id)),
+                "img" | "embed" | "video" => self.eager_op_queue.push(SpecialOp::LoadImage(node_id)),
+                // sarko patch: a <source> joining a <picture> changes what its images show.
+                "source" => self.eager_op_queue.push(SpecialOp::SourceChanged(node_id)),
                 "image" | "feImage" if cfg!(feature = "svg") && element.name.ns == ns!(svg) => {
                     self.eager_op_queue.push(SpecialOp::LoadImage(node_id))
                 }
@@ -1443,6 +1462,10 @@ impl<'doc> DocumentMutator<'doc> {
                     .eager_op_queue
                     .push(SpecialOp::LoadCustomPaintSource(node_id)),
                 "button" | "fieldset" | "input" | "select" | "textarea" | "object" | "output" => {
+                    // sarko patch: an image `<object>` loads it like an `<img>`
+                    if tag == "object" {
+                        self.eager_op_queue.push(SpecialOp::LoadImage(node_id));
+                    }
                     self.eager_op_queue
                         .push(SpecialOp::ProcessButtonInput(node_id));
                     self.form_nodes.insert(node_id);
@@ -1673,22 +1696,69 @@ impl<'doc> DocumentMutator<'doc> {
 
     /// Load the image of an `<img>`, or the href of an SVG `<image>` or `<feImage>`,
     /// which usvg reads from the image cache when parsing the `<svg>`.
-    fn load_image(&mut self, target_id: NodeId) {
+    /// sarko patch: a source attribute of an `<img>` or of a `<picture>`'s `<source>` changed.
+    fn sarko_source_changed(&mut self, node_id: NodeId) {
+        for img in self.doc.sarko_images_affected_by(node_id) {
+            self.load_image(img);
+        }
+    }
+
+    /// sarko patch: `crossorigin` / `referrerpolicy` of an `<img>` with a request changed.
+    fn sarko_policy_changed(&mut self, node_id: NodeId) {
+        let policy = self.doc.sarko_image_policy(node_id);
+        if self.doc.sarko_image_source.get(&node_id).is_some_and(|s| s.2 != policy) {
+            self.load_image(node_id);
+        }
+    }
+
+    pub(crate) fn load_image(&mut self, target_id: NodeId) {
         let Some(element) = self.doc.nodes[target_id].element_data() else {
             return;
         };
-        let raw_src = if element.name.ns == ns!(svg) {
+        let svg = element.name.ns == ns!(svg);
+        let selected = if svg {
             // usvg resolves `data:` URLs and `#fragment` references itself
             element
                 .svg_href()
-                .filter(|href| !href.starts_with('#') && !is_data_url(href))
+                .filter(|href| !href.is_empty() && !href.starts_with('#') && !is_data_url(href))
+                .map(|href| (href.to_string(), 1.0))
         } else {
-            element.attr(local_name!("src"))
+            // sarko patch: an image in `<embed>` or `<object>`, and a video's poster, are shown
+            // like an `<img>`.
+            let attr = match &*element.name.local {
+                "embed" => Some("src"),
+                "object" => Some("data"),
+                "video" => Some("poster"),
+                _ => None,
+            };
+            match attr {
+                Some(attr) if element.attr(LocalName::from("type")).is_some_and(|t| attr != "poster" && !t.starts_with("image/")) => None,
+                Some(attr) => element.attr(LocalName::from(attr)).filter(|src| !src.is_empty()).map(|src| (src.to_string(), 1.0)),
+                None => self.doc.sarko_select_image_source(target_id), // srcset, sizes, picture
+            }
         };
-        let Some(raw_src) = raw_src.filter(|src| !src.is_empty()) else {
+        let Some((raw_src, density)) = selected else {
+            // sarko patch: the source went away: no request, no image.
+            if self.doc.sarko_image_source.remove(&target_id).is_some() {
+                self.doc.sarko_image_ok.remove(&target_id);
+                let node = &mut self.doc.nodes[target_id];
+                node.element_data_mut().unwrap().special_data = SpecialElementData::None;
+                node.clear_layout_cache();
+                node.insert_damage(ALL_DAMAGE);
+            }
             return;
         };
-        let Some(src) = self.doc.resolve_url(raw_src) else {
+        let url = self.doc.resolve_url(&raw_src);
+        if !svg {
+            let current = url.as_ref().map_or(raw_src, |u| u.to_string());
+            let policy = self.doc.sarko_image_policy(target_id);
+            let old = self.doc.sarko_image_source.insert(target_id, (current, density, policy));
+            if old.is_some_and(|(_, d, _)| d != density) {
+                self.doc.nodes[target_id].clear_layout_cache();
+                self.doc.nodes[target_id].insert_damage(ALL_DAMAGE);
+            }
+        }
+        let Some(src) = url else {
             return;
         };
 
@@ -3472,4 +3542,21 @@ mod test {
             },
         );
     }
+}
+
+/// sarko patch: an attribute that takes part in image source selection (sarko_srcset.rs).
+fn sarko_image_attr(element: &crate::node::ElementData, attr: &LocalName) -> bool {
+    element.name.ns == ns!(html)
+        && match &*element.name.local {
+            "img" => matches!(&**attr, "src" | "srcset" | "sizes"),
+            "embed" => &**attr == "src",
+            "object" => &**attr == "data",
+            "video" => &**attr == "poster",
+            "source" => matches!(&**attr, "srcset" | "sizes" | "media" | "type"),
+            _ => false,
+        }
+}
+
+fn sarko_policy_attr(element: &crate::node::ElementData, attr: &LocalName) -> bool {
+    element.name.ns == ns!(html) && &*element.name.local == "img" && matches!(&**attr, "crossorigin" | "referrerpolicy")
 }

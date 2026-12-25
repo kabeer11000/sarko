@@ -451,6 +451,14 @@ fn collect_layout_children_with_wrap(
             }
         }
 
+        // sarko patch: an image `<object>` is replaced; its fallback content is not rendered
+        if tag_name == "object" && matches!(el.special_data, SpecialElementData::Image(_)) {
+            doc.iter_subtree_mut(container_node_id, |id: NodeId, doc: &mut BaseDocument| {
+                doc.nodes[id].remove_damage(CONSTRUCT_BOX | CONSTRUCT_DESCENDENT | CONSTRUCT_FC);
+            });
+            return;
+        }
+
         #[cfg(feature = "svg")]
         if matches!(tag_name, "svg") {
             // sarko patch: include `<use>` targets from other `<svg>`s (icon sprites)
@@ -492,10 +500,17 @@ fn collect_layout_children_with_wrap(
         set_list_item_marker(doc, container_node_id);
     }
 
+    // sarko patch: an inside marker is inline content, so a list item with nothing else
+    // still needs a line to draw it on.
+    let inside_marker = doc.nodes[container_node_id]
+        .element_data()
+        .and_then(|el| el.list_item_data.as_deref())
+        .is_some_and(|item| matches!(item.position, crate::node::ListItemLayoutPosition::Inside));
+
     // Skip further construction if the node has no children or psuedo-children
     {
         let node = &doc.nodes[container_node_id];
-        if node.children.is_empty() && node.before().is_none() && node.after().is_none() {
+        if !inside_marker && node.children.is_empty() && node.before().is_none() && node.after().is_none() {
             return;
         }
     }
@@ -599,7 +614,7 @@ fn collect_layout_children_with_wrap(
                     .insert(NodeFlags::IS_INLINE_WITH_ONLY_BLOCK_CHILDREN);
             }
 
-            if classification.all_out_of_flow {
+            if classification.all_out_of_flow && !inside_marker {
                 // Contents-transparent: a display:contents child may be
                 // holding the out-of-flow elements (otherwise the contents
                 // node itself would be pushed as a layout box).
@@ -1011,7 +1026,9 @@ pub(crate) fn find_inline_layout_embedded_boxes(
     fn flush_inline_pseudos_recursive(doc: &mut BaseDocument, node_id: NodeId) {
         doc.iter_children_mut(node_id, |child_id, doc| {
             flush_pseudo_elements(doc, child_id);
-            let display = doc.nodes[node_id]
+            // sarko patch: recurse by the child's display (the root is a block, so going by
+            // the parent's never flushed the pseudos of nested inline elements)
+            let display = doc.nodes[child_id]
                 .display_style()
                 .unwrap_or(Display::inline());
             let do_recurse = match (display.outside(), display.inside()) {
@@ -1076,7 +1093,7 @@ pub(crate) fn find_inline_layout_embedded_boxes(
                     (DisplayOutside::Inline, DisplayInside::Flow) => {
                         let tag_name = &element_data.name.local;
 
-                        if is_inline_box_element(tag_name) {
+                        if is_inline_box_element(element_data) {
                             layout_children.push(node_id);
                         } else if *tag_name == local_name!("br") {
                             node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);

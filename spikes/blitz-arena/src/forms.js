@@ -356,8 +356,8 @@ def(TextArea.prototype, 'textLength', function () { return this.value.length; })
 
 // <select> / <option>: selectedness lives in `selected` attributes (Blitz has no select state).
 const optionsOf = (s) => s.querySelectorAll('option');
-def(Select.prototype, 'options', function () { const o = optionsOf(this); o.item = (i) => o[i] || null; o.namedItem = (n) => o.find((x) => x.id === n || x.getAttribute('name') === n) || null; o.add = (opt, before) => this.add(opt, before); o.remove = (i) => this.remove(i); return o; });
-def(Select.prototype, 'length', function () { return optionsOf(this).length; });
+def(Select.prototype, 'length', function () { return optionsOf(this).length; }, function (n) { this.options.length = n; });
+Select.prototype.namedItem = function (n) { return this.options.namedItem(n); };
 def(Select.prototype, 'selectedOptions', function () { const ids = N(OP.selected, this.__sarko_id); return optionsOf(this).filter((o) => ids.includes(o.__sarko_id)); });
 def(Select.prototype, 'selectedIndex', function () {
   const ids = N(OP.selected, this.__sarko_id);
@@ -493,13 +493,6 @@ function check(el, report) {
 }
 
 // ---------------------------------------------------------------------------- forms
-def(Form.prototype, 'elements', function () {
-  const els = document.querySelectorAll(LISTED).filter((e) => e.form === this);
-  for (const e of els) { const n = attr(e, 'name') || attr(e, 'id'); if (n && !(n in els)) els[n] = e; }
-  els.namedItem = (n) => els[n] || null;
-  els.item = (i) => els[i] || null;
-  return els;
-});
 def(Form.prototype, 'length', function () { return this.elements.length; });
 def(Form.prototype, 'action', function () { const a = attr(this, 'action'); return a ? new URL(a, document.baseURI).href : location.href; }, function (v) { this.setAttribute('action', v); });
 def(Form.prototype, 'method', function () { const m = (attr(this, 'method') || '').toLowerCase(); return m === 'post' || m === 'dialog' ? m : 'get'; }, function (v) { this.setAttribute('method', v); });

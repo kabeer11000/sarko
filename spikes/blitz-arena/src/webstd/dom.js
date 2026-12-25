@@ -35,6 +35,7 @@
   defineHandlers(W, handlers.concat(winOnly).filter((h) => !('on' + h in W)));
   // Document-only handler (Page Visibility).
   if (!('onvisibilitychange' in document)) defineHandlers(Object.getPrototypeOf(document), ['visibilitychange']);
+  if (!('onreadystatechange' in document)) defineHandlers(Object.getPrototypeOf(document), ['readystatechange']);
   // HTML "window-reflecting body element event handler set": body.onload etc. are the window's.
   if (W.HTMLBodyElement) for (const h of ['blur', 'error', 'focus', 'load', 'resize', 'scroll'].concat(winOnly)) def(W.HTMLBodyElement.prototype, 'on' + h, { get() { return W['on' + h]; }, set(v) { W['on' + h] = v; }, enumerable: true });
 

@@ -1,5 +1,6 @@
 mod background;
 mod border;
+mod border_image;
 mod box_shadow;
 mod clip_path;
 mod form_controls;

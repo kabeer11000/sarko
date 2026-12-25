@@ -174,6 +174,10 @@ impl ElementCx<'_, '_> {
 
     /// Draw all borders for a node
     pub(crate) fn draw_border(&self, scene: &mut impl PaintScene) {
+        // sarko patch: a border image replaces the border styles
+        if self.draw_border_image(scene) {
+            return;
+        }
         let border = self.style.get_border();
         let current_color = self.style.clone_color();
         let side = |style: BorderStyle, color: &StyloColor| BorderSide {

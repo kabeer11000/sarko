@@ -514,7 +514,13 @@
     get clientHeight() { return this.offsetHeight; }
     focus() { N(1170, this.__sarko_id); } // input/focus.rs: the focusing steps, synchronously
     blur() { N(1171, this.__sarko_id); }
-    click() { this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true, composed: true })); }
+    // HTML click(): nothing on a disabled form control or during its own click.
+    click() {
+      if (this.__clicking || (/^(BUTTON|INPUT|SELECT|TEXTAREA|FIELDSET)$/.test(this.nodeName) && this.matches(':disabled'))) return;
+      const C = globalThis.PointerEvent || globalThis.MouseEvent || Event;
+      this.__clicking = true;
+      try { this.dispatchEvent(new C('click', { bubbles: true, cancelable: true, composed: true, view: globalThis, pointerId: -1 })); } finally { this.__clicking = false; }
+    }
     scrollIntoView() {}
   }
 

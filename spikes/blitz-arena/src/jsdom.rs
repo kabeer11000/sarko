@@ -74,6 +74,8 @@ pub struct JsState {
     /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
     write_at: Option<usize>,
     loaded: bool,
+    /// The window `load` event fired (after DOMContentLoaded, once images are in).
+    load_fired: bool,
     /// Style sheets that block the parser's scripts (HTML "has a style sheet that is
     /// blocking scripts"): the media-matching `<link rel=stylesheet>` fetches in flight when
     /// parsing ended, as (request id, raw link id). Blitz parses the whole document before
@@ -141,6 +143,9 @@ impl JsState {
     /// Every script so far ran and the load events fired.
     pub fn loaded(&self) -> bool {
         self.loaded
+    }
+    pub fn load_fired(&self) -> bool {
+        self.load_fired
     }
     /// Scripts still to run or fetches in flight: the tab must not hibernate yet. `order`,
     /// not `scripts`: module sources found after parsing (need_module) are listed but never
@@ -774,9 +779,22 @@ pub fn run_scripts(p: *mut Root) {
         if r.js.has_ctx() {
             let ctx = r.js.ctx();
             js::call(ctx, "__sarko_lifecycle", 0.0, Some("DOMContentLoaded"));
-            js::call(ctx, "__sarko_lifecycle", 0.0, Some("load"));
             root(p).js.dirty = true;
         }
+    }
+    window_load(p);
+}
+
+/// The window `load` event: after DOMContentLoaded, when no `<img>` request or event is left.
+fn window_load(p: *mut Root) {
+    let r = root(p);
+    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() {
+        return;
+    }
+    r.js.load_fired = true;
+    if r.js.has_ctx() {
+        js::call(r.js.ctx(), "__sarko_lifecycle", 0.0, Some("load"));
+        root(p).js.dirty = true;
     }
 }
 
@@ -806,6 +824,7 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
         run_scripts(p);
     }
     image_events(p);
+    window_load(p);
     // HTML runs timers in order of their due time, ties by creation order.
     let mut due: Vec<(f64, u32)> = root(p).js.timers.iter().filter(|t| t.due <= now).map(|t| (t.due, t.id)).collect();
     due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

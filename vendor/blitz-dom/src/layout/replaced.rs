@@ -1,4 +1,6 @@
 use markup5ever::{LocalName, local_name};
+
+use crate::node::{ElementData, SpecialElementData};
 use taffy::{
     AvailableSpace, BoxSizing, CalcHandle, CoreStyle, LayoutInput, LayoutOutput, MaybeMath,
     MaybeResolve, RequestedAxis, ResolveOrZero as _, RunMode, Size, SizingMode,
@@ -14,6 +16,13 @@ pub(crate) fn is_replaced_element(tag_name: &LocalName) -> bool {
         || *tag_name == local_name!("video")
         || *tag_name == local_name!("embed")
         || *tag_name == local_name!("iframe")
+}
+
+/// sarko patch: [`is_replaced_element`], plus an `<object>` that shows an image.
+pub(crate) fn is_replaced(element: &ElementData) -> bool {
+    is_replaced_element(&element.name.local)
+        || (element.name.local == local_name!("object")
+            && matches!(element.special_data, SpecialElementData::Image(_)))
 }
 
 /// The intrinsic dimensions of a replaced element per CSS Images 3
@@ -451,8 +460,9 @@ pub fn compute_replaced_layout(
 
 /// Inline-level elements that are laid out as atomic inline boxes (with their own
 /// layout box) rather than being flattened into the surrounding text layout.
-pub(crate) fn is_inline_box_element(tag_name: &LocalName) -> bool {
-    is_replaced_element(tag_name)
+pub(crate) fn is_inline_box_element(element: &ElementData) -> bool {
+    let tag_name = &element.name.local;
+    is_replaced(element)
         || *tag_name == local_name!("input")
         || *tag_name == local_name!("textarea")
         || *tag_name == local_name!("button")
