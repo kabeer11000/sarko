@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2026-12-25 morning (lead): Maps jitter fixed, backlog agent
+- web/canvas_blit.rs: axis-aligned drawImage/clearRect bypass vello (36 ms per 2304x1536 raster).
+  Real-window Maps, p99 frame: pan 50 -> 20 ms, zoom 104 -> 53 ms. Repro:
+  C:/sarko-build/lead-scratch/mapsdrag.sh <exe> (CDP drag + wheel). Left: zoom p95 ~30 ms;
+  dark satellite patch still unexplained (compare against Edge).
+- A Sonnet agent works the parked/open backlog (worktree C:/sarko-wt/backlog and the parked
+  worktrees); the lead reviews, gates and merges its commits.
+
 ## 2026-12-25 early morning (lead): crash fixes and release
 - Fixed, all found from WER dumps (%LOCALAPPDATA%/CrashDumps; symbolize by scanning the faulting
   stack against deps/browser.map) or the site gate: parking_lot table grown inside a tab (Maps);
