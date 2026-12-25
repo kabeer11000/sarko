@@ -24,6 +24,7 @@ use style::computed_values::white_space_collapse::T as WhiteSpaceCollapse;
 use style::dom::OpaqueNode;
 use style::invalidation::element::restyle_hints::RestyleHint;
 use style::properties::ComputedValues;
+use style::properties::style_structs::Font;
 use style::properties::generated::longhands::position::computed_value::T as Position;
 use style::selector_parser::RestyleDamage;
 use style::servo_arc::Arc as ServoArc;
@@ -1274,14 +1275,17 @@ impl Node {
 
     /// A lazy Taffy style backed by this node's primary stylo style.
     ///
-    /// Panics if the node has no computed styles: layout always runs after
-    /// styling, and the only unstyled nodes (text, comments, descendants of
-    /// `display: none`) are never queried by Taffy.
+    /// sarko patch: a node without computed styles gets the initial values. Taffy should never
+    /// query one, but it has (release crash "layout_style() called on a node without computed
+    /// styles"), and a box in the wrong place is better than losing every tab.
     pub fn layout_style(&self) -> stylo_taffy::TaffyStyloStyle<ComputedStyleRef<'_>> {
         let styles = self
             .try_stylo_element_data()
             .and_then(|stylo| stylo.computed_styles())
-            .expect("layout_style() called on a node without computed styles");
+            .unwrap_or_else(|| {
+                let values = ComputedValues::initial_values_with_font_override(Font::initial_values());
+                ComputedStyleRef::Initial(values.to_arc())
+            });
 
         let mut flags = stylo_taffy::StyleFlags::empty();
         if let Some(el) = self.data.downcast_element() {

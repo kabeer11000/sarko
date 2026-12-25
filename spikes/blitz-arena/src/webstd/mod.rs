@@ -56,6 +56,20 @@ pub(crate) fn fresh(doc: &mut BaseDocument) {
     forced(doc, true);
 }
 
+/// Whether a read about `id` can depend on pending changes at all: a detached node has no
+/// style or box to bring up to date (tasks/incremental-layout.md item 1).
+pub(crate) fn in_document(doc: &BaseDocument, id: Option<NodeId>) -> bool {
+    id.and_then(|id| doc.get_node(id)).is_some_and(|n| n.flags.is_in_document())
+}
+
+/// [`fresh`] for a read about one node, skipped when it is not in the document.
+#[track_caller]
+pub(crate) fn fresh_for(doc: &mut BaseDocument, id: Option<NodeId>) {
+    if in_document(doc, id) {
+        fresh(doc);
+    }
+}
+
 /// Like `fresh`, style only: for getComputedStyle of a property whose resolved value needs no
 /// layout (`BaseDocument::sarko_value_needs_layout`). Reddit called it 34 times during load,
 /// each a full layout of a growing page (177 ms in all).
@@ -152,8 +166,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         52 => {
             let r = root(p);
             let doc: &mut BaseDocument = &mut r.doc;
-            fresh(doc);
-            let Some(id) = node(doc, arg(0)) else { return Ret::List(Vec::new()) };
+            let id = node(doc, arg(0));
+            fresh_for(doc, id);
+            let Some(id) = id else { return Ret::List(Vec::new()) };
             let n = doc.get_node(id).unwrap();
             let off = doc.offset_rect(id).map_or((0.0, 0.0, 0.0, 0.0), |b| (b.x, b.y, b.width, b.height));
             let parent = n.offset_parent().map_or(-1.0, |x| x.id.as_u64() as f64);

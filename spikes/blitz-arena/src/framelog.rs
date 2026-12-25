@@ -82,6 +82,45 @@ pub fn scripts_killed() -> u64 {
     KILLED.load(Relaxed)
 }
 
+/// What the slow-frame line's `js=` phase was made of. `Script` is all page JS, wherever it
+/// ran; the others are the engine's own time around it.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Net,
+    Script,
+    Frames,
+    Sleep,
+    Devtools,
+}
+
+static PARTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static SCRIPT_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Page JS ran for `d` (the outermost engine entry, js_sm/watchdog.rs).
+pub fn script_ran(d: Duration) {
+    PARTS[Part::Script as usize].fetch_add(d.as_micros() as u64, Relaxed);
+    SCRIPT_TOTAL.fetch_add(d.as_micros() as u64, Relaxed);
+}
+
+/// Counts the time until it is dropped to `part`, less the script time inside it.
+pub struct Scope(Part, std::time::Instant, u64);
+
+pub fn scope(part: Part) -> Scope {
+    Scope(part, std::time::Instant::now(), SCRIPT_TOTAL.load(Relaxed))
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        let script = SCRIPT_TOTAL.load(Relaxed) - self.2;
+        PARTS[self.0 as usize].fetch_add((self.1.elapsed().as_micros() as u64).saturating_sub(script), Relaxed);
+    }
+}
+
+/// The parts since the last call, ms, for the log line. Call once per loop turn.
+pub fn take_parts() -> [f64; 5] {
+    std::array::from_fn(|i| PARTS[i].swap(0, Relaxed) as f64 / 1000.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

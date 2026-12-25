@@ -736,6 +736,8 @@ impl DocumentMutator<'_> {
         // Process the subtree *before* severing the parent link so that
         // interaction state referencing removed nodes can retarget to the
         // nearest surviving ancestor.
+        // Before the subtree is processed: that drops the node's pending snapshot.
+        let keyed = self.sarko_removed_sibling_key(node_id);
         self.process_removed_subtree(node_id);
         self.sarko_leaving_picture(node_id);
 
@@ -752,7 +754,7 @@ impl DocumentMutator<'_> {
             parent.children.retain(|id| *id != node_id);
             if node_is_in_document {
                 let is_element = self.doc.nodes[node_id].is_element();
-                self.restyle_for_child_list_change(parent_id, index..index, is_element);
+                self.restyle_for_child_list_change(parent_id, index..index, is_element, keyed);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved { parent_id, node_id })
@@ -774,6 +776,7 @@ impl DocumentMutator<'_> {
         on_drop: &mut dyn FnMut(NodeId),
     ) -> Option<Node> {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
+        let keyed = self.sarko_removed_sibling_key(node_id);
         self.process_removed_subtree(node_id);
         self.sarko_leaving_picture(node_id);
 
@@ -790,7 +793,7 @@ impl DocumentMutator<'_> {
 
             if parent_is_in_doc {
                 let is_element = node.as_ref().is_some_and(|node| node.is_element());
-                self.restyle_for_child_list_change(parent_id, index..index, is_element);
+                self.restyle_for_child_list_change(parent_id, index..index, is_element, keyed);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved { parent_id, node_id })
@@ -822,7 +825,7 @@ impl DocumentMutator<'_> {
 
         if parent_is_in_doc {
             let any_element = children.iter().any(|id| self.doc.nodes[*id].is_element());
-            self.restyle_for_child_list_change(node_id, 0..0, any_element);
+            self.restyle_for_child_list_change(node_id, 0..0, any_element, false);
         }
 
         for child_id in children {
@@ -908,8 +911,9 @@ impl DocumentMutator<'_> {
     /// of the inserted children (empty, at the former position of a removed child). New
     /// children are styled by the traversal regardless; the element and its other children
     /// only need restyling where its selector flags record a selector that depends on them.
-    /// `elements` is whether any inserted or removed node is an element.
-    fn restyle_for_child_list_change(&mut self, parent_id: NodeId, changed: Range<usize>, elements: bool) {
+    /// `elements` is whether any inserted or removed node is an element; `removed_keyed` is
+    /// [`Self::sarko_removed_sibling_key`] of a removed node.
+    fn restyle_for_child_list_change(&mut self, parent_id: NodeId, changed: Range<usize>, elements: bool, removed_keyed: bool) {
         let parent = &self.doc.nodes[parent_id];
         let flags = parent.selector_flags().get();
         let mut hint = RestyleHint::empty();
@@ -920,14 +924,15 @@ impl DocumentMutator<'_> {
         ) {
             hint |= RestyleHint::RESTYLE_SELF;
         }
-        // sarko patch: an insertion changes later siblings' sibling-combinator matches only if
-        // an inserted element, or the element before them (`+` adjacency), carries a key of a
+        // sarko patch: an insertion or removal changes later siblings' sibling-combinator
+        // matches only if an inserted or removed element, or the element before the change
+        // (`+` adjacency), carries a key of a
         // compound left of a sibling combinator. Reddit inserted into a <slot> holding ~7500
         // elements under Tailwind's `.x.hidden ~ *`, restyling all of them each time.
         // `:nth-child()` sets the same flag (plus HAS_SLOW_SELECTOR_NTH): every insertion moves
         // later siblings' indexes, whatever the inserted element carries.
         let siblings = flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_LATER_SIBLINGS)
-            && (changed.is_empty()
+            && (removed_keyed
                 || flags.contains(ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH)
                 || self.sarko_sibling_relevant(parent_id, &parent.children, &changed));
         // A change with no earlier element sibling restyles all children with one hint rather
@@ -1009,34 +1014,46 @@ impl DocumentMutator<'_> {
         parent.mark_ancestors_dirty();
     }
 
-    /// sarko patch: whether inserting `children[changed]` under `parent` can change what
-    /// sibling combinators match among later siblings (`Stylist::sarko_sibling_keys`). Rules
-    /// added since the last style flush are not in the keys yet; their insertion invalidates
-    /// by their own subject.
+    /// sarko patch: whether `id` carries a key of a compound left of a sibling combinator
+    /// (`Stylist::sarko_sibling_keys`).
+    fn sarko_carries_sibling_key(&self, id: NodeId) -> bool {
+        let Some(el) = self.doc.nodes[id].element_data() else { return false };
+        self.doc.stylist.sarko_sibling_keys().any(|k| Self::sarko_carries(&k.sibling, el))
+    }
+
+    /// sarko patch: [`Self::sarko_carries_sibling_key`] for a node about to be removed. One
+    /// with a pending snapshot counts: later siblings may be styled by what it used to carry,
+    /// and the snapshot that would tell the invalidator goes with it.
+    fn sarko_removed_sibling_key(&self, id: NodeId) -> bool {
+        self.doc.nodes[id].has_snapshot() || self.sarko_carries_sibling_key(id)
+    }
+
+    fn sarko_carries(keys: &style::stylist::SarkoKeys, el: &ElementData) -> bool {
+        keys.local_names.contains(&el.name.local)
+            || el.attrs.iter().any(|a| {
+                keys.attrs.contains(&a.name.local)
+                    || (a.name.local == local_name!("id") && keys.ids.contains(&style::Atom::from(&*a.value)))
+                    || (a.name.local == local_name!("class")
+                        && a.value.split_ascii_whitespace().any(|c| keys.classes.contains(&style::Atom::from(c))))
+            })
+    }
+
+    /// sarko patch: whether the change at `children[changed]` under `parent` can change what
+    /// sibling combinators match among later siblings, judging by the parent, the inserted
+    /// elements and the element before them. Rules added since the last style flush are not in
+    /// the keys yet; their insertion invalidates by their own subject.
     fn sarko_sibling_relevant(&self, parent: NodeId, children: &[NodeId], changed: &Range<usize>) -> bool {
-        fn carries(keys: &style::stylist::SarkoKeys, el: &ElementData) -> bool {
-            keys.local_names.contains(&el.name.local)
-                || el.attrs.iter().any(|a| {
-                    keys.attrs.contains(&a.name.local)
-                        || (a.name.local == local_name!("id") && keys.ids.contains(&style::Atom::from(&*a.value)))
-                        || (a.name.local == local_name!("class")
-                            && a.value.split_ascii_whitespace().any(|c| keys.classes.contains(&style::Atom::from(c))))
-                })
-        }
         let stylist = &self.doc.stylist;
         if stylist.sarko_sibling_keys().any(|k| k.any) {
             return true;
         }
         if let Some(el) = self.doc.nodes[parent].element_data() {
-            if stylist.sarko_sibling_keys().any(|k| carries(&k.parent, el)) {
+            if stylist.sarko_sibling_keys().any(|k| Self::sarko_carries(&k.parent, el)) {
                 return true;
             }
         }
         let prev = children[..changed.start].iter().rev().find(|id| self.doc.nodes[**id].is_element());
-        children[changed.clone()].iter().chain(prev).any(|id| {
-            let Some(el) = self.doc.nodes[*id].element_data() else { return false };
-            stylist.sarko_sibling_keys().any(|k| carries(&k.sibling, el))
-        })
+        children[changed.clone()].iter().chain(prev).any(|id| self.sarko_carries_sibling_key(*id))
     }
 
     // Tree mutation methods
@@ -1118,7 +1135,8 @@ impl DocumentMutator<'_> {
 
             if child_was_in_doc {
                 let is_element = self.doc.nodes[child_id].is_element();
-                self.restyle_for_child_list_change(old_parent_id, index..index, is_element);
+                let keyed = self.sarko_removed_sibling_key(child_id);
+                self.restyle_for_child_list_change(old_parent_id, index..index, is_element, keyed);
                 devtools!(
                     self,
                     MutationRecord::NodeRemoved(NodeRemoved {
@@ -1140,7 +1158,7 @@ impl DocumentMutator<'_> {
 
         if new_parent_is_in_document {
             let any_element = child_ids.iter().any(|id| self.doc.nodes[*id].is_element());
-            self.restyle_for_child_list_change(parent_id, index..index + child_ids.len(), any_element);
+            self.restyle_for_child_list_change(parent_id, index..index + child_ids.len(), any_element, false);
         }
 
         for child_id in child_ids.iter().copied() {
@@ -2861,6 +2879,52 @@ mod test {
         m.append_children(parent, &children);
         m.append_children(root_id, &[parent]);
         std::iter::once(parent).chain(children).collect()
+    }
+
+    /// `parent > [div.a, div, div, div]` under sibling-combinator rules, one child removed:
+    /// `keyed` (the `.a` one) or an unkeyed one between two others.
+    fn check_sibling_removal(css: &str, classes: [&'static str; 3], remove: usize) {
+        check_incremental_restyle(
+            &format!("div {{ width: 100px; height: 10px }} {css}"),
+            |m| {
+                let ids = parent_with_children(m, 3);
+                for (id, class) in ids[1..].iter().zip(classes) {
+                    m.set_attribute(*id, qual_name!("class"), class);
+                }
+                ids
+            },
+            |m, ids| {
+                m.remove_and_drop_node(ids[remove]);
+            },
+        );
+    }
+
+    #[test]
+    fn removal_restyles_siblings_by_the_removed_element() {
+        check_sibling_removal(".a ~ .b { height: 30px }", ["a", "", "b"], 1);
+    }
+
+    #[test]
+    fn removal_restyles_siblings_by_the_element_before_it() {
+        check_sibling_removal(".a + .b { height: 30px }", ["a", "", "b"], 2);
+    }
+
+    #[test]
+    fn removal_after_a_class_change_restyles_siblings() {
+        check_incremental_restyle(
+            "div { width: 100px; height: 10px } .a ~ .b { height: 30px }",
+            |m| {
+                let ids = parent_with_children(m, 2);
+                m.set_attribute(ids[1], qual_name!("class"), "a");
+                m.set_attribute(ids[2], qual_name!("class"), "b");
+                ids
+            },
+            // No layout between the two: the snapshot of the removed element is dropped.
+            |m, ids| {
+                m.clear_attribute(ids[1], qual_name!("class"));
+                m.remove_and_drop_node(ids[1]);
+            },
+        );
     }
 
     /// `html > parent.hidden > [child, child]`, ids in that order; `.hidden` is `display: none`.

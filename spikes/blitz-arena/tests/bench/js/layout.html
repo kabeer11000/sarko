@@ -1,0 +1,104 @@
+<!doctype html>
+<html><head><title>bench: layout</title><style>
+.x.hidden ~ .sitem { color: red }
+.deep::before { content: '>' }
+.f { display: flex; flex-direction: column }
+.m { margin: 8px }
+</style></head><body>
+<pre id="out">running</pre>
+<script>
+// Incremental layout microbenchmarks (bench --only layout, bench_parts/dom.rs;
+// tasks/incremental-layout.md): each case is mutate-then-forced-read. make() builds the
+// subtree (untimed), run(box) is timed 3 times, the median ms is reported (lower is better).
+var sink = 0;
+function el(parent, cls, text) {
+  var e = document.createElement('div');
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function filled(n) { var box = el(null); for (var i = 0; i < n; i++) el(box, 'sitem', 'item ' + i); return box; }
+// 100 removals from a 5000-child list under a `~` rule, each followed by a style read.
+function removeAt(pick) {
+  return function (box) {
+    for (var i = 0; i < 100; i++) { box.removeChild(box.children[pick(box)]); sink += getComputedStyle(box.lastChild).color.length; }
+  };
+}
+// 200 mutations of the page, each followed by a layout read on a detached element.
+function detachedRead(box) {
+  var d = document.createElement('div');
+  for (var i = 0; i < 200; i++) { box.firstChild.textContent = 'w' + i; sink += d.offsetWidth + d.getBoundingClientRect().width; }
+}
+// 50 appends + offsetHeight on a page with no list markers or counters.
+function appendRead(box) { for (var i = 0; i < 50; i++) { el(box, '', 'n'); sink += box.offsetHeight; } }
+// Column flex > block item > block with a margin (a collapsing margin in the item), nested `depth` times; 6 leaf height toggles.
+function nestedFlex(depth) {
+  return {
+    make: function () {
+      var box = el(null), p = box;
+      for (var i = 0; i < depth; i++) p = el(el(el(p, 'f'), ''), 'm');
+      box.leaf = el(p, '', 'leaf');
+      return box;
+    },
+    run: function (box) { for (var i = 0; i < 6; i++) { box.leaf.style.height = (i % 2 ? 30 : 50) + 'px'; sink += box.offsetHeight; } },
+  };
+}
+var cases = {
+  sibling_remove_front: { make: function () { return filled(5000); }, run: removeAt(function () { return 0; }) },
+  sibling_remove_middle: { make: function () { return filled(5000); }, run: removeAt(function (b) { return b.children.length >> 1; }) },
+  detached_read: { make: function () { return filled(5000); }, run: detachedRead },
+  append_no_list_1k: { make: function () { return filled(500); }, run: appendRead },
+  append_no_list_10k: { make: function () { return filled(5000); }, run: appendRead },
+  append_no_list_40k: { make: function () { return filled(20000); }, run: appendRead },
+  nested_flex_4: nestedFlex(4),
+  nested_flex_6: nestedFlex(6),
+  nested_flex_8: nestedFlex(8),
+  nested_flex_10: nestedFlex(10),
+  // A flex item holding 500 x 10 blocks with margins, one leaf toggling: measuring the item
+  // must not walk the clean subtrees (taffy used to drop measurements that carry margins).
+  margin_measure: {
+    make: function () {
+      var box = el(null), item = el(el(box, 'f'), '');
+      for (var i = 0; i < 500; i++) { var row = el(item, 'm'); for (var j = 0; j < 10; j++) el(row, 'm', 'r' + j); }
+      box.leaf = el(item, '', 'leaf');
+      return box;
+    },
+    run: function (box) { for (var i = 0; i < 20; i++) { box.leaf.style.height = (i % 2 ? 30 : 50) + 'px'; sink += box.offsetHeight; } },
+  },
+  // Depth 30, each level 50 siblings, bare text and a ::before; 20 appends at the bottom.
+  deep_append: {
+    make: function () {
+      var box = el(null), p = box;
+      for (var d = 0; d < 30; d++) {
+        var level = el(p, 'deep');
+        level.appendChild(document.createTextNode('level ' + d));
+        for (var i = 0; i < 50; i++) el(level, '', 's' + i);
+        p = level;
+      }
+      box.bottom = p;
+      return box;
+    },
+    run: function (box) { for (var i = 0; i < 20; i++) { el(box.bottom, '', 'n'); sink += box.offsetHeight; } },
+  },
+};
+var names = Object.keys(cases), results = {}, errors = [], k = 0, rep = 0, times = [], box = null;
+function step() {
+  var name = names[k], c = cases[name];
+  try {
+    if (!box) { box = c.make(); document.body.appendChild(box); sink += box.offsetHeight; }
+    var t0 = performance.now();
+    c.run(box);
+    times.push(performance.now() - t0);
+  } catch (e) { errors.push(name + ': ' + e); times = [NaN, NaN, NaN]; rep = 2; }
+  if (++rep >= 3) {
+    times.sort(function (a, b) { return a - b; });
+    results[name] = Math.round(times[1] * 100) / 100;
+    if (box) box.remove();
+    box = null; times = []; rep = 0; k++;
+  }
+  if (k < names.length) setTimeout(step, 0);
+  else document.getElementById('out').textContent = JSON.stringify({ done: true, results: results, errors: errors, sink: sink });
+}
+setTimeout(step, 0);
+</script></body></html>

@@ -485,6 +485,9 @@ fn markdown(r: &Value) -> String {
     if r["dom"].is_object() {
         dom::markdown(&mut s, &r["dom"]);
     }
+    if r["layout"].is_object() {
+        dom::markdown(&mut s, &r["layout"]);
+    }
     if r["first"].is_object() {
         firstload::markdown(&mut s, &r["first"]);
     }
@@ -672,6 +675,9 @@ fn run() {
     }
     if want("dom") {
         report["dom"] = dom::suite(&mut app);
+    }
+    if only.iter().any(|o| o == "layout") {
+        report["layout"] = dom::layout_suite(&mut app);
     }
     // Opt-in (not part of the default run): `--only render`.
     if only.iter().any(|o| o == "render") {

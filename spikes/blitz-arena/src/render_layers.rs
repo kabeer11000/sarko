@@ -66,6 +66,8 @@ pub(crate) enum Body {
 }
 
 pub(crate) struct Item {
+    /// Scrolled content (moves with the page), else viewport-fixed.
+    pub band: bool,
     /// Texture height (the band's, or the viewport's).
     pub rows: u32,
     pub offset: u32,
@@ -75,6 +77,9 @@ pub(crate) struct Item {
 
 /// The page's layers for the render side.
 pub(crate) struct LayerFrame {
+    /// The viewport's rows within the band, and the band's height (src/offthread.rs).
+    pub shift: i64,
+    pub band: u32,
     pub items: Vec<Item>,
     /// Content region size (device px).
     pub size: (u32, u32),
@@ -639,7 +644,8 @@ pub(crate) fn paint(
         };
         let draw = match spans {
             None => {
-                churn |= space == Space::Band && !moved;
+                // Nothing held (first paint, a reset after an overflow) is not churn.
+                churn |= space == Space::Band && !moved && prev.is_some();
                 drawn.push(rows);
                 Draw::Full(render(cmds, 0))
             }
@@ -657,7 +663,7 @@ pub(crate) fn paint(
         state.held.push(Kept { top, base, rows, sigs });
         // Scrolled items are read from the viewport's row on.
         let view_at = if space == Space::Band { shift } else { 0 };
-        items.push(Item { rows, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
+        items.push(Item { band: space == Space::Band, rows, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
     }
     state.unstable = if churn && state.churned { 60 } else { state.unstable.saturating_sub(1) };
     state.churned = churn;
@@ -666,7 +672,7 @@ pub(crate) fn paint(
         log::info!(target: "render", "layers scroll {:.1} shift {shift} (paint+record {rec_ms:.2} ms, compare+replay {:.2} ms): rows drawn per item {drawn:?} of {band_h}", scroll.y, t_diff.elapsed().as_secs_f64() * 1e3);
     }
     let image = state.image.get_or_insert_with(|| placeholder(w, h)).clone();
-    Some(LayerFrame { items, size, image })
+    Some(LayerFrame { shift, band: band_h, items, size, image })
 }
 
 /// A frame cut around one element (`paint_parts`), as recorded commands in scene coordinates.

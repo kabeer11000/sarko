@@ -85,6 +85,11 @@ body { font-family: sans-serif; margin: 20px }
     check('shadowRoot.adoptedStyleSheets: applies, no child, replaceSync, removal (' + [applied, hidden, replaced, removed] + ')', applied && hidden && replaced && removed);
   }
   grid.firstElementChild.classList.add('first');
+  // Unloaded images keep their width/height ratio (no reflow when the pixels arrive).
+  const sized = document.body.appendChild(document.createElement('img'));
+  sized.width = 200; sized.height = 100; sized.style.cssText = 'display:block;width:100px;height:auto';
+  check('img width/height attributes reserve the aspect ratio before load (' + sized.offsetHeight + ')', sized.offsetHeight === 50);
+  sized.remove();
   check('classList', grid.querySelector('.first') !== null);
   const top = document.createElement('div'); top.style.cssText = 'position:fixed;left:0;top:0;width:60px;height:60px;z-index:99;background:#0f0';
   document.body.appendChild(top);
@@ -959,6 +964,17 @@ body { font-family: sans-serif; margin: 20px }
           exOk && before > 30 && Math.abs(after - 24) < 0.5 && Math.abs(cw - 24) < 0.5 && list.length === 1 && list[0] === face &&
           document.fonts.check("24px 'Sarko Sym'") && document.fonts.status === 'loaded');
       });
+    })()),
+    // Object URLs load from the page's own bytes (Google Maps' tiles are <img src=blob:>).
+    later('blob: URL loads through img, fetch and XHR', (async () => {
+      const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDK+mmzwAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+      const u = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+      const img = await new Promise((r) => { const i = new Image(); i.onload = () => r(i.width === 2); i.onerror = () => r(false); i.src = u; });
+      const bytes = await fetch(u).then((x) => x.arrayBuffer()).then((b) => b.byteLength, () => 0);
+      const xhr = await new Promise((r) => { const x = new XMLHttpRequest(); x.open('GET', u); x.onload = () => r(x.status); x.onerror = () => r(0); x.send(); });
+      URL.revokeObjectURL(u);
+      const gone = await fetch(u).then(() => false, () => true);
+      return img && bytes === png.length && xhr === 200 && gone;
     })()),
     // WebIDL lengths are declared where boot scripts define each operation (no per-document
     // pass sets them): every operation and constructor matches the table generated from the

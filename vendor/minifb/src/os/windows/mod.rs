@@ -1055,6 +1055,19 @@ impl Window {
         self.draw_params.buffer = std::ptr::null();
     }
 
+    // sarko patch: the browser's window thread pumps messages itself (bin/browser_parts/
+    // ui_window.rs): set the frame WM_PAINT blits (the caller keeps it alive until replaced;
+    // empty: none), and take the wheel distance update() would otherwise reset.
+    pub fn sarko_set_buffer(&mut self, buffer: &[u32], width: usize, height: usize) {
+        self.draw_params.buffer = if buffer.is_empty() { std::ptr::null() } else { buffer.as_ptr() };
+        self.draw_params.buffer_width = width as u32;
+        self.draw_params.buffer_height = height as u32;
+    }
+
+    pub fn sarko_take_scroll(&mut self) -> f32 {
+        std::mem::take(&mut self.mouse.scroll)
+    }
+
     pub fn update_with_buffer_stride(
         &mut self,
         buffer: &[u32],

@@ -66,7 +66,14 @@ fn tag_intrinsic_sizes(
     attr_size: taffy::Size<Option<f32>>,
 ) -> (IntrinsicSizes, taffy::Size<f32>) {
     if *tag_name == local_name!("img") || *tag_name == local_name!("svg") {
-        return (IntrinsicSizes::default(), taffy::Size::ZERO);
+        // sarko patch: HTML maps an image's width/height attributes to
+        // `aspect-ratio: auto w / h`, so `height: auto` reserves the box before the pixels
+        // arrive (no reflow on reload). The loaded image's own ratio replaces it.
+        let ratio = match (attr_size.width, attr_size.height) {
+            (Some(w), Some(h)) if w > 0.0 && h > 0.0 && *tag_name == local_name!("img") => Some(w / h),
+            _ => None,
+        };
+        return (IntrinsicSizes { ratio, ..IntrinsicSizes::default() }, taffy::Size::ZERO);
     }
     if *tag_name == local_name!("canvas") {
         let width = attr_size.width.unwrap_or(300.0);
@@ -522,7 +529,7 @@ impl LayoutPassState<'_> {
                                     DEFAULT_OBJECT_SIZE,
                                 )
                             }
-                            ImageData::None => (IntrinsicSizes::default(), taffy::Size::ZERO),
+                            ImageData::None => tag_intrinsic_sizes(&element_data.name.local, attr_size),
                         },
                         SpecialElementData::Canvas(_)
                         | SpecialElementData::SubDocument(_)

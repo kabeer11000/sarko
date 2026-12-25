@@ -462,8 +462,9 @@ fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
 }
 
 fn start_sse(key: (usize, u64), id: u32, url: &str) {
-    let url = url.to_string();
     arena::outside(move || {
+        // The thread's copy is made here, on the system heap: it outlives the tab's arena.
+        let url = url.to_string();
         let stop = Arc::new(AtomicBool::new(false));
         if let Ok(mut m) = STREAMS.lock() {
             m.get_or_insert_with(HashMap::new).insert(id, stop.clone());
@@ -526,11 +527,14 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             s.sockets.push(id);
             super::own(p, id);
             let protocols = arg(1).string();
-            arena::outside(move || {
+            arena::outside(|| {
                 let (tx, rx) = channel();
                 if let Ok(mut m) = SOCKETS.lock() {
                     m.get_or_insert_with(HashMap::new).insert(id, tx);
                 }
+                // The thread outlives the tab's arena (hibernation, close): it gets system-heap
+                // copies. Arena strings moved into it were dropped after the unmap (crash).
+                let (url, protocols, origin) = (url.as_str().to_owned(), protocols.as_str().to_owned(), origin.as_str().to_owned());
                 std::thread::spawn(move || ws_thread(key, id, url, protocols, origin, rx));
             });
             Ret::Num(id as f64)
@@ -571,6 +575,22 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         _ => Ret::Throw(format!("unknown socket op {op}")),
     }
+}
+
+/// The thread of an EventSource started by page code outlives the tab's arena: dropping anything
+/// it holds after the unmap is an access violation that takes the test process down.
+#[test]
+fn sse_thread_outlives_its_arena() {
+    let arena = arena::Arena::create().expect("arena");
+    let id = next_id();
+    arena.enter(|| {
+        let url = String::from("http://127.0.0.1:9/events");
+        start_sse((0, 0), id, &url);
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    drop(arena);
+    stop_sse(id);
+    std::thread::sleep(Duration::from_millis(500)); // the thread ends and drops its state
 }
 
 #[test]

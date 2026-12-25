@@ -16,7 +16,16 @@ use blitz_arena::common;
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::net;
-use minifb::{CursorStyle, Key, MouseButton, MouseMode, Window, WindowOptions};
+use minifb::{CursorStyle, Key, MouseButton, MouseMode, WindowOptions};
+// Windows: the window has its own thread and this is its proxy (same methods). Elsewhere the
+// window stays on the main thread (macOS requires it).
+#[cfg(not(windows))]
+use minifb::Window;
+#[cfg(windows)]
+use ui_window::Window;
+#[cfg(windows)]
+#[path = "browser_parts/ui_window.rs"]
+mod ui_window;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -924,6 +933,9 @@ fn install_crash_report(dir: &std::path::Path) {
     let log = dir.join("crash.log");
     let gui = !std::env::args().any(|a| a.starts_with("--selftest") || a == "--headless");
     let shown = std::sync::atomic::AtomicBool::new(false);
+    if gui && blitz_arena::logging::watch_exit(dir) {
+        crash_summary(&log, "unclean exit");
+    }
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         blitz_arena::arena::outside(|| {
@@ -1163,24 +1175,41 @@ fn run() {
     common::report_screen(); // after DPI awareness: physical pixels
     let mut scale = os_win::dpi_scale(0);
     blitz_arena::media::warm();
-    let mut window = Window::new("sarko", (1200.0 * scale) as usize, (820.0 * scale) as usize, WindowOptions { resize: true, ..Default::default() }).expect("window");
-    log::debug!(target: "startup", "window at {:.0} ms", common::since_process_start_ms());
+    // On Windows this runs on the window's thread, as frame subclassing, OLE drop registration
+    // and cursor changes must.
+    let setup = {
+        let dir = dir.clone();
+        move |window: &mut minifb::Window| {
+            log::debug!(target: "startup", "window at {:.0} ms", common::since_process_start_ms());
+            let hwnd = window.get_window_handle() as usize;
+            set_window_icon(hwnd);
+            blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
+            // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme.
+            // Not with SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which
+            // Windows would move back onto a monitor.
+            if std::env::var_os("SARKO_WINDOW_POS").is_none() {
+                os_win::restore_placement(&dir, hwnd);
+            }
+            os_win::title_bar(hwnd, os_win::dark_theme(&dir));
+            os_win::register_drops(hwnd); // drops from other applications (src/dnd)
+        }
+    };
+    let (ww, wh) = ((1200.0 * scale) as usize, (820.0 * scale) as usize);
+    let options = WindowOptions { resize: true, ..Default::default() };
+    #[cfg(windows)]
+    let mut window = Window::open("sarko", ww, wh, options, setup).expect("window");
+    #[cfg(not(windows))]
+    let mut window = {
+        let mut window = Window::new("sarko", ww, wh, options).expect("window");
+        setup(&mut window);
+        window
+    };
     let hwnd = window.get_window_handle() as usize;
-    set_window_icon(hwnd);
-    blitz_arena::chrome::frame::install(hwnd); // frameless: tabs in the title bar row
-    // Window chrome (src/chrome/win.rs): last placement, title bar matching the theme. Not with
-    // SARKO_WINDOW_POS (vendor/minifb: the gates' off-screen window), which Windows would move
-    // back onto a monitor.
-    if std::env::var_os("SARKO_WINDOW_POS").is_none() {
-        os_win::restore_placement(&dir, hwnd);
-    }
     let dark = os_win::dark_theme(&dir);
-    os_win::title_bar(hwnd, dark);
     window.set_target_fps(60);
     let input = KeyInput::default();
     window.set_input_callback(Box::new(Sink(input.clone())));
     blitz_arena::input::set_clipboard_owner(hwnd);
-    os_win::register_drops(hwnd); // drops from other applications (src/dnd)
 
     let idle = blitz_arena::chrome::settings::idle_after(&settings);
     if std::env::args().any(|a| a == "--headless") {
@@ -1198,7 +1227,6 @@ fn run() {
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // A finished request ends the loop's wait at once, not at the next 16 ms turn.
-    blitz_arena::chrome::win::set_wake_window(window.get_window_handle() as usize);
     app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
@@ -1248,6 +1276,8 @@ fn run() {
     let mut cursor = CursorIcon::Default;
     // Wheel distance still to scroll (pixels, DOM sign); spread over a few frames.
     let mut wheel_left = 0.0f64;
+    // Scroll the render thread showed already (src/offthread.rs), as far as the page has it.
+    let mut scrolled_alone = 0.0f64;
     // Minimize trim (see the loop); SARKO_RESTORE_TRACE=1 prints restore-to-frame times.
     let (mut minimized_at, mut trimmed, mut restored): (Option<Instant>, bool, Option<Instant>) = (None, false, None);
     let restore_trace = std::env::var_os("SARKO_RESTORE_TRACE").is_some();
@@ -1511,6 +1541,14 @@ fn run() {
         } else if !in_page {
             wheel_left = 0.0;
         }
+        // Wheel turns the render thread is already showing (src/offthread.rs): all of it now.
+        let alone = blitz_arena::offthread::target();
+        if alone != scrolled_alone {
+            let (x, y) = blitz_arena::offthread::point();
+            app.wheel((x as f64 / scale) as f32, (y as f64 / scale) as f32, 0.0, alone - scrolled_alone);
+            scrolled_alone = alone;
+            app.content_dirty = true; // a frame must say it is applied, whether or not it moved
+        }
         app.tick_input();
         // Keep hover and the status-bar link current when the page scrolled under the pointer.
         let scroll = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
@@ -1599,6 +1637,7 @@ fn run() {
             break;
         }
         let t_tick = Instant::now();
+        let parts = blitz_arena::framelog::take_parts();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
@@ -1645,6 +1684,13 @@ fn run() {
                     app.content_dirty = false;
                     app.render_content(&mut buf);
                     app.paint_scrollbar(); // drawn over the content region
+                    // Windows: the window thread takes wheel turns for the render thread.
+                    if cfg!(windows) && app.renderer.as_ref().is_some_and(|r| r.scrolls_alone()) {
+                        let page = blitz_arena::offthread::page(&app, scrolled_alone);
+                        if let Some(r) = app.renderer.as_mut() {
+                            r.set_scroll_page(page);
+                        }
+                    }
                     let motion = app.renderer.as_mut().and_then(|r| r.motion.take());
                     if anim_only {
                         let now = blitz_arena::jsdom::now_ms();
@@ -1719,9 +1765,14 @@ fn run() {
                             blitz_arena::telemetry::event("session", Some(ms(t_frame, now)), None, Some(&format!("slow {worst}")));
                         }
                         log::log!(target: "render", level,
-                            "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
+                            "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
+                            parts[0],
+                            parts[1],
+                            parts[2],
+                            parts[3],
+                            parts[4],
                             ms(t_tick, t_content),
                             l.resolve,
                             l.scene,
@@ -1780,6 +1831,7 @@ fn run() {
     os_win::save_placement(&dir, hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
+    blitz_arena::logging::clean_exit();
     if app.shell.restart {
         blitz_arena::update::relaunch(); // it waits for our profile lock
     }

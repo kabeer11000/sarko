@@ -314,13 +314,61 @@ pub fn on_page_thread(f: fn()) -> bool {
 /// every process 32 MB), and the reserved bytes below catch an overflow. Falls back to the main stack if the
 /// address is taken (revived tabs then see a stale stack limit; tasks/aslr.md).
 #[cfg(windows)]
+#[repr(C)]
+struct Fault {
+    /// EXCEPTION_RECORD and CONTEXT.
+    record: *const [usize; 6],
+    context: *const u8,
+}
+
+/// The switched stack has no path back to the thread's start frame, so Windows never reaches the
+/// unhandled-exception filter for a fault on the page thread: an access violation or a stack
+/// overflow (deep DOM recursion) ended the browser without a line anywhere. This is the only
+/// record of one. A vectored handler added last sees what SpiderMonkey's JIT handlers did not
+/// take; a fault some system DLL handles itself would be logged too, hence "fault".
+#[cfg(windows)]
+unsafe extern "system" fn log_page_fault(p: *const Fault) -> i32 {
+    static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    const CONTINUE_SEARCH: i32 = 0;
+    // Safety: the OS passes valid exception pointers; CONTEXT.Rsp is at 0x98 on x64.
+    let (code, addr, info, rsp) = unsafe {
+        let r = *(*p).record;
+        (r[0] as u32, r[2], r[5], *(*p).context.add(0x98).cast::<usize>())
+    };
+    // Access violation, illegal instruction, divide by zero, stack overflow.
+    if !matches!(code, 0xc000_0005 | 0xc000_001d | 0xc000_0094 | 0xc000_00fd) || !(PAGE_STACK - (64 << 10)..PAGE_STACK + (32 << 20)).contains(&rsp) || SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 4 {
+        return CONTINUE_SEARCH;
+    }
+    crate::arena::outside(|| {
+        // Return addresses into the exe, for the linker map (release builds have no PDB).
+        let img = crate::arena::image();
+        let top = (PAGE_STACK + (32 << 20) - rsp.max(PAGE_STACK)) / 8;
+        // Safety: the live part of the page stack, from the faulting rsp towards its top.
+        let words = unsafe { std::slice::from_raw_parts(rsp.max(PAGE_STACK) as *const usize, top.min(512)) };
+        let code_words: Vec<String> = words.iter().filter(|&&w| (img.0..img.1).contains(&w)).take(32).map(|w| format!("{w:#x}")).collect();
+        crate::logging::crash_line(&format!("CRASH fault {code:#x} at {addr:#x}, reading {info:#x}, image {:#x}, stack {}", img.0, code_words.join(" ")));
+    });
+    CONTINUE_SEARCH
+}
+
+#[cfg(windows)]
 pub fn on_page_thread(f: fn()) -> bool {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_GUARD, PAGE_NOACCESS, PAGE_READWRITE, VirtualAlloc};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetThreadStackGuarantee(bytes: *mut u32) -> i32;
+        fn AddVectoredExceptionHandler(first: u32, f: unsafe extern "system" fn(*const Fault) -> i32) -> usize;
+    }
     const SIZE: usize = 32 << 20;
     const GUARD: usize = 64 << 10;
     static F: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
     static OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     extern "C" fn tramp() {
+        // Room for the unhandled-exception filter to write its lines after a stack overflow
+        // (deep DOM recursion); without it the process just vanishes.
+        let mut room: u32 = 128 << 10;
+        // Safety: sets this thread's guarantee; `room` is a live in/out parameter.
+        unsafe { SetThreadStackGuarantee(&mut room) };
         let f = *F.get().expect("page thread fn");
         OK.store(std::panic::catch_unwind(|| early(f)).is_ok(), std::sync::atomic::Ordering::SeqCst);
     }
@@ -338,6 +386,8 @@ pub fn on_page_thread(f: fn()) -> bool {
         return std::panic::catch_unwind(|| early(f)).is_ok();
     }
     let _ = F.set(f);
+    // Safety: the handler only reads the exception and writes log lines.
+    unsafe { AddVectoredExceptionHandler(0, log_page_fault) };
     let hi = lo + SIZE;
     let top = hi - 64; // 16-aligned, with room for the callee's shadow space
     // Safety: switches rsp to our stack (committed top, guard below) and the TIB bounds (gs:[8] StackBase,

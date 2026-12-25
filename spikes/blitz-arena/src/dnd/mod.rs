@@ -123,6 +123,7 @@ pub static OS_OP: AtomicU8 = AtomicU8::new(0);
 /// Queue an OS drag event for `os_tick` (the OLE target; tests push fake ones).
 pub fn os_push(e: OsEvent) {
     OS_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(e);
+    crate::chrome::win::wake_window(); // the OLE target runs on the window's thread
 }
 
 fn rt<'a>(p: *mut Root) -> &'a mut Root {

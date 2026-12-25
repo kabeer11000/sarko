@@ -240,3 +240,14 @@ mod tests {
         assert_eq!(below.union(Damage::Full), Damage::Full);
     }
 }
+
+/// sarko patch in vendor/blitz-dom: a box layout reaches before styling must not abort the
+/// browser (release panic in layout_style()).
+#[test]
+fn unstyled_node_has_a_layout_style() {
+    let doc = blitz_html::HtmlDocument::from_html("<p>x</p>", blitz_dom::DocumentConfig::default());
+    let p = doc.query_selector("p").unwrap().expect("p");
+    let node = doc.get_node(p).unwrap();
+    assert!(node.primary_styles().is_none());
+    let _ = node.layout_style();
+}

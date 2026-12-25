@@ -12,7 +12,8 @@ use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::ipc::tabs::Tabs;
 use blitz_arena::ipc::os::Sandbox;
 use blitz_arena::ipc::{mods_to_bits, Msg};
-use minifb::{Key, MouseButton, MouseMode, Window};
+use super::Window;
+use minifb::{Key, MouseButton, MouseMode};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -228,7 +229,6 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
     let mut generation = 0u64;
     // HTTP auth prompt in the address bar, as in-process: (tab index, challenge, "user:password").
     let mut auth: Option<(usize, blitz_arena::net::Challenge, String)> = None;
-    blitz_arena::chrome::win::set_wake_window(window.get_window_handle() as usize);
     while window.is_open() {
         let t_frame = Instant::now();
         // Profile store and cookie jar: the content processes' storage runs here (ipc broker).

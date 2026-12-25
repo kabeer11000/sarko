@@ -28,6 +28,10 @@ pub fn tests_dir() -> std::path::PathBuf {
 #[path = "../../../src/arena.rs"]
 #[allow(dead_code)]
 pub mod arena;
+// Lib tests that enter arenas need the router, as every engine binary does.
+#[cfg(test)]
+#[global_allocator]
+static GLOBAL: arena::Router = arena::Router;
 pub mod anim;
 pub mod api;
 pub mod bfcache;
@@ -63,6 +67,7 @@ pub mod session;
 pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
+pub mod offthread;
 pub mod stream;
 pub mod logging;
 // Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).

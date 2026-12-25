@@ -83,7 +83,7 @@ impl StyloData {
 
     /// Borrow the primary computed style directly (rather than the `Arc` containing it).
     pub fn computed_styles(&self) -> Option<ComputedStyleRef<'_>> {
-        self.primary_styles().map(ComputedStyleRef)
+        self.primary_styles().map(ComputedStyleRef::Stored)
     }
 
     /// Get a mutable reference to the data
@@ -131,12 +131,19 @@ impl Deref for StyleDataRef<'_> {
 /// Borrow of a node's stylo element data that `Deref`s directly to the primary
 /// [`ComputedValues`](style::properties::ComputedValues), suitable for wrapping
 /// in [`stylo_taffy::TaffyStyloStyle`].
-pub struct ComputedStyleRef<'a>(StyleDataRef<'a>);
+pub enum ComputedStyleRef<'a> {
+    Stored(StyleDataRef<'a>),
+    /// sarko patch: initial values, for a box layout reaches that styling has not (yet) seen.
+    Initial(style::servo_arc::Arc<style::properties::ComputedValues>),
+}
 
 impl Deref for ComputedStyleRef<'_> {
     type Target = style::properties::ComputedValues;
 
     fn deref(&self) -> &Self::Target {
-        self.0.0.styles.get_primary().unwrap()
+        match self {
+            ComputedStyleRef::Stored(data) => data.0.styles.get_primary().unwrap(),
+            ComputedStyleRef::Initial(values) => values,
+        }
     }
 }

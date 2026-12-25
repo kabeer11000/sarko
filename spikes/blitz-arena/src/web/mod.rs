@@ -42,6 +42,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("idbSave", 308),
     ("idbNames", 309),
     ("module", 310),
+    ("blobPut", 350),
+    ("blobDrop", 351),
     ("canvasCmds", 320),
     ("canvasRead", 321),
     ("canvasPut", 322),
@@ -106,6 +108,9 @@ pub struct WebState {
     pub(crate) fetches: Vec<worker::Fetch>,
     pub(crate) sockets: Vec<u32>,
     pub(crate) streams: Vec<socket::Stream>,
+    /// Object URLs (URL.createObjectURL of a Blob): URL -> (type, bytes), so the network
+    /// side can answer `<img src=blob:>`, fetch() and XHR (web.js).
+    blobs: HashMap<String, (String, Vec<u8>)>,
     /// Worker / WebSocket / EventSource ids created by a frame's document -> that frame's id.
     /// The tab has one web state; their events go to the creating realm (`to_owner`). Ids of
     /// the top document are not listed.
@@ -155,6 +160,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
             fetches: Vec::new(),
             sockets: Vec::new(),
             streams: Vec::new(),
+            blobs: HashMap::new(),
             owners: Vec::new(),
             gc_mark: 0,
         }))
@@ -299,6 +305,13 @@ pub fn canvas_stats(p: *mut Root) -> (usize, usize) {
     peek(p).map_or((0, 0), |s| (s.canvases.len(), s.canvases.values().map(canvas::bytes).sum()))
 }
 
+/// The (type, bytes) behind object URL `url`, copied out of the tab arena. None once revoked.
+pub(crate) fn blob(p: *mut Root, url: &str) -> Option<(String, Vec<u8>)> {
+    let url = url.split('#').next().unwrap_or(url);
+    let (ct, bytes) = peek(p)?.blobs.get(url)?;
+    Some(arena::outside(|| (ct.as_str().to_owned(), bytes.as_slice().to_vec())))
+}
+
 /// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close
 /// events fire now), stop EventSource threads (restarted on revive).
 pub fn on_freeze(p: *mut Root) {
@@ -342,6 +355,16 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         320..=329 => canvas::native(p, op_, a),
         330..=339 => socket::native(p, op_, a),
         340..=349 => worker::native(p, op_, a),
+        350 => {
+            state(p).blobs.insert(arg(0).str().to_owned(), (arg(1).str().to_owned(), unlatin1(arg(2).str())));
+            Ret::Undef
+        }
+        351 => {
+            if let Some(s) = peek(p) {
+                s.blobs.remove(arg(0).str());
+            }
+            Ret::Undef
+        }
         _ => Ret::Throw(format!("unknown web op {op_}")),
     }
 }

@@ -25,6 +25,8 @@ use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT, M
 use windows::Win32::UI::Shell::SHCreateDataObject;
 use windows_core::{BOOL, HRESULT, Ref, implement};
 
+/// Runs `drag_out` on the window's thread, where that is not the engine's (the browser sets it).
+pub static VIA_WINDOW_THREAD: std::sync::OnceLock<fn(&Out) -> u8> = std::sync::OnceLock::new();
 /// The browser window (0 until `register`).
 static HWND_: AtomicUsize = AtomicUsize::new(0);
 
@@ -248,6 +250,14 @@ impl IDropSource_Impl for Source_Impl {
 /// Hand a page drag that left the window to the OS; returns when it is dropped or cancelled
 /// with the operation the target performed (0 none, 1 copy, 2 move, 3 link).
 pub fn drag_out(out: &Out) -> u8 {
+    // DoDragDrop captures the mouse, so it runs on the window's thread.
+    if let Some(via) = VIA_WINDOW_THREAD.get() {
+        // SAFETY: plain queries; a zero handle gives thread 0.
+        let window = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND_.load(Relaxed) as _, std::ptr::null_mut()) };
+        if window != 0 && window != unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() } {
+            return via(out);
+        }
+    }
     let Some(obj) = data_object(out) else { return 0 };
     let src: IDropSource = Source.into();
     let mut eff = DROPEFFECT(0);

@@ -80,7 +80,9 @@ impl App {
         t.doc_req.is_some() || self.shell.loads.get(&t.id).is_some_and(|b| b.done.is_none())
     }
 
-    /// Start, advance and retire the load bars. True when something visible changed.
+    /// Start, advance and retire the load bars. True when a bar appeared, ended or went: the
+    /// creep alone does not repaint (chrome_tick's spinner timer shows it, 12-25 times a second
+    /// instead of every loop turn).
     pub fn progress_tick(&mut self) -> bool {
         let mut changed = false;
         for i in 0..self.tabs.len() {
@@ -96,7 +98,6 @@ impl App {
             if b.done.is_some() {
                 continue;
             }
-            let was = b.value;
             let t = &self.tabs[i];
             if t.doc_req.is_some() {
                 let headed = HEADED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|h| h.contains(&b.req));
@@ -114,7 +115,6 @@ impl App {
                     continue;
                 }
             }
-            changed |= b.value != was;
             self.shell.loads.insert(id, b);
         }
         // Faded bars and those of closed tabs go.

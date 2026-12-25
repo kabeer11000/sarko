@@ -6,10 +6,21 @@ use std::path::Path;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, RECT};
 #[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, QS_KEY, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement, WINDOWPLACEMENT};
 
 #[cfg(windows)]
-/// Block until this thread's windows have input or other messages, or `ms` pass. The idle
+/// Auto-reset events that end the browser loop's waits: any input or `wake_window` (0), a key
+/// (1). The window is on its own thread (bin/browser_parts/ui_window.rs), so its messages do
+/// not reach the loop's queue.
+fn event(i: usize) -> *mut core::ffi::c_void {
+    use windows_sys::Win32::System::Threading::CreateEventW;
+    static EVENTS: std::sync::OnceLock<[usize; 2]> = std::sync::OnceLock::new();
+    // SAFETY: FFI; the handles are never closed.
+    EVENTS.get_or_init(|| std::array::from_fn(|_| unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) } as usize))[i] as _
+}
+
+#[cfg(windows)]
+/// Block until input arrives (`wake_window`), this thread has messages, or `ms` pass. The idle
 /// browser loop waits here instead of sleeping out its 16 ms, so input is handled when it
 /// arrives (it used to wait for the rest of the sleep: 8 ms on average).
 pub fn wait_input(ms: u32) {
@@ -23,37 +34,33 @@ pub fn wait_input(ms: u32) {
     // SAFETY: `t` is the live timer (or null: then only the timeout ends the wait).
     unsafe {
         let timed = !t.is_null() && SetWaitableTimer(t, &due, 0, None, std::ptr::null(), 0) != 0;
-        MsgWaitForMultipleObjectsEx(timed as u32, &t, if timed { u32::MAX } else { ms }, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        let handles = [event(0), t];
+        MsgWaitForMultipleObjectsEx(1 + timed as u32, handles.as_ptr(), if timed { u32::MAX } else { ms }, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 }
 
-/// Block until a key message arrives or `ms` pass: paces painted frames (the CPU renderers'
-/// 60 Hz) without delaying typing, which minifb's limiter slept through (up to a frame).
+/// Block until a key arrives or `ms` pass: paces painted frames (the CPU renderers' 60 Hz)
+/// without delaying typing, which minifb's limiter slept through (up to a frame).
 #[cfg(windows)]
 pub fn wait_keys(ms: u32) {
-    // SAFETY: no handles; waits on the calling thread's message queue.
-    unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), ms, QS_KEY, MWMO_INPUTAVAILABLE) };
+    // SAFETY: waiting on our own event.
+    unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(event(1), ms) };
 }
 
 #[cfg(windows)]
-/// The window an idle loop waits on (`wait_input`); 0 = none.
-static WAKE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(windows)]
-/// Make `wake_window` wake the loop that owns `hwnd` (process-mode broker).
-pub fn set_wake_window(hwnd: usize) {
-    WAKE.store(hwnd, std::sync::atomic::Ordering::Relaxed);
-}
-
-#[cfg(windows)]
-/// From any thread: end the owner loop's `wait_input` (a posted WM_NULL is a queue message),
-/// e.g. when a content process sent something.
+/// From any thread: end the loop's `wait_input` (input arrived, a content process sent
+/// something, a request finished).
 pub fn wake_window() {
-    let hwnd = WAKE.load(std::sync::atomic::Ordering::Relaxed);
-    if hwnd != 0 {
-        // SAFETY: posting WM_NULL to a window handle; a stale handle fails harmlessly.
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hwnd as HWND, 0, 0, 0) };
-    }
+    // SAFETY: setting our own event.
+    unsafe { windows_sys::Win32::System::Threading::SetEvent(event(0)) };
+}
+
+#[cfg(windows)]
+/// A key arrived: end `wait_keys` and `wait_input`.
+pub fn wake_keys() {
+    // SAFETY: as above.
+    unsafe { windows_sys::Win32::System::Threading::SetEvent(event(1)) };
+    wake_window();
 }
 
 #[cfg(windows)]
@@ -158,8 +165,8 @@ mod other {
     pub fn minimized(_hwnd: usize) -> bool {
         false
     }
-    pub fn set_wake_window(_hwnd: usize) {}
     pub fn wake_window() {}
+    pub fn wake_keys() {}
     pub fn system_dark() -> bool {
         false
     }

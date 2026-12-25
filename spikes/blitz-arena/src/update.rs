@@ -59,16 +59,25 @@ pub fn asset_name() -> String {
     format!("sarko-{}-{arch}{}.gz", std::env::consts::OS, std::env::consts::EXE_SUFFIX)
 }
 
-fn old_path(exe: &Path) -> PathBuf {
+/// `<exe>.old`, `<exe>.old1`, ... : more than one, because a process started before an earlier
+/// update still runs from its `.old` file, which then cannot be removed or overwritten.
+const OLD_NAMES: u32 = 10;
+
+fn old_path(exe: &Path, n: u32) -> PathBuf {
     let mut s = exe.as_os_str().to_owned();
     s.push(".old");
+    if n > 0 {
+        s.push(n.to_string());
+    }
     PathBuf::from(s)
 }
 
 /// At start: the exe an earlier update or install replaced is no longer running.
 pub fn cleanup() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = std::fs::remove_file(old_path(&exe));
+        for n in 0..OLD_NAMES {
+            let _ = std::fs::remove_file(old_path(&exe, n));
+        }
     }
 }
 
@@ -76,8 +85,14 @@ pub fn cleanup() {
 /// `target` moves to `<target>.old`, then `new` is renamed to `target`. On failure the old exe
 /// is put back.
 pub fn swap_in(new: &Path, target: &Path) -> std::io::Result<()> {
-    let old = old_path(target);
-    let _ = std::fs::remove_file(&old);
+    // The first name that is free, or can be freed.
+    let old = (0..OLD_NAMES)
+        .map(|n| old_path(target, n))
+        .find(|p| {
+            let _ = std::fs::remove_file(p);
+            !p.exists()
+        })
+        .ok_or_else(|| std::io::Error::other("close every sarko window and try again"))?;
     let had = target.exists();
     if had {
         std::fs::rename(target, &old)?;
@@ -374,7 +389,15 @@ mod tests {
         std::fs::write(&target, b"old").unwrap();
         swap_in(&new, &target).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), exe);
-        assert_eq!(std::fs::read(old_path(&target)).unwrap(), b"old");
+        assert_eq!(std::fs::read(old_path(&target, 0)).unwrap(), b"old");
+        // An `.old` that cannot be removed (a process still runs from it): the next name is used.
+        let stuck = old_path(&target, 0);
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir_all(stuck.join("busy")).unwrap();
+        std::fs::write(&new, b"newer").unwrap();
+        swap_in(&new, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"newer");
+        assert_eq!(std::fs::read(old_path(&target, 1)).unwrap(), exe);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

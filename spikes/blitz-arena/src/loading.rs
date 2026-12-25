@@ -225,7 +225,8 @@ impl Load {
         self.preloads.clear();
         self.preload_ids.clear();
         self.scanned.clear();
-        self.ready.clear();
+        // Not `ready`: it holds responses of the document still shown, which may stay (204,
+        // download) and counts them as outstanding until they are handled.
         self.stream = None;
     }
 
@@ -236,6 +237,10 @@ impl Load {
 
     pub fn preloads_in_flight(&self) -> usize {
         self.preloads.values().filter(|p| matches!(p, Preload::Flight(_))).count()
+    }
+
+    pub fn is_font(&self, req: u32) -> bool {
+        matches!(self.reqs.get(&req), Some((Kind::Font { .. }, _)))
     }
 
     /// No stylesheet request is on the wire.
@@ -574,6 +579,14 @@ fn link_attrs(raw: &str, lower: &str) -> Vec<(String, String)> {
         out.push((name, value));
     }
     out
+}
+
+#[test]
+fn navigate_keeps_queued_responses() {
+    let mut l = Load::default();
+    l.ready.push((1, Err(String::new())));
+    l.navigate();
+    assert_eq!(l.ready.len(), 1);
 }
 
 #[test]

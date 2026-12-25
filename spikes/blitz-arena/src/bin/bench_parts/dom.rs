@@ -6,8 +6,17 @@
 use super::*;
 
 pub fn suite(app: &mut App) -> Value {
-    eprintln!("bench: dom");
-    let (res, errors, wall) = run_json_page(app, &fixture("js/dom.html"), Duration::from_secs(120));
+    run(app, "dom")
+}
+
+/// `--only layout` (opt-in): tests/bench/js/layout.html (tasks/incremental-layout.md).
+pub fn layout_suite(app: &mut App) -> Value {
+    run(app, "layout")
+}
+
+fn run(app: &mut App, name: &str) -> Value {
+    eprintln!("bench: {name}");
+    let (res, errors, wall) = run_json_page(app, &fixture(&format!("js/{name}.html")), Duration::from_secs(400));
     let bindings = std::env::var("SARKO_BINDINGS").unwrap_or_else(|_| "ops".into());
     if res.is_null() {
         return json!({ "error": "no result (timeout or script failure)", "js_errors": errors, "wall_ms": r2(wall) });

@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 static DEADLINE: AtomicU64 = AtomicU64::new(0);
 static LIMIT: AtomicU64 = AtomicU64::new(0);
 static CX: AtomicPtr<JSContext> = AtomicPtr::new(std::ptr::null_mut());
+/// When the running entry was armed (framelog::now_us), 0 = none.
+static ARMED_US: AtomicU64 = AtomicU64::new(0);
 
 fn start() -> Instant {
     static T0: OnceLock<Instant> = OnceLock::new();
@@ -62,11 +64,16 @@ pub fn arm(cx: *mut JSContext, limit_ms: u64) {
     spawn_timer();
     LIMIT.store(limit_ms, SeqCst);
     CX.store(cx, SeqCst);
+    ARMED_US.store(crate::framelog::now_us(), SeqCst);
     DEADLINE.store(now_ms() + limit_ms, SeqCst);
 }
 
 pub fn disarm() {
     DEADLINE.store(0, SeqCst);
+    let t = ARMED_US.swap(0, SeqCst);
+    if t != 0 {
+        crate::framelog::script_ran(Duration::from_micros(crate::framelog::now_us().saturating_sub(t)));
+    }
 }
 
 /// JSInterruptCallback: false terminates the running script.
@@ -86,6 +93,11 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
     DEADLINE.store(0, SeqCst);
     let msg = format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst));
     crate::js::log(super::current().host, 2, &msg);
+    // The page console is off in release builds: the owner's log must still say which script
+    // froze the browser and for how long.
+    let ran_ms = crate::framelog::now_us().saturating_sub(ARMED_US.load(SeqCst)) / 1000;
+    let at = mozjs::rust::describe_scripted_caller(&super::wrap(_cx)).map(|c| format!("{}:{}", c.filename.chars().take(200).collect::<String>(), c.line)).unwrap_or_default();
+    log::warn!(target: "js", "script killed by the watchdog after {ran_ms} ms in {at}");
     crate::framelog::script_killed();
     false
 }

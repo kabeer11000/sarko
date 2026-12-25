@@ -455,6 +455,18 @@ impl Window {
         self.0.sarko_forget_buffer();
     }
 
+    /// sarko patch: see the Windows window.
+    #[cfg(target_os = "windows")]
+    pub fn sarko_set_buffer(&mut self, buffer: &[u32], width: usize, height: usize) {
+        self.0.sarko_set_buffer(buffer, width, height);
+    }
+
+    /// sarko patch: see the Windows window.
+    #[cfg(target_os = "windows")]
+    pub fn sarko_take_scroll(&mut self) -> f32 {
+        self.0.sarko_take_scroll()
+    }
+
     #[inline]
     pub fn get_window_handle(&self) -> *mut c_void {
         self.0.get_window_handle()

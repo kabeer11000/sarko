@@ -425,6 +425,8 @@ impl App {
             std::mem::forget(std::mem::replace(&mut p.handler, Box::new(Nop)));
             false
         });
+        // Their responses, if any still come, are for this document: not counted, not run.
+        self.script_reqs.retain(|_, s| s.0 != tab);
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab) {
             t.pending = 0;
         }
@@ -839,6 +841,21 @@ impl App {
                 }
             }
             self.handlers.insert(id, waiting);
+            if p.url.starts_with("blob:") {
+                // An object URL: its bytes are in the page, not on the network.
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
+                    let found = match (t.arena(), t.root()) {
+                        (Some(a), Some(r)) => a.enter(|| crate::web::blob(r as *const Root as *mut Root, &p.url)),
+                        _ => None,
+                    };
+                    let res = match found {
+                        Some((content_type, body)) => Ok(net::Response { url: p.url, status: 200, content_type, body, headers: Vec::new() }),
+                        None => Err("object URL not found".to_string()),
+                    };
+                    t.load.ready.push((id, res));
+                }
+                continue;
+            }
             self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
         }
     }
@@ -905,6 +922,7 @@ impl App {
     }
 
     pub fn pump_network(&mut self) {
+        let _part = crate::framelog::scope(crate::framelog::Part::Net);
         crate::bfcache::tick(self); // pages released last frame go to disk now, after its paint
         self.start_queued();
         // fetch() calls made by page scripts.
@@ -937,6 +955,24 @@ impl App {
             self.cancel_fetch(tab, fid);
         }
         for (tab, fid, url, method, (body, extra), referer) in starts {
+            if url.starts_with("blob:") {
+                // fetch() / XHR of an object URL: answered from the page's own bytes.
+                if let Some(t) = self.tabs.iter().find(|t| t.id == tab) {
+                    if let (Some(a), Some(r)) = (t.arena(), t.root()) {
+                        let p = r as *const Root as *mut Root;
+                        a.enter(|| match crate::web::blob(p, &url) {
+                            Some((ct, bytes)) => {
+                                let headers = [("content-type".to_string(), ct.clone()), ("content-length".to_string(), bytes.len().to_string())];
+                                crate::jsdom::fetch_head(p, fid, 200, &ct, &url, &headers);
+                                crate::jsdom::fetch_chunk(p, fid, &bytes);
+                                crate::jsdom::fetch_end(p, fid, None);
+                            }
+                            None => crate::jsdom::fetch_end(p, fid, Some("network error")),
+                        });
+                    }
+                }
+                continue;
+            }
             let id = self.next_req;
             self.next_req += 1;
             self.js_fetch_reqs.insert(id, (tab, fid));
@@ -972,11 +1008,30 @@ impl App {
             }
         }
         self.stream_tick();
-        let mut done = self.fetcher.poll();
+        // Left over from an earlier turn first: they arrived first.
+        let mut done = Vec::new();
         for t in &mut self.tabs {
             done.extend(t.load.ready.drain(..).map(|(req, res)| (t.id, req, res)));
         }
-        for (tab_id, req, res) in done {
+        done.extend(self.fetcher.poll());
+        // Fonts first (stable sort, so script order is kept): registering one is cheap, and one
+        // left for a later slice misses the first-paint gate and visibly swaps in.
+        done.sort_by_key(|(tab, req, _)| !self.tabs.iter().any(|t| t.id == *tab && t.load.is_font(*req)));
+        // Like TIMER_SLICE: a burst of responses (scripts, a page of thumbnails) is handled in
+        // slices with input and a frame between them.
+        let started = Instant::now();
+        let mut done = done.into_iter();
+        let mut handled = 0;
+        while let Some((tab_id, req, res)) = done.next() {
+            if handled > 0 && started.elapsed() >= crate::jsdom::TIMER_SLICE {
+                for (tab_id, req, res) in std::iter::once((tab_id, req, res)).chain(done.by_ref()) {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                        t.load.ready.push((req, res));
+                    }
+                }
+                break;
+            }
+            handled += 1;
             // iframes (src/frames): scripts and fetch() of frame documents.
             if crate::frames::response(self, tab_id, req, &res) {
                 continue;
@@ -1185,6 +1240,7 @@ impl App {
             self.load_from(i, url, true, Some(from));
         }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
+        let _part = crate::framelog::scope(crate::framelog::Part::Frames);
         crate::frames::tick(self); // iframes: frame scripts, timers, messages, loads, navigations
     }
 
@@ -1194,6 +1250,10 @@ impl App {
         let mut due: Option<f64> = None;
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
+            // Work pump_network or run_scripts left for the next turn: no idle wait.
+            if !t.load.ready.is_empty() || r.js.yielded {
+                return Some(crate::jsdom::now_ms());
+            }
             if !r.js.has_ctx() {
                 continue;
             }
@@ -1429,6 +1489,7 @@ impl App {
     }
 
     pub fn auto_sleep(&mut self) {
+        let _part = crate::framelog::scope(crate::framelog::Part::Sleep);
         for i in 0..self.tabs.len() {
             self.idle_gc(i);
             let t = &self.tabs[i];

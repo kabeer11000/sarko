@@ -289,6 +289,39 @@ pub fn log_dir() -> Option<PathBuf> {
     STATE.lock().ok()?.as_ref()?.file.as_ref().map(|f| f.dir.clone())
 }
 
+static RUNNING: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Deaths the crash handlers never see (stack overflow, failed allocation, fail-fast, a kill).
+/// Rust reports the first two on stderr, which a GUI process does not have, so it goes to
+/// `logs/stderr.log`; the `running` marker catches the rest. True when the previous run left
+/// the marker behind, i.e. never reached `clean_exit`.
+pub fn watch_exit(dir: &Path) -> bool {
+    let marker = dir.join("running");
+    let unclean = marker.exists();
+    if unclean {
+        log::error!(target: "crash", "the previous run did not exit cleanly (it crashed or was ended); see logs/stderr.log");
+    }
+    let _ = std::fs::write(&marker, b"");
+    let _ = RUNNING.set(marker);
+    #[cfg(windows)]
+    if !has_stderr() {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+        if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("logs").join("stderr.log")) {
+            // SAFETY: the handle is a file this process owns and never closes.
+            unsafe { SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle() as _) };
+        }
+    }
+    unclean
+}
+
+/// The run is ending normally: the next start reports nothing.
+pub fn clean_exit() {
+    if let Some(m) = RUNNING.get() {
+        let _ = std::fs::remove_file(m);
+    }
+}
+
 /// Write a line even when the logger lock may be held (crash handlers): falls back to stderr.
 pub fn crash_line(msg: &str) {
     arena::outside(|| match STATE.try_lock() {

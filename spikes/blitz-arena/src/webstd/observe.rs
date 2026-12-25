@@ -77,6 +77,10 @@ fn grow(r: R, m: &str) -> R {
 /// clipped rect]; flags: 1 target has a box, 2 target is in root's containing block chain,
 /// 4 the clipped rect is not empty (edge-inclusive).
 fn intersect(doc: &mut BaseDocument, target: Option<NodeId>, root_el: Option<NodeId>, scroll_margin: &str) -> Ret {
+    // A detached target has no intersection, whatever is pending.
+    if !super::in_document(doc, target) {
+        return Ret::List(vec![0.0; 13]);
+    }
     fresh(doc);
     let doc = &*doc;
     let vp = doc.viewport();
@@ -128,7 +132,7 @@ fn intersect(doc: &mut BaseDocument, target: Option<NodeId>, root_el: Option<Nod
 /// kind: 0 CSS box, 1 no box (not rendered or a non-replaced inline: all sizes 0), 2 an SVG
 /// element other than the outer <svg> (sizes from its bounding box, x/y from its origin).
 fn box_sizes(doc: &mut BaseDocument, id: Option<NodeId>) -> Ret {
-    fresh(doc);
+    super::fresh_for(doc, id);
     let none = Ret::List(vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     let Some(n) = id.and_then(|i| doc.get_node(i)) else { return none };
     let (Some(el), Some(s)) = (n.element_data(), n.primary_styles()) else { return none };

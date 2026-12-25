@@ -14,6 +14,7 @@
 //! blobs (Mirror copies, pinned font-pack data, filter placeholders). Its allocations land on
 //! the system heap; nothing it keeps points into an arena (invariants 2 and 4).
 
+use crate::offthread;
 use crate::render_compose::Compositor;
 use crate::render_fx::{FxJob, GpuFx};
 use crate::render_guard::FrameGuard;
@@ -43,6 +44,8 @@ pub(crate) struct Frame {
     pub partial: Option<(u32, u32, u32, u32)>,
     /// A composited animation frame (render/anim_layer.rs); `list` then holds only overlays.
     pub anim: Option<crate::render::anim_layer::AnimFrame>,
+    /// What the engine says about scrolling this page without it (src/offthread.rs).
+    pub scroll: Option<offthread::Page>,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -69,6 +72,7 @@ impl Frame {
         self.layers = None;
         self.partial = None;
         self.anim = None;
+        self.scroll = None;
         self.list.clear();
         self.jobs.clear();
         self.keeps.clear();
@@ -174,6 +178,44 @@ pub(crate) struct GpuRender {
     in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
     /// A frame was not shown (overflow found while waiting for a readback, surface rebuilt).
     pub repaint: bool,
+    /// On its own thread: only then can it scroll without the engine (src/offthread.rs).
+    threaded: bool,
+    /// The shown page, if it may be scrolled alone, and `offthread::target` as far as the
+    /// smooth scroll has come.
+    scrollable: Option<Scrollable>,
+    smooth: f64,
+}
+
+/// The shown frame's page, as far as scrolling it alone goes.
+struct Scrollable {
+    page: offthread::Page,
+    /// The page region in the window, the window, the band's height, the painted rows' offset
+    /// in it.
+    rect: render_list::Rect,
+    size: (u32, u32),
+    band: u32,
+    shift: i64,
+    /// Solid layers over the page (the scrollbar thumb).
+    fills: Vec<(render_list::Rect, u32)>,
+    /// The offset now shown, device px.
+    dy: i64,
+}
+
+impl Scrollable {
+    /// Device px to move the painted page by for `pending` CSS px more scroll: kept inside the
+    /// painted band and the page's scroll range.
+    fn offset(&self, pending: f64) -> i64 {
+        let p = &self.page;
+        let room = self.band as i64 - self.rect.3 as i64 - self.shift;
+        let css = pending.clamp((-p.scroll).min(0.0), (p.max - p.scroll).max(0.0));
+        (((p.scroll + css) * p.k).round() as i64 - (p.scroll * p.k).round() as i64).clamp(-self.shift, room.max(0))
+    }
+
+    fn hint(&self) -> offthread::Hint {
+        let (x, y, w, h) = (self.rect.0 as f32, self.rect.1 as f32, self.rect.2 as f32, self.rect.3 as f32);
+        let dy = self.dy as f32;
+        offthread::Hint { rect: [x, y, x + w, y + h], blockers: self.page.blockers.iter().map(|b| [b[0] + x, b[1] + y - dy, b[2] + x, b[3] + y - dy]).collect() }
+    }
 }
 
 impl GpuRender {
@@ -184,7 +226,7 @@ impl GpuRender {
         let compose = Compositor::new(&device);
         let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
         let skip_on = std::env::var("SARKO_ANIM_SKIP").as_deref() != Ok("0");
-        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false }
+        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target() }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
@@ -192,6 +234,7 @@ impl GpuRender {
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
         self.held.clear();
         self.anim.clear();
+        self.scrollable = None;
         match &mut self.target {
             Target::Surface { surface, config, view, .. } => {
                 *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -223,6 +266,7 @@ impl GpuRender {
     /// targets without readback set `repaint` nowhere else.
     pub(crate) fn set_shown(&mut self, v: &wgpu::TextureView) {
         self.shown = v.clone();
+        self.scrollable = None;
         self.held.clear(); // another view's texture
         self.anim.dirty();
         self.repaint = false;
@@ -288,6 +332,32 @@ impl GpuRender {
             f.partial = None;
             return self.skipped();
         }
+        // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
+        // now, if it may move alone.
+        self.scrollable = None;
+        let scrollable = f.scroll.take().filter(|_| self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none() && !f.list.overlay).zip(f.layers.as_ref()).and_then(|(page, lf)| {
+            let rect = f.list.layers.iter().find(|l| matches!(l.content, render_list::Content::Page))?.rect;
+            if lf.items.iter().any(|i| matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3 {
+                return None;
+            }
+            let fills = f.list.layers.iter().filter_map(|l| match l.content {
+                render_list::Content::Solid(rgb) if render_list::intersects(l.rect, rect) => Some((l.rect, rgb)),
+                _ => None,
+            }).collect();
+            Some(Scrollable { page, rect, size: (w, h), band: lf.band, shift: lf.shift, fills, dy: 0 })
+        });
+        let scrollable = match scrollable {
+            Some(mut s) => {
+                self.step();
+                s.dy = s.offset(self.smooth - s.page.acked);
+                Some(s)
+            }
+            None => {
+                self.smooth = offthread::target();
+                None
+            }
+        };
+        let dy = scrollable.as_ref().map_or(0, |s| s.dy);
         let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite is the list's `Page` layer.
@@ -298,7 +368,7 @@ impl GpuRender {
             layered = Some((n, changed));
             let image = lf.image.clone();
             let t0 = std::time::Instant::now();
-            let tex = self.fx.as_mut().and_then(|fx| self.compose.run(lf, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue));
+            let tex = self.fx.as_mut().and_then(|fx| self.compose.run(lf, dy, fx, &mut self.vello, &mut self.guard, &self.device, &self.queue));
             if crate::render::trace_on() {
                 log::info!(target: "render", "compose {changed}/{n} items re-rendered, {:.2} ms on the render thread", t0.elapsed().as_secs_f64() * 1e3);
             }
@@ -387,6 +457,10 @@ impl GpuRender {
             let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
             self.guard.render(&mut self.vello, device, queue, &self.combined, view, &params(rw, rh), crate::render_guard::Part::Frame)
         };
+        self.scrollable = scrollable;
+        if self.threaded {
+            offthread::set_hint(self.scrollable.as_ref().map(Scrollable::hint));
+        }
         self.split = f.list.split().unwrap_or(self.split);
         f.list.clear();
         f.partial = None;
@@ -449,50 +523,13 @@ impl GpuRender {
             self.repaint = true;
             return false;
         }
+        if !matches!(self.target, Target::Offscreen { .. }) {
+            self.show(&mut f.times, (w, h));
+            return false;
+        }
         let (device, queue) = (&self.device, &self.queue);
         match &mut self.target {
-            Target::Surface { surface, config, blitter, .. } => {
-                let t = std::time::Instant::now();
-                let tex = match surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        surface.configure(device, config);
-                        self.repaint = true;
-                        self.held.clear();
-                        return false;
-                    }
-                    _ => {
-                        self.held.clear(); // not on screen: a repeat must not be skipped
-                        return false; // timeout / occluded: skip this frame
-                    }
-                };
-                f.times.acquire = ms(t);
-                let t = std::time::Instant::now();
-                let mut enc = device.create_command_encoder(&Default::default());
-                blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
-                queue.submit([enc.finish()]);
-                queue.present(tex);
-                f.times.present = ms(t);
-                crate::framelog::present(); // quality gates: frames that reached the window
-                false
-            }
-            Target::Layers { tree, .. } => {
-                if let Err(e) = tree.layout(device, (w, h), self.split) {
-                    log::warn!(target: "render", "DirectComposition layout: {e}");
-                }
-                match tree.present(device, queue, self.shown.texture()) {
-                    Some((acquire, present, any)) => {
-                        (f.times.acquire, f.times.present) = (acquire, present);
-                        if any {
-                            crate::framelog::present(); // quality gates: frames that reached the window
-                        } else {
-                            self.held.clear(); // nothing shown: a repeat must not be skipped
-                        }
-                    }
-                    None => self.repaint = true,
-                }
-                false
-            }
+            Target::Surface { .. } | Target::Layers { .. } => unreachable!("shown above"),
             Target::Offscreen { readback: None, .. } => {
                 // Like a swapchain with two frames of latency: wait only for the frame before
                 // the last one, so CPU and GPU overlap as they do on screen.
@@ -533,12 +570,102 @@ impl GpuRender {
             }
         }
     }
+
+    /// Put the shown frame on screen (window targets).
+    fn show(&mut self, times: &mut RenderTimes, (w, h): (u32, u32)) {
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+        let (device, queue) = (&self.device, &self.queue);
+        match &mut self.target {
+            Target::Surface { surface, config, blitter, .. } => {
+                let t = std::time::Instant::now();
+                let tex = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        surface.configure(device, config);
+                        self.repaint = true;
+                        self.held.clear();
+                        return;
+                    }
+                    _ => {
+                        self.held.clear(); // not on screen: a repeat must not be skipped
+                        return; // timeout / occluded: skip this frame
+                    }
+                };
+                times.acquire = ms(t);
+                let t = std::time::Instant::now();
+                let mut enc = device.create_command_encoder(&Default::default());
+                blitter.copy(device, &mut enc, &self.shown, &tex.texture.create_view(&Default::default()));
+                queue.submit([enc.finish()]);
+                queue.present(tex);
+                times.present = ms(t);
+                crate::framelog::present(); // quality gates: frames that reached the window
+            }
+            Target::Layers { tree, .. } => {
+                if let Err(e) = tree.layout(device, (w, h), self.split) {
+                    log::warn!(target: "render", "DirectComposition layout: {e}");
+                }
+                match tree.present(device, queue, self.shown.texture()) {
+                    Some((acquire, present, any)) => {
+                        (times.acquire, times.present) = (acquire, present);
+                        if any {
+                            crate::framelog::present(); // quality gates: frames that reached the window
+                        } else {
+                            self.held.clear(); // nothing shown: a repeat must not be skipped
+                        }
+                    }
+                    None => self.repaint = true,
+                }
+            }
+            Target::Offscreen { .. } => {}
+        }
+    }
+
+    /// One more step of the smooth scroll towards what the wheel asked for.
+    fn step(&mut self) {
+        let left = offthread::target() - self.smooth;
+        self.smooth += if left.abs() < 4.0 { left } else { (left / 3.0).round() };
+    }
+
+    /// The wheel is ahead of what is shown.
+    fn scrolling(&self) -> bool {
+        self.scrollable.is_some() && self.smooth != offthread::target()
+    }
+
+    /// Redraw the shown page further scrolled, without a new frame from the engine: the layers
+    /// composite at another offset, over the page region. Present paces it.
+    fn scroll_tick(&mut self) {
+        let Some(mut s) = self.scrollable.take() else { return };
+        self.step();
+        let dy = s.offset(self.smooth - s.page.acked);
+        if dy != s.dy
+            && let Some(page) = self.fx.as_ref().and_then(|fx| self.compose.record(dy, fx, &mut self.guard, &self.device, &self.queue))
+        {
+            s.dy = dy;
+            let view = page.create_view(&Default::default());
+            let mut ops = vec![crate::render_guard::Op::Over(s.rect, &view)];
+            ops.extend(s.fills.iter().map(|&(r, rgb)| crate::render_guard::Op::Fill(r, rgb, &view)));
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            self.guard.finish(&self.device, &self.queue, &mut enc, &self.shown, s.size, &ops);
+            self.queue.submit([enc.finish()]);
+            self.guard.submitted();
+            drop(ops);
+            if let Target::Layers { tree, .. } = &mut self.target {
+                tree.damage(&[s.rect]);
+            }
+            offthread::set_hint(Some(s.hint()));
+            self.show(&mut RenderTimes::default(), s.size);
+            offthread::redrawn();
+        }
+        self.scrollable = Some(s);
+    }
 }
 
 enum Msg {
     Frame(Frame),
     Resize(u32, u32),
     Trim,
+    /// The wheel moved (src/offthread.rs).
+    Scroll,
 }
 
 /// What the render thread reports back without blocking the main thread.
@@ -552,7 +679,9 @@ struct Shared {
 
 /// `GpuRender` on its own thread.
 pub(crate) struct RenderThread {
-    tx: Option<mpsc::SyncSender<Msg>>,
+    tx: Option<mpsc::Sender<Msg>>,
+    /// The render thread took the frame sent.
+    taken: mpsc::Receiver<()>,
     /// Rendered frames come back for reuse (scene and job vectors keep their capacity).
     back: mpsc::Receiver<Frame>,
     shared: Arc<Shared>,
@@ -561,9 +690,16 @@ pub(crate) struct RenderThread {
 
 impl RenderThread {
     pub(crate) fn spawn(mut r: GpuRender) -> RenderThread {
-        // Rendezvous: a send completes when the render thread takes the frame, so at most one
+        // Sending a frame completes when the render thread takes it (`taken`), so at most one
         // frame waits while another renders (the main thread is never more than a frame ahead).
-        let (tx, rx) = mpsc::sync_channel::<Msg>(0);
+        // The channel itself never blocks: the window thread sends scroll wakes through it.
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let (took, taken) = mpsc::channel();
+        let wake = std::sync::Mutex::new(tx.clone());
+        offthread::set_wake(Some(Box::new(move || {
+            let _ = wake.lock().map(|tx| tx.send(Msg::Scroll));
+        })));
+        r.threaded = true;
         let (back_tx, back) = mpsc::channel();
         let shared = Arc::new(Shared::default());
         let sh = shared.clone();
@@ -583,9 +719,24 @@ impl RenderThread {
                     // While frames are in flight, still read their counters: a held-back frame
                     // must be repainted even if nothing else changes. With none in flight
                     // (idle) wait for the next message without waking.
-                    let msg = if r.in_flight.is_empty() { rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected) } else { rx.recv_timeout(std::time::Duration::from_millis(16)) };
+                    let msg = if r.scrolling() {
+                        // Present paces the steps; a new frame or resize goes first.
+                        rx.try_recv().map_err(|e| match e {
+                            mpsc::TryRecvError::Empty => {
+                                r.scroll_tick();
+                                mpsc::RecvTimeoutError::Timeout
+                            }
+                            mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+                        })
+                    } else if r.in_flight.is_empty() {
+                        rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                    } else {
+                        rx.recv_timeout(std::time::Duration::from_millis(16))
+                    };
                     match msg {
+                        Ok(Msg::Scroll) => {}
                         Ok(Msg::Frame(mut f)) => {
+                            let _ = took.send(());
                             r.frame(&mut f, &mut []);
                             let _ = back_tx.send(f);
                         }
@@ -604,7 +755,7 @@ impl RenderThread {
                 }
             })
             .expect("spawn render thread");
-        RenderThread { tx: Some(tx), back, shared, handle: Some(handle) }
+        RenderThread { tx: Some(tx), taken, back, shared, handle: Some(handle) }
     }
 
     /// A frame to paint into: one the render thread finished with, or a new one.
@@ -614,7 +765,7 @@ impl RenderThread {
 
     /// Hand `f` over; false if the render thread is gone.
     pub(crate) fn send(&self, f: Frame) -> bool {
-        self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Frame(f)).is_ok())
+        self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Frame(f)).is_ok() && self.taken.recv().is_ok())
     }
 
     pub(crate) fn resize(&self, w: u32, h: u32) {
@@ -645,6 +796,8 @@ impl RenderThread {
 impl Drop for RenderThread {
     /// Stop the thread and wait for it: the surface it owns must go before the window.
     fn drop(&mut self) {
+        offthread::set_wake(None); // holds a sender
+        offthread::set_hint(None);
         self.tx = None;
         if let Some(h) = self.handle.take() {
             let _ = h.join();

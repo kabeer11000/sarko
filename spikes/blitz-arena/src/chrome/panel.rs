@@ -168,7 +168,7 @@ pub fn html(app: &App, _wc: f32) -> String {
     diag += &row("Process", &format!("pid {}, private {}, working set {}", std::process::id(), mb(private), mb(ws)));
     diag += &row("Tabs", &format!("{} ({} hibernated), live arenas {}", app.tabs.len(), asleep, mb(live)));
     let backend = app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
-    diag += &row("Frame", &format!("{:.1} ms, {} fps, chrome build {:.1} ms", sh.stats.frame_ms, sh.stats.fps, sh.stats.chrome_ms));
+    diag += &row("Frame", &format!("{:.1} ms, {} fps, chrome build {:.0} ms", sh.stats.frame_ms, sh.stats.fps, sh.stats.chrome_ms));
     diag += &row("Renderer", backend);
 
     // Console: newest last, the active tab's lines first in colour, others marked.
@@ -177,7 +177,8 @@ pub fn html(app: &App, _wc: f32) -> String {
     let mut shown = 0;
     let skip = sh.console_scroll.min(c.len().saturating_sub(1));
     for l in c.iter().rev().skip(skip) {
-        if shown == 40 {
+        // The panel is PANEL_H tall: about 13 lines show; more only costs layout and paint.
+        if shown == 14 {
             break;
         }
         let mine = slot.is_some() && l.slot == slot;
@@ -194,7 +195,7 @@ pub fn html(app: &App, _wc: f32) -> String {
             60..3600 => format!("{}m", ago / 60),
             _ => format!("{}h", ago / 3600),
         };
-        let msg: String = l.msg.chars().take(2000).collect();
+        let msg: String = l.msg.chars().take(400).collect();
         lines = format!("<div class='c {class}'><span class='tm'>{time}</span>{src}{}</div>", esc(&msg)) + &lines;
         shown += 1;
     }

@@ -96,6 +96,7 @@ if (globalThis.navigator) { try { navigator.cookieEnabled = true; } catch (e) {}
 
 // ---------------------------------------------------------------------------- blobs, object URLs
 const blobUrls = new Map();
+const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; };
 if (globalThis.URL) {
   const U = globalThis.URL;
   // Keep the Blob behind each URL so Workers can start from blob: URLs.
@@ -104,9 +105,11 @@ if (globalThis.URL) {
   const prevCreate = U.createObjectURL, prevRevoke = U.revokeObjectURL;
   U.createObjectURL = (b) => {
     if (prevCreate && typeof Blob !== 'undefined' && !(b instanceof Blob)) return prevCreate.call(U, b);
-    const u = 'blob:' + (location.origin || 'null') + '/' + crypto.randomUUID(); blobUrls.set(u, b); return u; // File API 8.3.2: a UUID
+    const u = 'blob:' + (location.origin || 'null') + '/' + crypto.randomUUID(); blobUrls.set(u, b); // File API 8.3.2: a UUID
+    if (b && b._b) N(OP.blobPut, u, b.type, latin1(b._b)); // the engine loads it (img, fetch, XHR)
+    return u;
   };
-  U.revokeObjectURL = (u) => { if (!blobUrls.delete(String(u)) && prevRevoke) prevRevoke.call(U, u); };
+  U.revokeObjectURL = (u) => { if (blobUrls.delete(String(u))) N(OP.blobDrop, String(u)); else if (prevRevoke) prevRevoke.call(U, u); };
 }
 const blobText = (b) => (b && b._t !== undefined ? String(b._t) : b && typeof b.text === 'string' ? b.text : '');
 

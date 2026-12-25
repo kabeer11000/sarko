@@ -90,6 +90,8 @@ pub(crate) struct Compositor {
     /// Where rows are rendered before they are copied into an item's ring.
     scratch: Option<wgpu::Texture>,
     plan: Option<Plan>,
+    /// Per item of the last frame: ring offset, ring height, scrolled with the page.
+    offsets: Vec<(u32, u32, bool)>,
 }
 
 const STRIDE: u64 = 256;
@@ -143,18 +145,20 @@ impl Compositor {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None }
+        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, offsets: Vec::new() }
     }
 
     /// Bring the item textures up to date and composite them; the result is the texture `lf.image`
     /// stands for (render_list.rs draws it, or binds it to the image for a one-scene frame).
-    pub(crate) fn run(&mut self, lf: LayerFrame, fx: &mut GpuFx, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
+    pub(crate) fn run(&mut self, lf: LayerFrame, dy: i64, fx: &mut GpuFx, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
         let LayerFrame { items, size: (w, h), .. } = lf;
+        self.offsets.clear();
         // 1. Changed rows render, into the texture the item had, so the plan's bindings stay
         //    valid; unchanged items keep theirs.
         let params = |height| vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height, antialiasing_method: vello::AaConfig::Area };
         let mut parts = Vec::with_capacity(items.len());
-        for (i, Item { rows: th, offset, draw, body }) in items.into_iter().enumerate() {
+        for (i, Item { band, rows: th, offset, draw, body }) in items.into_iter().enumerate() {
+            self.offsets.push((offset, th, band));
             let same = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (w, th));
             // A render that overflows is caught by the frame's guard (the main thread then
             // resends every item whole).
@@ -199,7 +203,7 @@ impl Compositor {
             }
             // Without a texture the item is left out (the main thread lost track).
             let ok = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (w, th));
-            parts.push((offset, body, ok));
+            parts.push((body, ok));
         }
         self.held.truncate(parts.len());
         // 2. The plan: rebuilt only when the structure changes (item textures, backdrop regions
@@ -212,12 +216,20 @@ impl Compositor {
             let plan = self.build(key, &parts, (w, h), fx, device, queue);
             self.plan = Some(plan);
         }
+        self.record(dy, fx, guard, device, queue)
+    }
+
+    /// Composite the last frame's items, scrolled content `dy` device px further down the band
+    /// than painted (the caller keeps it inside the band): the ring offsets, which move with
+    /// the scroll, then every pass in one encoder.
+    pub(crate) fn record(&mut self, dy: i64, fx: &GpuFx, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
         let plan = self.plan.as_ref()?;
-        // 3. This frame: the ring offsets, which move with the scroll, then every pass in one encoder.
+        let (w, h) = (plan.acc[0].width(), plan.acc[0].height());
         let mut bytes = vec![0u8; plan.slots as usize * STRIDE as usize];
         for s in &plan.steps {
             if let Step::Compose { slot, item, region, k, first, .. } = s {
-                let off = parts[*item].0 as i32;
+                let (off, rows, band) = self.offsets[*item];
+                let off = if band { (off as i64 + dy).rem_euclid(rows.max(1) as i64) } else { off as i64 } as i32;
                 let p = &mut bytes[(*slot * STRIDE) as usize..][..32];
                 for (j, v) in [0, off, region[0], region[1]].into_iter().enumerate() {
                     p[j * 4..j * 4 + 4].copy_from_slice(&v.to_le_bytes());
@@ -261,12 +273,12 @@ impl Compositor {
     }
 
     /// What the plan depends on besides per-frame offsets.
-    fn plan_key(&self, parts: &[(u32, Body, bool)], (w, h): (u32, u32)) -> u64 {
+    fn plan_key(&self, parts: &[(Body, bool)], (w, h): (u32, u32)) -> u64 {
         use std::hash::{BuildHasher, Hasher};
         let mut hs = foldhash::fast::FixedState::default().build_hasher();
         hs.write_u32(w);
         hs.write_u32(h);
-        for (i, (_, body, ok)) in parts.iter().enumerate() {
+        for (i, (body, ok)) in parts.iter().enumerate() {
             hs.write_u8(*ok as u8);
             if let Some(held) = self.held.get(i) {
                 hs.write_u64(held.generation);
@@ -287,12 +299,12 @@ impl Compositor {
     /// The composite's passes for this structure: accumulators, a filter chain per backdrop,
     /// and every pass's bindings, made once.
     #[allow(clippy::too_many_arguments)]
-    fn build(&self, key: u64, parts: &[(u32, Body, bool)], (w, h): (u32, u32), fx: &mut GpuFx, device: &wgpu::Device, queue: &wgpu::Queue) -> Plan {
+    fn build(&self, key: u64, parts: &[(Body, bool)], (w, h): (u32, u32), fx: &mut GpuFx, device: &wgpu::Device, queue: &wgpu::Queue) -> Plan {
         let acc = [fx.fresh_target(device, w, h), fx.fresh_target(device, w, h)];
         let params = device.create_buffer(&wgpu::BufferDescriptor { label: Some("sarko-compose"), size: (parts.len().max(1) as u64) * STRIDE, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut steps = Vec::new();
         let (mut a, mut slots) = (0usize, 0u64);
-        for (item, (_, body, ok)) in parts.iter().enumerate() {
+        for (item, (body, ok)) in parts.iter().enumerate() {
             if !ok {
                 continue; // nothing held for it (cannot happen unless the main thread lost track)
             }

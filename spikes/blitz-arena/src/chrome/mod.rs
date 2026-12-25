@@ -157,6 +157,8 @@ pub struct Shell {
     /// The status bubble (hovered link, short messages) is over the page.
     pub bubble: bool,
     downloads_at: Option<Instant>,
+    /// What the built chrome documents came from: the same again is not rebuilt.
+    built: u64,
 }
 
 /// Root of the chrome arena: the bar and the popups, each with its region (CSS px).
@@ -165,6 +167,15 @@ pub struct Docs {
     pub layers: Vec<((f32, f32, f32, f32), HtmlDocument)>,
     /// The status bubble: painted over the page, never hit.
     pub bubble: Option<((f32, f32, f32, f32), HtmlDocument)>,
+    /// Hashes of what each was built from (bar, bubble, layers): Renderer::paint_chrome_document.
+    keys: (u64, u64, Vec<u64>),
+}
+
+fn key(of: impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    of.hash(&mut h);
+    h.finish()
 }
 
 impl Shell {
@@ -361,12 +372,26 @@ impl App {
         if frame::active() {
             frame::publish(dpi, wc, html::strip_end(self, wc), 6.0, self.shell.menu.is_some());
         }
+        let gpu = self.renderer.is_some();
+        let geometry = (self.w, chrome_h(), dpi.to_bits(), wc.to_bits(), gpu);
+        let rect = |r: &(f32, f32, f32, f32)| [r.0, r.1, r.2, r.3].map(f32::to_bits);
+        let keys = (
+            key((&bar_html, geometry)),
+            bubble.as_ref().map_or(0, |(r, h)| key((h, rect(r), geometry))),
+            layers.iter().map(|(r, h)| key((h, rect(r), geometry))).collect::<Vec<u64>>(),
+        );
+        let built = key(&keys);
         let t0 = Instant::now();
+        // The legacy path rasters into chrome_buf here, so it always builds.
+        if gpu && built == self.shell.built && self.chrome.as_ref().is_some_and(|c| c.root() != 0) {
+            self.chrome_dirty = false;
+            return;
+        }
+        self.shell.built = built;
         let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
         let files = &self.files;
         let icons = &self.shell.icons;
         let w = self.w;
-        let gpu = self.renderer.is_some();
         let out = &mut self.chrome_buf;
         out.resize(w * chrome_h(), 0);
         favicon::serve(icons, || {
@@ -395,7 +420,8 @@ impl App {
                 }
                 let layers = layers.iter().map(|(r, h)| (*r, build(h, r.2, r.3))).collect();
                 let bubble = bubble.as_ref().map(|(r, h): &((f32, f32, f32, f32), String)| (*r, build(h, r.2, r.3)));
-                chrome.set_root(Box::into_raw(Box::new(Docs { bar, layers, bubble })) as usize);
+                let keys = (keys.0, keys.1, keys.2.clone()); // into the arena
+                chrome.set_root(Box::into_raw(Box::new(Docs { bar, layers, bubble, keys })) as usize);
             })
         });
         self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -424,10 +450,11 @@ impl App {
         // A partial content repaint leaves the tab bar's pixels as they are (popups over the
         // content are painted: the repainted rectangle may lie under them).
         if !r.partial_pending() {
-            r.paint_document(chrome, &mut docs.bar, (0, 0, self.w as u32, px(chrome_h() as f32)));
+            r.paint_chrome_document(chrome, &mut docs.bar, (0, 0, self.w as u32, px(chrome_h() as f32)), docs.keys.0);
         }
-        for ((x, y, w, h), doc) in docs.bubble.iter_mut().chain(docs.layers.iter_mut()) {
-            r.paint_document(chrome, doc, (px(*x), px(*y), px(*w), px(*h)));
+        let keys: Vec<u64> = docs.bubble.iter().map(|_| docs.keys.1).chain(docs.keys.2.iter().copied()).collect();
+        for (((x, y, w, h), doc), key) in docs.bubble.iter_mut().chain(docs.layers.iter_mut()).zip(keys) {
+            r.paint_chrome_document(chrome, doc, (px(*x), px(*y), px(*w), px(*h)), key);
         }
     }
 

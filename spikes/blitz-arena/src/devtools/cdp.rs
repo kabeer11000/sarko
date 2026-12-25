@@ -167,6 +167,7 @@ impl Devtools {
 
     /// Handle everything that arrived since the last call (never blocks). Call once per frame.
     pub fn pump(&mut self, app: &mut App) {
+        let _part = crate::framelog::scope(crate::framelog::Part::Devtools);
         while let Ok(m) = self.rx.try_recv() {
             self.on_msg(app, m);
         }

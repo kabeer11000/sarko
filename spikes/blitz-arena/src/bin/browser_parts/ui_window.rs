@@ -1,0 +1,450 @@
+//! Windows: the browser window on its own thread. It creates the minifb window, pumps its
+//! messages (OLE drop target, frame subclass and cursor live there) and queues input; the engine
+//! loop keeps `Window`, a proxy with minifb's method names, and takes the queue at `update()`.
+//! The window thread never waits for the engine, so the window answers while a page blocks.
+//! A wheel turn that the render thread can scroll alone goes to it at once (src/offthread.rs);
+//! the engine gets the same distance on its next turn.
+//!
+//! The thread runs no page code and enters no arena. Other platforms use minifb directly on the
+//! main thread (macOS windows must stay there).
+//!
+//! `SARKO_UI_SCROLL_TEST=<s>[,<notch>]` (measurements): 3 s after start, post wheel messages to
+//! our own window for `s` seconds, then log the present intervals. No desktop input.
+
+use blitz_arena::chrome::win::{wake_keys, wake_window};
+use blitz_arena::dnd::Out;
+use blitz_arena::offthread;
+use minifb::{CursorStyle, InputCallback, Key, MouseButton, MouseMode, WindowOptions};
+use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+use wgpu::rwh::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowHandle, WindowsDisplayHandle};
+use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+const BUTTONS: [MouseButton; 5] = [MouseButton::Left, MouseButton::Middle, MouseButton::Right, MouseButton::Back, MouseButton::Forward];
+
+type Task = Box<dyn FnOnce(&mut minifb::Window) + Send>;
+
+enum Ev {
+    Char(u32),
+    Key(Key, bool),
+}
+
+#[derive(Default)]
+struct State {
+    open: bool,
+    active: bool,
+    size: (usize, usize),
+    buttons: [bool; 5],
+    /// Button changes not yet seen by the engine, with the pointer where each happened (client
+    /// device px): a click made while the engine was busy is not lost.
+    clicks: VecDeque<((f32, f32), [bool; 5])>,
+    wheel: f32,
+    keys: Vec<Ev>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    tasks: Mutex<Vec<Task>>,
+    quit: AtomicBool,
+    thread: u32,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn run(&self, task: impl FnOnce(&mut minifb::Window) + Send + 'static) {
+        self.tasks.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(task));
+        self.wake();
+    }
+
+    fn wake(&self) {
+        // SAFETY: posting a message to a thread id; a dead thread fails harmlessly.
+        unsafe { PostThreadMessageW(self.thread, WM_APP, 0, 0) };
+    }
+}
+
+/// For drags out of the window (DoDragDrop must run on the thread that has the mouse).
+static DRAG: OnceLock<Arc<Shared>> = OnceLock::new();
+
+fn drag_out(out: &Out) -> u8 {
+    let Some(shared) = DRAG.get() else { return 0 };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let out = out.clone();
+    shared.run(move |_| {
+        let _ = tx.send(blitz_arena::dnd::os::drag_out(&out));
+    });
+    rx.recv().unwrap_or(0)
+}
+
+struct Sink(Arc<Shared>);
+
+impl InputCallback for Sink {
+    fn add_char(&mut self, c: u32) {
+        self.0.state().keys.push(Ev::Char(c));
+        wake_keys();
+    }
+    fn set_key_state(&mut self, key: Key, down: bool) {
+        self.0.state().keys.push(Ev::Key(key, down));
+        wake_keys();
+    }
+}
+
+/// The engine thread's side.
+pub struct Window {
+    shared: Arc<Shared>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    hwnd: usize,
+    hinstance: isize,
+    callback: Option<Box<dyn InputCallback>>,
+    down: HashSet<Key>,
+    mouse: (f32, f32),
+    buttons: [bool; 5],
+    wheel: f32,
+    fps: usize,
+    updated: Instant,
+}
+
+impl Window {
+    /// Start the window thread: it creates the window, runs `setup` on it, then pumps.
+    pub fn open(title: &str, w: usize, h: usize, opts: WindowOptions, setup: impl FnOnce(&mut minifb::Window) + Send + 'static) -> Option<Window> {
+        let (title, (tx, rx)) = (title.to_string(), std::sync::mpsc::channel());
+        let thread = std::thread::Builder::new()
+            .name("sarko-ui".into())
+            .spawn(move || {
+                let Ok(mut window) = minifb::Window::new(&title, w, h, opts) else { return };
+                let hwnd = window.get_window_handle() as usize;
+                let hinstance = match window.window_handle().map(|h| h.as_raw()) {
+                    Ok(RawWindowHandle::Win32(h)) => h.hinstance.map_or(0, |i| i.get()),
+                    _ => 0,
+                };
+                // SAFETY: returns this thread's id.
+                let shared = Arc::new(Shared { state: Mutex::default(), tasks: Mutex::default(), quit: AtomicBool::new(false), thread: unsafe { GetCurrentThreadId() } });
+                setup(&mut window);
+                window.set_input_callback(Box::new(Sink(shared.clone())));
+                let _ = DRAG.set(shared.clone());
+                let _ = blitz_arena::dnd::os::VIA_WINDOW_THREAD.set(drag_out);
+                publish(&window, &shared, None);
+                if tx.send((shared.clone(), hwnd, hinstance)).is_ok() {
+                    pump(window, &shared);
+                }
+                shared.state().open = false;
+                wake_window();
+            })
+            .ok()?;
+        let (shared, hwnd, hinstance) = rx.recv().ok()?;
+        Some(Window { shared, thread: Some(thread), hwnd, hinstance, callback: None, down: HashSet::new(), mouse: (-1.0, -1.0), buttons: [false; 5], wheel: 0.0, fps: 0, updated: Instant::now() })
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.shared.state().open
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.shared.state().active
+    }
+
+    pub fn get_size(&self) -> (usize, usize) {
+        self.shared.state().size
+    }
+
+    pub fn get_window_handle(&self) -> *mut std::ffi::c_void {
+        self.hwnd as *mut _
+    }
+
+    pub fn get_mouse_pos(&self, mode: MouseMode) -> Option<(f32, f32)> {
+        let ((x, y), (w, h)) = (self.mouse, self.get_size());
+        let (w, h) = (w as f32, h as f32);
+        match mode {
+            MouseMode::Pass => Some((x, y)),
+            MouseMode::Clamp => Some((x.clamp(0.0, w - 1.0), y.clamp(0.0, h - 1.0))),
+            MouseMode::Discard => (x >= 0.0 && y >= 0.0 && x < w && y < h).then_some((x, y)),
+        }
+    }
+
+    pub fn get_mouse_down(&self, button: MouseButton) -> bool {
+        BUTTONS.iter().position(|b| *b == button).is_some_and(|i| self.buttons[i])
+    }
+
+    pub fn get_scroll_wheel(&self) -> Option<(f32, f32)> {
+        (self.wheel != 0.0).then_some((0.0, self.wheel))
+    }
+
+    pub fn is_key_down(&self, key: Key) -> bool {
+        self.down.contains(&key)
+    }
+
+    pub fn set_input_callback(&mut self, callback: Box<dyn InputCallback>) {
+        self.callback = Some(callback);
+    }
+
+    pub fn set_cursor_style(&mut self, cursor: CursorStyle) {
+        self.shared.run(move |w| w.set_cursor_style(cursor));
+    }
+
+    pub fn set_title(&mut self, title: &str) {
+        let title = title.to_string();
+        self.shared.run(move |w| w.set_title(&title));
+    }
+
+    pub fn set_target_fps(&mut self, fps: usize) {
+        self.fps = fps;
+    }
+
+    pub fn sarko_forget_buffer(&mut self) {
+        self.shared.run(|w| {
+            w.sarko_set_buffer(&[], 0, 0);
+            FRAME.with(|f| f.borrow_mut().clear());
+        });
+    }
+
+    /// Take the input queued since the last call.
+    pub fn update(&mut self) {
+        // minifb's limiter: this thread's frame pacing while `fps` is set.
+        if self.fps > 0 {
+            std::thread::sleep(Duration::from_secs_f64(1.0 / self.fps as f64).saturating_sub(self.updated.elapsed()));
+        }
+        self.updated = Instant::now();
+        // This thread still owns hidden windows (COM) whose messages must be dispatched.
+        // SAFETY: plain message loop over this thread's queue.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        let (keys, click, buttons, more) = {
+            let mut s = self.shared.state();
+            self.wheel = std::mem::take(&mut s.wheel);
+            let click = s.clicks.pop_front();
+            (std::mem::take(&mut s.keys), click, s.buttons, !s.clicks.is_empty())
+        };
+        for ev in keys {
+            match ev {
+                Ev::Char(c) => {
+                    if let Some(cb) = &mut self.callback {
+                        cb.add_char(c);
+                    }
+                }
+                Ev::Key(k, down) => {
+                    if down {
+                        self.down.insert(k);
+                    } else {
+                        self.down.remove(&k);
+                    }
+                    if let Some(cb) = &mut self.callback {
+                        cb.set_key_state(k, down);
+                    }
+                }
+            }
+        }
+        match click {
+            // One button change a turn, so the loop sees every press and release.
+            Some((at, b)) => (self.mouse, self.buttons) = (at, b),
+            None => (self.mouse, self.buttons) = (cursor(self.hwnd), buttons),
+        }
+        if more {
+            wake_window();
+        }
+    }
+
+    /// Show a CPU frame (the window thread keeps a copy for WM_PAINT).
+    pub fn update_with_buffer(&mut self, px: &[u32], w: usize, h: usize) -> Result<(), ()> {
+        let copy = px[..(w * h).min(px.len())].to_vec();
+        let hwnd = self.hwnd;
+        self.shared.run(move |window| {
+            FRAME.with(|f| {
+                let mut f = f.borrow_mut();
+                *f = copy;
+                if f.len() == w * h {
+                    window.sarko_set_buffer(&f, w, h);
+                    // SAFETY: our window.
+                    unsafe { InvalidateRect(hwnd as HWND, std::ptr::null(), 0) };
+                }
+            })
+        });
+        self.update();
+        self.is_open().then_some(()).ok_or(())
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.shared.quit.store(true, Relaxed);
+        self.shared.wake();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl HasWindowHandle for Window {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let mut h = Win32WindowHandle::new(std::num::NonZeroIsize::new(self.hwnd as isize).ok_or(HandleError::Unavailable)?);
+        h.hinstance = std::num::NonZeroIsize::new(self.hinstance);
+        // SAFETY: the window lives as long as `self` (the window thread is joined in drop).
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(h)) })
+    }
+}
+
+impl HasDisplayHandle for Window {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        // SAFETY: the Windows display handle carries nothing.
+        Ok(unsafe { DisplayHandle::borrow_raw(RawDisplayHandle::Windows(WindowsDisplayHandle::new())) })
+    }
+}
+
+thread_local! {
+    /// Window thread: the CPU frame WM_PAINT blits.
+    static FRAME: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The pointer in client device px.
+fn cursor(hwnd: usize) -> (f32, f32) {
+    // The scroll test's pointer: the real one is not over an off-screen window.
+    if std::env::var_os("SARKO_UI_SCROLL_TEST").is_some() {
+        return (300.0, 400.0);
+    }
+    let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: plain queries with a valid out pointer.
+    unsafe {
+        if GetCursorPos(&mut p) == 0 {
+            return (-1.0, -1.0);
+        }
+        ScreenToClient(hwnd as HWND, &mut p);
+    }
+    (p.x as f32, p.y as f32)
+}
+
+/// Copy the window's state for the engine, waking it if something changed.
+fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
+    let (open, active, size) = (window.is_open(), window.is_active(), window.get_size());
+    let buttons = BUTTONS.map(|b| window.get_mouse_down(b));
+    let mut s = shared.state();
+    let mut changed = (s.open, s.active, s.size) != (open, active, size);
+    (s.open, s.active, s.size) = (open, active, size);
+    if s.buttons != buttons {
+        s.buttons = buttons;
+        // Where the button message says, else where the pointer is now.
+        let at = at.unwrap_or_else(|| cursor(window.get_window_handle() as usize));
+        if s.clicks.len() < 64 {
+            s.clicks.push_back((at, buttons));
+        }
+        changed = true;
+    }
+    drop(s);
+    if changed {
+        wake_window();
+    }
+}
+
+fn pump(mut window: minifb::Window, shared: &Shared) {
+    let mut test = ScrollTest::from_env(window.get_window_handle() as usize);
+    while !shared.quit.load(Relaxed) {
+        let tasks = std::mem::take(&mut *shared.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        for task in tasks {
+            task(&mut window);
+        }
+        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick);
+        // SAFETY: a standard message loop on the thread that owns the window.
+        unsafe {
+            // QS_ALLINPUT includes sent messages (resize, close), delivered during the wait.
+            MsgWaitForMultipleObjectsEx(0, std::ptr::null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            let mut msg: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+                if msg.message == WM_MOUSEWHEEL {
+                    wheel(&mut window, shared, &msg);
+                }
+                // Client mouse messages carry the pointer in client device px.
+                let at = (WM_MOUSEFIRST..=WM_XBUTTONDBLCLK).contains(&msg.message) && msg.message != WM_MOUSEWHEEL;
+                publish(&window, shared, at.then(|| ((msg.lParam & 0xffff) as i16 as f32, ((msg.lParam >> 16) & 0xffff) as i16 as f32)));
+                // Any input ends the engine's idle wait (hover, window buttons).
+                if !matches!(msg.message, WM_NULL | WM_APP | WM_PAINT) {
+                    wake_window();
+                }
+            }
+        }
+        publish(&window, shared, None);
+    }
+}
+
+/// One wheel message: scrolled by the render thread where it can be, else the engine's.
+fn wheel(window: &mut minifb::Window, shared: &Shared, msg: &MSG) {
+    let units = window.sarko_take_scroll();
+    if units == 0.0 {
+        return;
+    }
+    let mut p = POINT { x: (msg.lParam & 0xffff) as i16 as i32, y: ((msg.lParam >> 16) & 0xffff) as i16 as i32 };
+    // SAFETY: plain query on our window.
+    unsafe { ScreenToClient(msg.hwnd, &mut p) };
+    // MK_CONTROL: zoom. The engine loop's distance is 6 px a unit (browser.rs).
+    if msg.wParam & 8 != 0 || !offthread::wheel(p.x as f32, p.y as f32, -units as f64 * 6.0) {
+        shared.state().wheel += units;
+    }
+}
+
+/// SARKO_UI_SCROLL_TEST (module doc).
+struct ScrollTest {
+    hwnd: usize,
+    start: Instant,
+    next: Instant,
+    end: Instant,
+    notch: i16,
+    since_us: u64,
+}
+
+impl ScrollTest {
+    fn from_env(hwnd: usize) -> Option<ScrollTest> {
+        let v = std::env::var("SARKO_UI_SCROLL_TEST").ok()?;
+        let mut parts = v.split(',').filter_map(|p| p.parse::<i64>().ok());
+        let (secs, notch) = (parts.next()? as u64, parts.next().unwrap_or(40) as i16);
+        let start = Instant::now() + Duration::from_secs(3);
+        Some(ScrollTest { hwnd, start, next: start, end: start + Duration::from_secs(secs), notch, since_us: 0 })
+    }
+
+    /// Post the wheel messages that are due; how long to wait for the next (ms).
+    fn tick(&mut self) -> u32 {
+        let now = Instant::now();
+        if now >= self.end {
+            if self.since_us != 0 {
+                report(std::mem::take(&mut self.since_us));
+            }
+            return u32::MAX;
+        }
+        if now >= self.next {
+            if self.since_us == 0 {
+                self.since_us = blitz_arena::framelog::now_us();
+            }
+            self.next += Duration::from_millis(16);
+            // Down for 1.5 s, up for 1.5 s.
+            let dir = if now.duration_since(self.start).as_millis() / 1500 % 2 == 0 { -1 } else { 1 };
+            let mut p = POINT { x: 300, y: 400 };
+            // SAFETY: our window; lParam of a wheel message is in screen coordinates.
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::ClientToScreen(self.hwnd as HWND, &mut p);
+                let w = ((dir * self.notch) as u16 as usize) << 16;
+                let l = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as isize;
+                PostMessageW(self.hwnd as HWND, WM_MOUSEWHEEL, w, l);
+            }
+        }
+        self.next.saturating_duration_since(Instant::now()).as_millis() as u32
+    }
+}
+
+fn report(since_us: u64) {
+    let p = blitz_arena::framelog::presents(since_us);
+    let mut gaps: Vec<f64> = p.windows(2).map(|w| (w[1] - w[0]) as f64 / 1000.0).collect();
+    gaps.sort_by(f64::total_cmp);
+    let at = |q: f64| gaps.get(((gaps.len().max(1) - 1) as f64 * q) as usize).copied().unwrap_or(0.0);
+    let (alone, frames) = offthread::counts();
+    log::warn!(target: "ui", "scroll test: {} presents, interval p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} ms; {alone} wheel turns off the engine thread, {frames} scroll redraws", p.len(), at(0.5), at(0.95), at(0.99), at(1.0));
+}

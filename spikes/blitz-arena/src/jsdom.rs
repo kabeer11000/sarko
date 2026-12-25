@@ -75,6 +75,8 @@ pub struct JsState {
     /// script indices). document.write inserts written scripts after the running one.
     order: Vec<usize>,
     next_script: usize,
+    /// `run_scripts` stopped at its time slice with scripts still runnable.
+    pub(crate) yielded: bool,
     /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
     write_at: Option<usize>,
     loaded: bool,
@@ -782,6 +784,9 @@ pub fn run_scripts(p: *mut Root) {
         let pending = &r.doc.sarko_pending_sheets;
         r.js.css_wait.retain(|(req, _)| pending.iter().any(|(q, _)| q == req));
     }
+    r.js.yielded = false;
+    let started = std::time::Instant::now();
+    let first = r.js.next_script;
     loop {
         let r = root(p);
         if r.js.next_script >= r.js.order.len() {
@@ -792,6 +797,11 @@ pub fn run_scripts(p: *mut Root) {
         // Wait for the style sheets that block this script. ponytail: scripts inserted while
         // the parser's sheets load queue behind them too (browsers run those at once).
         if r.js.css_wait.iter().any(|&(_, sheet)| kind != Kind::Classic || node == 0 || sheet < node) {
+            return;
+        }
+        // At least one script per call; then input and frames get their turn.
+        if kind != Kind::Source && r.js.next_script > first && started.elapsed() >= TIMER_SLICE {
+            r.js.yielded = true;
             return;
         }
         match kind {
@@ -866,7 +876,7 @@ fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
 }
 
 /// Longest run of timer callbacks in one call of `run_timers` (one loop turn).
-const TIMER_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
+pub(crate) const TIMER_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
 
 /// Fire due timers. Returns true if any fired.
 pub fn run_timers(p: *mut Root, now: f64) -> bool {
@@ -875,7 +885,7 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     // Scripts inserted after load whose code is already here (inline modules, external
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
     let r = root(p);
-    if r.js.loaded && r.js.next_script < r.js.order.len() {
+    if r.js.yielded || (r.js.loaded && r.js.next_script < r.js.order.len()) {
         run_scripts(p);
     }
     image_events(p);
@@ -1759,8 +1769,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 .unwrap_or_default(),
         ),
         35 => {
-            crate::webstd::fresh(doc); // forced layout: the rect must reflect DOM changes so far
-            let rect = node_ok(doc, 0).and_then(|n| doc.get_client_bounding_rect(n));
+            let id = node_ok(doc, 0);
+            crate::webstd::fresh_for(doc, id); // forced layout: the rect must reflect DOM changes so far
+            let rect = id.and_then(|n| doc.get_client_bounding_rect(n));
             Ret::List(match rect {
                 Some(b) => vec![b.x, b.y, b.width, b.height],
                 None => vec![0.0; 4],

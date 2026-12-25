@@ -166,6 +166,8 @@ struct Gpu {
     /// For gpu_report (wgpu devices are shared handles).
     device: wgpu::Device,
     link: Link,
+    /// For the next presented frame (`set_scroll_page`).
+    scroll_page: Option<crate::offthread::Page>,
 }
 
 enum Link {
@@ -177,6 +179,8 @@ struct Cpu {
     /// One persistent vello_cpu renderer per region size (chrome, content). Building one per
     /// frame, as `render_to_buffer` does, costs a full RenderContext + pixmap every frame.
     by_size: Vec<((u32, u32), VelloCpuImageRenderer)>,
+    /// Rastered chrome documents by (content key, device size): paint_chrome_document.
+    chrome: Vec<((u64, u32, u32), Vec<u8>)>,
     rgba: Vec<u8>,
     glyph_cache: bool,
 }
@@ -219,7 +223,7 @@ impl Renderer {
             // vello_cpu's glyph atlas (experimental upstream; pixel-identical here, ~30% faster).
             // Safe across tabs because Mirror gives each font one stable, process-local blob id.
             let glyph_cache = std::env::var("SARKO_GLYPH_CACHE").map_or(true, |v| v != "0");
-            Self::with(Backend::Cpu(Cpu { by_size: Vec::new(), rgba: Vec::new(), glyph_cache }), w, h)
+            Self::with(Backend::Cpu(Cpu { by_size: Vec::new(), chrome: Vec::new(), rgba: Vec::new(), glyph_cache }), w, h)
         })
     }
 
@@ -512,6 +516,37 @@ impl Renderer {
         assert_eq!(arena.used(), before, "painting allocated in the tab arena");
     }
 
+    /// Paint a browser chrome document; `key` names its content. Never as retained layers: a
+    /// panel over 300 device px (150% scale) took the page's layer state and was recorded and
+    /// hashed command by command. On the CPU an unchanged document is blitted from its last
+    /// raster: an open panel was rastered again with every content frame (tens of ms).
+    pub fn paint_chrome_document(&mut self, arena: &Arena, doc: &mut BaseDocument, region: (u32, u32, u32, u32), key: u64) {
+        let (x, y, w, h) = self.device(region);
+        let was = match &mut self.backend {
+            Backend::Gpu(g) => std::mem::replace(&mut g.layers_on, false),
+            Backend::Cpu(c) => {
+                if let Some((_, rgba)) = c.chrome.iter().find(|(k, _)| *k == (key, w, h)) {
+                    blit(rgba, w, h, &mut self.frame, self.w, self.h, x, y);
+                    return;
+                }
+                false
+            }
+            Backend::Scene(_) => false,
+        };
+        self.paint_document(arena, doc, region);
+        match &mut self.backend {
+            Backend::Gpu(g) => g.layers_on = was,
+            // Not with an image still decoding (a favicon): the raster would keep its gap.
+            Backend::Cpu(c) if w > 0 && h > 0 && crate::imagecodec::pending() == 0 => arena::outside(|| {
+                if c.chrome.len() == 8 {
+                    c.chrome.remove(0);
+                }
+                c.chrome.push(((key, w, h), c.rgba.clone()));
+            }),
+            _ => {}
+        }
+    }
+
     /// Fill a region with a 0RGB colour (blank or loading tabs).
     pub fn fill(&mut self, region: (u32, u32, u32, u32), rgb: u32) {
         let (x, y, w, h) = self.device(region);
@@ -692,12 +727,25 @@ impl Renderer {
         self.partial_frame
     }
 
+    /// The render side has its own thread, which can scroll the page alone (src/offthread.rs).
+    pub fn scrolls_alone(&self) -> bool {
+        matches!(&self.backend, Backend::Gpu(g) if matches!(g.link, Link::Thread(_)))
+    }
+
+    /// Whether and how the page painted this frame may be scrolled without the engine.
+    pub fn set_scroll_page(&mut self, page: Option<crate::offthread::Page>) {
+        if let Backend::Gpu(g) = &mut self.backend {
+            g.scroll_page = page;
+        }
+    }
+
     pub fn present(&mut self) -> Option<&[u32]> {
         let t0 = std::time::Instant::now();
         let (w, h) = (self.w, self.h);
         let shown = arena::outside(|| match &mut self.backend {
             Backend::Gpu(g) => {
                 g.painted.clear();
+                g.frame.scroll = g.scroll_page.take();
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);

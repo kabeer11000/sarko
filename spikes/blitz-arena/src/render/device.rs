@@ -257,7 +257,7 @@ impl Gpu {
         // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).
         let thread = !inline && (surface || !readback) && std::env::var("SARKO_RENDER_THREAD").as_deref() != Ok("0");
         let link = if thread { Link::Thread(RenderThread::spawn(r)) } else { Link::Inline(Box::new(r)) };
-        Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), anim_on: std::env::var("SARKO_ANIM_LAYER").as_deref() != Ok("0"), anim_rect: None, name, device, link }))
+        Ok(Box::new(Gpu { frame: Frame::new(), painted: Vec::new(), fx, readback, layers_on: std::env::var("SARKO_LAYERS").as_deref() != Ok("0"), layer_state: Default::default(), anim_on: std::env::var("SARKO_ANIM_LAYER").as_deref() != Ok("0"), anim_rect: None, name, device, link, scroll_page: None }))
     }
 }
 

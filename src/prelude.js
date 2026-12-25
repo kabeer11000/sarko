@@ -82,6 +82,10 @@
   // target's parent), target (capture listeners, then the rest), bubble.
   function flags(o) { return typeof o === 'boolean' || o == null ? { capture: !!o } : { capture: !!o.capture, once: !!o.once, passive: o.passive === undefined ? undefined : !!o.passive, signal: o.signal }; }
   const SCROLL_EVENTS = new Set(['touchstart', 'touchmove', 'wheel', 'mousewheel']);
+  // A listener that may cancel wheel scrolling was added (never cleared): the browser then
+  // scrolls this page on the page's thread only (spikes/blitz-arena/src/offthread.rs).
+  let wheelBlocking = false;
+  Object.defineProperty(globalThis, '__sarko_wheel_blocking', { value: () => wheelBlocking });
   function addListener(key, type, fn, opts) {
     // Options are read even for a null listener (the usual passive-support detection).
     const f = flags(opts);
@@ -94,6 +98,7 @@
     // DOM "default passive value": scroll-blocking events on the window, document, <html> and
     // <body> are passive unless the listener says otherwise.
     const passive = f.passive ?? (SCROLL_EVENTS.has(type) && (key === 'window' || key === 0 || (typeof key === 'number' && (key === document.documentElement?.__sarko_id || key === document.body?.__sarko_id))));
+    if (!passive && (type === 'wheel' || type === 'mousewheel')) wheelBlocking = true;
     l.push({ fn, capture: f.capture, once: !!f.once, passive, removed: false });
     if (f.signal) f.signal.addEventListener('abort', () => removeListener(key, type, fn, f.capture));
   }
