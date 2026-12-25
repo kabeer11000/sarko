@@ -237,6 +237,8 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Crash: image decode panics on a 58 MB allocation (`TryReserveError` in
   image-0.25.10 metadata/cicp.rs:1186, CICP conversion); must fail the image, not the tab.
   Repro: `corpus ... out time.com`.
+  2026-12-25: `browser --probe https://time.com/` no longer panics (images stay encoded, one
+  run). The `image` decode sites still have no catch_unwind.
 - [todo] P1 Hangs beyond the 10 s script watchdog (child alive after 65 s): mts.ru, ibm.com,
   claude.ai, temu.com, optimizely.com, 2gis.com, fiverr.com, poki.com (`corpus ... out <name>`;
   the stderr in `<out>/<name>.log` ends inside page JS).
@@ -267,6 +269,7 @@ Measured with the bench + corpus, not by feel:
 
 ## Porting from ZeroWeb
 - [todo] P0 Ranked port list, measurement steps first -- zeroweb.md (review 2026-12-22)
+- 2026-12-25: XPath from the shortlist below is done (c51a0782).
 - [todo] P1 Servo/Ladybird port shortlist (XPath, WebCrypto, Web Audio, tables, CSP, IndexedDB,
   HSTS/cookies, SMIL) with license and hazard notes -- port-survey.md (2026-12-23)
 
