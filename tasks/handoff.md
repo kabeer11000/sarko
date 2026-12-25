@@ -1,5 +1,17 @@
 # Lead handoff (resume point)
 
+## 2026-12-25 early morning (lead): crash fixes and release
+- Fixed, all found from WER dumps (%LOCALAPPDATA%/CrashDumps; symbolize by scanning the faulting
+  stack against deps/browser.map) or the site gate: parking_lot table grown inside a tab (Maps);
+  freed realm's reflector table swept by GC; recommit skipping committed no-access pages after a
+  revive (5/8 X+YouTube gate runs crashed, 0/8 after); window `resize` was never fired; uncaught
+  errors never reached window.onerror. WPT JS-only batch +354 subtests (tasks/wpt-push.md).
+- Open: private memory up vs gate baseline 2bc2c6c4 (GitHub 507->657, X 420->622, MDN 385->438 MB);
+  Maps pan jitter and dark satellite tile patches (cause not checked); exFAT only: stale snapshots
+  survive remove_file (run check.sh with SARKO_CHECK_DIR on NTFS); one relink at 05:54 gave an exe
+  that failed the relocated-exe revive every time, a relink of the same source passed (unexplained);
+  sarko-host lost page_error when logging went through page JS (log stays in Rust).
+
 ## 2026-12-25 night (lead): Speedometer frame cost (split: lead = frame cost, perf session = innerHTML)
 - 42df6834 shadow distribute: Lit-Complex suite 164-191 -> 133-140 ms. aed6c6be SARKO_PROF_GATE
   (profile only timed windows); a07053e5 SARKO_CHILD_STDERR. Ruled out: timer resolution, bench
