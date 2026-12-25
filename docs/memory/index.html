@@ -150,7 +150,7 @@ pre code { overflow-wrap: normal; }
     }
 }</code></pre>
 <h2 id="engine">6. SpiderMonkey's memory</h2>
-<p>SpiderMonkey is C++ and does not use Rust's allocator. Sarko rewrites its import table entries, so its calls for memory reach the functions below. The <a href="/docs/spidermonkey/#heaps">walkthrough</a> shows the hooks.</p>
+<p>SpiderMonkey is C++ and does not use Rust's allocator. Sarko rewrites its import table entries, so its calls for memory reach the functions below. The <a href="/docs/spidermonkey/#hooks">walkthrough</a> shows the hooks.</p>
 <figure>
 <svg viewBox="0 0 360 480" role="img" aria-labelledby="redir-title redir-desc">
 <title id="redir-title">How SpiderMonkey memory lands in the arena</title>
