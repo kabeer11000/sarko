@@ -66,32 +66,70 @@ pub fn place(transform: Affine, map: Affine, rect: Rect, iw: u32, ih: u32) -> Op
     Some(Place { a, d, e, f, area })
 }
 
-fn clip(area: [i64; 4], (w, h): (u32, u32)) -> Option<[usize; 4]> {
-    let (x0, y0) = (area[0].max(0), area[1].max(0));
-    let (x1, y1) = (area[2].min(w as i64), area[3].min(h as i64));
+/// One fast-path op, resolved to pixels.
+pub enum Draw<'a> {
+    Image { src: &'a [u8], size: (u32, u32), at: Place, alpha: u8 },
+    Clear([i64; 4]),
+}
+
+/// Full redraws of a big canvas are split into row bands, one thread each.
+const PARALLEL_PIXELS: i64 = 1 << 20;
+
+/// Run `draws` in order on a `w` x `h` bitmap. Call outside the tab arena: threads are spawned.
+pub fn run(dst: &mut [u8], (w, h): (u32, u32), draws: &[Draw]) {
+    let pixels: i64 = draws.iter().map(|d| {
+        let a = match d { Draw::Image { at, .. } => at.area, Draw::Clear(a) => *a };
+        (a[2].min(w as i64) - a[0].max(0)).max(0) * (a[3].min(h as i64) - a[1].max(0)).max(0)
+    }).sum();
+    let threads = if pixels < PARALLEL_PIXELS { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(4)) };
+    let rows = (h as usize).div_ceil(threads).max(1);
+    let band = |top: usize, dst: &mut [u8]| {
+        for d in draws {
+            match d {
+                Draw::Image { src, size, at, alpha } => blit(dst, w, top, src, *size, *at, *alpha),
+                Draw::Clear(area) => clear(dst, w, top, *area),
+            }
+        }
+    };
+    if threads == 1 {
+        return band(0, dst);
+    }
+    let band = &band;
+    std::thread::scope(|s| {
+        for (i, chunk) in dst.chunks_mut(rows * w as usize * 4).enumerate() {
+            s.spawn(move || band(i * rows, chunk));
+        }
+    });
+}
+
+/// `area` limited to the bitmap rows `dst` holds, which start at row `top`.
+fn clip(area: [i64; 4], w: u32, top: usize, dst: usize) -> Option<[usize; 4]> {
+    let (x0, y0) = (area[0].max(0), area[1].max(top as i64));
+    let (x1, y1) = (area[2].min(w as i64), area[3].min((top + dst / (w as usize * 4)) as i64));
     (x0 < x1 && y0 < y1).then_some([x0 as usize, y0 as usize, x1 as usize, y1 as usize])
 }
 
 /// `clearRect`: transparent black over `area`.
-pub fn clear(dst: &mut [u8], size: (u32, u32), area: [i64; 4]) {
-    let Some([x0, y0, x1, y1]) = clip(area, size) else { return };
+fn clear(dst: &mut [u8], w: u32, top: usize, area: [i64; 4]) {
+    let Some([x0, y0, x1, y1]) = clip(area, w, top, dst.len()) else { return };
     for y in y0..y1 {
-        let row = y * size.0 as usize;
+        let row = (y - top) * w as usize;
         dst[(row + x0) * 4..(row + x1) * 4].fill(0);
     }
 }
 
-/// Draw `src` (`sw` x `sh`) onto `dst` as `at` says, scaled by `alpha`.
-pub fn blit(dst: &mut [u8], size: (u32, u32), src: &[u8], (sw, sh): (u32, u32), at: Place, alpha: u8) {
-    let Some([x0, y0, x1, y1]) = clip(at.area, size) else { return };
-    let (dw, sw, sh) = (size.0 as usize, sw as usize, sh as usize);
+/// Draw `src` (`sw` x `sh`) onto `dst` (rows of `w` pixels from row `top`) as `at` says,
+/// scaled by `alpha`.
+fn blit(dst: &mut [u8], w: u32, top: usize, src: &[u8], (sw, sh): (u32, u32), at: Place, alpha: u8) {
+    let Some([x0, y0, x1, y1]) = clip(at.area, w, top, dst.len()) else { return };
+    let (dw, sw, sh) = (w as usize, sw as usize, sh as usize);
     let len = (x1 - x0) * 4;
     // Whole-pixel copy.
     let (ox, oy) = (at.e as i64, at.f as i64);
     if at.a == 1.0 && at.d == 1.0 && at.e.fract() == 0.0 && at.f.fract() == 0.0 && x0 as i64 >= ox && y0 as i64 >= oy && x1 as i64 <= ox + sw as i64 && y1 as i64 <= oy + sh as i64 {
         for y in y0..y1 {
             let s = ((y as i64 - oy) as usize * sw + (x0 as i64 - ox) as usize) * 4;
-            let d = (y * dw + x0) * 4;
+            let d = ((y - top) * dw + x0) * 4;
             let (d, s) = (&mut dst[d..d + len], &src[s..s + len]);
             if alpha == 255 && s.chunks_exact(4).all(|p| p[3] == 255) {
                 d.copy_from_slice(s);
@@ -118,11 +156,11 @@ pub fn blit(dst: &mut [u8], size: (u32, u32), src: &[u8], (sw, sh): (u32, u32), 
         for j in [j0, j1] {
             rows[j & 1].load(src, sw, j, &cols);
         }
-        let (top, bottom) = (&rows[j0 & 1], &rows[j1 & 1]);
-        let d = (y * dw + x0) * 4;
+        let (above, below) = (&rows[j0 & 1], &rows[j1 & 1]);
+        let d = ((y - top) * dw + x0) * 4;
         let out = dst[d..d + len].chunks_exact_mut(4);
-        let px = top.px.iter().zip(&bottom.px);
-        if alpha == 255 && top.opaque && bottom.opaque {
+        let px = above.px.iter().zip(&below.px);
+        if alpha == 255 && above.opaque && below.opaque {
             for (d, (&p, &q)) in out.zip(px) {
                 d.copy_from_slice(&lerp(p, q, wy).to_le_bytes());
             }
@@ -205,24 +243,39 @@ mod tests {
     }
 
     #[test]
+    fn banded_run_matches_one_band() {
+        // Big enough to be split across threads; a scaled, offset draw crosses every band seam.
+        let src: Vec<u8> = (0..256 * 256).flat_map(|i| [(i % 251) as u8, (i / 256) as u8, 7, 255]).collect();
+        let (w, h) = (1280u32, 1024u32);
+        let place = Place { a: 5.0, d: 4.0, e: -3.0, f: -1.0, area: [0, 0, 1277, 1023] };
+        let draws = [Draw::Image { src: &src, size: (256, 256), at: place, alpha: 200 }, Draw::Clear([10, 500, 20, 800])];
+        let mut banded = vec![9u8; (w * h * 4) as usize];
+        let mut single = banded.clone();
+        run(&mut banded, (w, h), &draws);
+        blit(&mut single, w, 0, &src, (256, 256), place, 200);
+        clear(&mut single, w, 0, [10, 500, 20, 800]);
+        assert!(banded == single);
+    }
+
+    #[test]
     fn blit_copies_clips_scales_and_blends() {
         let src = [10, 20, 30, 255, 40, 50, 60, 255, 200, 0, 0, 128, 0, 0, 0, 0];
         let mut dst = vec![0u8; 2 * 2 * 4];
         dst[8..12].copy_from_slice(&[0, 0, 200, 255]);
         // 2x2 image at (-1, 0): only its right column lands, the rest is clipped.
-        blit(&mut dst, (2, 2), &src, (2, 2), at(1.0, -1.0, [-1, 0, 1, 2]), 255);
+        blit(&mut dst, 2, 0, &src, (2, 2), at(1.0, -1.0, [-1, 0, 1, 2]), 255);
         assert_eq!(dst[0..4], [40, 50, 60, 255]);
         assert_eq!(dst[4..8], [0, 0, 0, 0]);
         assert_eq!(dst[8..12], [0, 0, 200, 255]);
-        blit(&mut dst, (2, 2), &src, (2, 2), at(1.0, 0.0, [0, 0, 2, 2]), 255);
+        blit(&mut dst, 2, 0, &src, (2, 2), at(1.0, 0.0, [0, 0, 2, 2]), 255);
         assert_eq!(dst[8..12], [100, 0, 100, 255]);
-        clear(&mut dst, (2, 2), [1, 0, 9, 9]);
+        clear(&mut dst, 2, 0, [1, 0, 9, 9]);
         assert_eq!((&dst[4..8], dst[3]), (&[0u8; 4][..], 255));
 
         // A 2x1 black/white image stretched to four pixels: clamped ends, blends between.
         let src = [0, 0, 0, 255, 255, 255, 255, 255];
         let mut dst = vec![0u8; 4 * 4];
-        blit(&mut dst, (4, 1), &src, (2, 1), at(2.0, 0.0, [0, 0, 4, 1]), 255);
+        blit(&mut dst, 4, 0, &src, (2, 1), at(2.0, 0.0, [0, 0, 4, 1]), 255);
         assert_eq!(dst.chunks(4).map(|p| (p[0], p[3])).collect::<Vec<_>>(), [(0, 255), (64, 255), (191, 255), (255, 255)]);
 
         let r = Rect::new(5.0, 6.0, 7.0, 8.0);

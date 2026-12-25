@@ -11,7 +11,7 @@
 //! A bitmap costs w*h*4 bytes of snapshot; replaying recorded commands instead would be
 //! unbounded for animated canvases.
 
-use super::canvas_blit::{blit, clear, device_area, place, Place};
+use super::canvas_blit::{self, device_area, place, Draw, Place};
 use super::canvas_text::{align_offset, baseline_y, metrics, shape, text_ctx};
 use super::{latin1, state, unlatin1};
 use crate::arena;
@@ -464,20 +464,16 @@ fn image_of(blob: &Blob<u8>, w: u32, h: u32) -> peniko::ImageData {
     peniko::ImageData { data: blob.clone(), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h }
 }
 
-/// An op the CPU fast path (canvas_blit.rs) can do.
-enum Direct<'a> {
-    Image(&'a peniko::ImageData, Place),
-    Clear([i64; 4]),
-}
-
-fn direct(op: &Op) -> Option<Direct<'_>> {
+/// `op` as a draw of the CPU fast path (canvas_blit.rs), if it can be one.
+fn direct(op: &Op) -> Option<Draw<'_>> {
     if !op.clips.is_empty() {
         return None;
     }
     match &op.kind {
-        Kind::Clear(rect) => device_area(op.transform, *rect).map(Direct::Clear),
+        Kind::Clear(rect) => device_area(op.transform, *rect).map(Draw::Clear),
         Kind::Image(img, rect, map) if op.blend == BlendMode::default() && img.format == ImageFormat::Rgba8 && img.alpha_type == ImageAlphaType::Alpha => {
-            place(op.transform, *map, *rect, img.width, img.height).map(|at| Direct::Image(img, at))
+            let at: Place = place(op.transform, *map, *rect, img.width, img.height)?;
+            Some(Draw::Image { src: img.data.data(), size: (img.width, img.height), at, alpha: (op.alpha * 255.0).round() as u8 })
         }
         _ => None,
     }
@@ -493,13 +489,12 @@ fn raster(c: &mut Canvas) {
     let plain = ops.iter().position(|op| direct(op).is_none()).unwrap_or(ops.len());
     if plain > 0 {
         let mut px = c.blob.data().to_vec();
-        for op in ops.drain(..plain) {
-            match direct(&op) {
-                Some(Direct::Image(img, at)) => blit(&mut px, (w, h), img.data.data(), (img.width, img.height), at, (op.alpha * 255.0).round() as u8),
-                Some(Direct::Clear(area)) => clear(&mut px, (w, h), area),
-                None => {}
-            }
-        }
+        arena::outside(|| {
+            let draws: Vec<Draw> = ops[..plain].iter().filter_map(direct).collect();
+            canvas_blit::run(&mut px, (w, h), &draws);
+        });
+        // The ops' own data is arena memory: dropped here, inside.
+        ops.drain(..plain);
         c.blob = Blob::new(Arc::new(px));
         c.fresh = true;
         if ops.is_empty() {
