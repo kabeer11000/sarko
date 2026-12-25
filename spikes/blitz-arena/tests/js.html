@@ -188,6 +188,10 @@ body { font-family: sans-serif; margin: 20px }
     e.onclick = h; e.setAttributeNS(ns, 'onclick', 'after');
     const attr = document.createAttributeNS(ns, 'onclick'); attr.value = 'after'; e.setAttributeNodeNS(attr);
     check('a foreign-namespace on* attribute is not an event handler', e.onclick === h && e.getAttributeNS(ns, 'onclick') === 'after' && !e.hasAttribute('onclick'));
+    const host = document.createElement('div'); host.innerHTML = ' <b></b> '; host.attachShadow({ mode: 'open' });
+    const kids = host.childNodes, els = host.children, before = kids.length + els.length;
+    host.removeChild(kids[0]); host.removeChild(host.querySelector('b'));
+    check('a shadow host\'s live child lists follow removals', before === 4 && kids.length === 1 && els.length === 0 && kids[0].parentNode === host);
     check('new Document()', new Document().nodeType === 9 && new Document().documentElement === null);
   })();
   (function () {

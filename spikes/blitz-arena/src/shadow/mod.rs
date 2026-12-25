@@ -132,6 +132,7 @@ impl Shadow {
         if let Some(p) = self.lparent.remove(&k) {
             if let Some(v) = self.light.get_mut(&p) {
                 v.retain(|&x| x != k);
+                kids_changed(doc, p);
                 affected.push(p);
                 // A slot leaving a host's light children also leaves the tree the host is in.
                 if has_slot(doc, n) {
@@ -139,6 +140,7 @@ impl Shadow {
                 }
             } else if let Some(v) = self.fallback.get_mut(&p) {
                 v.retain(|&x| x != k);
+                kids_changed(doc, p);
                 affected.extend(self.host_of_tree(doc, nid(p)));
             }
         } else if let Some(p) = doc.get_node(n).and_then(|x| x.parent) {
@@ -159,6 +161,7 @@ impl Shadow {
             let list = if is_host { self.light.get_mut(&pk) } else { self.fallback.get_mut(&pk) }.unwrap();
             let at = before.and_then(|b| list.iter().position(|&x| x == b.as_u64())).unwrap_or(list.len());
             list.splice(at..at, nodes.iter().map(|n| n.as_u64()));
+            kids_changed(doc, pk);
             for &c in nodes {
                 self.lparent.insert(c.as_u64(), pk);
             }
@@ -315,6 +318,13 @@ fn sync_children(doc: &mut BaseDocument, parent: NodeId, want: &[NodeId]) {
             None => m.append_children(parent, &[w]),
         }
     }
+}
+
+/// A logical child list changed, which the native tree does not show: refresh the live
+/// childNodes / children script holds (jsdom::flush_kids) and the live collections.
+fn kids_changed(doc: &mut BaseDocument, parent: u64) {
+    doc.sarko_kids_changed.push(nid(parent));
+    doc.tree_gen = doc.tree_gen.wrapping_add(1);
 }
 
 /// `n` is a slot or has slot descendants (native subtree).
