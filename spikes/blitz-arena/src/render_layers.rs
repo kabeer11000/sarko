@@ -550,7 +550,9 @@ pub(crate) fn paint(
     let view = h as f64 / scale;
     // SARKO_LAYERS_MARGIN=0: band = viewport (tests the composite without a band shift).
     let no_margin = std::env::var_os("SARKO_LAYERS_MARGIN").is_some_and(|v| v == "0");
-    let margin_dev = if state.unstable > 0 || no_margin { 0.0 } else { (h as f64 / 2.0).floor() };
+    // Nothing to scroll (an app shell, a login wall): a margin would only hold memory.
+    let tall = doc.try_root_element().is_some_and(|r| r.final_layout().size.height.max(r.scroll_height()) as f64 > view + 0.5);
+    let margin_dev = if state.unstable > 0 || no_margin || !tall { 0.0 } else { (h as f64 / 2.0).floor() };
     let margin = margin_dev / scale;
     let shift_now = (scroll.y - state.origin) * scale;
     let aligned = (shift_now - shift_now.round()).abs() < 1e-3;
