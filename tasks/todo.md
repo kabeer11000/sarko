@@ -82,11 +82,19 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
       chrome is now neither rebuilt (GPU) nor re-rastered (CPU); diagnostics panel 40 lines of 2000
       chars to 14 of 400. Panel open, 11 tabs: build 8.5 to 4.7 ms; CPU unchanged chrome 0.9 ms.
       Cold first-frame glyph cost (20-60 ms) is not reduced.
-- [ ] C: chrome on the UI thread, so tabs and buttons act while the engine is blocked (today clicks
-      are only queued). Needs: Arena::quiesce drains all SpiderMonkey helper tasks on reset, so the
-      chrome cannot share that path as is; Stylo thread-locals must be forced outside arenas on the
-      new UI thread; engine commands (switch/close/navigate) become messages.
+- [x] C1: press feedback while the engine is blocked (src/press.rs): a left press on a tab,
+      toolbar button, bookmark, menu entry or suggestion gets a 2 px accent outline from the window
+      and render threads, kept until a frame made after the engine took the press. The engine
+      still executes the click only when it is free. CPU renderer: drawn into the window
+      thread's frame copy. Check: --selftest --chrome (GPU); SARKO_UI_CLICK_TEST=<s>,<x>,<y> with SARKO_LOG=ui=info. Measured: 1.1-1.3 ms from click to outline, 3 s into a 5 s script.
+- [ ] C2: chrome built and drawn on the UI side (address bar typing, menus, hover, loading bar
+      while blocked). Not started. Needs: shell snapshot + command messages (chrome/*.rs reads
+      App throughout); renderer composing page and chrome from two producers; Arena::quiesce
+      drains all SpiderMonkey helper tasks on any arena reset, so the chrome arena must skip it;
+      Stylo thread-locals forced outside arenas on the new thread. C1 builds nothing on a new
+      thread, so neither hazard is touched yet.
 - [ ] Gaps: scrollbar thumb is stale during an off-thread scroll; no horizontal; the
       wheel-blocking flag is sticky and onwheel properties do not set it; offthread::page walks every
       node per painted frame (cost not measured); new size is not seen during a modal move/resize.
 - [ ] All 64 arena slots taken (hibernated tabs keep theirs; about 62 pages): following a link loses the current page, a new tab stays empty (engine.rs document_arrived). From reading the code, not run.
+- [ ] bing-images replay: one run in a gate still showed idle redraw (177 ms/s) on 2026-12-26; 4/4 reruns static. Intermittent, cause unknown.
