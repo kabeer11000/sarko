@@ -754,6 +754,7 @@
   // after the popover attribute of a watched element or the open attribute of a dialog changed.
   W.__sarko_html_hook = (id, name) => {
     try {
+      if (name === 'states') { if (W.__sarko_states) W.__sarko_states(id < 0 ? null : wrap(id)); return; }
       if (!name) {
         for (const d of [...detachedDialogs]) {
           if (!connected(d)) continue;

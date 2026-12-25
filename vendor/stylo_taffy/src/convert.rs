@@ -344,9 +344,14 @@ pub fn establishes_fixed_containing_block(style: &stylo::ComputedValues) -> bool
     ) {
         return true;
     }
+    // sarko patch: containment does not apply to internal table boxes other than cells, which
+    // are not laid out themselves and so must not become containing blocks
+    let internal_table_box = box_style.display.outside() == stylo::DisplayOutside::InternalTable
+        && box_style.display.inside() != stylo::DisplayInside::TableCell;
     if box_style
         .contain
         .intersects(Contain::LAYOUT | Contain::PAINT)
+        && !internal_table_box
     {
         return true;
     }

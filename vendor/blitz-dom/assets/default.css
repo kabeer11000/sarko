@@ -667,6 +667,21 @@ tfoot {
     vertical-align: middle;
 }
 
+/* sarko patch: boxes generated for misparented table parts (CSS 2.2 17.2.1) */
+*|*::-servo-anonymous-table {
+    display: table;
+}
+
+*|*::-servo-anonymous-table-row {
+    display: table-row;
+    vertical-align: inherit;
+}
+
+*|*::-servo-anonymous-table-cell {
+    display: table-cell;
+    vertical-align: inherit;
+}
+
 /* for XHTML tables without tbody */
 table>tr {
     vertical-align: middle;

@@ -927,8 +927,8 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
         match want {
             Want::Script(k) => {
                 let code = match res {
-                    Ok(r) if r.status < 400 => crate::webstd::encoding::decode_script(&r.body, &r.content_type, root(f).js.text.encoding()),
-                    _ => String::new(),
+                    Ok(r) if r.status < 400 => Some((crate::webstd::encoding::decode_script(&r.body, &r.content_type, root(f).js.text.encoding()), r.content_type.as_str())),
+                    _ => None,
                 };
                 jsdom::script_arrived(f, k, code);
             }

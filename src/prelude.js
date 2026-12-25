@@ -376,8 +376,6 @@
   // DOMTokenList over the class attribute. Reads and writes the attribute through
   // Element.prototype, never the element's `className` property: pages may shadow that
   // (Polymer's className property observer calls classList.add, which recursed forever).
-  const EPget = (el) => Element.prototype.getAttribute.call(el, 'class');
-  const EPset = (el, v) => Element.prototype.setAttribute.call(el, 'class', v);
   const token = (c) => {
     c = String(c);
     if (c === '') throw new DOMException("The token provided must not be empty.", 'SyntaxError');
@@ -413,37 +411,40 @@
   // (platform.js swaps in the hooked chain then) and no page override.
   const nativeClass = (el) => D.fastSetAttr !== undefined && Element.prototype.setAttribute === D.fastSetAttr && el.__sarko_id >= 0;
   class ClassList {
-    constructor(el) { this.el = el; }
-    get list() { return tokens(EPget(this.el)); }
+    constructor(el, name = 'class', supported = null) { this.el = el; this.name = name; this.supported = supported; }
+    get raw() { return Element.prototype.getAttribute.call(this.el, this.name); }
+    put(v) { Element.prototype.setAttribute.call(this.el, this.name, v); }
+    get native() { return this.name === 'class' && nativeClass(this.el); }
+    get list() { return tokens(this.raw); }
     get length() { return this.list.length; }
     item(i) { return this.list[i] ?? null; }
-    contains(c) { c = String(c); return nativeClass(this.el) ? N(923, this.el.__sarko_id, 0, c) : hasToken(EPget(this.el), c); }
+    contains(c) { c = String(c); return this.native ? N(923, this.el.__sarko_id, 0, c) : hasToken(this.raw, c); }
     add(...cs) {
       cs = cs.map(token);
-      if (cs.length === 1 && nativeClass(this.el)) { N(923, this.el.__sarko_id, 1, cs[0]); return; }
-      const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); EPset(this.el, l.join(' '));
+      if (cs.length === 1 && this.native) { N(923, this.el.__sarko_id, 1, cs[0]); return; }
+      const l = this.list; for (const c of cs) if (!l.includes(c)) l.push(c); this.put(l.join(' '));
     }
     remove(...cs) {
       cs = cs.map(token);
-      if (cs.length === 1 && nativeClass(this.el)) { N(923, this.el.__sarko_id, 2, cs[0]); return; }
-      const v = EPget(this.el);
+      if (cs.length === 1 && this.native) { N(923, this.el.__sarko_id, 2, cs[0]); return; }
+      const v = this.raw;
       if (v === null) return; // DOMTokenList update steps: no attribute and an empty set
-      EPset(this.el, tokens(v).filter((c) => !cs.includes(c)).join(' '));
+      this.put(tokens(v).filter((c) => !cs.includes(c)).join(' '));
     }
     toggle(c, force) {
       c = token(c);
-      if (nativeClass(this.el)) return N(923, this.el.__sarko_id, 3, c, force === undefined ? -1 : force ? 1 : 0);
+      if (this.native) return N(923, this.el.__sarko_id, 3, c, force === undefined ? -1 : force ? 1 : 0);
       const has = this.contains(c);
       const want = force === undefined ? !has : !!force;
       if (want && !has) this.add(c); else if (!want && has) this.remove(c);
       return want;
     }
-    replace(a, b) { a = token(a); b = token(b); const l = this.list; const i = l.indexOf(a); if (i < 0) return false; l[i] = b; EPset(this.el, [...new Set(l)].join(' ')); return true; }
-    supports() { return true; }
+    replace(a, b) { a = token(a); b = token(b); const l = this.list; const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this.put([...new Set(l)].join(' ')); return true; }
+    supports(t) { if (!this.supported) return true; return this.supported.includes(String(t).toLowerCase()); }
     forEach(fn, self) { this.list.forEach(fn, self); }
-    toString() { return EPget(this.el) || ''; }
-    get value() { return EPget(this.el) || ''; }
-    set value(v) { EPset(this.el, String(v)); }
+    toString() { return this.raw || ''; }
+    get value() { return this.raw || ''; }
+    set value(v) { this.put(String(v)); }
     // DOMTokenList is iterable (YouTube's base module spreads classList).
     [Symbol.iterator]() { return this.list[Symbol.iterator](); }
     values() { return this.list.values(); }
@@ -746,7 +747,7 @@
   // hooks: one object shared by every copy of this handle, for boot scripts that plug into each
   // other (webstd/perf.js: frameTime, rt, renderSteps).
   const hooks = {};
-  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks };
+  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks, ClassList };
   // Entry points called from Rust.
   // Script execution nests (DOM-inserted scripts run inside a running one): -2 restores the
   // previous currentScript, any other id saves it and sets the node (-1: null, shadow trees).

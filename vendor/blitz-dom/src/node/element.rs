@@ -385,7 +385,7 @@ impl Clone for ElementData {
             guard: self.guard.clone(),
             // sarko patch: a clone is a new element (a custom one is undefined until upgraded);
             // :popover-open / :modal belong to the shown element, not to its clone.
-            element_state: (self.element_state - ElementState::DEFINED - (ElementState::POPOVER_OPEN | ElementState::MODAL))
+            element_state: (self.element_state - ElementState::DEFINED - (ElementState::POPOVER_OPEN | ElementState::MODAL) - crate::document::sarko_control_states())
                 | self.initial_defined(),
             has_snapshot: false,
             snapshot_handled: AtomicBool::new(false),

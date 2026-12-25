@@ -38,6 +38,8 @@ pub struct Script {
     pub kind: Kind,
     /// The <script> element (raw Blitz id), 0 if none; gets load/error events.
     pub node: u64,
+    /// The fetch failed: `error` instead of `load`.
+    failed: bool,
 }
 
 pub struct JsFetch {
@@ -56,6 +58,8 @@ pub struct JsFetch {
 struct Module {
     src: Option<String>,
     deps: Vec<String>,
+    /// The response's Content-Type ("" for sources made here).
+    mime: String,
     state: u8, // 0 fetching, 1 fetched, 2 failed, 3 handed to the engine
 }
 
@@ -116,7 +120,7 @@ pub struct JsState {
     /// Wall-clock ms of the last animation frame run in this tab.
     last_frame: f64,
     /// <link> elements (raw ids) that already got their load/error event.
-    link_events: HashSet<u64>,
+    link_events: HashSet<(u64, String)>,
     /// IntersectionObserver / ResizeObserver targets exist (op 58).
     pub want_observe: bool,
     /// Observer callbacks changed the DOM: check the observers again next tick.
@@ -187,8 +191,11 @@ pub fn install_host() {
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
     js::set_module_host(js::ModuleHost {
         resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
-        source: |h, name| {
+        source: |h, name, kind| {
             let m = root(h as *mut Root).js.mods.get_mut(name)?;
+            if !module_mime_ok(&m.mime, kind) {
+                return None;
+            }
             m.state = 3;
             m.src.take()
         },
@@ -414,17 +421,18 @@ fn need_module(p: *mut Root, url: &str) {
     if r.js.mods.contains_key(url) {
         return;
     }
-    r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), state: 0 });
+    r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), mime: String::new(), state: 0 });
     // Fetched only, never run in order (run_scripts skips sources): no `order` entry. One made
     // here went stale when collect_scripts moved the sources after the module entries, and an
     // inline module with imports then ran before the classic scripts around it.
     r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
 }
 
-fn module_arrived(p: *mut Root, url: &str, code: Option<String>) {
+fn module_arrived(p: *mut Root, url: &str, code: Option<String>, mime: &str) {
     let deps: Vec<String> = code.as_deref().map(|c| scan_imports(c).iter().filter_map(|d| resolve(p, url, d)).collect()).unwrap_or_default();
     let r = root(p);
-    let m = r.js.mods.entry(url.to_string()).or_insert(Module { src: None, deps: Vec::new(), state: 0 });
+    let m = r.js.mods.entry(url.to_string()).or_insert(Module { src: None, deps: Vec::new(), mime: String::new(), state: 0 });
+    m.mime = mime.to_string();
     m.state = if code.is_some() { 1 } else { 2 };
     m.src = code;
     m.deps = deps.clone();
@@ -473,11 +481,6 @@ fn run_imports(p: *mut Root) {
 /// classic, "module" a module, anything else is a data block. MIME parameters are tolerated
 /// (ponytail: the spec matches essences only; kept for sites with "; charset=").
 fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
-    const JS: &[&str] = &[
-        "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
-        "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
-        "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
-    ];
     let ty = match (ty, language) {
         (Some(""), _) | (None, None) | (None, Some("")) => return Some(Kind::Classic),
         (Some(t), _) => t.trim_matches(['\t', '\n', '\x0c', '\r', ' ']).to_string(),
@@ -490,7 +493,7 @@ fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
         Some((e, _)) => e.trim_end_matches([' ', '\t']),
         None => &ty,
     };
-    JS.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
+    JS_MIME.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
 /// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
@@ -516,7 +519,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
         if node.attr(local_name!("src")).is_some() {
             // External import maps are not supported by the spec: an error event in script
             // order, nothing fetched or run (an empty "already fetched" external script).
-            return Some(Script { kind: Kind::Classic, url: Some(String::new()), code: Some(String::new()), requested: true, node: id.as_u64() });
+            return Some(Script { kind: Kind::Classic, url: Some(String::new()), code: Some(String::new()), requested: true, node: id.as_u64(), failed: true });
         }
         if let Err((class, msg)) = r.js.import_map.register(&json, &doc_base(doc)) {
             // "Register an import map": report the exception on the window.
@@ -542,7 +545,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
                 r.js.inline_modules += 1;
                 let name = format!("{}#sarko-inline-module-{}", doc.url(), r.js.inline_modules);
                 s.url = Some(name.clone());
-                module_arrived(p, &name, Some(code));
+                module_arrived(p, &name, Some(code), "");
             } else {
                 s.code = Some(code);
             }
@@ -678,25 +681,32 @@ fn image_events(p: *mut Root) {
 /// elements that requested `url` (CSS chunk loaders such as mini-css-extract wait for it).
 pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
     let r = root(p);
-    if !r.js.css_wait.is_empty() {
-        // A script-blocking sheet may have arrived (Blitz ingested it before this call).
-        run_scripts(p);
-    }
-    let r = root(p);
-    if !r.js.has_ctx() {
-        return;
-    }
     let doc = &r.doc;
     let Ok(links) = doc.query_selector_all("link[href]") else { return };
+    // No script has run yet: only an inline handler can be waiting for the event.
+    if !r.js.has_ctx() {
+        let handled = links.iter().any(|&n| doc.get_node(n).is_some_and(|x| x.attr(local_name!("onload")).is_some() || x.attr(local_name!("onerror")).is_some()));
+        if !handled || ensure_ctx(p).is_null() {
+            run_scripts(p);
+            return;
+        }
+    }
+    let r = root(p);
+    let doc = &r.doc;
     let mut hit = Vec::new();
     for n in links {
         let Some(href) = doc.get_node(n).and_then(|x| x.attr(local_name!("href"))) else { continue };
-        if doc.url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert(n.as_u64()) {
+        if doc.url().join(href).is_ok_and(|u| u.as_str() == url) && r.js.link_events.insert((n.as_u64(), url.to_string())) {
             hit.push(n.as_u64());
         }
     }
     for n in hit {
         script_event(p, n, ok);
+    }
+    // A script-blocking sheet may have arrived (Blitz ingested it before this call).
+    let r = root(p);
+    if !r.js.css_wait.is_empty() || !r.js.load_fired {
+        run_scripts(p);
     }
     root(p).js.dirty = true;
 }
@@ -708,17 +718,64 @@ fn script_event(p: *mut Root, node: u64, ok: bool) {
     }
 }
 
-pub fn script_arrived(p: *mut Root, index: usize, code: String) {
+/// A script fetch finished: its decoded code and Content-Type, or None (network error or HTTP
+/// error status). A response of a MIME type that must not run as this kind of script counts
+/// as failed: `error` at the element.
+pub fn script_arrived(p: *mut Root, index: usize, res: Option<(String, &str)>) {
     let r = root(p);
     let Some(s) = r.js.scripts.get_mut(index) else { return };
-    match s.kind {
-        Kind::Classic => s.code = Some(code),
+    let kind = s.kind;
+    let mime = res.as_ref().map_or("", |r| r.1).to_string();
+    let code = res.filter(|(_, ct)| kind != Kind::Classic || classic_mime_ok(ct)).map(|(code, _)| code);
+    match kind {
+        Kind::Classic => {
+            s.failed = code.is_none();
+            s.code = Some(code.unwrap_or_default());
+        }
         Kind::Module | Kind::Source => {
             let url = s.url.clone().unwrap_or_default();
-            module_arrived(p, &url, (!code.is_empty()).then_some(code));
+            module_arrived(p, &url, code, &mime);
         }
     }
     run_scripts(p);
+}
+
+/// Module sources are UTF-8 whatever the response says (classic scripts are sniffed).
+pub fn is_module(p: *mut Root, index: usize) -> bool {
+    root(p).js.scripts.get(index).is_some_and(|s| s.kind != Kind::Classic)
+}
+
+pub(crate) fn mime_essence(content_type: &str) -> String {
+    content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
+}
+
+const JS_MIME: &[&str] = &[
+    "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
+    "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+    "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+];
+
+/// https://fetch.spec.whatwg.org/#should-response-to-request-be-blocked-due-to-mime-type
+fn classic_mime_ok(content_type: &str) -> bool {
+    let m = mime_essence(content_type);
+    !(m.starts_with("image/") || m.starts_with("audio/") || m.starts_with("video/") || m == "text/csv")
+}
+
+/// The MIME type a module of `kind` (SpiderMonkey ModuleType: 1 JavaScript, 2 JSON, 3 CSS,
+/// 5 text) must have; sources made here have none and pass.
+fn module_mime_ok(content_type: &str, kind: u32) -> bool {
+    if content_type.is_empty() {
+        return true;
+    }
+    let m = mime_essence(content_type);
+    let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+    let valid = m.split_once('/').is_some_and(|(a, b)| token(a) && token(b));
+    match kind {
+        2 => valid && (m == "application/json" || m == "text/json" || m.ends_with("+json")),
+        3 => m == "text/css",
+        5 => true,
+        _ => JS_MIME.contains(&m.as_str()) || m == "application/wasm",
+    }
 }
 
 /// Run scripts in document order as their code arrives, then fire load events.
@@ -761,6 +818,7 @@ pub fn run_scripts(p: *mut Root) {
             Kind::Classic => {
                 let Some(code) = r.js.scripts[i].code.take() else { return };
                 let external = r.js.scripts[i].url.is_some();
+                let failed = r.js.scripts[i].failed;
                 let name = r.js.scripts[i].url.clone().unwrap_or_else(|| format!("{} (inline #{i})", r.doc.url()));
                 r.js.next_script += 1;
                 r.js.write_at = Some(r.js.next_script);
@@ -768,7 +826,7 @@ pub fn run_scripts(p: *mut Root) {
                 root(p).js.write_at = None;
                 if external {
                     ensure_ctx(p);
-                    script_event(p, node, !code.is_empty());
+                    script_event(p, node, !failed);
                 }
             }
         }
@@ -785,10 +843,11 @@ pub fn run_scripts(p: *mut Root) {
     window_load(p);
 }
 
-/// The window `load` event: after DOMContentLoaded, when no `<img>` request or event is left.
+/// The window `load` event: after DOMContentLoaded, when no `<img>` request or event and no
+/// style sheet fetch is left.
 fn window_load(p: *mut Root) {
     let r = root(p);
-    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() {
+    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() || !r.doc.sarko_pending_sheets.is_empty() {
         return;
     }
     r.js.load_fired = true;
@@ -908,6 +967,8 @@ pub fn run_frame(p: *mut Root, now: f64) {
         r.js.observe_again = r.js.dirty;
         r.js.dirty |= was;
     }
+    // :valid, :in-range, ... for the frame about to be painted (src/html).
+    crate::html::before_style(root(p));
 }
 
 /// The clock `run_timers` sees. A throttled (hidden) tab's timers run only at whole-second
@@ -1360,6 +1421,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         3 | 31 => {
             let Some(scope) = node_ok(doc, 0) else { return Ret::List(Vec::new()) };
             let sel = arg(1).str();
+            crate::html::before_selector(r, sel, scope);
+            let doc = &mut r.doc;
+            let sh = &r.js.shadow;
             if op == 31 {
                 return match doc.matches_selector(scope, sel) {
                     Ok(b) => Ret::Bool(b),

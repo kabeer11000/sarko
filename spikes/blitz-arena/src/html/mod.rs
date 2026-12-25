@@ -23,6 +23,10 @@ pub struct State {
     /// Elements popover.js watches (showing popovers, open dialogs). While zero, the DOM
     /// hooks below cost one comparison.
     watched: u32,
+    /// Script changed a control since the states were last computed (`sync_states`).
+    states_stale: bool,
+    /// `change_gen` at the last `sync_states` of the rendering step.
+    states_gen: u64,
     /// document.write is inserting its markup (op 1195): scripts it inserts are parser-inserted.
     pub(crate) writing: bool,
     /// The next innerHTML parse is setHTMLUnsafe with runScripts (op 1196): its scripts run.
@@ -39,7 +43,8 @@ pub(crate) fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// 1195 (on) document.write in progress (prelude.js); 1196 (on) setHTMLUnsafe runScripts
 /// for the next innerHTML parse (webstd/shadow.js); 1197 (node) marks the scripts under node
 /// "already started" (parsed with scripting disabled: Document.parseHTMLUnsafe, platform.js);
-/// 1198 (node) an <img>'s currentSrc (blitz-dom sarko_srcset).
+/// 1198 (node) an <img>'s currentSrc (blitz-dom sarko_srcset); 1199 (node, bits) form-control
+/// pseudo-class states, or (no node) they are stale.
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let r = root(p);
     match op {
@@ -55,7 +60,18 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             r.js.html.watched = a.first().map_or(0, |x| x.int().max(0)) as u32;
             Ret::Undef
         }
-        1182..=1194 => forms::native(p, op, a),
+        1182..=1194 => {
+            r.js.html.states_stale |= matches!(op, 1183 | 1188 | 1189 | 1191 | 1194);
+            forms::native(p, op, a)
+        }
+        1199 => {
+            match a.first().and_then(crate::jsdom::id_of) {
+                Some(n) => r.doc.sarko_set_control_states(n, a.get(1).map_or(0, |x| x.int()) as u32),
+                None => r.js.html.states_stale = true,
+            }
+            r.js.dirty = true;
+            Ret::Undef
+        }
         1195 => {
             r.js.html.writing = a.first().is_some_and(|x| x.int() != 0);
             Ret::Undef
@@ -73,6 +89,34 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1198 => Ret::Str(a.first().and_then(crate::jsdom::id_of).map_or_else(String::new, |n| r.doc.sarko_current_src(n).to_string())),
         _ => Ret::Undef,
     }
+}
+
+/// Form-control pseudo-class states (:valid, :in-range, :placeholder-shown, ...) are computed
+/// by forms.js (`__sarko_states`) on demand: here, for every control of the document and, when
+/// `node` is detached, of its tree.
+pub(crate) fn sync_states(r: &mut Root, node: Option<NodeId>) {
+    if r.js.has_ctx() {
+        let id = node.map_or(-1.0, |n| crate::jsdom::to_js(n));
+        js::call(r.js.ctx as *mut js::Context, "__sarko_html_hook", id, Some("states"));
+    }
+}
+
+/// Before a selector is matched: sync the states if it can see them.
+pub(crate) fn before_selector(r: &mut Root, selectors: &str, node: NodeId) {
+    if ["valid", "-range", "indeterminate", "placeholder-shown"].iter().any(|k| selectors.contains(k)) {
+        sync_states(r, Some(node));
+    }
+}
+
+/// Before computed style and in the rendering step: sync the states if a style rule uses them
+/// and something changed since the last time.
+pub(crate) fn before_style(r: &mut Root) {
+    if !r.doc.sarko_styles_use_control_states() || !(r.js.html.states_stale || r.js.html.states_gen != r.doc.change_gen()) {
+        return;
+    }
+    r.js.html.states_stale = false;
+    sync_states(r, None);
+    r.js.html.states_gen = r.doc.change_gen();
 }
 
 /// After a node left or entered the tree (jsdom::remove_child / insert_children): popover.js

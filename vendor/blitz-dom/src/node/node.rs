@@ -547,6 +547,13 @@ impl Node {
         Some(
             if self.element_data().is_some_and(|el| el.is_button_input()) {
                 stylo_taffy::convert::button_input_display(display)
+            } else if crate::layout::table_fixup::is_table_part(display)
+                && self.element_data().is_some_and(|el| {
+                    // sarko patch: a replaced element cannot be a table part
+                    matches!(&*el.name.local, "img" | "video" | "canvas" | "iframe" | "embed")
+                })
+            {
+                StyloDisplay::inline()
             } else {
                 display
             },

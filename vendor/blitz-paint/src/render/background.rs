@@ -341,11 +341,13 @@ impl ElementCx<'_, '_> {
 
         let cell_rect = |cell_id: NodeId| -> Option<Rect> {
             let layout = self.context.dom.get_node(cell_id)?.final_layout();
+            // The painter's origin is the grid's, below any top captions
+            let y = layout.location.y as f64 - table.caption_inset.borrow().0 as f64;
             Some(Rect::new(
                 layout.location.x as f64,
-                layout.location.y as f64,
+                y,
                 (layout.location.x + layout.size.width) as f64,
-                (layout.location.y + layout.size.height) as f64,
+                y + layout.size.height as f64,
             ))
         };
 

@@ -174,6 +174,73 @@ impl<'a> TNode for BlitzNode<'a> {
     }
 }
 
+/// sarko patch: HTML pseudo-class rules that depend on ancestors.
+impl BlitzNode<'_> {
+    fn sarko_tag(&self) -> &str {
+        self.element_data().filter(|e| e.name.ns == ns!(html)).map_or("", |e| &*e.name.local)
+    }
+
+    fn sarko_attr(&self, name: &str) -> Option<&str> {
+        self.element_data()?.attrs().iter().find(|a| *a.name.local == *name).map(|a| &*a.value)
+    }
+
+    fn sarko_parent(&self) -> Option<Self> {
+        self.0.parent.map(|p| BlitzNode(self.0.with(p)))
+    }
+
+    /// Whether the element is disabled (HTML "disabled elements": its own attribute, a
+    /// disabled fieldset ancestor outside that fieldset's first legend, an option's disabled
+    /// optgroup). None for elements that cannot be disabled.
+    fn sarko_disabled(&self) -> Option<bool> {
+        let tag = self.sarko_tag();
+        let control = matches!(tag, "button" | "input" | "select" | "textarea" | "fieldset");
+        if !control && !matches!(tag, "optgroup" | "option") {
+            return None;
+        }
+        if self.sarko_attr("disabled").is_some() {
+            return Some(true);
+        }
+        if tag == "option" {
+            return Some(self.sarko_parent().is_some_and(|p| p.sarko_tag() == "optgroup" && p.sarko_attr("disabled").is_some()));
+        }
+        if !control {
+            return Some(false);
+        }
+        let mut child = *self;
+        while let Some(parent) = child.sarko_parent() {
+            if parent.sarko_tag() == "fieldset" && parent.sarko_attr("disabled").is_some() {
+                let legend = parent.0.children.iter().map(|&c| BlitzNode(parent.0.with(c))).find(|c| c.sarko_tag() == "legend");
+                if legend.is_none_or(|l| l.0.id != child.0.id) {
+                    return Some(true);
+                }
+            }
+            child = parent;
+        }
+        Some(false)
+    }
+
+    /// :read-write: a mutable text control, or an element that is editable or an editing host.
+    fn sarko_read_write(&self) -> bool {
+        let tag = self.sarko_tag();
+        let text_input = tag == "input"
+            && !self.sarko_attr("type").is_some_and(|t| {
+                ["hidden", "range", "color", "checkbox", "radio", "file", "submit", "image", "reset", "button"].iter().any(|k| t.eq_ignore_ascii_case(k))
+            });
+        if text_input || tag == "textarea" {
+            return self.sarko_attr("readonly").is_none() && self.sarko_disabled() != Some(true);
+        }
+        let mut cur = Some(*self);
+        while let Some(n) = cur {
+            match n.sarko_attr("contenteditable") {
+                Some(v) if v.eq_ignore_ascii_case("false") => return false,
+                Some(v) if v.is_empty() || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("plaintext-only") => return true,
+                _ => cur = n.sarko_parent(),
+            }
+        }
+        false
+    }
+}
+
 impl selectors::Element for BlitzNode<'_> {
     type Impl = SelectorImpl;
 
@@ -291,11 +358,11 @@ impl selectors::Element for BlitzNode<'_> {
                 .element_state()
                 .intersects(ElementState::VISITED_OR_UNVISITED),
             NonTSPseudoClass::Checked => self.element_state().contains(ElementState::CHECKED),
-            NonTSPseudoClass::Valid => false,
-            NonTSPseudoClass::Invalid => false,
+            NonTSPseudoClass::Valid => self.element_state().contains(ElementState::VALID), // sarko patch: sarko_set_control_states
+            NonTSPseudoClass::Invalid => self.element_state().contains(ElementState::INVALID), // sarko patch: sarko_set_control_states
             NonTSPseudoClass::Defined => self.element_state().contains(ElementState::DEFINED),
-            NonTSPseudoClass::Disabled => self.element_state().contains(ElementState::DISABLED),
-            NonTSPseudoClass::Enabled => self.element_state().contains(ElementState::ENABLED),
+            NonTSPseudoClass::Disabled => self.sarko_disabled() == Some(true), // sarko patch
+            NonTSPseudoClass::Enabled => self.sarko_disabled() == Some(false), // sarko patch
             NonTSPseudoClass::Focus => self.element_state().contains(ElementState::FOCUS),
             NonTSPseudoClass::FocusWithin => {
                 self.element_state().contains(ElementState::FOCUS_WITHIN)
@@ -304,20 +371,20 @@ impl selectors::Element for BlitzNode<'_> {
             // sarko patch: the Fullscreen API's fullscreen flag (BaseDocument::sarko_set_fullscreen)
             NonTSPseudoClass::Fullscreen => self.element_state().contains(ElementState::FULLSCREEN),
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
-            NonTSPseudoClass::Indeterminate => false,
+            NonTSPseudoClass::Indeterminate => self.element_state().contains(ElementState::INDETERMINATE), // sarko patch: sarko_set_control_states
             NonTSPseudoClass::Lang(ref lang) => self.match_element_lang(None, lang),
             NonTSPseudoClass::CustomState(_) => false,
             NonTSPseudoClass::Link => self.element_state().contains(ElementState::UNVISITED),
-            NonTSPseudoClass::PlaceholderShown => false,
-            NonTSPseudoClass::ReadWrite => false,
-            NonTSPseudoClass::ReadOnly => false,
+            NonTSPseudoClass::PlaceholderShown => self.element_state().contains(ElementState::PLACEHOLDER_SHOWN), // sarko patch: sarko_set_control_states
+            NonTSPseudoClass::ReadWrite => self.sarko_read_write(), // sarko patch
+            NonTSPseudoClass::ReadOnly => !self.sarko_read_write(), // sarko patch
             NonTSPseudoClass::ServoNonZeroBorder => false,
             NonTSPseudoClass::Target => false,
             NonTSPseudoClass::Visited => false,
             NonTSPseudoClass::Autofill => false,
             NonTSPseudoClass::Default => false,
 
-            NonTSPseudoClass::InRange => false,
+            NonTSPseudoClass::InRange => self.element_state().contains(ElementState::INRANGE), // sarko patch: sarko_set_control_states
             // sarko patch: :modal and :popover-open from the state bits page JS sets
             // (BaseDocument::sarko_set_state; HTML dialog/popover live in boot JS).
             NonTSPseudoClass::Modal => self.element_state().contains(ElementState::MODAL),
@@ -325,11 +392,11 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::MozInert => self.element_state().contains(ElementState::INERT),
             NonTSPseudoClass::Open => self.element_state().contains(ElementState::OPEN),
             NonTSPseudoClass::Optional => self.element_state().contains(ElementState::OPTIONAL_),
-            NonTSPseudoClass::OutOfRange => false,
+            NonTSPseudoClass::OutOfRange => self.element_state().contains(ElementState::OUTOFRANGE), // sarko patch: sarko_set_control_states
             NonTSPseudoClass::PopoverOpen => self.element_state().contains(ElementState::POPOVER_OPEN), // sarko patch: see Modal
             NonTSPseudoClass::Required => self.element_state().contains(ElementState::REQUIRED),
-            NonTSPseudoClass::UserInvalid => false,
-            NonTSPseudoClass::UserValid => false,
+            NonTSPseudoClass::UserInvalid => self.element_state().contains(ElementState::USER_INVALID), // sarko patch: sarko_set_control_states
+            NonTSPseudoClass::UserValid => self.element_state().contains(ElementState::USER_VALID), // sarko patch: sarko_set_control_states
             NonTSPseudoClass::MozMeterOptimum => false,
             NonTSPseudoClass::MozMeterSubOptimum => false,
             NonTSPseudoClass::MozMeterSubSubOptimum => false,

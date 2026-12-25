@@ -5,6 +5,7 @@ use style::properties::ComputedValues;
 use stylo_taffy::CopyStyleGetters;
 
 use atomic_refcell::AtomicRefCell;
+use thin_vec::ThinVec;
 use markup5ever::local_name;
 use style::properties::style_structs::Border;
 use style::servo_arc::Arc as ServoArc;
@@ -31,6 +32,7 @@ use crate::layout::LayoutPassState;
 
 use super::damage::{CONSTRUCT_BOX, CONSTRUCT_DESCENDENT, CONSTRUCT_FC};
 use super::resolve_calc_value;
+use super::table_fixup::{TablePart, table_children};
 
 pub struct TableTreeWrapper<'a, 'doc> {
     pub(crate) doc: &'a mut LayoutPassState<'doc>,
@@ -54,6 +56,11 @@ pub struct TableContext {
     /// Taffy stores calc values as raw pointers, so these must outlive the `style`.
     #[allow(dead_code)]
     calc_values: Vec<LengthPercentage>,
+    /// Captions, in tree order
+    pub captions: Vec<NodeId>,
+    /// The height the captions took above and below the grid in the last layout: the table's
+    /// background and borders are painted between them
+    pub caption_inset: AtomicRefCell<(f32, f32)>,
 }
 
 // #[derive(Debug, Clone, Eq, PartialEq)]
@@ -206,6 +213,7 @@ fn percent_plus_length(
 pub(crate) fn build_table_context(
     doc: &mut BaseDocument,
     table_root_node_id: NodeId,
+    anonymous: &mut ThinVec<NodeId>,
 ) -> (TableContext, Vec<NodeId>) {
     let mut cells: Vec<TableCell> = Vec::new();
     let mut oof_children: Vec<(NodeId, taffy::Position)> = Vec::new();
@@ -214,9 +222,9 @@ pub(crate) fn build_table_context(
     let mut cursor = ColumnCursor::default();
 
     let wm = table_wm(doc, table_root_node_id);
-    let root_node = &mut doc.nodes[table_root_node_id];
-
-    let children = std::mem::take(&mut root_node.children);
+    // sarko patch: misparented content gets anonymous rows (and cells)
+    let children = table_children(doc, table_root_node_id, TablePart::Table, anonymous);
+    let root_node = &doc.nodes[table_root_node_id];
 
     let Some(stylo_styles) = root_node.primary_styles() else {
         panic!("Ignoring table because it has no styles");
@@ -257,6 +265,15 @@ pub(crate) fn build_table_context(
             }
         }
     }
+    let mut captions: Vec<NodeId> = Vec::new();
+    for child_id in children.iter().copied() {
+        if doc.nodes[child_id]
+            .display_style()
+            .is_some_and(|d| d.outside() == DisplayOutside::TableCaption)
+        {
+            captions.push(child_id);
+        }
+    }
     let mut first_cell_border: Option<ServoArc<Border>> = None;
     // Percentage widths set on first-row cells: (column index, percentage, padding + border)
     let mut percent_columns: Vec<(u16, f32, f32)> = Vec::new();
@@ -291,6 +308,7 @@ pub(crate) fn build_table_context(
                 &mut column_sizes,
                 &mut first_cell_border,
                 &mut percent_columns,
+                anonymous,
             );
         }
     }
@@ -418,9 +436,8 @@ pub(crate) fn build_table_context(
         .iter()
         .map(|cell| cell.node_id)
         .chain(oof_children.iter().map(|(node_id, _)| *node_id))
+        .chain(captions.iter().copied())
         .collect();
-    let root_node = &mut doc.nodes[table_root_node_id];
-    root_node.children = children;
 
     (
         TableContext {
@@ -433,6 +450,8 @@ pub(crate) fn build_table_context(
             border_collapse,
             border_style: first_cell_border,
             calc_values,
+            captions,
+            caption_inset: AtomicRefCell::new((0.0, 0.0)),
         },
         layout_children,
     )
@@ -449,7 +468,7 @@ fn collect_columns(
     column_sizes: &mut Vec<TrackSizingFunction>,
 ) {
     let node = &doc.nodes[node_id];
-    if !node.is_element() {
+    if node.element_data().is_none() {
         return;
     }
     let Some(display) = node.display_style() else {
@@ -529,10 +548,11 @@ fn collect_table_cells(
     columns: &mut Vec<TrackSizingFunction>,
     first_cell_border: &mut Option<ServoArc<Border>>,
     percent_columns: &mut Vec<(u16, f32, f32)>,
+    anonymous: &mut ThinVec<NodeId>,
 ) {
     let node = &mut doc.nodes[node_id];
 
-    if !node.is_element() {
+    if node.element_data().is_none() {
         return;
     }
 
@@ -541,6 +561,11 @@ fn collect_table_cells(
         tracing::info!("Ignoring table descendent because it has no styles");
         return;
     };
+
+    // Captions are laid out above or below the grid (table_caption.rs)
+    if display.outside() == DisplayOutside::TableCaption {
+        return;
+    }
 
     if display.outside() == DisplayOutside::None {
         node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
@@ -561,7 +586,7 @@ fn collect_table_cells(
         | DisplayInside::TableFooterGroup
         | DisplayInside::Contents => {
             let first_row = rows.len();
-            let children = std::mem::take(&mut doc.nodes[node_id].children);
+            let children = table_children(doc, node_id, TablePart::RowGroup, anonymous);
             for child_id in children.iter().copied() {
                 doc.nodes[child_id]
                     .remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
@@ -579,9 +604,9 @@ fn collect_table_cells(
                     columns,
                     first_cell_border,
                     percent_columns,
+                    anonymous,
                 );
             }
-            doc.nodes[node_id].children = children;
             if display.inside() != DisplayInside::Contents {
                 for row in &mut rows[first_row..] {
                     row.group.get_or_insert(node_id);
@@ -604,7 +629,7 @@ fn collect_table_cells(
                 is_constrained: height.is_some(),
             });
 
-            let children = std::mem::take(&mut doc.nodes[node_id].children);
+            let children = table_children(doc, node_id, TablePart::Row, anonymous);
             for child_id in children.iter().copied() {
                 collect_table_cells(
                     doc,
@@ -620,9 +645,9 @@ fn collect_table_cells(
                     columns,
                     first_cell_border,
                     percent_columns,
+                    anonymous,
                 );
             }
-            doc.nodes[node_id].children = children;
         }
         DisplayInside::TableCell => {
             // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);

@@ -1,0 +1,55 @@
+//! sarko patch: size containment, `content-visibility` and `contain-intrinsic-size`.
+//! `content-visibility: auto` is treated as `visible`: nothing is skipped while off screen.
+
+use style::computed_values::content_visibility::T as ContentVisibility;
+use style::values::computed::{Contain, ContainIntrinsicSize, Display, Size};
+use style::values::specified::box_::{DisplayInside, DisplayOutside};
+
+use crate::Node;
+
+/// Whether `display` is a box that size containment applies to
+fn takes_containment(display: Display) -> bool {
+    !(display.outside() == DisplayOutside::Inline && display.inside() == DisplayInside::Flow)
+        && display.outside() != DisplayOutside::InternalTable
+        && display.inside() != DisplayInside::Table
+}
+
+/// `content-visibility: hidden`: the box generates no boxes for its contents
+pub(crate) fn skips_contents(node: &Node) -> bool {
+    node.primary_styles().is_some_and(|style| {
+        style.get_box().content_visibility == ContentVisibility::Hidden
+            && takes_containment(style.get_box().display)
+    })
+}
+
+/// For a box with size containment: the content size it is laid out with, and whether its
+/// contents are skipped
+pub(crate) fn size_containment(node: &Node) -> Option<(taffy::Size<f32>, bool)> {
+    node.element_data()?;
+    let style = node.primary_styles()?;
+    let skipped = style.get_box().content_visibility == ContentVisibility::Hidden;
+    if !(skipped || style.get_box().contain.contains(Contain::SIZE))
+        || !takes_containment(style.get_box().display)
+    {
+        return None;
+    }
+    // A canvas with one side set keeps the aspect ratio of its bitmap, as in browsers
+    let position = style.get_position();
+    if node.element_data()?.name.local == *"canvas" && (matches!(position.width, Size::LengthPercentage(_))
+        || matches!(position.height, Size::LengthPercentage(_))) {
+        return None;
+    }
+    // ponytail: `auto <length>` does not remember the last rendered size, and the two sides are
+    // not swapped in vertical writing modes
+    let length = |size: &ContainIntrinsicSize| match size {
+        ContainIntrinsicSize::Length(length) | ContainIntrinsicSize::AutoLength(length) => {
+            length.0.px()
+        }
+        _ => 0.0,
+    };
+    let intrinsic = taffy::Size {
+        width: length(&position.contain_intrinsic_width),
+        height: length(&position.contain_intrinsic_height),
+    };
+    Some((intrinsic, skipped))
+}

@@ -914,8 +914,16 @@ impl App {
                     a.enter(|| {
                         let code = match &res {
                             // SAFETY: p is the tab's live root (we are inside its arena).
-                            Ok(r) if r.status < 400 => crate::webstd::encoding::decode_script(&r.body, &r.content_type, unsafe { (*p).js.text.encoding() }),
-                            _ => String::new(),
+                            Ok(r) if r.status < 400 => {
+                                let code = if crate::jsdom::is_module(p, k) {
+                                    let body = r.body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&r.body);
+                                    String::from_utf8_lossy(body).into_owned()
+                                } else {
+                                    crate::webstd::encoding::decode_script(&r.body, &r.content_type, unsafe { (*p).js.text.encoding() })
+                                };
+                                Some((code, r.content_type.as_str()))
+                            }
+                            _ => None,
                         };
                         if let Ok(r) = &res {
                             crate::webstd::observe::resource(p, r, "script", t0); // Resource Timing
@@ -953,13 +961,19 @@ impl App {
             let root = unsafe { &mut *(a.root() as *mut Root) };
             let t_handler = Instant::now();
             a.enter(|| {
+                // HTML "obtain a style sheet": outside quirks mode a sheet must be text/css.
+                let wrong_type = initiator == "link"
+                    && !root.doc.sarko_quirks_mode()
+                    && matches!(&res, Ok(r) if matches!(crate::jsdom::mime_essence(&r.content_type).as_str(), m if m.contains('/') && m != "text/css"));
                 match &res {
+                    Ok(_) if wrong_type => handler.error(req_url.clone(), "style sheet is not text/css".into()),
                     Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
                     // encoding stream: an iframe document is sniffed like the top one (BOM, charset,
                     // <meta>, then the parent's encoding) and handed on as UTF-8 behind a BOM, which
                     // vendor/blitz-dom's DocumentSrcHandler removes (a second U+FEFF stays content).
                     // ponytail: the frame's document.characterSet still reports UTF-8.
-                    Ok(r) if r.status < 400 && initiator == "iframe" => {
+                    // A frame shows an HTTP error page like any document (and fires `load`).
+                    Ok(r) if initiator == "iframe" => {
                         let ct = r.content_type.to_ascii_lowercase();
                         let (text, _) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
                         handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
@@ -972,8 +986,8 @@ impl App {
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
                 if let Ok(r) = &res {
                     crate::webstd::observe::resource(root as *mut Root, r, initiator, t0); // Resource Timing
-                    crate::jsdom::resource_done(root as *mut Root, &r.url, r.status < 400);
                 }
+                crate::jsdom::resource_done(root as *mut Root, &req_url, !wrong_type && matches!(&res, Ok(r) if r.status < 400));
             });
             let t = &mut self.tabs[i].load.t;
             *if image { &mut t.image_ms } else { &mut t.sub_ms } += t_handler.elapsed().as_secs_f64() * 1000.0;

@@ -526,7 +526,8 @@
   const ownRules = (s) => { if (crossOrigin(s)) fail("Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules", 'SecurityError'); };
   P.__rules = function () { return containerRules(this, this, null, ''); };
   // Constructed sheets (platform.js) keep their own rule array.
-  def(P, 'cssRules', { get() { if (!this.__el) return this.__crs || (this.__crs = []); ownRules(this); return this.__cr || (this.__cr = ruleList(this)); }, set(v) { this.__crs = v; } });
+  const constructed = Object.getOwnPropertyDescriptor(P, 'cssRules');
+  def(P, 'cssRules', { get() { if (!this.__el) return constructed.get.call(this); ownRules(this); return this.__cr || (this.__cr = ruleList(this)); } });
   def(P, 'rules', { get() { return this.cssRules; } });
   def(P, 'href', { get() { if (!this.__el || !isLink(this)) return null; return this.__el.href || null; } });
   def(P, 'media', { get() { return mediaList(this.__el ? this.__el.getAttribute('media') : ''); } });

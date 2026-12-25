@@ -762,8 +762,7 @@
 	FAIL	classList.replace(" ", "") with attribute value null (XML node with null namespace)
 	FAIL	classList.replace(" ", "") with attribute value null (foo node)
 /dom/nodes/Element-closest-null-selectors.html	OK	2/2
-/dom/nodes/Element-closest.html	OK	26/29
-	FAIL	Element.closest with context node 'test11' and selector ':invalid'
+/dom/nodes/Element-closest.html	OK	27/29
 	FAIL	Element.closest with context node 'test4' and selector ':has(> :scope)'
 	FAIL	Element.closest with context node 'test4' and selector 'div > :scope'
 /dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
@@ -780,8 +779,7 @@
 /dom/nodes/Element-lastElementChild.html	OK	1/1
 /dom/nodes/Element-matches-active-pseudo-class.html	OK	4/4
 /dom/nodes/Element-matches-complex-nth-last-of-type.html	OK	1/1
-/dom/nodes/Element-matches-disabled-pseudo-class.html	OK	1/11	passes
-	PASS	Input in enabled fieldset should match :enabled pseudo-class
+/dom/nodes/Element-matches-disabled-pseudo-class.html	OK	11/11
 /dom/nodes/Element-matches-namespaced-elements.html	OK	6/6
 /dom/nodes/Element-matches.html	OK	668/669
 	FAIL	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
@@ -1358,10 +1356,11 @@
 /dom/nodes/moveBefore/moveBefore-option-recalc-style.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-parent-slot-changed-detach.html	OK	2/3
 	FAIL	ParentSlotChanged() preserves scroll offset on eager kAtomicMove detach
-/dom/nodes/moveBefore/moveBefore-radio-groups.html	OK	3/8	passes
-	PASS	A radio moved into a shadow root leaves the document's radio button group
-	PASS	A radio moved out of a shadow root joins the document's radio button group
-	PASS	A radio moved within the same tree stays in its radio button group
+/dom/nodes/moveBefore/moveBefore-radio-groups.html	OK	4/8
+	FAIL	A radio moved into a shadow root joins the shadow root's radio button group
+	FAIL	A required radio moved into a group with a checked radio matches :valid
+	FAIL	A required radio moved into a group without a checked radio matches :invalid
+	FAIL	Radios with a form owner stay in the form's group when moved into a shadow root
 /dom/nodes/moveBefore/moveBefore-scroll-marker.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-scroll-offset-preserve.html	OK	0/2	passes
 /dom/nodes/moveBefore/moveBefore-selector-matching.html	OK	1/1

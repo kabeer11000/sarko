@@ -107,7 +107,7 @@ for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjec
   def(P, 'validationMessage', function () { return message(this, validity(this)); });
   P.checkValidity = function () { return check(this, false); };
   P.reportValidity = function () { return check(this, true); };
-  P.setCustomValidity = function (m) { this.__custom = String(m); };
+  P.setCustomValidity = function (m) { this.__custom = String(m); statesStale(); };
 }
 for (const P of [Input.prototype, TextArea.prototype]) {
   // The HTML value model (value modes, dirty value flag, sanitization; src/html/forms.rs ops
@@ -310,7 +310,7 @@ Input.prototype.click = function click() {
   if (this.isConnected && (t === 'checkbox' || !was)) { fire(this, 'input', { bubbles: true, composed: true }); fire(this, 'change', { bubbles: true }); }
 };
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
-def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; });
+def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; statesStale(); });
 def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function () {});
 // stepUp / stepDown (src/html/forms.rs op 1194).
 Input.prototype.stepUp = function stepUp(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 0)); };
@@ -390,8 +390,9 @@ def(Option.prototype, 'disabled', function () { return this.hasAttribute('disabl
 
 // ---------------------------------------------------------------------------- validation
 function willValidate(el) {
-  if (!['input', 'select', 'textarea'].includes(el.localName) || isDisabled(el)) return false;
-  if (el.localName === 'input' && (['hidden', 'reset', 'button', 'submit', 'image'].includes(typeOf(el)) || el.hasAttribute('readonly'))) return false;
+  if (!['input', 'select', 'textarea', 'button'].includes(el.localName) || isDisabled(el)) return false;
+  if (el.localName === 'input' && (['hidden', 'reset', 'button'].includes(typeOf(el)) || el.hasAttribute('readonly'))) return false;
+  if (el.localName === 'button' && typeOf(el) !== 'submit') return false;
   for (let e = el.parentNode; e && e.nodeType === 1; e = e.parentNode) if (e.localName === 'datalist') return false;
   return true;
 }
@@ -412,7 +413,7 @@ function validity(el) {
     if (t === 'checkbox') v.valueMissing = req && !el.checked;
     else if (t === 'radio') {
       const f = el.form;
-      const group = el.name ? document.querySelectorAll('input[type=radio]').filter((o) => o.name === el.name && o.form === f) : [el];
+      const group = el.name ? Array.from(el.getRootNode().querySelectorAll('input[type=radio]')).filter((o) => o.name === el.name && o.form === f) : [];
       v.valueMissing = group.some((o) => o.hasAttribute('required')) && !group.some((o) => o.checked);
     } else if (t === 'file') v.valueMissing = req && el.files.length === 0;
     else if (el.localName === 'select') {
@@ -420,7 +421,8 @@ function validity(el) {
       v.valueMissing = req && (sel.length === 0 || (!el.multiple && sel[0].value === '' && sel[0].index === 0));
     } else {
       v.valueMissing = req && val === '';
-      if (t === 'number' && val === '' && N(1184, el.__sarko_id)) v.badInput = true; // src/html/forms.rs
+      if (t === 'number' && val === '' && N(1184, el.__sarko_id) & 1) v.badInput = true; // src/html/forms.rs
+      if (val !== '' && RANGED.includes(t)) v.stepMismatch = !!(N(1184, el.__sarko_id) & 2);
       if (val !== '') {
         if (t === 'email') v.typeMismatch = !(el.multiple ? val.split(',').map((s) => s.trim()) : [val]).every((s) => EMAIL.test(s));
         if (t === 'url') { try { new URL(val); v.typeMismatch = !/^[a-z][a-z0-9+.-]*:/i.test(val); } catch (e) { v.typeMismatch = true; } }
@@ -431,9 +433,6 @@ function validity(el) {
             const min = parseFloat(attr(el, 'min')), max = parseFloat(attr(el, 'max'));
             v.rangeUnderflow = !isNaN(min) && n < min;
             v.rangeOverflow = !isNaN(max) && n > max;
-            const stepA = (attr(el, 'step') || '').toLowerCase();
-            const step = stepA === 'any' ? NaN : parseFloat(stepA) || 1;
-            if (!isNaN(step) && step > 0) { const q = (n - (isNaN(min) ? 0 : min)) / step; v.stepMismatch = Math.abs(q - Math.round(q)) > 1e-7; }
           }
         }
         if (TIMES[t]) {
@@ -462,7 +461,7 @@ function validity(el) {
       }
     }
   }
-  if (!mutable(el)) v.valueMissing = false;
+  if (!mutable(el) && !['checkbox', 'radio', 'file'].includes(typeOf(el)) && el.localName !== 'select') v.valueMissing = false;
   v.valid = !Object.keys(v).some((k) => k !== 'valid' && v[k]);
   return v;
 }
@@ -492,6 +491,51 @@ function check(el, report) {
   return bad.length === 0;
 }
 
+// ---------------------------------------------------------------------------- validity states
+// :valid and friends live in the elements' style state (op 1199, html/mod.rs). Rust asks for a
+// sync before a selector or computed style that can see them and before painting.
+// ponytail: recomputes every control per sync; per-control invalidation if a page with
+// thousands of controls shows up in a profile.
+const userValid = new WeakSet();
+const RANGED = ['number', 'range', 'date', 'month', 'week', 'time', 'datetime-local'];
+function stateBits(el) {
+  const tag = el.localName;
+  if (tag === 'form' || tag === 'fieldset') {
+    const list = tag === 'form' ? Array.from(el.elements) : Array.from(el.querySelectorAll(CONTROLS));
+    return list.some((c) => willValidate(c) && !validity(c).valid) ? 2 : 1;
+  }
+  if (tag === 'progress') return el.hasAttribute('value') ? 0 : 64;
+  const t = typeOf(el);
+  let bits = 0;
+  if (el.hasAttribute('placeholder') && (tag === 'textarea' || (tag === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(t))) && el.value === '') bits |= 128;
+  if (tag === 'input' && t === 'checkbox' && el.indeterminate && !el.hasAttribute('switch')) bits |= 64;
+  if (tag === 'input' && t === 'radio') {
+    const f = el.form, name = attr(el, 'name');
+    const group = name ? Array.from(el.getRootNode().querySelectorAll('input[type=radio]')).filter((o) => attr(o, 'name') === name && o.form === f) : [el];
+    if (!group.some((o) => o.checked)) bits |= 64;
+  }
+  if (!willValidate(el)) return bits;
+  const v = validity(el);
+  bits |= v.valid ? 1 : 2;
+  if (userValid.has(el)) bits |= v.valid ? 4 : 8;
+  if (tag === 'input' && RANGED.includes(t) && (t === 'range' || el.hasAttribute('min') || el.hasAttribute('max'))) bits |= v.rangeUnderflow || v.rangeOverflow ? 32 : 16;
+  return bits;
+}
+const CONTROLS = 'input,select,textarea,button,fieldset';
+const STATEFUL = CONTROLS + ',form,progress';
+const setStates = (el) => N(1199, el.__sarko_id, stateBits(el));
+const statesStale = () => N(1199);
+globalThis.__sarko_states = (from) => {
+  document.querySelectorAll(STATEFUL).forEach(setStates);
+  if (from && !from.isConnected) {
+    const top = from.getRootNode();
+    if (top.matches && top.matches(STATEFUL)) setStates(top);
+    if (top.querySelectorAll) top.querySelectorAll(STATEFUL).forEach(setStates);
+  }
+};
+// "User validity": a value the user committed, or a submission attempt.
+document.addEventListener('change', (e) => { if (e.isTrusted && e.target && e.target.localName) { userValid.add(e.target); statesStale(); } }, true);
+
 // ---------------------------------------------------------------------------- forms
 def(Form.prototype, 'length', function () { return this.elements.length; });
 def(Form.prototype, 'action', function () { const a = attr(this, 'action'); return a ? new URL(a, document.baseURI).href : location.href; }, function (v) { this.setAttribute('action', v); });
@@ -511,6 +555,8 @@ Form.prototype.reset = function () {
   if (!fire(this, 'reset', { bubbles: true, cancelable: true })) return;
   // https://html.spec.whatwg.org/#concept-form-reset-control (src/html/forms.rs op 1188).
   for (const c of this.elements) {
+    userValid.delete(c);
+    statesStale();
     if (c.localName === 'input' && typeOf(c) === 'file') c.value = '';
     else if (c.localName === 'input' || c.localName === 'textarea') N(1188, c.__sarko_id);
   }
@@ -523,6 +569,8 @@ try { Object.defineProperty(document, 'forms', { get: () => { const f = document
 function submitForm(form, submitter) {
   if (form.__submitting) return;
   const noValidate = form.hasAttribute('novalidate') || (submitter && submitter.hasAttribute('formnovalidate'));
+  for (const c of form.elements) userValid.add(c);
+  statesStale();
   if (!noValidate && !check(form, true)) return;
   form.__submitting = true;
   let go;

@@ -4,7 +4,7 @@
 //! `x.any.js` / `x.window.js` (with their `// META:` script, title and timeout lines), the
 //! /resources/WebIDLParser.js alias, `{{host}}`/`{{ports[..][..]}}` substitution in `.sub.`
 //! files (every host maps to 127.0.0.1, every port to ours, so cross-origin tests stay
-//! same-origin and fail rather than hang). tests/wpt/sarko-testharnessreport.js replaces
+//! same-origin and fail rather than hang), `?pipe=status|header|trickle` and `.headers` files. tests/wpt/sarko-testharnessreport.js replaces
 //! upstream's /resources/testharnessreport.js: it writes the results as JSON into the page.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -138,6 +138,49 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
     let _ = r.read(&mut [0u8; 1]);
 }
 
+/// wptserve's `?pipe=` (status, header, trickle delays) and `<file>.headers`: the status and
+/// the extra headers. A delay sleeps here, on the connection's thread.
+fn pipes(root: &Path, path: &str, target: &str) -> (u16, Vec<(String, String)>) {
+    let mut status = 200;
+    let mut headers = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(root.join(format!("{}.headers", path.trim_start_matches('/')))) {
+        headers.extend(text.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())));
+    }
+    let query = target.split_once('?').map_or("", |(_, q)| q.split('#').next().unwrap_or(""));
+    let decode = |s: &str| {
+        let mut out = String::new();
+        let mut it = s.split('%');
+        out.push_str(it.next().unwrap_or(""));
+        for part in it {
+            match part.get(..2).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                Some(b) => out.push(b as char),
+                None => out.push('%'),
+            }
+            out.push_str(part.get(2..).unwrap_or(part));
+        }
+        out
+    };
+    let Some(pipe) = query.split('&').find_map(|kv| kv.strip_prefix("pipe=")) else { return (status, headers) };
+    for p in decode(pipe).split('|') {
+        let Some((name, args)) = p.split_once('(') else { continue };
+        let args = args.trim_end_matches(')');
+        match name {
+            "status" => status = args.parse().unwrap_or(200),
+            "header" => {
+                if let Some((k, v)) = args.split_once(',') {
+                    headers.push((k.trim().to_string(), v.trim().to_string()));
+                }
+            }
+            "trickle" => {
+                let secs: f64 = args.split(':').filter_map(|a| a.strip_prefix('d')).filter_map(|a| a.parse::<f64>().ok()).sum();
+                std::thread::sleep(std::time::Duration::from_secs_f64(secs.min(10.0)));
+            }
+            _ => {}
+        }
+    }
+    (status, headers)
+}
+
 /// The response bytes to one request line (`GET /path HTTP/1.1`); no body for HEAD.
 fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     let path = line.split_whitespace().nth(1).unwrap_or("/").split(['?', '#']).next().unwrap_or("/").to_string();
@@ -160,7 +203,15 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     };
     match body {
         Some(b) => {
-            let mut v = format!("HTTP/1.1 200 OK\r\ncontent-type: {}\r\ncontent-length: {}\r\n\r\n", content_type(&path), b.len()).into_bytes();
+            let (status, headers) = pipes(root, &path, line.split_whitespace().nth(1).unwrap_or(""));
+            let mut v = format!("HTTP/1.1 {status} X\r\n");
+            if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+                v.push_str(&format!("content-type: {}\r\n", content_type(&path)));
+            }
+            for (k, val) in headers {
+                v.push_str(&format!("{k}: {val}\r\n"));
+            }
+            let mut v = format!("{v}content-length: {}\r\n\r\n", b.len()).into_bytes();
             if !head {
                 v.extend(b);
             }

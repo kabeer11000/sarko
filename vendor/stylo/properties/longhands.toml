@@ -636,38 +636,38 @@ affects = "layout"
 type = "ContainIntrinsicSize"
 initial = "computed::ContainIntrinsicSize::None"
 struct = "position"
-engine = "gecko"
 logical_group = "contain-intrinsic-size"
 logical = true
 spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+servo_restyle_damage = "rebuild_box"
 affects = "layout"
 
 [contain-intrinsic-height]
 type = "ContainIntrinsicSize"
 initial = "computed::ContainIntrinsicSize::None"
 struct = "position"
-engine = "gecko"
 logical_group = "contain-intrinsic-size"
 spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+servo_restyle_damage = "rebuild_box"
 affects = "layout"
 
 [contain-intrinsic-inline-size]
 type = "ContainIntrinsicSize"
 initial = "computed::ContainIntrinsicSize::None"
 struct = "position"
-engine = "gecko"
 logical_group = "contain-intrinsic-size"
 logical = true
 spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+servo_restyle_damage = "rebuild_box"
 affects = "layout"
 
 [contain-intrinsic-width]
 type = "ContainIntrinsicSize"
 initial = "computed::ContainIntrinsicSize::None"
 struct = "position"
-engine = "gecko"
 logical_group = "contain-intrinsic-size"
 spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+servo_restyle_damage = "rebuild_box"
 affects = "layout"
 
 [container-name]
@@ -701,8 +701,9 @@ affects = "layout"
 type = "ContentVisibility"
 initial = "computed::ContentVisibility::Visible"
 struct = "box"
-engine = "gecko"
+animation_type = "discrete"
 spec = "https://drafts.csswg.org/css-contain/#content-visibility"
+servo_restyle_damage = "rebuild_box"
 affects = "layout"
 
 [counter-increment]

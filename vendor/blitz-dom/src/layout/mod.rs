@@ -25,6 +25,7 @@ use taffy::{
 };
 
 pub(crate) mod construct;
+pub(crate) mod containment; // sarko patch
 pub(crate) mod counter_style; // sarko patch
 pub(crate) mod counters; // sarko patch
 pub(crate) mod damage;
@@ -37,6 +38,8 @@ mod quotes; // sarko patch
 pub(crate) mod replaced;
 pub mod select; // sarko patch
 pub(crate) mod table;
+mod table_caption;
+pub(crate) mod table_fixup;
 #[cfg(feature = "writing-mode")]
 pub(crate) mod writing_mode;
 
@@ -282,6 +285,24 @@ impl LayoutPassState<'_> {
         inputs: taffy::tree::LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::tree::LayoutOutput {
+        // sarko patch: size containment (containment.rs): the box is sized as if it were empty
+        let mut inputs = inputs;
+        if let Some((intrinsic, skipped)) =
+            containment::size_containment(&self.nodes[dom_node_id(node_id)])
+        {
+            let node = &self.nodes[dom_node_id(node_id)];
+            let output = compute_leaf_layout(
+                inputs,
+                &self.child_layout_style(node),
+                resolve_calc_value,
+                |_, _| intrinsic,
+            );
+            if skipped {
+                return output;
+            }
+            inputs.known_dimensions = output.size.map(Some);
+        }
+
         let orthogonal_percent_basis = self.orthogonal_percent_basis_of(dom_node_id(node_id));
         // sarko patch: natural size in CSS px (srcset density).
         let density = self.doc.sarko_image_density(dom_node_id(node_id));
@@ -609,6 +630,26 @@ impl LayoutPassState<'_> {
                         ctx: context,
                     };
                     let mut output = compute_grid_layout(&mut table_wrapper, node_id, inputs);
+
+                    if !table_wrapper.ctx.captions.is_empty() {
+                        let context = Arc::clone(&table_wrapper.ctx);
+                        let min_width = table_caption::captions_min_width(
+                            table_wrapper.doc,
+                            &context,
+                            inputs,
+                        );
+                        if min_width > output.size.width {
+                            let mut widened = inputs;
+                            widened.known_dimensions.width = Some(min_width);
+                            output = compute_grid_layout(&mut table_wrapper, node_id, widened);
+                        }
+                        table_caption::layout_captions(
+                            table_wrapper.doc,
+                            &context,
+                            inputs,
+                            &mut output,
+                        );
+                    }
 
                     // Absolutely positioned children take no part in the table grid. Their
                     // static position is the top-left of the table's content box.

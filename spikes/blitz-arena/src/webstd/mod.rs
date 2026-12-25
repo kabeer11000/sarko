@@ -168,6 +168,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         53 => {
             // (element, property, pseudo: 0 none, 1 ::before, 2 ::after)
+            crate::html::before_style(root(p));
             let doc: &mut BaseDocument = &mut root(p).doc;
             // Pseudo-element boxes are made at box construction, so they need the full pass.
             if arg(2).int() == 0 && !BaseDocument::sarko_value_needs_layout(arg(1).str()) {

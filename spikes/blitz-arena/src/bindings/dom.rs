@@ -418,6 +418,7 @@ impl ElementImpl for Dom<'_> {
 
     fn matches(&mut self, this: Id, selectors: &str) -> Result<bool, DomErr> {
         let Some(n) = self.node(this) else { return Ok(false) };
+        crate::html::before_selector(self.r, selectors, n);
         self.doc().matches_selector(n, selectors).map_err(|_| bad_selector(selectors))
     }
 
@@ -426,6 +427,9 @@ impl ElementImpl for Dom<'_> {
     fn closest(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
         if self.element(this).is_none() {
             return Ok(None);
+        }
+        if let Some(n) = self.node(this) {
+            crate::html::before_selector(self.r, selectors, n);
         }
         let list = self.doc().cached_selector_list(selectors).map_err(|_| bad_selector(selectors))?;
         let mut cur = Some(this);
@@ -461,6 +465,7 @@ impl ElementImpl for Dom<'_> {
     /// the filtered full list decides.
     fn query_selector(&mut self, this: Id, selectors: &str) -> Result<Option<Id>, DomErr> {
         let Some(scope) = self.scope(this) else { return Ok(None) };
+        crate::html::before_selector(self.r, selectors, scope);
         let t = qs_log_on().then(std::time::Instant::now);
         let r = self.doc().query_selector_in(scope, selectors).map_err(|_| bad_selector(selectors))?;
         if let Some(t) = t {
@@ -475,6 +480,7 @@ impl ElementImpl for Dom<'_> {
 
     fn query_selector_all(&mut self, this: Id, selectors: &str) -> Result<Vec<Id>, DomErr> {
         let Some(scope) = self.scope(this) else { return Ok(Vec::new()) };
+        crate::html::before_selector(self.r, selectors, scope);
         let doc = self.doc();
         let t = qs_log_on().then(std::time::Instant::now);
         let at_root = scope == doc.root_node().id;

@@ -233,3 +233,59 @@ color input colorspace/alpha (~180), :valid/:invalid element states are never se
 matches()), loading=lazy, form submission tests needing .py handlers (~240), link load/error
 events for bad status / content type (~200), script module types (~500 across many causes),
 customizable select (~400), :heading (~100).
+
+## 2026-12-25: table boxes and containment (master, uncommitted)
+Done (vendor/blitz-dom, blitz-paint, stylo, stylo_taffy):
+- Anonymous table boxes, CSS 2.2 17.2.1 (layout/table_fixup.rs, construct.rs). Incremental:
+  checked with a temporary dynamic reftest (cells, rows and text added by script).
+- Table captions were not laid out or painted at all; now above/below the grid, widening the
+  table to their min-content width (layout/table_caption.rs).
+- Size containment (`contain: size`), `content-visibility: hidden` and
+  `contain-intrinsic-size` (layout/containment.rs; the properties were gecko-only in Stylo).
+  `content-visibility: auto` behaves as `visible`.
+CSS reftests 12473 -> about 12825 / 18478 (67.5% -> 69.4%), 19-20 tests lost (listed by
+`report.py compare`; the baseline still records them as passing).
+Open:
+- Multicol has no implementation at all (`column-count`/`column-width` are only read by
+  restyle damage), so this is a new feature (fragmentation by lines and blocks), not the
+  column-height/nesting/spanner fixes the earlier list suggests. Most of its passes are
+  incidental.
+- line-clamp across nested blocks: not started. It needs a line budget across descendant inline
+  roots, the ancestor's block ellipsis, and a paint flag for content after the clamp point.
+- Tables: `visibility: collapse`, table overflow clip includes the caption area, abs child of an
+  anonymous table with no cells is not shown (contain-paint-015..017).
+
+## 2026-12-25 evening: validity states, load/error events, module types (uncommitted)
+| dir | before | after |
+|---|--:|--:|
+| html/semantics | 13518 / 19241 (70.3%) | 13920 / 19238 (72.4%) |
+| html/dom | 61639 / 65427 | 61639 / 65434 |
+| dom/nodes | 6748 / 10223 | 6759 / 10228 |
+
+Done:
+- :valid / :invalid / :user-valid / :user-invalid / :in-range / :out-of-range / :indeterminate /
+  :placeholder-shown: forms.js computes them, op 1199 puts them in ElementState. Synced before a
+  selector naming them, before getComputedStyle and at the end of run_frame when a style rule
+  uses them. ponytail: a page that never gets a JS context has none of these states.
+- :disabled / :enabled / :read-write / :read-only computed from ancestors (stylo/dom.rs).
+  Ceiling: toggling a fieldset may not restyle its descendants until they restyle anyway.
+- stepMismatch for date/time types (and number's value-attribute step base) in html/forms.rs.
+- relList; link load/error by requested URL (redirects), on network errors, non-CSS MIME in
+  standards mode; window load waits for style sheets; iframe shows HTTP error pages.
+- Script error for HTTP/MIME failures (an empty 200 script now fires load); JSON and text
+  modules (`with { type }`), modules decoded as UTF-8.
+- An <img> or <source> leaving a <picture> reselects.
+- WPT server: `?pipe=status|header|trickle` and `.headers` files.
+- Baselines updated only for files without a lost subtest (107 files left as they were).
+
+Known losses against the run before this change: trickle now really delays
+(moving-between-documents delay-load-event-1/2, render-blocking tests); loading/resources/dummy.js
+is missing from the import (render-blocking module tests); popover-attribute-all-elements
+caption (table layout work in the same tree); module-stylesheet-classification (import attribute
+on <link> not implemented); fieldset-event-propagation.tentative; readwrite-readonly designMode
+case; on-video-behavior crashed once under load.
+Not run: cargo test, bench, --media/--anim/--process.
+
+Open: loading=lazy (not implemented), template-for (~700), customizable select, :dir(),
+:checked on <option>, :default, css modules, dom/nodes (3469 failing), dom/observable (292),
+dom/ranges (258).

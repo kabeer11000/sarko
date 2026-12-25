@@ -32,6 +32,7 @@ use crate::{
 use super::{
     damage::ALL_DAMAGE, list::set_list_item_marker, replaced::is_inline_box_element,
     table::build_table_context,
+    table_fixup::is_table_part,
 };
 
 const DUMMY_NAME: QualName = qual_name!("div", html);
@@ -65,6 +66,8 @@ pub(crate) enum ConstructionTaskResultData {
 pub(crate) struct LayoutChildren {
     pub(crate) children: ThinVec<NodeId>,
     pub(crate) anonymous_block_id: Option<NodeId>,
+    /// sarko patch: the currently-open anonymous table holding a run of misparented table parts
+    anonymous_table_id: Option<NodeId>,
     /// All anonymous blocks created while collecting these layout children.
     ///
     /// These are recorded on the container node so they can be deallocated the
@@ -75,12 +78,14 @@ pub(crate) struct LayoutChildren {
 impl LayoutChildren {
     /// Append a single layout child.
     fn push(&mut self, child_id: NodeId, doc: &mut BaseDocument) {
+        self.anonymous_table_id = None;
         self.maybe_push_anon_block(doc);
         self.children.push(child_id);
     }
 
     /// Append all layout children in `slice`.
     fn extend(&mut self, slice: &[NodeId], doc: &mut BaseDocument) {
+        self.anonymous_table_id = None;
         self.maybe_push_anon_block(doc);
         self.children.extend_from_slice(slice);
     }
@@ -119,6 +124,7 @@ impl LayoutChildren {
         child_id: NodeId,
         doc: &mut BaseDocument,
     ) {
+        self.anonymous_table_id = None;
         if self.anonymous_block_id.is_none() {
             self.create_anonymous_block(container_node_id, doc);
         }
@@ -129,54 +135,91 @@ impl LayoutChildren {
 
     fn create_anonymous_block(&mut self, container_node_id: NodeId, doc: &mut BaseDocument) {
         use style::selector_parser::PseudoElement;
-
-        const NAME: QualName = QualName {
-            prefix: None,
-            ns: ns!(html),
-            local: local_name!("div"),
-        };
-        let node_id = doc.create_node(NodeData::AnonymousBlock(Box::new(ElementData::new(
-            NAME,
-            Vec::new(),
-        ))));
-
-        // Set style data
-        let parent_style = doc.nodes[container_node_id].primary_styles().unwrap();
-        let read_guard = doc.guard.read();
-        let guards = StylesheetGuards::same(&read_guard);
-        let style = doc.stylist.style_for_anonymous::<BlitzNode>(
-            &guards,
-            &PseudoElement::ServoAnonymousBox,
-            &parent_style,
-        );
-        let mut stylo_element_data = StyloElementData {
-            damage: ALL_DAMAGE,
-            ..Default::default()
-        };
-        drop(parent_style);
-
-        stylo_element_data.styles.primary = Some(style);
-        stylo_element_data.set_restyled();
-
-        *doc.nodes[node_id]
-            .stylo_element_data_mut()
-            .ensure_init_mut() = stylo_element_data;
-
-        if doc.nodes[container_node_id]
-            .flags
-            .contains(NodeFlags::IS_IN_DOCUMENT)
-        {
-            doc.nodes[node_id].flags.insert(NodeFlags::IS_IN_DOCUMENT);
-        }
-        doc.nodes[node_id].parent = Some(container_node_id);
-        doc.nodes[node_id]
-            .layout_parent
-            .set(Some(container_node_id));
-
+        let node_id =
+            create_anonymous_box(doc, container_node_id, PseudoElement::ServoAnonymousBox);
         self.children.push(node_id);
         self.anonymous_block_id = Some(node_id);
         self.anonymous_blocks.push(node_id);
     }
+
+    /// sarko patch: add a table part that has no table to the open anonymous table.
+    fn push_table_part(
+        &mut self,
+        container_node_id: NodeId,
+        child_id: NodeId,
+        doc: &mut BaseDocument,
+    ) {
+        if self.anonymous_table_id.is_none() {
+            use style::selector_parser::PseudoElement;
+            self.maybe_push_anon_block(doc);
+            let node_id =
+                create_anonymous_box(doc, container_node_id, PseudoElement::ServoAnonymousTable);
+            self.children.push(node_id);
+            self.anonymous_table_id = Some(node_id);
+            self.anonymous_blocks.push(node_id);
+        }
+        doc.nodes[self.anonymous_table_id.unwrap()]
+            .children
+            .push(child_id);
+    }
+
+    /// sarko patch: collapsible whitespace after a table part belongs to its run.
+    fn push_table_whitespace(&mut self, child_id: NodeId, doc: &mut BaseDocument) -> bool {
+        let Some(table_id) = self.anonymous_table_id else {
+            return false;
+        };
+        doc.nodes[table_id].children.push(child_id);
+        true
+    }
+}
+
+/// Create a box with no element of its own, styled as `pseudo` inheriting from `parent_id`.
+/// The caller records it in an `anonymous_blocks` list so that it is freed.
+pub(crate) fn create_anonymous_box(
+    doc: &mut BaseDocument,
+    parent_id: NodeId,
+    pseudo: style::selector_parser::PseudoElement,
+) -> NodeId {
+    const NAME: QualName = QualName {
+        prefix: None,
+        ns: ns!(html),
+        local: local_name!("div"),
+    };
+    let node_id = doc.create_node(NodeData::AnonymousBlock(Box::new(ElementData::new(
+        NAME,
+        Vec::new(),
+    ))));
+
+    // Set style data
+    let parent_style = doc.nodes[parent_id].primary_styles().unwrap();
+    let read_guard = doc.guard.read();
+    let guards = StylesheetGuards::same(&read_guard);
+    let style = doc
+        .stylist
+        .style_for_anonymous::<BlitzNode>(&guards, &pseudo, &parent_style);
+    let mut stylo_element_data = StyloElementData {
+        damage: ALL_DAMAGE,
+        ..Default::default()
+    };
+    drop(parent_style);
+
+    stylo_element_data.styles.primary = Some(style);
+    stylo_element_data.set_restyled();
+
+    *doc.nodes[node_id]
+        .stylo_element_data_mut()
+        .ensure_init_mut() = stylo_element_data;
+
+    if doc.nodes[parent_id]
+        .flags
+        .contains(NodeFlags::IS_IN_DOCUMENT)
+    {
+        doc.nodes[node_id].flags.insert(NodeFlags::IS_IN_DOCUMENT);
+    }
+    doc.nodes[node_id].parent = Some(parent_id);
+    doc.nodes[node_id].layout_parent.set(Some(parent_id));
+
+    node_id
 }
 
 fn push_children_and_pseudos(layout_children: &mut ThinVec<NodeId>, node: &Node) {
@@ -243,6 +286,10 @@ fn push_hoisted_child(
         } else {
             child_display.outside()
         };
+        if is_table_part(child_display) {
+            out.push_table_part(wrap_ctx.container_node_id, child_id, doc);
+            return;
+        }
         if (wrap_ctx.needs_wrap)(child, display_outside, out.anonymous_block_id.is_some()) {
             out.push_wrapped(wrap_ctx.container_node_id, child_id, doc);
             return;
@@ -300,6 +347,8 @@ struct FlowClassification {
     has_contents: bool,
     /// An in-flow inline-level child that is laid out in an anonymous block (text, or an inline box without block content).
     has_inline_level: bool,
+    /// sarko patch: a table part with no table, which needs an anonymous table box
+    has_table_part: bool,
 }
 
 impl Default for FlowClassification {
@@ -310,6 +359,7 @@ impl Default for FlowClassification {
             all_out_of_flow: true,
             has_contents: false,
             has_inline_level: false,
+            has_table_part: false,
         }
     }
 }
@@ -370,6 +420,8 @@ fn classify_flow_children(
             if matches!(display.outside(), DisplayOutside::None) {
                 continue;
             }
+
+            classification.has_table_part |= is_table_part(display);
 
             let is_in_flow = matches!(
                 position,
@@ -451,8 +503,11 @@ fn collect_layout_children_with_wrap(
             }
         }
 
-        // sarko patch: an image `<object>` is replaced; its fallback content is not rendered
-        if tag_name == "object" && matches!(el.special_data, SpecialElementData::Image(_)) {
+        // sarko patch: an image `<object>` is replaced; its fallback content is not rendered.
+        // Neither are the contents of a `content-visibility: hidden` box.
+        if (tag_name == "object" && matches!(el.special_data, SpecialElementData::Image(_)))
+            || super::containment::skips_contents(&doc.nodes[container_node_id])
+        {
             doc.iter_subtree_mut(container_node_id, |id: NodeId, doc: &mut BaseDocument| {
                 doc.nodes[id].remove_damage(CONSTRUCT_BOX | CONSTRUCT_DESCENDENT | CONSTRUCT_FC);
             });
@@ -547,7 +602,9 @@ fn collect_layout_children_with_wrap(
                 .any(|child| {
                     let display = child.display_style().unwrap_or(Display::inline());
                     let node_kind = child.data.kind();
-                    display.inside() == DisplayInside::Contents || node_kind == NodeKind::Text
+                    display.inside() == DisplayInside::Contents
+                        || node_kind == NodeKind::Text
+                        || is_table_part(display)
                 });
 
             if !has_text_node_or_contents {
@@ -570,7 +627,8 @@ fn collect_layout_children_with_wrap(
         }
 
         DisplayInside::Table => {
-            let (table_context, tlayout_children) = build_table_context(doc, container_node_id);
+            let (table_context, tlayout_children) =
+                build_table_context(doc, container_node_id, &mut out.anonymous_blocks);
             #[allow(clippy::arc_with_non_send_sync)]
             let data = SpecialElementData::TableRoot(Arc::new(table_context));
             doc.nodes[container_node_id]
@@ -581,13 +639,7 @@ fn collect_layout_children_with_wrap(
                 .downcast_element_mut()
                 .unwrap()
                 .special_data = data;
-            if let Some(before) = doc.nodes[container_node_id].before() {
-                out.push(before, doc);
-            }
             out.extend(&tlayout_children, doc);
-            if let Some(after) = doc.nodes[container_node_id].after() {
-                out.push(after, doc);
-            }
         }
 
         // Flow, FlowRoot and TableCell, plus internal table displays (row,
@@ -648,7 +700,10 @@ fn collect_layout_children_with_wrap(
 
             // If the children are either all inline or all block then simply return the regular children
             // as the layout children
-            if classification.all_block & !classification.has_contents {
+            if classification.all_block
+                & !classification.has_contents
+                & !classification.has_table_part
+            {
                 return push_non_whitespace_children_and_pseudos(
                     &mut out.children,
                     &doc.nodes[container_node_id],
@@ -697,7 +752,7 @@ fn pe_content_text(
     }
 }
 
-fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: NodeId) {
+pub(crate) fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: NodeId) {
     let (before_style, after_style, before_node_id, after_node_id) = {
         let node = &doc.nodes[node_id];
 
@@ -864,11 +919,19 @@ fn collect_complex_layout_children(
 
         let is_whitespace_node = doc.nodes[child_id].is_whitespace_node();
 
+        if is_table_part(*child_display) {
+            out.push_table_part(container_node_id, child_id, doc);
+        }
+        // sarko patch: (see `push_table_whitespace`)
+        else if is_whitespace_node
+            && out.push_table_whitespace(child_id, doc)
+        {
+        }
         // Skip comment nodes. Note that we do *not* skip `Display::None` nodes as they may need to be hidden.
         // Taffy knows how to deal with `Display::None` children.
         //
         // Also hide all-whitespace flexbox children as these should be ignored
-        if child_node_kind == NodeKind::Comment
+        else if child_node_kind == NodeKind::Comment
             || (child_flow == ChildFlow::FlexOrGrid && is_whitespace_node)
         {
             // return;

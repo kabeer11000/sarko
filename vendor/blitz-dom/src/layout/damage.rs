@@ -203,24 +203,34 @@ impl BaseDocument {
             return RestyleDamage::empty();
         }
 
-        // Cascade once from the owner, sharing the result across its anonymous boxes.
-        let style = {
-            let Some(parent_style) = self.nodes[node_id].primary_styles() else {
-                return RestyleDamage::empty();
-            };
-            let read_guard = self.guard.read();
-            let guards = StylesheetGuards::same(&read_guard);
-            self.stylist.style_for_anonymous::<BlitzNode>(
-                &guards,
-                &PseudoElement::ServoAnonymousBox,
-                &parent_style,
-            )
-        };
-
         // Take the ownership list so we can mutate nodes without copying it.
         let anonymous_blocks = std::mem::take(&mut self.nodes[node_id].anonymous_blocks);
         let mut damage_for_parent = RestyleDamage::empty();
         for &anonymous_id in &anonymous_blocks {
+            // sarko patch: anonymous table rows and cells hang off a row group or row, and each
+            // kind of box has its own pseudo-element
+            let style = {
+                let Some(node) = self.nodes.get(anonymous_id) else {
+                    continue;
+                };
+                let pseudo = match node.display_style().map(|d| d.inside()) {
+                    Some(DisplayInside::Table) => PseudoElement::ServoAnonymousTable,
+                    Some(DisplayInside::TableRow) => PseudoElement::ServoAnonymousTableRow,
+                    Some(DisplayInside::TableCell) => PseudoElement::ServoAnonymousTableCell,
+                    _ => PseudoElement::ServoAnonymousBox,
+                };
+                let Some(parent_style) = node
+                    .parent
+                    .and_then(|id| self.nodes.get(id))
+                    .and_then(|parent| parent.primary_styles())
+                else {
+                    continue;
+                };
+                let read_guard = self.guard.read();
+                let guards = StylesheetGuards::same(&read_guard);
+                self.stylist
+                    .style_for_anonymous::<BlitzNode>(&guards, &pseudo, &parent_style)
+            };
             let (mut damage, changed) = {
                 // Skip boxes whose node, style data, or previous style is unavailable.
                 let Some(node) = self.nodes.get_mut(anonymous_id) else {

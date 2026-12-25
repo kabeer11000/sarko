@@ -898,6 +898,24 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                             self.draw_filtered(scene, node_id, parent_style_transform, cx.transform, bounds, ops);
                             return;
                         }
+                        // sarko patch: a table's decorations go around its grid, not its
+                        // captions
+                        let whole = match &cx.element.special_data {
+                            blitz_dom::node::SpecialElementData::TableRoot(table) => {
+                                let (top, bottom) = *table.caption_inset.borrow();
+                                (top + bottom > 0.0).then(|| {
+                                    let mut grid = *node.final_layout();
+                                    grid.size.height -= top + bottom;
+                                    let frame = create_css_rect(&cx.style, &grid, cx.scale);
+                                    let whole = (cx.frame.clone(), cx.transform);
+                                    cx.frame = frame;
+                                    cx.transform = cx.transform
+                                        * Affine::translate((0.0, top as f64 * cx.scale));
+                                    whole
+                                })
+                            }
+                            _ => None,
+                        };
                         if paints_own_box {
                             cx.draw_background(scene);
                             cx.draw_inset_box_shadow(scene);
@@ -906,6 +924,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                         cx.draw_table_borders(scene);
                         if paints_own_box {
                             cx.draw_border(scene);
+                        }
+                        if let Some((frame, transform)) = whole {
+                            cx.frame = frame;
+                            cx.transform = transform;
                         }
                         cx.stroke_devtools(scene);
 

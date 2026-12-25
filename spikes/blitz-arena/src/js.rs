@@ -87,7 +87,7 @@ static HOST: OnceLock<(NativeFn, LogFn)> = OnceLock::new();
 /// handed out once), dynamic(host, base, specifier) -> import() id (> 0) or 0 to reject.
 pub struct ModuleHost {
     pub resolve: fn(*mut c_void, &str, &str) -> Option<String>,
-    pub source: fn(*mut c_void, &str) -> Option<String>,
+    pub source: fn(*mut c_void, &str, u32) -> Option<String>,
     pub dynamic: fn(*mut c_void, &str, &str) -> i32,
 }
 
@@ -144,8 +144,10 @@ pub fn module_resolve(host: *mut c_void, base: &str, spec: &str) -> Option<Strin
     MODULES.get().and_then(|m| (m.resolve)(host, base, spec))
 }
 
-pub fn module_source(host: *mut c_void, name: &str) -> Option<String> {
-    MODULES.get().and_then(|m| (m.source)(host, name))
+/// The source of module `name` for an import of `kind` (SpiderMonkey's ModuleType), or None:
+/// not fetched, or a MIME type that kind of module must not have.
+pub fn module_source(host: *mut c_void, name: &str, kind: u32) -> Option<String> {
+    MODULES.get().and_then(|m| (m.source)(host, name, kind))
 }
 
 pub fn module_dynamic(host: *mut c_void, base: &str, spec: &str) -> i32 {

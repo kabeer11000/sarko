@@ -737,6 +737,7 @@ impl DocumentMutator<'_> {
         // interaction state referencing removed nodes can retarget to the
         // nearest surviving ancestor.
         self.process_removed_subtree(node_id);
+        self.sarko_leaving_picture(node_id);
 
         let node = &mut self.doc.nodes[node_id];
         // sarko patch: a detached node is out of layout; its old container may be freed.
@@ -774,6 +775,7 @@ impl DocumentMutator<'_> {
     ) -> Option<Node> {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.process_removed_subtree(node_id);
+        self.sarko_leaving_picture(node_id);
 
         let node = self.doc.drop_node_ignoring_parent_with(node_id, on_drop);
         self.mutations_occurred |= node_is_in_document; self.touched = true; // sarko patch: see BaseDocument::tree_gen
@@ -1700,6 +1702,18 @@ impl<'doc> DocumentMutator<'doc> {
     fn sarko_source_changed(&mut self, node_id: NodeId) {
         for img in self.doc.sarko_images_affected_by(node_id) {
             self.load_image(img);
+        }
+    }
+
+    /// sarko patch: `node_id` is about to leave its parent: an `<img>` leaving a `<picture>`,
+    /// or the images after a leaving `<source>`, select their source again (queued: runs once
+    /// the node is gone).
+    fn sarko_leaving_picture(&mut self, node_id: NodeId) {
+        let in_picture = self.doc.nodes[node_id].parent.is_some_and(|p| self.doc.nodes[p].data.is_element_with_tag_name(&local_name!("picture")));
+        if in_picture {
+            for img in self.doc.sarko_images_affected_by(node_id) {
+                self.eager_op_queue.push(SpecialOp::SourceChanged(img));
+            }
         }
     }
 

@@ -42,7 +42,7 @@
   // 41 custom-element candidates in a subtree, 42 createComment, 43 clone, 44 template
   // contents, 45 attachShadow, 46 host/shadow-root link, 47 isConnected, 48 tree navigation,
   // 49 composed event path, 50 inert (inside template contents).
-  const { D, N, OP, B, wrap, idOf, hooks } = globalThis.__sarko_dom;
+  const { D, N, OP, B, wrap, idOf, hooks, ClassList } = globalThis.__sarko_dom;
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
@@ -1250,6 +1250,17 @@
       writable: true, configurable: true, enumerable: true,
     });
   }
+  // relList: the DOMTokenList over `rel` (prelude.js ClassList).
+  const LINK_REL = ['alternate', 'dns-prefetch', 'icon', 'manifest', 'modulepreload', 'next', 'pingback', 'preconnect', 'prefetch', 'preload', 'search', 'stylesheet'];
+  const relLists = new WeakMap();
+  for (const c of ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLLinkElement', 'HTMLFormElement']) {
+    if (!globalThis[c]) continue;
+    const supported = c === 'HTMLLinkElement' ? LINK_REL : ['noreferrer', 'noopener', 'opener'];
+    Object.defineProperty(globalThis[c].prototype, 'relList', {
+      get() { if (this.namespaceURI !== 'http://www.w3.org/1999/xhtml') return undefined; let l = relLists.get(this); if (!l) relLists.set(this, (l = new ClassList(this, 'rel', supported))); return l; },
+      set(v) { this.setAttribute('rel', String(v)); }, configurable: true, enumerable: true,
+    });
+  }
 })();
 
 (function () {
@@ -1289,13 +1300,46 @@
   // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
   // materialises it as a <style> element there, kept in sync on change; inside a shadow
   // tree that <style> is scoped like any other (jsdom.rs scope_css).
+  // The top-level rules of a style sheet's text (comments dropped; braces inside strings kept).
+  function splitRules(text) {
+    const t = String(text).replace(/("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\/\*[\s\S]*?\*\//g, (m, str) => str || ' ');
+    const out = [], re = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[{};]/g;
+    let depth = 0, from = 0, m;
+    const cut = (to) => { const r = t.slice(from, to).trim(); if (r) out.push(r); from = to; };
+    while ((m = re.exec(t))) {
+      if (m[0] === '{') depth++;
+      else if (m[0] === '}') { if (--depth <= 0) { depth = 0; cut(re.lastIndex); } }
+      else if (m[0] === ';' && !depth) cut(re.lastIndex);
+    }
+    cut(t.length);
+    return out;
+  }
+  // A constructed sheet's rule. Style rules get a live `style` (a detached element's
+  // declaration block; writes go back into the sheet's adopters).
+  function rule(sheet, text) {
+    const open = text.indexOf('{');
+    if (open < 0 || text[0] === '@') return { cssText: text };
+    const selectorText = text.slice(0, open).trim(), el = document.createElement('div');
+    el.setAttribute('style', text.slice(open + 1, text.lastIndexOf('}')));
+    const style = new Proxy({}, {
+      get(_, k) {
+        if (k === 'setProperty' || k === 'removeProperty') return (...a) => { const r = el.style[k](...a); sheet._sync(); return r; };
+        const v = el.style[k];
+        return typeof v === 'function' ? v.bind(el.style) : v;
+      },
+      set(_, k, v) { el.style[k] = v; sheet._sync(); return true; },
+    });
+    return { type: 1, selectorText, style, parentStyleSheet: sheet, get cssText() { return selectorText + ' { ' + el.style.cssText + ' }'; } };
+  }
   class CSSStyleSheet {
-    constructor() { this._text = ''; this.cssRules = []; this.disabled = false; this._owners = new Set(); }
-    get _css() { return this._text + (this.cssRules.length ? '\n' + this.cssRules.map((r) => r.cssText).join('\n') : ''); }
-    _sync() { for (const el of this._owners) el.textContent = this._css; }
-    replaceSync(t) { this._text = String(t); this.cssRules = []; this._sync(); }
+    // Rule objects are parsed from the text on first cssRules access (most sheets never ask).
+    constructor() { this._text = ''; this._rules = null; this.disabled = false; this._owners = new Set(); }
+    get cssRules() { return this._rules || (this._rules = splitRules(this._text).map((r) => rule(this, r))); }
+    get _css() { return this._rules ? this._rules.map((r) => r.cssText).join('\n') : this._text; }
+    _sync() { if (this._owners.size) { const css = this._css; for (const el of this._owners) el.textContent = css; } }
+    replaceSync(t) { this._text = String(t); this._rules = null; this._sync(); }
     replace(t) { this.replaceSync(t); return Promise.resolve(this); }
-    insertRule(r, i) { i = i || 0; this.cssRules.splice(i, 0, { cssText: String(r) }); this._sync(); return i; }
+    insertRule(r, i) { i = i || 0; this.cssRules.splice(i, 0, rule(this, String(r))); this._sync(); return i; }
     deleteRule(i) { this.cssRules.splice(i, 1); this._sync(); }
     addRule(sel, body) { return this.insertRule(sel + '{' + body + '}', this.cssRules.length); }
   }

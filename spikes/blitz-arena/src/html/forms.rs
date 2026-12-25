@@ -258,6 +258,20 @@ fn reset(doc: &mut BaseDocument, fs: &mut FormsState, n: NodeId) {
     }
 }
 
+/// https://html.spec.whatwg.org/#the-step-attribute: the value is not a whole number of
+/// allowed value steps from the step base (min, else the value attribute).
+fn step_mismatch(doc: &mut BaseDocument, n: NodeId) -> bool {
+    let v = value(doc, n);
+    let Some(e) = el(doc, n) else { return false };
+    let t = input_type(e);
+    let Some((default_step, scale, default_base)) = step_params(t) else { return false };
+    let (Some(x), Some(step)) = (dates::to_number(t, &v), step_of(e, default_step)) else { return false };
+    let conv = |a: blitz_dom::LocalName| e.attr(a).and_then(|s| dates::to_number(t, s));
+    let base = conv(local_name!("min")).or_else(|| conv(local_name!("value"))).unwrap_or(default_base);
+    let q = (x - base) / (step * scale);
+    (q - q.round()).abs() > 1e-7
+}
+
 /// valueAsNumber (https://html.spec.whatwg.org/#dom-input-valueasnumber): NaN when it does not
 /// apply or the value does not convert.
 fn value_as_number(doc: &mut BaseDocument, n: NodeId) -> f64 {
@@ -349,7 +363,7 @@ fn num(a: &[Arg], i: usize) -> f64 {
 
 /// Ops (node first): 1182 value -> string, or null in filename mode (forms.js answers);
 /// 1183 (v) set value -> false in filename mode; default modes set the value attribute;
-/// 1184 badInput of a number field; 1188 reset; 1189 (on, dirty) set checkedness; 1190 valueAsNumber get;
+/// 1184 badInput and stepMismatch bits; 1188 reset; 1189 (on, dirty) set checkedness; 1190 valueAsNumber get;
 /// 1191 (n, kind) valueAsNumber / valueAsDate (kind 1) set -> error name or "";
 /// 1192 valueAsDate get -> ms or NaN; 1194 (n, down) stepUp / stepDown -> error name or "".
 /// (1185-1187 and 1193 are free: selection and "user edited" are forms ops, textsel.rs.)
@@ -380,12 +394,14 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Mode::Filename => Ret::Bool(false),
         },
-        // badInput: the user typed into a number field what does not parse (the value is "").
-        1184 => Ret::Bool(
-            t == "number"
+        // bit 0, badInput: the user typed into a number field what does not parse (the value
+        // is ""); bit 1, stepMismatch.
+        1184 => {
+            let bad = t == "number"
                 && el(doc, n).and_then(|e| e.text_input_data()).is_some_and(|d| d.user_edited && !d.editor.raw_text().is_empty())
-                && value(doc, n).is_empty(),
-        ),
+                && value(doc, n).is_empty();
+            Ret::Num((bad as u8 | (step_mismatch(doc, n) as u8) << 1) as f64)
+        }
         1188 => {
             reset(doc, fs, n);
             r.js.dirty = true;

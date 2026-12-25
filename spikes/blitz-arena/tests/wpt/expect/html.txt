@@ -4182,7 +4182,7 @@
 	FAIL	click() on <textarea disabled=""></textarea>, observed from <body>
 	FAIL	click() on <textarea disabled=""></textarea>, observed from <textarea>
 /html/semantics/disabled-elements/fieldset-event-propagation.tentative.html	OK	4/4
-/html/semantics/document-metadata/interactions-of-styling-and-scripting/link-stylesheet-with-non-match-media-does-not-block-render.tentative.html	OK	0/1	passes
+/html/semantics/document-metadata/interactions-of-styling-and-scripting/link-stylesheet-with-non-match-media-does-not-block-render.tentative.html	OK	1/1
 /html/semantics/document-metadata/styling/LinkStyle.html	OK	4/5
 	FAIL	The LinkStyle interface's sheet attribute must return null; the disabled attribute must be false
 /html/semantics/document-metadata/the-base-element/base-data.html	OK	1/3	passes
@@ -4200,22 +4200,21 @@
 /html/semantics/document-metadata/the-base-element/base_target_does_not_affect_location_assignment.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/attr-link-fetchpriority.html	OK	2/2
 /html/semantics/document-metadata/the-link-element/link-error-fired-before-scripting-unblocked.html	OK	0/1	passes
-/html/semantics/document-metadata/the-link-element/link-load-error-events.html	TIMEOUT	8/17	passes
-	PASS	Basic load of stylesheet
-	PASS	Import of http:// stylesheet
-	PASS	Import of https:// stylesheet
-	PASS	Import of import of http:// stylesheet
-	PASS	Import of import of https:// stylesheet
-	PASS	Import of import of stylesheet
-	PASS	Import of stylesheet
-	PASS	Load of http:// stylesheet
-/html/semantics/document-metadata/the-link-element/link-load-event-alt-001.html	TIMEOUT	0/1	passes
+/html/semantics/document-metadata/the-link-element/link-load-error-events.html	OK	10/17
+	FAIL	Fast successful import, slow failing import
+	FAIL	Import of import of non-CSS stylesheet
+	FAIL	Import of import of nonexistent stylesheet
+	FAIL	Import of non-CSS stylesheet
+	FAIL	Import of nonexistent stylesheet
+	FAIL	Load of https:// stylesheet
+	FAIL	Slow successful import, fast failing import
+/html/semantics/document-metadata/the-link-element/link-load-event-alt-001.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/link-load-event-alt-002.html	TIMEOUT	0/1	passes
-/html/semantics/document-metadata/the-link-element/link-load-event.html	OK	0/1	passes
-/html/semantics/document-metadata/the-link-element/link-load-fired-before-scripting-unblocked.html	OK	0/1	passes
+/html/semantics/document-metadata/the-link-element/link-load-event.html	OK	1/1
+/html/semantics/document-metadata/the-link-element/link-load-fired-before-scripting-unblocked.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/link-rel-attribute-tokenization.html	OK	0/1	passes
 /html/semantics/document-metadata/the-link-element/link-rel-attribute.html	OK	0/2	passes
-/html/semantics/document-metadata/the-link-element/link-rellist.html	OK	0/1	passes
+/html/semantics/document-metadata/the-link-element/link-rellist.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/link-style-data-url-quirks.html	TIMEOUT	0/3	passes
 /html/semantics/document-metadata/the-link-element/link-style-error-01.html	TIMEOUT	7/26	passes
 	PASS	Should get an error event for a 404 error.
@@ -4239,10 +4238,9 @@
 	PASS	Stylesheet loading using @import with broken Content-Type, same-origin, and no nosniff
 	PASS	Stylesheet loading using @import with no Content-Type, same-origin, and no nosniff
 	PASS	Stylesheet loading using @import with wrong Content-Type, same-origin, and no nosniff
-/html/semantics/document-metadata/the-link-element/link-stylesheet-error-status-fires-error.html	OK	0/2	passes
+/html/semantics/document-metadata/the-link-element/link-stylesheet-error-status-fires-error.html	OK	2/2
 /html/semantics/document-metadata/the-link-element/no-browsing-context.html	OK	1/1
-/html/semantics/document-metadata/the-link-element/stylesheet-appropriate-time-to-obtain.html	TIMEOUT	2/3
-	TIMEOUT	changing the href attribute after inserting the link into the document causes the stylesheet to load again
+/html/semantics/document-metadata/the-link-element/stylesheet-appropriate-time-to-obtain.html	OK	3/3
 /html/semantics/document-metadata/the-link-element/stylesheet-encoding-parse.html	OK	0/1	passes
 /html/semantics/document-metadata/the-link-element/stylesheet-media-change-no-fetch.html	OK	1/1
 /html/semantics/document-metadata/the-link-element/stylesheet-non-OK-status.html	OK	1/1
@@ -4252,11 +4250,8 @@
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cache-lifetime.html	ERROR	0/2	passes
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-cached-csp.html	TIMEOUT	0/4	passes
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classic-sharing.html	TIMEOUT	0/4	passes
-/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classification.html	TIMEOUT	5/9
-	NOTRUN	A nonempty import attribute takes precedence over a valid href.
-	TIMEOUT	Changing to preload before insertion selects the appropriate fetching mode.
-	FAIL	Restoring import before insertion selects module fetching.
-	NOTRUN	Restoring stylesheet before insertion selects the appropriate fetching mode.
+/html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-classification.html	TIMEOUT	1/9	passes
+	PASS	Removing import before insertion selects classic fetching.
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-constructed.html	TIMEOUT	0/2	passes
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-disabled.html	ERROR	0/15	passes
 /html/semantics/document-metadata/the-link-element/tentative/module-stylesheet-document-context.html	OK	0/3	passes
@@ -4431,13 +4426,13 @@
 	PASS	HTMLAreaElement stringifier 8
 /html/semantics/embedded-content/the-audio-element/audio-loading-autoplay-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-eager.html	OK	0/1	passes
-/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-autoplay-when-visible.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-autoplay-when-visible.html	CRASH	0/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-disconnected.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-not-rendered.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-source-deferred.html	OK	0/1	passes
-/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-to-eager.html	CRASH	0/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-window-onload.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-load-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-load-preload-auto-deferred.html	OK	1/1
@@ -4641,7 +4636,7 @@
 	FAIL	HTMLImageElement.prototype.decode(), basic tests. Adopted active image with uncached src into inactive document fails decode.
 	FAIL	HTMLImageElement.prototype.decode(), basic tests. Inactive document fails decode.
 /html/semantics/embedded-content/the-img-element/delay-load-event-detached.html	OK	3/3
-/html/semantics/embedded-content/the-img-element/delay-load-event-until-move-to-empty-source.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/delay-load-event-until-move-to-empty-source.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/delay-load-event.html	OK	3/3
 /html/semantics/embedded-content/the-img-element/dimension-getter-transform.html	OK	2/2
 /html/semantics/embedded-content/the-img-element/disconnected-image-loading-lazy.html	OK	2/3
@@ -4659,7 +4654,7 @@
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-different-crossorigin.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-empty-src.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	1/1
@@ -4811,7 +4806,7 @@
 	FAIL	SVG image, with natural width, viewBox with 0 width/height (with srcset/2x)
 /html/semantics/embedded-content/the-img-element/non-active-document.html	OK	3/3
 /html/semantics/embedded-content/the-img-element/nonexistent-image.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/null-image-source.html	TIMEOUT	2/3
@@ -5020,7 +5015,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-load-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
@@ -5031,7 +5026,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-tabindex.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video_crash_empty_src.html	TIMEOUT	0/2	passes
-/html/semantics/embedded-content/the-video-element/video_size_preserved_after_ended.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-video-element/video_size_preserved_after_ended.html	CRASH	0/1
 /html/semantics/forms/attributes-common-to-form-controls/dirname-ltr.html	OK	0/2	passes
 /html/semantics/forms/attributes-common-to-form-controls/dirname-only-if-applies.html	OK	0/4	passes
 /html/semantics/forms/attributes-common-to-form-controls/dirname-rtl-auto.html	OK	0/2	passes
@@ -5043,82 +5038,40 @@
 	FAIL	On getting, when formaction value is the empty string, the document's address must be returned
 	FAIL	formAction relative URL value on input reflects correct value after being updated by the DOM
 /html/semantics/forms/beforeinput.tentative.html	OK	16/16
-/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	120/130
-	FAIL	[INPUT in DATE status] suffering from a step mismatch
-	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in DATETIME-LOCAL status] suffering from a step mismatch
-	FAIL	[INPUT in DATETIME-LOCAL status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in MONTH status] suffering from a step mismatch
-	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in TIME status] suffering from a step mismatch
-	FAIL	[INPUT in TIME status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in WEEK status] suffering from a step mismatch
-	FAIL	[INPUT in WEEK status] suffering from a step mismatch (in a form)
-/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	120/130
-	FAIL	[INPUT in DATE status] suffering from a step mismatch
-	FAIL	[INPUT in DATE status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in DATETIME-LOCAL status] suffering from a step mismatch
-	FAIL	[INPUT in DATETIME-LOCAL status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in MONTH status] suffering from a step mismatch
-	FAIL	[INPUT in MONTH status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in TIME status] suffering from a step mismatch
-	FAIL	[INPUT in TIME status] suffering from a step mismatch (in a form)
-	FAIL	[INPUT in WEEK status] suffering from a step mismatch
-	FAIL	[INPUT in WEEK status] suffering from a step mismatch (in a form)
+/html/semantics/forms/constraints/form-validation-checkValidity.html	OK	130/130
+/html/semantics/forms/constraints/form-validation-reportValidity.html	OK	130/130
 /html/semantics/forms/constraints/form-validation-validate.html	OK	6/8
 	FAIL	Check the checkValidity method of the form element when it has a fieldset child
 	FAIL	Check the reportValidity method of the form element when it has a fieldset child
 /html/semantics/forms/constraints/form-validation-validity-badInput.html	OK	11/11
-/html/semantics/forms/constraints/form-validation-validity-customError.html	OK	6/8
-	FAIL	[button]  The validity.customError must be true if the custom validity error message is not empty
+/html/semantics/forms/constraints/form-validation-validity-customError.html	OK	7/8
 	FAIL	[textarea]  The validity.customError must be true if the custom validity error message is not empty
 /html/semantics/forms/constraints/form-validation-validity-patternMismatch.html	OK	85/85
 /html/semantics/forms/constraints/form-validation-validity-rangeOverflow-weekmonth.html	OK	19/19
 /html/semantics/forms/constraints/form-validation-validity-rangeOverflow.html	OK	49/49
 /html/semantics/forms/constraints/form-validation-validity-rangeUnderflow-weekmonth.html	OK	19/19
 /html/semantics/forms/constraints/form-validation-validity-rangeUnderflow.html	OK	47/47
-/html/semantics/forms/constraints/form-validation-validity-stepMismatch.html	OK	22/28
-	FAIL	[INPUT in DATE status] The value must mismatch the step
-	FAIL	[INPUT in DATETIME-LOCAL status] The value must mismatch the step
-	FAIL	[INPUT in MONTH status] The value must mismatch the step
+/html/semantics/forms/constraints/form-validation-validity-stepMismatch.html	OK	27/28
 	FAIL	[INPUT in NUMBER status] Step mismatch when step is a very small floating number and value is not its integral multiple
-	FAIL	[INPUT in TIME status] The value must mismatch the step
-	FAIL	[INPUT in WEEK status] The value must mismatch the step
 /html/semantics/forms/constraints/form-validation-validity-textarea-defaultValue.html	OK	5/5
 /html/semantics/forms/constraints/form-validation-validity-tooLong.html	OK	63/63
 /html/semantics/forms/constraints/form-validation-validity-tooShort.html	OK	63/63
 /html/semantics/forms/constraints/form-validation-validity-typeMismatch.html	OK	11/11
-/html/semantics/forms/constraints/form-validation-validity-valid-weekmonth.html	OK	6/8
-	FAIL	[INPUT in MONTH status] validity.valid must be false if validity.stepMismatch is true
-	FAIL	[INPUT in WEEK status] validity.valid must be false if validity.stepMismatch is true
-/html/semantics/forms/constraints/form-validation-validity-valid.html	OK	28/35
-	FAIL	[INPUT in CHECKBOX status] validity.valid must be false if validity.valueMissing is true
-	FAIL	[INPUT in DATE status] validity.valid must be false if validity.stepMismatch is true
-	FAIL	[INPUT in DATETIME-LOCAL status] validity.valid must be false if validity.stepMismatch is true
-	FAIL	[INPUT in FILE status] validity.valid must be false if validity.valueMissing is true
+/html/semantics/forms/constraints/form-validation-validity-valid-weekmonth.html	OK	8/8
+/html/semantics/forms/constraints/form-validation-validity-valid.html	OK	34/35
 	FAIL	[INPUT in RADIO status] validity.valid must be false if validity.valueMissing is true
-	FAIL	[INPUT in TIME status] validity.valid must be false if validity.stepMismatch is true
-	FAIL	[select]  validity.valid must be false if validity.valueMissing is true
 /html/semantics/forms/constraints/form-validation-validity-valueMissing-weekmonth.html	OK	19/19
-/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	73/80
-	FAIL	[INPUT in CHECKBOX status] The checked attribute is false
-	FAIL	[INPUT in FILE status] No files selected
+/html/semantics/forms/constraints/form-validation-validity-valueMissing.html	OK	77/80
 	FAIL	[INPUT in FILE status] Selected one file
 	FAIL	[INPUT in FILE status] Selected two files
 	FAIL	[INPUT in RADIO status] The checked attribute is false
-	FAIL	[INPUT in RADIO status] The checked attribute is false and the name attribute is empty
-	FAIL	[select]  Selected the option with value equals to empty
-/html/semantics/forms/constraints/form-validation-willValidate-datalist.html	OK	15/17
-	FAIL	Test button element with submit type
-	FAIL	Test input element with submit type
-/html/semantics/forms/constraints/form-validation-willValidate.html	OK	70/73
-	FAIL	[BUTTON in SUBMIT status] The willValidate attribute must be true if an element is mutable
-	FAIL	[INPUT in SUBMIT status] The willValidate attribute must be true if an element is mutable
+/html/semantics/forms/constraints/form-validation-willValidate-datalist.html	OK	17/17
+/html/semantics/forms/constraints/form-validation-willValidate.html	OK	72/73
 	FAIL	[output]  The willValidate attribute must be false since OUTPUT is not a submittable element
 /html/semantics/forms/constraints/infinite_backtracking.tentative.html	OK	0/1	passes
 /html/semantics/forms/constraints/input-maxlength-emoji.html	OK	0/1	passes
-/html/semantics/forms/constraints/input-number-validity-dynamic-value-no-change.html	OK	0/1	passes
-/html/semantics/forms/constraints/input-pattern-dynamic-value.html	OK	0/1	passes
+/html/semantics/forms/constraints/input-number-validity-dynamic-value-no-change.html	OK	1/1
+/html/semantics/forms/constraints/input-pattern-dynamic-value.html	OK	1/1
 /html/semantics/forms/constraints/inputwillvalidate.html	OK	2/2
 /html/semantics/forms/constraints/radio-group-valueMissing.html	OK	2/2
 /html/semantics/forms/constraints/radio-valueMissing.html	OK	0/6	passes
@@ -5305,13 +5258,11 @@
 /html/semantics/forms/the-button-element/button-type.html	OK	4/5
 	FAIL	a button in auto state with a select element parent should return button type
 /html/semantics/forms/the-button-element/button-untrusted-key-event.html	OK	6/6
-/html/semantics/forms/the-button-element/button-validation.html	OK	2/6	passes
-	PASS	button type attribute
-	PASS	reset type attribute
+/html/semantics/forms/the-button-element/button-validation.html	OK	6/6
 /html/semantics/forms/the-button-element/button-validationmessage.html	OK	1/1
 /html/semantics/forms/the-button-element/button-validity.html	OK	1/1
-/html/semantics/forms/the-button-element/button-willvalidate-readonly-attribute.html	OK	0/1	passes
-/html/semantics/forms/the-button-element/button-willvalidate.html	OK	0/1	passes
+/html/semantics/forms/the-button-element/button-willvalidate-readonly-attribute.html	OK	1/1
+/html/semantics/forms/the-button-element/button-willvalidate.html	OK	1/1
 /html/semantics/forms/the-button-element/controls-inside-link-activation.tentative.html	OK	17/49	passes
 	PASS	<button> type=reset in form, added during click
 	PASS	<button> type=reset in form, present before click
@@ -5339,8 +5290,7 @@
 	FAIL	The <legend> element is child of the disabled fieldset: Its descendants should be disabled.
 	FAIL	The disabled attribute, when specified, causes all the form control descendants of the fieldset element, excluding those that are descendants of the fieldset element's first legend element child, if any, to be disabled.
 /html/semantics/forms/the-fieldset-element/disabled-003.html	OK	0/2	passes
-/html/semantics/forms/the-fieldset-element/disabled-nested-legend.html	OK	1/4	passes
-	PASS	fieldset.elements includes controls inside legend
+/html/semantics/forms/the-fieldset-element/disabled-nested-legend.html	OK	4/4
 /html/semantics/forms/the-fieldset-element/fieldset-checkvalidity.html	OK	1/1
 /html/semantics/forms/the-fieldset-element/fieldset-intrinsic-size.html	OK	6/6
 /html/semantics/forms/the-fieldset-element/fieldset-setcustomvalidity.html	OK	1/1
@@ -5379,11 +5329,9 @@
 	FAIL	Past names map should work correctly
 	FAIL	The form attribute should be taken into account for named getters (multiple elements)
 	FAIL	Trying to set an expando that would shadow an already-existing named property
-/html/semantics/forms/the-form-element/form-requestsubmit.html	OK	6/10
+/html/semantics/forms/the-form-element/form-requestsubmit.html	OK	8/10
 	FAIL	Passing an element which is not a submit button should throw
-	FAIL	The value of the submitter should be appended, and form* attributes of the submitter should be handled.
 	FAIL	requestSubmit() for a disconnected form should not submit the form
-	FAIL	requestSubmit() should trigger interactive form validation
 /html/semantics/forms/the-input-element/button.html	OK	5/5
 /html/semantics/forms/the-input-element/change-set-value.html	OK	1/2
 	FAIL	Change event when restoring pre-focused value then setting it again
@@ -5598,13 +5546,14 @@
 /html/semantics/forms/the-input-element/number.html	OK	34/34
 /html/semantics/forms/the-input-element/password-delete-space.html	OK	1/1
 /html/semantics/forms/the-input-element/password.html	OK	5/5
-/html/semantics/forms/the-input-element/pattern_attribute.html	OK	0/4	passes
-/html/semantics/forms/the-input-element/pattern_attribute_v_flag.html	OK	1/3	passes
-	PASS	<input pattern> supports set difference syntax
+/html/semantics/forms/the-input-element/pattern_attribute.html	OK	4/4
+/html/semantics/forms/the-input-element/pattern_attribute_v_flag.html	OK	3/3
 /html/semantics/forms/the-input-element/radio-click-events.html	OK	3/4
 	FAIL	radio input emits click, input, change events in order after dispatching click event
-/html/semantics/forms/the-input-element/radio-disconnected-group-owner.html	OK	1/8	passes
+/html/semantics/forms/the-input-element/radio-disconnected-group-owner.html	OK	3/8	passes
 	PASS	Appending input radio input into a disconnect tree don't update the other radio inputs in the same radio group.
+	PASS	Disconnected radio buttons should be contained by their tree root.
+	PASS	Shadow roots in disconnected trees can serve as radio group containers.
 /html/semantics/forms/the-input-element/radio-double-activate-pseudo.html	OK	1/1
 /html/semantics/forms/the-input-element/radio-focus-navigation-checked.html	OK	1/5	passes
 	PASS	Focusable radio can be focused even with a checked radio in the group.
@@ -5763,12 +5712,14 @@
 /html/semantics/forms/the-progress-element/serialization-regression-test.html	OK	1/1
 /html/semantics/forms/the-rangegroup-element/rangegroup-disabled-state.tentative.html	OK	0/12	passes
 /html/semantics/forms/the-rangegroup-element/rangegroup-element.tentative.html	OK	0/5	passes
-/html/semantics/forms/the-rangegroup-element/rangegroup-form-controls-disabled.tentative.html	OK	0/22	passes
+/html/semantics/forms/the-rangegroup-element/rangegroup-form-controls-disabled.tentative.html	OK	1/22	passes
+	PASS	A rangegroup legend does not bypass a disabled ancestor fieldset
 /html/semantics/forms/the-rangegroup-element/rangegroup-form-semantics.tentative.html	OK	0/3	passes
 /html/semantics/forms/the-rangegroup-element/rangegroup-insertion-script.tentative.html	OK	0/1	passes
-/html/semantics/forms/the-rangegroup-element/rangegroup-legend-disabled.tentative.html	OK	2/17	passes
+/html/semantics/forms/the-rangegroup-element/rangegroup-legend-disabled.tentative.html	OK	3/17	passes
 	PASS	Input type changes preserve the first-legend exception
 	PASS	Moving the first legend between groups updates both legend exceptions
+	PASS	The rangegroup legend exception does not bypass an ancestor disabled fieldset
 /html/semantics/forms/the-select-element/common-HTMLOptionsCollection-add.html	OK	3/3
 /html/semantics/forms/the-select-element/common-HTMLOptionsCollection-namedItem.html	OK	6/6
 /html/semantics/forms/the-select-element/common-HTMLOptionsCollection.html	OK	6/8
@@ -5795,11 +5746,12 @@
 /html/semantics/forms/the-select-element/customizable-select/nested-options.html	OK	2/3
 	FAIL	Nested <options> not should be listed in <select> IDLs.
 /html/semantics/forms/the-select-element/customizable-select/option-color-inheritance.html	OK	1/1
-/html/semantics/forms/the-select-element/customizable-select/option-disabled-invalid-nesting.html	OK	0/1	passes
+/html/semantics/forms/the-select-element/customizable-select/option-disabled-invalid-nesting.html	OK	1/1
 /html/semantics/forms/the-select-element/customizable-select/option-disabled-optgroup-wrapper.html	OK	0/3	passes
-/html/semantics/forms/the-select-element/customizable-select/option-disabled-optgroup.html	OK	2/6	passes
-	PASS	nested optgroup
-	PASS	select in optgroup
+/html/semantics/forms/the-select-element/customizable-select/option-disabled-optgroup.html	OK	3/6
+	FAIL	disabled select
+	FAIL	nesting options and optgroups in disabled select
+	FAIL	options should check ancestor optgroup for disabled state.
 /html/semantics/forms/the-select-element/customizable-select/option-form-ancestor-select.html	OK	1/2
 	FAIL	option.form should be null when options are nested in invalid elements.
 /html/semantics/forms/the-select-element/customizable-select/option-list-wrapped-optgroup.html	OK	1/2
@@ -5820,9 +5772,9 @@
 	PASS	multiple: inserting a wrapper with a selected option
 	PASS	multiple: parsing a selected option in wrappers after a selected option
 /html/semantics/forms/the-select-element/customizable-select/picker-icon-animation.html	OK	1/1
-/html/semantics/forms/the-select-element/customizable-select/placeholder-label-option-wrapper.html	OK	2/5	passes
-	PASS	A multiple select has no placeholder label option.
-	PASS	Selecting past the wrapped placeholder label option validates the select.
+/html/semantics/forms/the-select-element/customizable-select/placeholder-label-option-wrapper.html	OK	3/5
+	FAIL	An option inside a wrapped optgroup is not the placeholder label option.
+	FAIL	An option inside an optgroup is not the placeholder label option.
 /html/semantics/forms/the-select-element/customizable-select/select-accessibility-minimum-target-size.html	OK	0/6	passes
 /html/semantics/forms/the-select-element/customizable-select/select-anchor-regression.html	OK	1/1
 /html/semantics/forms/the-select-element/customizable-select/select-ask-for-reset-base-appearance.html	OK	0/2	passes
@@ -5953,8 +5905,8 @@
 /html/semantics/forms/the-select-element/select-named-getter.html	OK	4/4
 /html/semantics/forms/the-select-element/select-option-display-inherit.tentative.html	OK	0/3	passes
 /html/semantics/forms/the-select-element/select-option-focusable.tentative.html	OK	0/1	passes
-/html/semantics/forms/the-select-element/select-placeholder-label-option.html	OK	1/4	passes
-	PASS	Inserting an hr before the placeholder label option keeps it the placeholder label option.
+/html/semantics/forms/the-select-element/select-placeholder-label-option.html	OK	3/4
+	FAIL	A select whose first option is in an optgroup has no placeholder label option.
 /html/semantics/forms/the-select-element/select-popover-position-with-zoom.tentative.html	OK	2/4
 	FAIL	The popover should be top left positioned
 	FAIL	The popover should be top right positioned
@@ -5974,14 +5926,14 @@
 	FAIL	Changing size of a disabled <select> in an open <dialog> does not fire blur or duplicate layout boxes
 /html/semantics/forms/the-select-element/select-tab-navigation.tentative.html	OK	1/1
 /html/semantics/forms/the-select-element/select-user-selection-dirtiness.html	OK	0/4	passes
-/html/semantics/forms/the-select-element/select-validity-attributes.html	OK	0/3	passes
-/html/semantics/forms/the-select-element/select-validity-nested-options.html	OK	0/6	passes
-/html/semantics/forms/the-select-element/select-validity-option-descendants.html	OK	0/4	passes
+/html/semantics/forms/the-select-element/select-validity-attributes.html	OK	3/3
+/html/semantics/forms/the-select-element/select-validity-nested-options.html	OK	1/6	passes
+	PASS	Replacing the children of a wrapper element
+/html/semantics/forms/the-select-element/select-validity-option-descendants.html	OK	4/4
 /html/semantics/forms/the-select-element/select-validity.html	OK	4/6
 	FAIL	Placeholder label-like options within optgroup
 	FAIL	Validation on selects with display size set as more than one
-/html/semantics/forms/the-select-element/select-validity.tentative.html	OK	1/2
-	FAIL	Check form not submitted for invalid select
+/html/semantics/forms/the-select-element/select-validity.tentative.html	OK	2/2
 /html/semantics/forms/the-select-element/select-value-option.tentative.html	OK	1/1
 /html/semantics/forms/the-select-element/select-value.html	OK	4/4
 /html/semantics/forms/the-select-element/select-willvalidate-readonly-attribute.html	OK	1/1
@@ -6817,7 +6769,8 @@
 /html/semantics/scripting-1/the-script-element/css-module/cors-crossorigin-requests.html	OK	0/3	passes
 /html/semantics/scripting-1/the-script-element/css-module/css-module-parse-error.html	OK	0/3	passes
 /html/semantics/scripting-1/the-script-element/css-module/import-css-module-basic.html	OK	1/1
-/html/semantics/scripting-1/the-script-element/css-module/import-css-module-dynamic.html	OK	0/2	passes
+/html/semantics/scripting-1/the-script-element/css-module/import-css-module-dynamic.html	OK	1/2
+	FAIL	Load a CSS module with dynamic import()
 /html/semantics/scripting-1/the-script-element/css-module/integrity.html	OK	1/2
 	FAIL	The integrity attribute must be verified on the top-level of a module loading a CSS module and allow it to execute when it matches
 /html/semantics/scripting-1/the-script-element/css-module/relative-urls.html	ERROR	0/1
@@ -6998,15 +6951,15 @@
 /html/semantics/scripting-1/the-script-element/import-attributes/invalid-import-errors-order.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/import-attributes/invalid-type-attribute-error.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/import-attributes/unsupported-attribute.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/json-module/charset-bom.any.html	OK	2/3
-	FAIL	UTF-8 BOM should be stripped when decoding JSON module script
+/html/semantics/scripting-1/the-script-element/json-module/charset-bom.any.html	OK	3/3
 /html/semantics/scripting-1/the-script-element/json-module/cors-crossorigin-requests.html	OK	1/3	passes
 	PASS	Imported JSON module, cross-origin, missing CORS ACAO header
 /html/semantics/scripting-1/the-script-element/json-module/integrity.html	OK	1/2
 	FAIL	The integrity attribute must be verified on the top-level of a module loading a JSON module and allow it to execute when it matches
-/html/semantics/scripting-1/the-script-element/json-module/invalid-content-type.any.html	OK	0/106	passes
-/html/semantics/scripting-1/the-script-element/json-module/module.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/json-module/non-object.any.html	OK	0/5	passes
+/html/semantics/scripting-1/the-script-element/json-module/invalid-content-type.any.html	OK	106/106
+/html/semantics/scripting-1/the-script-element/json-module/module.html	OK	1/1
+/html/semantics/scripting-1/the-script-element/json-module/non-object.any.html	OK	1/5	passes
+	PASS	Non-object: array
 /html/semantics/scripting-1/the-script-element/json-module/parse-error-location.tentative.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/json-module/parse-error.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/json-module/script-element-json-src.html	OK	1/1
@@ -7044,13 +6997,14 @@
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/alpha/base-url-worker-importScripts.html	TIMEOUT	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/basic-deferred-evaluation.tentative.html	ERROR	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url-workers.window.html	TIMEOUT	0/3	passes
-/html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url.any.html	OK	0/6	passes
+/html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url.any.html	OK	1/6	passes
+	PASS	A revoked blob URL will not resolve
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url.any.sharedworker-module.html	TIMEOUT	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url.any.worker-module.html	TIMEOUT	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/code-cache-base-url.html	OK	6/6
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/code-cache-nonce.html	OK	3/3
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/cyclic-tla-defer-eval.tentative.html	ERROR	0/1
-/html/semantics/scripting-1/the-script-element/module/dynamic-import/delay-load-event.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/module/dynamic-import/delay-load-event.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/dynamic-imports-script-error.html	OK	9/11
 	FAIL	import() must reject with the same error object for each import when there is a bad module specifier in a dependency
 	FAIL	import() must reject with the same error object for each import when there is a parse error
@@ -7082,7 +7036,8 @@
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-of-promise-result.html	OK	2/4
 	FAIL	Evaled the script via Function, successful import
 	FAIL	Evaled the script via eval, successful import
-/html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-other-document.html	ERROR	0/5	passes
+/html/semantics/scripting-1/the-script-element/module/dynamic-import/string-compilation-other-document.html	OK	1/5	passes
+	PASS	inline event handlers triggered by JS should successfully import
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/tla-deferred-evaluation.tentative.html	ERROR	0/1
 /html/semantics/scripting-1/the-script-element/module/dynamic-import/v8-code-cache.html	ERROR	0/10	passes
 /html/semantics/scripting-1/the-script-element/module/error-type-1.html	OK	0/1	passes
@@ -7171,7 +7126,7 @@
 /html/semantics/scripting-1/the-script-element/script-charset-03.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/script-crossorigin.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/script-defer.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/script-error-status-fires-error.html	OK	0/2	passes
+/html/semantics/scripting-1/the-script-element/script-error-status-fires-error.html	OK	2/2
 /html/semantics/scripting-1/the-script-element/script-for-event.html	OK	5/18	passes
 	PASS	Script 12
 	PASS	Script 13
@@ -7196,15 +7151,26 @@
 /html/semantics/scripting-1/the-script-element/src-empty-or-invalid-error-event-queued.html	OK	3/4
 	FAIL	classic script with empty src fires error event asynchronously
 /html/semantics/scripting-1/the-script-element/svg-script-fragment-parsed-not-executed-on-clone.html	OK	4/4
-/html/semantics/scripting-1/the-script-element/text-module/charset-bom.any.html	OK	0/3	passes
+/html/semantics/scripting-1/the-script-element/text-module/charset-bom.any.html	OK	3/3
 /html/semantics/scripting-1/the-script-element/text-module/cors-crossorigin-requests.html	OK	1/2
 	FAIL	Imported text module, cross-origin with CORS
-/html/semantics/scripting-1/the-script-element/text-module/ignore-content-type.any.html	OK	0/106	passes
-/html/semantics/scripting-1/the-script-element/text-module/ignore-extension.any.html	OK	0/4	passes
+/html/semantics/scripting-1/the-script-element/text-module/ignore-content-type.any.html	OK	96/106
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type applic\nation/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type applic\ration/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd\n.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd\r.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+	FAIL	Import of a text module with MIME type application/vnd.api+json should succeed
+/html/semantics/scripting-1/the-script-element/text-module/ignore-extension.any.html	OK	3/4
+	FAIL	Extension: file
 /html/semantics/scripting-1/the-script-element/text-module/integrity.html	OK	1/2
 	FAIL	The integrity attribute must be verified on the top-level of a module loading a text module and allow it to execute when it matches
-/html/semantics/scripting-1/the-script-element/text-module/large-import.window.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/text-module/module.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/text-module/large-import.window.html	OK	1/1
+/html/semantics/scripting-1/the-script-element/text-module/module.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/text-module/script-element-json-src.html	OK	1/1
 /html/semantics/scripting-1/the-template-element/additions-to-parsing-xhtml-documents/node-document.html	OK	2/5	passes
 	PASS	Parsing XHTML: Node's node document must be set to that of the element to which it will be appended. Test empty template
@@ -7463,7 +7429,7 @@
 /html/semantics/selectors/pseudo-classes/autofill.html	OK	0/2	passes
 /html/semantics/selectors/pseudo-classes/checked-002.html	OK	0/1	passes
 /html/semantics/selectors/pseudo-classes/checked-after-clone.html	OK	1/1
-/html/semantics/selectors/pseudo-classes/checked-indeterminate.window.html	OK	0/1	passes
+/html/semantics/selectors/pseudo-classes/checked-indeterminate.window.html	OK	1/1
 /html/semantics/selectors/pseudo-classes/checked-type-change.html	OK	0/1	passes
 /html/semantics/selectors/pseudo-classes/checked.html	OK	0/3	passes
 /html/semantics/selectors/pseudo-classes/default.html	OK	0/2	passes
@@ -7472,24 +7438,27 @@
 /html/semantics/selectors/pseudo-classes/dir-html-input-dynamic-text.html	OK	0/1	passes
 /html/semantics/selectors/pseudo-classes/dir.html	OK	0/3	passes
 /html/semantics/selectors/pseudo-classes/dir01.html	OK	0/1	passes
-/html/semantics/selectors/pseudo-classes/disabled-fieldset-dynamic.html	OK	0/9	passes
-/html/semantics/selectors/pseudo-classes/disabled.html	OK	0/7	passes
-/html/semantics/selectors/pseudo-classes/enabled.html	OK	0/1	passes
+/html/semantics/selectors/pseudo-classes/disabled-fieldset-dynamic.html	OK	5/9
+	FAIL	Changing the first legend of a disabled fieldset updates :valid and :invalid of invalid controls
+	FAIL	Changing the first legend of a disabled fieldset updates :valid and :invalid of valid controls
+	FAIL	Toggling the disabled attribute of an ancestor fieldset updates :valid and :invalid of invalid controls
+	FAIL	Toggling the disabled attribute of an ancestor fieldset updates :valid and :invalid of valid controls
+/html/semantics/selectors/pseudo-classes/disabled.html	OK	6/7
+	FAIL	':disabled' should match elements that are appended to a disabled fieldset dynamically
+/html/semantics/selectors/pseudo-classes/enabled.html	OK	1/1
 /html/semantics/selectors/pseudo-classes/focus-autofocus.html	TIMEOUT	0/1	passes
-/html/semantics/selectors/pseudo-classes/focus.html	ERROR	4/4
+/html/semantics/selectors/pseudo-classes/focus.html	OK	4/5
+	FAIL	':focus' doesn't match focused elements in iframe
 /html/semantics/selectors/pseudo-classes/indeterminate-radio.html	OK	1/1
-/html/semantics/selectors/pseudo-classes/indeterminate-type-change.html	OK	0/1	passes
-/html/semantics/selectors/pseudo-classes/indeterminate.html	OK	1/6	passes
-	PASS	adding a value to progress1 should put it in a determinate state
-/html/semantics/selectors/pseudo-classes/input-checkbox-switch.window.html	OK	2/6	passes
-	PASS	Parent of a switch control that becomes a checkbox continues to match :has(:checked)
-	PASS	Switch control does not match :indeterminate
-/html/semantics/selectors/pseudo-classes/inrange-outofrange-time-reversed.html	OK	0/4	passes
-/html/semantics/selectors/pseudo-classes/inrange-outofrange-type-change.html	OK	0/2	passes
-/html/semantics/selectors/pseudo-classes/inrange-outofrange.html	OK	0/6	passes
-/html/semantics/selectors/pseudo-classes/invalid-after-clone.html	OK	0/1	passes
+/html/semantics/selectors/pseudo-classes/indeterminate-type-change.html	OK	1/1
+/html/semantics/selectors/pseudo-classes/indeterminate.html	OK	6/6
+/html/semantics/selectors/pseudo-classes/input-checkbox-switch.window.html	OK	6/6
+/html/semantics/selectors/pseudo-classes/inrange-outofrange-time-reversed.html	OK	4/4
+/html/semantics/selectors/pseudo-classes/inrange-outofrange-type-change.html	OK	2/2
+/html/semantics/selectors/pseudo-classes/inrange-outofrange.html	OK	6/6
+/html/semantics/selectors/pseudo-classes/invalid-after-clone.html	OK	1/1
 /html/semantics/selectors/pseudo-classes/link.html	OK	1/1
-/html/semantics/selectors/pseudo-classes/placeholder-shown-type-change.html	OK	0/1	passes
+/html/semantics/selectors/pseudo-classes/placeholder-shown-type-change.html	OK	1/1
 /html/semantics/selectors/pseudo-classes/readwrite-readonly-type-change.html	OK	0/1	passes
 /html/semantics/selectors/pseudo-classes/readwrite-readonly.html	OK	5/25	passes
 	PASS	The :read-only pseudo-class must not match elements that are editing hosts
@@ -7499,11 +7468,8 @@
 	PASS	The :read-write pseudo-class must not match input elements to which the readonly attribute does not apply
 /html/semantics/selectors/pseudo-classes/required-optional-hidden.html	OK	1/1
 /html/semantics/selectors/pseudo-classes/required-optional.html	OK	6/6
-/html/semantics/selectors/pseudo-classes/valid-invalid-fieldset-disconnected.html	OK	0/2	passes
-/html/semantics/selectors/pseudo-classes/valid-invalid.html	OK	3/30	passes
-	PASS	':invalid' doesn't match new elements that satisfy their constraints
-	PASS	:valid/:invalid styling for <fieldset>
-	PASS	:valid/:invalid styling for <form>
+/html/semantics/selectors/pseudo-classes/valid-invalid-fieldset-disconnected.html	OK	2/2
+/html/semantics/selectors/pseudo-classes/valid-invalid.html	OK	30/30
 /html/semantics/tabular-data/attributes-common-to-td-and-th-elements/cellIndex.html	OK	6/6
 /html/semantics/tabular-data/historical.html	OK	5/5
 /html/semantics/tabular-data/processing-model-1/col-span-limits.html	OK	3/5
@@ -7598,13 +7564,14 @@
 /html/semantics/the-button-element/command-and-commandfor/invalid-element-types.html?command=show-modal&half=second	OK	55/55
 /html/semantics/the-button-element/command-and-commandfor/invalid-element-types.html?command=show-popover&half=first	OK	55/55
 /html/semantics/the-button-element/command-and-commandfor/invalid-element-types.html?command=show-popover&half=second	OK	55/55
-/html/semantics/the-button-element/command-and-commandfor/on-audio-behavior.tentative.html	ERROR	5/14	passes
+/html/semantics/the-button-element/command-and-commandfor/on-audio-behavior.tentative.html	ERROR	6/14	passes
 	PASS	invoking audio with pause action and preventDefault is a no-op
 	PASS	invoking audio with pause action is a no-op
 	PASS	invoking audio with play action and preventDefault is a no-op
 	PASS	invoking audio with play-pause action and preventDefault is a no-op
 	PASS	invoking audio with toggle-muted action and preventDefault is a no-op
-/html/semantics/the-button-element/command-and-commandfor/on-audio-invalid-behavior.tentative.html	TIMEOUT	0/8	passes
+	PASS	invoking playing audio with play action is a no-op
+/html/semantics/the-button-element/command-and-commandfor/on-audio-invalid-behavior.tentative.html	OK	8/8
 /html/semantics/the-button-element/command-and-commandfor/on-details-behavior.tentative.html	OK	11/19
 	FAIL	invoking (as cLoSe) open details closes
 	FAIL	invoking (as close) open details closes
@@ -7642,12 +7609,7 @@
 	FAIL	scroll command is case-insensitive: PAGE-UP
 	FAIL	scroll command is case-insensitive: PaGe-Up
 	FAIL	scroll command is case-insensitive: page-up
-/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	ERROR	5/12	passes
-	PASS	invoking video with pause action and preventDefault is a no-op
-	PASS	invoking video with pause action is a no-op
-	PASS	invoking video with play action and preventDefault is a no-op
-	PASS	invoking video with play-pause action and preventDefault is a no-op
-	PASS	invoking video with toggle-muted action and preventDefault is a no-op
+/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	CRASH	0/1
 /html/semantics/the-button-element/command-and-commandfor/source-attribute-retargeting.html	OK	1/3	passes
 	PASS	CommandEvent.source should not be set to null after dispatch without ShadowDOM.
 /html/semantics/the-button-element/command-and-commandfor/toggleevent-source-attribute-retargeting.html	OK	1/3	passes

@@ -23,7 +23,7 @@ use crate::arena;
 use crate::js::{self, Arg, Context, Ret};
 use mozjs::conversions::{jsstr_to_string, Utf8Chars};
 use mozjs::gc::ValueArray;
-use mozjs::jsapi::{
+use mozjs::jsapi::{ModuleType, 
     CallArgs, GetModuleRequestSpecifier, GetModuleScript, GetPromiseState, Heap, IsPromiseObject, JSContext, JSObject, JSScript, JSString,
     JSTracer, OnNewGlobalHookOption, PromiseState, Value,
 };
@@ -521,21 +521,38 @@ unsafe fn hidden(cx: *mut JSContext, name: &std::ffi::CStr) -> *mut JSObject {
     }
 }
 
-/// The module record for `url`: cached, or compiled from the host's prefetched source. Null
-/// with an exception pending on failure.
-unsafe fn module(cx: *mut JSContext, url: &str) -> *mut JSObject {
+/// The module record for `url`: cached, or compiled from the host's prefetched source as a
+/// module of `kind` (JavaScript, or `with { type: "json" | "text" }`). Null with an exception
+/// pending on failure.
+unsafe fn module(cx: *mut JSContext, url: &str, kind: ModuleType) -> *mut JSObject {
     let host = current().host;
-    let key: Vec<u16> = url.encode_utf16().collect();
+    let other = matches!(kind, ModuleType::JSON | ModuleType::Text);
+    let key: Vec<u16> = if other { format!("{}:{url}", kind as u32).encode_utf16().collect() } else { url.encode_utf16().collect() };
     unsafe {
         rooted!(in(cx) let map = hidden(cx, c"__sarko_modules"));
         rooted!(in(cx) let mut v = UndefinedValue());
         if mozjs::jsapi::JS_GetUCProperty(cx, map.handle().into(), key.as_ptr(), key.len(), v.handle_mut().into()) && v.get().is_object() {
             return v.get().to_object();
         }
-        let Some(src) = js::module_source(host, url) else {
-            throw(cx, &format!("could not load module '{url}'"));
+        let Some(src) = js::module_source(host, url, kind as u32) else {
+            throw_type(cx, &format!("could not load module '{url}'"));
             return null_mut();
         };
+        if other {
+            let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(url), 1);
+            rooted!(in(cx) let m = if matches!(kind, ModuleType::JSON) {
+                let mut source = transform_str_to_source_text(&src);
+                mozjs::jsapi::CompileJsonModule1(cx, opts.ptr, &mut source)
+            } else {
+                rooted!(in(cx) let text = StringValue(&*new_string(cx, &src)));
+                mozjs::jsapi::CreateDefaultExportSyntheticModule(cx, text.handle().into())
+            });
+            if !m.get().is_null() {
+                rooted!(in(cx) let mv = ObjectValue(m.get()));
+                mozjs::jsapi::JS_SetUCProperty(cx, map.handle().into(), key.as_ptr(), key.len(), mv.handle().into());
+            }
+            return m.get();
+        }
         // Through the stencil cache (stencil.rs); a parse reports errors when it does not apply.
         rooted!(in(cx) let m = match stencil::module(cx, &src, url) {
             Some(m) => m,
@@ -601,7 +618,8 @@ unsafe extern "C" fn load_hook(
             throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
             return false;
         };
-        rooted!(in(cx) let m = module(cx, &url));
+        let kind = mozjs::jsapi::GetModuleRequestType(cx, request);
+        rooted!(in(cx) let m = module(cx, &url, kind));
         if m.get().is_null() {
             return false;
         }
@@ -1001,7 +1019,7 @@ fn call_with(ctx: *mut Context, name: &str, a: f64, second: impl FnOnce(*mut JSC
 
 fn load_module(ctx: *mut Context, name: &str) -> bool {
     with_cx(ctx, |cx, c| unsafe {
-        rooted!(in(cx) let m = module(cx, name));
+        rooted!(in(cx) let m = module(cx, name, ModuleType::JavaScript));
         if m.get().is_null() {
             report(cx, c.host);
             return false;
@@ -1056,7 +1074,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
         rooted!(in(cx) let request = req.get().to_object());
         let url = js::module_resolve(c.host, base, spec);
         rooted!(in(cx) let m = match &url {
-            Some(u) => module(cx, u),
+            Some(u) => module(cx, u, mozjs::jsapi::GetModuleRequestType(cx, request.handle().into())),
             None => {
                 throw_type(cx, &format!("Failed to resolve module specifier \"{spec}\""));
                 null_mut()

@@ -2374,6 +2374,39 @@ impl BaseDocument {
         self.change_gen += 1;
     }
 
+    /// sarko patch: whether the document is in quirks mode.
+    pub fn sarko_quirks_mode(&self) -> bool {
+        self.stylist.quirks_mode() == selectors::matching::QuirksMode::Quirks
+    }
+
+    /// sarko patch: the form-control states the embedder computes (:valid, :invalid,
+    /// :user-valid, :user-invalid, :in-range, :out-of-range, :indeterminate,
+    /// :placeholder-shown): bit i of `bits` is `VALIDITY[i]`.
+    pub fn sarko_set_control_states(&mut self, node_id: NodeId, bits: u32) {
+        let Some(el) = self.nodes.get(node_id).and_then(|n| n.element_data()) else { return };
+        let mut new = el.element_state - sarko_control_states();
+        for (i, s) in SARKO_CONTROL_STATES.iter().enumerate() {
+            new.set(*s, bits & (1 << i) != 0);
+        }
+        let changed = new ^ el.element_state;
+        if changed.is_empty() {
+            return;
+        }
+        self.snapshot_node_and(node_id, changed, |node| {
+            if let Some(el) = node.element_data_mut() {
+                el.element_state = new;
+            }
+            node.mark_ancestors_dirty();
+        });
+        self.has_changes = true;
+        self.change_gen += 1;
+    }
+
+    /// sarko patch: whether any style rule depends on a `sarko_set_control_states` state.
+    pub fn sarko_styles_use_control_states(&self) -> bool {
+        self.style_depends_on_state(sarko_control_states())
+    }
+
     /// sarko patch: set or clear a state bit page JS owns (HTML popover/dialog, kept by the
     /// embedder): `which` 0 = :popover-open, 1 = :modal. Restyles the element (forced layout
     /// sees the change through `change_gen`).
@@ -4904,4 +4937,20 @@ mod change_tracking_tests {
         doc.clear_focus();
         assert!(doc.has_changes());
     }
+}
+
+/// sarko patch: see `BaseDocument::sarko_set_control_states`.
+const SARKO_CONTROL_STATES: [ElementState; 8] = [
+    ElementState::VALID,
+    ElementState::INVALID,
+    ElementState::USER_VALID,
+    ElementState::USER_INVALID,
+    ElementState::INRANGE,
+    ElementState::OUTOFRANGE,
+    ElementState::INDETERMINATE,
+    ElementState::PLACEHOLDER_SHOWN,
+];
+
+pub(crate) fn sarko_control_states() -> ElementState {
+    SARKO_CONTROL_STATES.iter().fold(ElementState::empty(), |a, &s| a | s)
 }
