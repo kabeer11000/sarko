@@ -8,6 +8,11 @@
 - Profiled the rest (PROBE_DRAG=300 + PROBE_DRAG_PROF, prof.py --focus tick_js): script is
   2.7 ms/frame on average, spread over JIT code and engine internals; JPEG decode ~5% of it,
   canvas raster ~1%. No targeted fix left; further gains are general JS/DOM speed.
+- exFAT "stale snapshot" (entry below) was the swapped-snapshots selftest: its parent process
+  held the files open while the child deleted them. Fixed in the test; product unaffected (one
+  process per profile). Passes on E: and C:.
+- Inline SVG animation (24 animated SVGs, CSS + SMIL) holds 60 fps; owner report not reproduced,
+  needs the failing page.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.

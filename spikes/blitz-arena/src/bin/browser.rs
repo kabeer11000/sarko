@@ -638,6 +638,12 @@ fn selftest_run(app: &mut App, child: bool) {
     if slots.len() >= 3 {
         let p = |s: &str| app.dir.join(format!("slot-{s}.snap"));
         let tmp = app.dir.join("swap.tmp");
+        // The child deletes these files; exFAT keeps a deleted file listed while we hold it open.
+        for t in &mut app.tabs {
+            if let State::Asleep(h) = &mut t.state {
+                h.close_file();
+            }
+        }
         let swapped = std::fs::rename(p(&slots[0]), &tmp).and_then(|_| std::fs::rename(p(&slots[1]), p(&slots[0]))).and_then(|_| std::fs::rename(&tmp, p(&slots[1])));
         println!("swapping the snapshot files of tabs 0 and 1 ({swapped:?}) and restoring in a new process");
         let out = std::process::Command::new(blitz_arena::common::child_exe())
