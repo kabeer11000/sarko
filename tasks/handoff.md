@@ -15,6 +15,10 @@
   needs the failing page.
 - The jsrevive flake under SARKO_TEST_DLL_UPDATE=1 (~40%, 12-24) passed 10/10 today.
 - Tile redraws run in row bands on up to 4 threads (4c6b041f): 2304x1536 median 13.2 -> 5.9 ms.
+- Full check.sh on 78b7d37c: core gates ok; site gate and dom/nodes FAIL (3 dom/nodes, as before).
+  CORRECTION to the backlog-agent note: X memory is NOT down. Every gate run since before
+  alpha-20261225-1 has ~650 MB after scroll vs 496.6 in baseline 2bc2c6c4: open. Wikipedia revive
+  99.9% (baseline identical) repeats too, also seen at release time: open.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
