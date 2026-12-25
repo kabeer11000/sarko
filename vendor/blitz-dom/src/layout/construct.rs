@@ -565,7 +565,12 @@ fn collect_layout_children_with_wrap(
     // Skip further construction if the node has no children or psuedo-children
     {
         let node = &doc.nodes[container_node_id];
-        if !inside_marker && node.children.is_empty() && node.before().is_none() && node.after().is_none() {
+        if !inside_marker
+            && node.children.is_empty()
+            && node.before().is_none()
+            && node.after().is_none()
+            && !node.flags.intersects(NodeFlags::SPLIT_START_EDGE | NodeFlags::SPLIT_END_EDGE)
+        {
             return;
         }
     }
@@ -666,7 +671,20 @@ fn collect_layout_children_with_wrap(
                     .insert(NodeFlags::IS_INLINE_WITH_ONLY_BLOCK_CHILDREN);
             }
 
-            if classification.all_out_of_flow && !inside_marker {
+            // sarko patch: split around its block content (see `NodeFlags::IS_SPLIT_INLINE`)
+            if !classification.all_inline
+                && doc.nodes[container_node_id].display_style().is_some_and(|display| {
+                    display.outside() == DisplayOutside::Inline
+                        && display.inside() == DisplayInside::Flow
+                })
+            {
+                doc.nodes[container_node_id].flags.insert(NodeFlags::IS_SPLIT_INLINE);
+            }
+
+            let split_edge = doc.nodes[container_node_id]
+                .flags
+                .intersects(NodeFlags::SPLIT_START_EDGE | NodeFlags::SPLIT_END_EDGE);
+            if classification.all_out_of_flow && !inside_marker && !split_edge {
                 // Contents-transparent: a display:contents child may be
                 // holding the out-of-flow elements (otherwise the contents
                 // node itself would be pushed as a layout box).
@@ -901,6 +919,30 @@ fn collect_complex_layout_children(
     child_flow: ChildFlow,
     needs_wrap: fn(&Node, DisplayOutside, bool) -> bool,
 ) {
+    // sarko patch: a split inline that starts or ends with a block still has an (empty) line
+    // fragment there when it has an inline-start or inline-end edge (CSS 2.1 section 9.2.1.1).
+    let (start_edge, end_edge) = match doc.nodes[container_node_id].is_split_inline() {
+        true => {
+            let node = &doc.nodes[container_node_id];
+            let mut content = node
+                .children
+                .iter()
+                .map(|&id| &doc.nodes[id])
+                .filter(|c| c.data.kind() != NodeKind::Comment && !c.is_whitespace_node());
+            let first = content.next();
+            let last = content.next_back().or(first);
+            let (start, end) = super::inline::inline_edges(node, Some(1.0e6));
+            (
+                start != 0.0 && node.before().is_none() && first.is_some_and(|c| c.is_or_contains_block()),
+                end != 0.0 && node.after().is_none() && last.is_some_and(|c| c.is_or_contains_block()),
+            )
+        }
+        false => (false, false),
+    };
+    if start_edge {
+        push_split_edge(doc, container_node_id, out, NodeFlags::SPLIT_START_EDGE);
+    }
+
     doc.iter_children_and_pseudos_mut(container_node_id, |child_id, doc| {
         // Get node kind (text, element, comment, etc)
         let child_node_kind = doc.nodes[child_id].data.kind();
@@ -969,6 +1011,16 @@ fn collect_complex_layout_children(
 
     // If anonymous block node only contains whitespace then delete it, else push it
     out.maybe_push_anon_block(doc);
+    if end_edge {
+        push_split_edge(doc, container_node_id, out, NodeFlags::SPLIT_END_EDGE);
+    }
+}
+
+/// sarko patch: an empty anonymous block for a split inline's edge fragment.
+fn push_split_edge(doc: &mut BaseDocument, container: NodeId, out: &mut LayoutChildren, flag: NodeFlags) {
+    out.create_anonymous_block(container, doc);
+    let id = out.anonymous_block_id.take().unwrap();
+    doc.nodes[id].flags.insert(flag);
 }
 
 fn create_text_editor(doc: &mut BaseDocument, input_element_id: NodeId, is_multiline: bool) {

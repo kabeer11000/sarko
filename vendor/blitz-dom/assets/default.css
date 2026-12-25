@@ -41,6 +41,11 @@ svg|svg:not(:root) {
     overflow: hidden;
 }
 
+/* sarko patch: transforms of elements inside an <svg> are about the origin of their coordinate system */
+svg|svg svg|* {
+    transform-origin: 0 0;
+}
+
 [popover]:not(:popover-open):not(dialog[open]) {
     display: none;
 }

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>SVG: CSS transforms inside an svg relayout like a fresh layout</title>
+<style>
+svg { width: 200px; height: 100px; }
+.moved { transform: translate(50px, 0) rotate(90deg); transform-origin: 25px 25px; }
+</style>
+<svg><g><rect id="r" width="50%" height="20" fill="green"/></g></svg>
+<script>
+document.body.offsetHeight;
+requestAnimationFrame(() => {
+  document.getElementById('r').setAttribute('class', 'moved');
+  requestAnimationFrame(() => requestAnimationFrame(() => { document.documentElement.className = ''; }));
+});
+</script>

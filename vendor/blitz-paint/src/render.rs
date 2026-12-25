@@ -834,7 +834,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             None,
         );
 
-        let paints_own_box = !node.is_inline_with_only_block_children();
+        let paints_own_box = !node.is_split_inline() && !node.is_inline_with_only_block_children();
 
         // sarko patch: with a software filter these are part of the filtered image.
         if !soft_filter {

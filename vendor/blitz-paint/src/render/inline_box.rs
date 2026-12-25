@@ -88,10 +88,15 @@ impl ElementCx<'_, '_> {
         // The boxes of an anonymous block's content are children of its parent (pseudo-elements
         // are anonymous nodes too, but own their content).
         let is_wrapper = self.style.pseudo() == Some(style::selector_parser::PseudoElement::ServoAnonymousBox);
-        let root = match is_wrapper {
+        let mut root = match is_wrapper {
             true => self.node.parent.unwrap_or(self.node.id),
             false => self.node.id,
         };
+        // sarko patch: a split inline around an anonymous block is painted on its lines too.
+        while is_wrapper && doc.get_node(root).is_some_and(|n| n.is_split_inline()) {
+            let Some(parent) = doc.get_node(root).and_then(|n| n.parent) else { break };
+            root = parent;
+        }
         let scale = self.scale as f32;
         // Percentages of inline box insets resolve against the root's content width.
         let cb_width = Some((self.frame.content_box().width() / self.scale) as f32);

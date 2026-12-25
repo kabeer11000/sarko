@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<title>Block in inline: relayout after mutation equals fresh layout; the split inline keeps its box and hits</title>
+<style>
+.s { border: 3px solid blue; padding: 0 4px; background: #cfc; }
+.b { display: block; }
+</style>
+<div><span class="s">one <span class="b">two</span> three</span></div>
+<div><a class="s" href="#x"><div>first</div>start<div>end</div></a></div>
+<div><span class="s">lead  tail</span></div>
+<div><span class="s">text<span class="b">last</span> after</span></div>

@@ -153,6 +153,11 @@ pub(crate) fn stroke_text<'a>(
     deco_boxes.clear();
     run_records.clear();
 
+    // sarko patch: anonymous blocks take the walk up to their block container
+    let inline_root_id = doc
+        .get_node(inline_root_id)
+        .map_or(inline_root_id, |node| node.inline_ancestry_stop());
+
     // Persistent stack mirroring the ancestor path (inline root -> current run's
     // node) as we walk the runs. The `text-decoration-*` properties are *not*
     // inherited; instead a decoration set on an ancestor is propagated to the

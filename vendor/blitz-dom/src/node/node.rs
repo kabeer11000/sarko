@@ -67,6 +67,14 @@ bitflags! {
         /// children): a change of its child list is recorded in
         /// `BaseDocument::sarko_kids_changed` so the embedder refills the list.
         const SARKO_LIVE_KIDS = 0b00010000;
+        /// sarko patch: an inline box with block-level content, split around it (CSS 2.1
+        /// section 9.2.1.1). Its decorations are those of the inline fragments of its
+        /// anonymous blocks.
+        const IS_SPLIT_INLINE = 0b00100000;
+        /// sarko patch: the empty anonymous block holding a split inline's start edge (it
+        /// starts with a block) or end edge (it ends with one)
+        const SPLIT_START_EDGE = 0b01000000;
+        const SPLIT_END_EDGE = 0b10000000;
     }
 }
 
@@ -91,6 +99,7 @@ impl NodeFlags {
         self.remove(Self::IS_INLINE_ROOT);
         self.remove(Self::IS_TABLE_ROOT);
         self.remove(Self::IS_INLINE_WITH_ONLY_BLOCK_CHILDREN);
+        self.remove(Self::IS_SPLIT_INLINE);
     }
 }
 
@@ -629,6 +638,30 @@ impl Node {
     pub fn is_inline_with_only_block_children(&self) -> bool {
         self.flags
             .contains(NodeFlags::IS_INLINE_WITH_ONLY_BLOCK_CHILDREN)
+    }
+
+    /// sarko patch: see [`NodeFlags::IS_SPLIT_INLINE`].
+    pub fn is_split_inline(&self) -> bool {
+        self.flags.contains(NodeFlags::IS_SPLIT_INLINE)
+    }
+
+    /// sarko patch: the last node of the ancestor walk from a text run of this inline formatting
+    /// context: this node, or for an anonymous block the block container around it (above any
+    /// split inlines), whose decorations reach the block's text.
+    pub fn inline_ancestry_stop(&self) -> NodeId {
+        let anonymous = self
+            .primary_styles()
+            .is_some_and(|s| s.pseudo() == Some(style::selector_parser::PseudoElement::ServoAnonymousBox));
+        let mut stop = self.id;
+        if anonymous {
+            while let Some(parent) = self.with(stop).parent {
+                stop = parent;
+                if !self.with(stop).is_split_inline() {
+                    break;
+                }
+            }
+        }
+        stop
     }
 
     pub fn is_whitespace_node(&self) -> bool {
@@ -1325,6 +1358,10 @@ impl Node {
             if el.name.local == local_name!("body") && self.overflow_propagates_to_viewport() {
                 flags |= stylo_taffy::StyleFlags::USED_OVERFLOW_VISIBLE;
             }
+        }
+
+        if self.is_split_inline() {
+            flags |= stylo_taffy::StyleFlags::IS_SPLIT_INLINE;
         }
 
         #[cfg(feature = "writing-mode")]

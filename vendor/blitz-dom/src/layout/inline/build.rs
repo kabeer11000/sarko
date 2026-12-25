@@ -14,6 +14,7 @@ use stylo_taffy::CopyStyleGetters;
 
 use crate::{
     NodeData,
+    node::NodeFlags,
     layout::list::BULLET_FONT_FAMILY,
     layout::replaced::is_inline_box_element,
     node::{
@@ -38,7 +39,9 @@ impl crate::Node {
         cb_width: Option<f32>,
     ) -> (taffy::Rect<f32>, taffy::Rect<f32>, taffy::Rect<f32>, bool) {
         use taffy::{CoreStyle as _, ResolveOrZero as _};
-        let style = self.layout_style();
+        let mut style = self.layout_style();
+        // sarko patch: the edges of a split inline belong to its line fragments
+        style.flags.remove(stylo_taffy::StyleFlags::IS_SPLIT_INLINE);
         let resolve = crate::layout::resolve_calc_value;
         (
             style.margin().resolve_or_zero(cb_width, resolve),
@@ -235,7 +238,58 @@ pub(crate) fn build_inline_layout_into(
         first_letter,
         edges: edges_enabled,
     };
+    // sarko patch: the lines of an anonymous block of a split inline are inside that inline (and
+    // the split inlines around it): open their spans, with the start edge on the first fragment
+    // and the end edge on the last.
+    let mut split: smallvec::SmallVec<[(NodeId, bool, bool); 4]> = Default::default();
+    if root_node.is_anonymous() {
+        let mut outer = root_node.parent;
+        let (mut first, mut last) = (
+            !root_node.flags.contains(NodeFlags::SPLIT_END_EDGE),
+            !root_node.flags.contains(NodeFlags::SPLIT_START_EDGE),
+        );
+        let empty = root_node.children.is_empty();
+        let (mut head, mut tail) = (root_node.children.first().copied(), root_node.children.last().copied());
+        while let Some(id) = outer.filter(|&id| nodes[id].is_split_inline()) {
+            let node = &nodes[id];
+            let mut content = node
+                .before()
+                .into_iter()
+                .chain(node.children.iter().copied())
+                .chain(node.after())
+                .filter(|&c| !matches!(nodes[c].data, NodeData::Comment { .. }) && !nodes[c].is_whitespace_node());
+            let start = content.next();
+            let end = content.next_back().or(start);
+            // Leading and trailing whitespace of this anonymous block is not content.
+            if !empty {
+                first &= start == head || root_node.children.iter().any(|&c| Some(c) == start);
+                last &= end == tail || root_node.children.iter().any(|&c| Some(c) == end);
+            }
+            split.push((id, first, last));
+            (head, tail) = (Some(id), Some(id));
+            outer = node.parent;
+        }
+    }
+    for &(id, first, _) in split.iter().rev() {
+        let node = &nodes[id];
+        let style = node.primary_styles();
+        let Some(style) = style.as_deref() else { continue };
+        builder.push_span(stylo_to_parley::style(id, style), stylo_to_parley::case_transform(style));
+        if first && ctx.edges && inline_edges(node, Some(1.0e6)).0 != 0.0 {
+            builder.push_edge(edge_box(id, InlineBoxKind::StartEdge));
+        }
+    }
     build_inline_children(&mut builder, boxes, nodes, root_node, ctx);
+    for &(id, _, last) in split.iter() {
+        let node = &nodes[id];
+        if node.primary_styles().is_none() {
+            continue;
+        }
+        if last && ctx.edges && inline_edges(node, Some(1.0e6)).1 != 0.0 {
+            builder.push_edge(edge_box(id, InlineBoxKind::EndEdge));
+        }
+        builder.pop_span();
+    }
 
     let (text, offset_map) = builder.build_into(&mut text_layout.layout);
     text_layout.text = text;

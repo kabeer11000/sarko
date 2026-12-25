@@ -98,6 +98,87 @@ fn svg_paint_style(node: &Node, root: bool) -> Option<String> {
     Some(out)
 }
 
+/// sarko patch (SerializeOpts::computed_paint): an element's `width` and `height` when both are
+/// CSS px lengths.
+fn css_px_size(node: &Node) -> (Option<f32>, Option<f32>) {
+    let Some(style) = node.primary_styles() else { return (None, None) };
+    let position = style.get_position();
+    let px = |size: &style::values::computed::Size| match size {
+        style::values::computed::Size::LengthPercentage(l) => l.0.to_length().map(|l| l.px()),
+        _ => None,
+    };
+    (px(&position.width), px(&position.height))
+}
+
+/// sarko patch (SerializeOpts::computed_paint): the computed transform (the `transform`
+/// attribute and any CSS over it, with `translate`, `rotate`, `scale`, `transform-origin` and
+/// `transform-box`) of an element inside an `<svg>`, which usvg reads only as an attribute.
+/// `None` when the element has no style (the attribute is then kept).
+fn svg_transform(node: &Node) -> Option<Option<kurbo::Affine>> {
+    use style::computed_values::transform_box::T as TransformBox;
+    use style::values::computed::CSSPixelLength;
+    let style = node.primary_styles()?;
+    let styles = style.get_box();
+    let number = |n: &Node, name: &str, basis: f32| -> Option<f32> {
+        let value = n.element_data()?.attrs().iter().find(|a| &*a.name.local == name)?.value.trim();
+        match value.strip_suffix('%') {
+            Some(percent) => percent.parse::<f32>().ok().map(|p| p * basis / 100.0),
+            None => value.trim_end_matches("px").parse().ok(),
+        }
+    };
+    // The nearest viewport: its `viewBox` size, else its own size.
+    let (mut width, mut height) = (300.0, 150.0);
+    let mut ancestor = node.parent.map(|id| node.with(id));
+    while let Some(a) = ancestor {
+        if a.data.is_element_with_tag_name(&local_name!("svg")) {
+            let view_box = a.element_data().and_then(|el| {
+                let attr = el.attrs().iter().find(|x| &*x.name.local == "viewBox")?;
+                let v: Vec<f32> = attr.value.split([' ', ',']).filter_map(|n| n.parse().ok()).collect();
+                (v.len() == 4).then(|| (v[2], v[3]))
+            });
+            (width, height) = view_box.unwrap_or_else(|| {
+                let (w, h) = css_px_size(a);
+                (
+                    w.or_else(|| number(a, "width", 300.0)).unwrap_or(width),
+                    h.or_else(|| number(a, "height", 150.0)).unwrap_or(height),
+                )
+            });
+            break;
+        }
+        ancestor = a.parent.map(|id| a.with(id));
+    }
+    // ponytail: `fill-box` (and `stroke-box`) of shapes with their geometry in attributes;
+    // other elements (paths, groups) use the view box, as their bounds are only known to usvg.
+    let (mut x, mut y) = (0.0, 0.0);
+    if matches!(styles.transform_box, TransformBox::FillBox | TransformBox::ContentBox | TransformBox::StrokeBox) {
+        let n = |name: &str, basis: f32| number(node, name, basis).unwrap_or(0.0);
+        match node.element_data().map(|el| &*el.name.local) {
+            Some("rect" | "image" | "foreignObject") => {
+                (x, y) = (n("x", width), n("y", height));
+                (width, height) = (n("width", width), n("height", height));
+            }
+            Some(tag @ ("circle" | "ellipse")) => {
+                let (rx, ry) = match tag {
+                    "circle" => (n("r", width), n("r", height)),
+                    _ => (n("rx", width), n("ry", height)),
+                };
+                (x, y) = (n("cx", width) - rx, n("cy", height) - ry);
+                (width, height) = (2.0 * rx, 2.0 * ry);
+            }
+            _ => {}
+        }
+    }
+    let reference = euclid::default::Rect::new(
+        euclid::default::Point2D::new(CSSPixelLength::new(0.0), CSSPixelLength::new(0.0)),
+        euclid::default::Size2D::new(CSSPixelLength::new(width), CSSPixelLength::new(height)),
+    );
+    let offset = kurbo::Vec2::new(x as f64, y as f64);
+    Some(
+        crate::resolve_2d_transform(styles, reference)
+            .map(|m| kurbo::Affine::translate(offset) * m * kurbo::Affine::translate(-offset)),
+    )
+}
+
 /// Writes an attribute's serialized name, per the HTML fragment serialization algorithm
 fn write_attr_name(name: &QualName, writer: &mut String) {
     match name.ns {
@@ -370,10 +451,35 @@ impl Node {
                 let paint_style = (opts.computed_paint && data.name.ns == ns!(svg))
                     .then(|| svg_paint_style(self, nesting == 0))
                     .flatten();
+                // sarko patch: the computed transform replaces the `transform` attribute.
+                let transform = (opts.computed_paint
+                    && data.name.ns == ns!(svg)
+                    && nesting > 0
+                    && !matches!(&*data.name.local, "pattern" | "linearGradient" | "radialGradient"))
+                .then(|| svg_transform(self))
+                .flatten();
+                // sarko patch: an outer `<svg>` without a `viewBox` is as large as CSS makes it,
+                // and its content is in CSS px; usvg would size it by its content and the box
+                // would stretch that.
+                let root_size = (opts.computed_paint
+                    && nesting == 0
+                    && data.name.ns == ns!(svg)
+                    // ponytail: under CSS `zoom` the box keeps stretching the content
+                    && self.primary_styles().is_some_and(|s| s.effective_zoom.is_one())
+                    && !data.attrs().iter().any(|a| &*a.name.local == "viewBox"))
+                .then(|| css_px_size(self))
+                .and_then(|(w, h)| w.zip(h));
                 let mut declared_prefixes = Vec::new();
                 for attr in data.attrs() {
                     // sarko patch: the computed paint style replaces the `style` attribute below.
                     if paint_style.is_some() && attr.name.ns == ns!() && attr.name.local == local_name!("style") {
+                        continue;
+                    }
+                    if root_size.is_some() && attr.name.ns == ns!() && matches!(&*attr.name.local, "width" | "height") {
+                        continue;
+                    }
+                    // usvg would apply a `transform-origin` attribute on top.
+                    if transform.is_some() && attr.name.ns == ns!() && matches!(&*attr.name.local, "transform" | "transform-origin") {
                         continue;
                     }
                     if opts.skip_root_transform
@@ -415,6 +521,13 @@ impl Node {
                         writer.push_str("background-color:initial!important");
                     }
                     writer.push('"');
+                }
+                if let Some((width, height)) = root_size {
+                    writer.push_str(&format!(" width=\"{width}\" height=\"{height}\""));
+                }
+                if let Some(Some(matrix)) = transform {
+                    let [a, b, c, d, e, f] = matrix.as_coeffs();
+                    writer.push_str(&format!(" transform=\"matrix({a} {b} {c} {d} {e} {f})\""));
                 }
                 if let Some(paint) = &paint_style {
                     writer.push_str(" style=\"");

@@ -70,12 +70,39 @@ outside the columns, static position of absolute boxes, percentage heights with 
 vertical writing modes, text-drag selection offsets in a paragraph split across columns, dash
 pattern of dashed/dotted rules differs from Chrome's.
 
+## Block in inline and SVG transforms (2026-12-26, not committed)
+
+Full css/ + html/ reftests: 13330 -> 13523 of 18965 (+199, -6). css/ 13103 -> 13296, CSS2 5409 ->
+5468, css-transforms 487 -> 616, html/ 227 -> 227. Of the 6: 4 clip-path animation timeouts and one
+corner-shape variant are load-dependent (kept as PASS in the baseline); block-in-inline-001 shows a
+1px gap under an inline background (it only passed because the background filled the whole box).
+
+Block in inline (`NodeFlags::IS_SPLIT_INLINE`): the inline is still one block box (geometry, hit
+testing and events unchanged), but its margin/border/padding/size no longer apply to that box; the
+lines of its anonymous blocks are wrapped in the inline's span with start/end edges, so fragments
+paint like browsers'. Text decorations now reach anonymous blocks from their block container.
+Not done: line fragments of nested split inlines do not merge with the outer inline's text
+(nested-001/002), percentage heights resolve against the inline's auto box, empty fragments for
+::before/::after content, relative position of an inline is not split further.
+
+SVG (node/serialize.rs): elements inside `<svg>` get their computed transform (CSS `transform`,
+`translate`, `rotate`, `scale`, `transform-origin`, `transform-box`), which usvg never saw, and
+an `<svg>` with a CSS px size and no `viewBox` is no longer stretched to its content's bounds.
+Not done: `fill-box` of paths and groups, percent-sized `<svg>` without `viewBox` (still
+stretched), the same under CSS `zoom`.
+
+Own checks: `SARKO_WPT_MANIFEST=sarko-layout.txt browser --selftest --wpt --wpt-reftest` (2/2).
+`--selftest`, `--jstest`, `--interaction`, `--forms`, `--anim`, `--jsrevive` pass (shared tree
+with other work in progress). Not run: `bench --quick`, `--media`, `--process`, `sarko-host`,
+`cargo test` (root crate and vendor unit tests), testharness suites.
+
 ## Next, by real-site impact
-2. Block inside inline (CSS2/normal-flow block-in-inline, about 100).
 3. Absolutely positioned boxes whose containing block is an inline (about 12).
-4. CSS transforms on SVG elements: transform-origin and matrix (about 100).
 5. Paint order of an earlier absolute box against a later positioned one when the former is
    hoisted past a static parent (blocks the position-relative-table reftests).
-6. line-clamp across nested blocks (about 160).
+6. line-clamp across nested blocks (244 failing reftests with "line-clamp" in them, many of the
+   new `line-clamp: auto`, abspos and float cases). `line_clamp` only clamps a box's own inline
+   content (layout/inline/layout.rs); it needs a line count carried through block layout of the
+   descendants, hiding what follows, without breaking layout caching.
 7. One native document per tab (createDocument, XML documents): most of dom/nodes failures,
    little real-site effect.

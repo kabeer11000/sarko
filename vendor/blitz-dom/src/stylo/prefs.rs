@@ -55,6 +55,8 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.view-transitions.enabled", true);
         style_config::set_pref!("layout.css.writing-mode.text-orientation.enabled", true);
         style_config::set_pref!("layout.css.zoom.enabled", true);
+        // sarko patch: `transform-box`, read for elements inside `<svg>` (node/serialize.rs)
+        style_config::set_pref!("layout.css.transform-box.enabled", true);
         style_config::set_pref!("layout.threads", -1);
     });
 }

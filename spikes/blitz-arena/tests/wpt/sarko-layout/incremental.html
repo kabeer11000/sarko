@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>Block in inline: relayout after mutation equals fresh layout; the split inline keeps its box and hits</title>
+<style>
+.s { border: 3px solid blue; padding: 0 4px; background: #cfc; }
+.b { display: block; }
+</style>
+<div><span class="s" id="a">one <span class="b">two</span> three</span></div>
+<div><a class="s" id="b" href="#x">start</a></div>
+<div><span class="s" id="c">lead <span class="b" id="gone">gone</span> tail</span></div>
+<div><span class="s" id="d">text<span class="b">last</span></span></div>
+<script>
+const $ = (id) => document.getElementById(id);
+function block(text) {
+  const d = document.createElement('div');
+  d.textContent = text;
+  return d;
+}
+document.body.offsetHeight;
+$('b').prepend(block('first'));
+$('b').append(block('end'));
+$('gone').remove();
+$('d').append(' after');
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  const end = $('b').lastChild;
+  const r = end.getBoundingClientRect(), a = $('b').getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + 2, r.top + r.height / 2);
+  if (!(hit === end && a.top <= r.top && a.bottom >= r.bottom))
+    document.body.style.background = 'red';
+  document.documentElement.className = '';
+}));
+</script>

@@ -38,6 +38,11 @@ bitflags! {
         // the viewport (root is overflow: visible) uses overflow: visible itself.
         /// The node's used overflow is `visible` in both axes (overflow propagated to the viewport)
         const USED_OVERFLOW_VISIBLE = 1 << 5;
+        // sarko patch: CSS 2.1 section 9.2.1.1: an inline box split around block-level
+        // children is kept as one box for its geometry, but its margin, border, padding and
+        // sizes apply to its line fragments only (painted and spaced there), not to that box.
+        /// An inline box containing block-level boxes
+        const IS_SPLIT_INLINE = 1 << 6;
     }
 }
 
@@ -259,6 +264,9 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn size(&self) -> taffy::Size<taffy::Dimension> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
+        }
         let position_styles = self.style.get_position();
         self.size(taffy::Size {
             width: convert::dimension(&position_styles.width),
@@ -268,6 +276,9 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn min_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
+        }
         let position_styles = self.style.get_position();
         self.size(taffy::Size {
             width: convert::min_size(&position_styles.min_width),
@@ -277,6 +288,9 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn max_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
+        }
         let position_styles = self.style.get_position();
         self.size(taffy::Size {
             width: convert::max_size(&position_styles.max_width),
@@ -292,6 +306,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn margin(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            let zero = taffy::LengthPercentageAuto::length(0.0);
+            return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
+        }
         let margin_styles = self.style.get_margin();
         self.rect(taffy::Rect {
             left: convert::margin(&margin_styles.margin_left),
@@ -303,6 +321,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn padding(&self) -> taffy::Rect<taffy::LengthPercentage> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            let zero = taffy::LengthPercentage::length(0.0);
+            return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
+        }
         let padding_styles = self.style.get_padding();
         if let Some(basis) = self.percent_basis() {
             let resolve = |value: &stylo::LengthPercentage| {
@@ -328,6 +350,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn border(&self) -> taffy::Rect<taffy::LengthPercentage> {
+        if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
+            let zero = taffy::LengthPercentage::length(0.0);
+            return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
+        }
         let border_styles = self.style.get_border();
         self.rect(taffy::Rect {
             left: convert::border(
