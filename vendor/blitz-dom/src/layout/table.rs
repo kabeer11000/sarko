@@ -56,6 +56,11 @@ pub struct TableContext {
     /// Taffy stores calc values as raw pointers, so these must outlive the `style`.
     #[allow(dead_code)]
     calc_values: Vec<LengthPercentage>,
+    // sarko patch: `style`, the cell styles and the column sizes point into these computed
+    // styles for `calc()`. A restyle that keeps the table's boxes would otherwise free them
+    // under a later layout (access violation).
+    #[allow(dead_code)]
+    computed: Vec<ServoArc<ComputedValues>>,
     /// Captions, in tree order
     pub captions: Vec<NodeId>,
     /// The height the captions took above and below the grid in the last layout: the table's
@@ -439,8 +444,15 @@ pub(crate) fn build_table_context(
         .chain(captions.iter().copied())
         .collect();
 
+    let computed = std::iter::once(table_root_node_id)
+        .chain(cells.iter().map(|cell| cell.node_id))
+        .chain(columns.iter().flat_map(|column| [Some(column.node_id), column.group]).flatten())
+        .filter_map(|id| doc.nodes[id].primary_styles().map(|s| ServoArc::clone(&s)))
+        .collect();
+
     (
         TableContext {
+            computed,
             style,
             cells,
             oof_children,

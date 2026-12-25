@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>Table calc() widths survive a restyle that keeps the table's boxes</title>
+<style>
+body { margin: 0; }
+#wrap { width: 300px; }
+table { width: calc(100% - 20px); border-spacing: 0; }
+td { width: calc(50% - 4px); height: 20px; padding: 0; background: green; }
+.on td { color: red; }
+.on { color: blue; }
+</style>
+<div id="wrap"><table id="t"><col style="width: calc(50% + 2px)"><col><tr><td></td><td></td></tr></table></div>
+<script>
+const $ = (id) => document.getElementById(id);
+document.body.offsetHeight;
+$('t').className = 'on';
+getComputedStyle($('t').querySelector('td')).color;
+// reuse whatever the old styles held
+for (let i = 0; i < 200; i++) {
+  const d = document.createElement('div');
+  d.style.width = `calc(${i}% + ${i}px)`;
+  document.body.append(d);
+  getComputedStyle(d).color;
+}
+$('wrap').style.width = '400px';
+document.body.offsetHeight;
+requestAnimationFrame(() => requestAnimationFrame(() => { document.documentElement.className = ''; }));
+</script>

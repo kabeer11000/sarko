@@ -2,3 +2,4 @@
 # SARKO_WPT_MANIFEST=sarko-layout.txt browser --selftest --wpt --wpt-reftest
 /sarko-layout/incremental.html		{"refs":[["/sarko-layout/incremental-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/svg.html		{"refs":[["/sarko-layout/svg-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/table-calc.html		{"refs":[["/sarko-layout/table-calc-ref.html","=="]],"fuzzy":[]}
