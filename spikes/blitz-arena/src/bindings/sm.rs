@@ -181,7 +181,7 @@ impl RealmDom {
             for c in self.chunks.iter().flatten() {
                 for h in c.iter() {
                     let o = h.get();
-                    if !o.is_null() && !weak(host, slot(o, SLOT_ID).to_number()) {
+                    if !o.is_null() && slot(o, SLOT_ID).is_number() && !weak(host, slot(o, SLOT_ID).to_number()) {
                         h.trace(trc);
                     }
                 }
@@ -200,7 +200,15 @@ impl RealmDom {
                     if o.is_null() {
                         continue;
                     }
-                    let id = slot(o, SLOT_ID).to_number();
+                    let v = slot(o, SLOT_ID);
+                    // A cell that no longer holds a reflector (seen once in a release log, cause
+                    // unknown) is dropped: a panic here aborts the browser with every tab.
+                    if !v.is_number() {
+                        log::error!(target: "js", "stale reflector cell dropped");
+                        h.set(null_mut());
+                        continue;
+                    }
+                    let id = v.to_number();
                     if weak(host, id) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
                         self.dead.borrow_mut().push(id);
                     }
