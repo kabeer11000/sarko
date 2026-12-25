@@ -843,6 +843,8 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
     scripts.extend(jsdom::pending_script_urls(f));
     let url = root(f).doc.url().to_string();
     let mut fetches = Vec::new();
+    // Frame fetches arrive whole (not streamed): nothing to stop.
+    root(f).js.cancels.clear();
     for x in root(f).js.fetches.iter_mut().filter(|x| !x.issued) {
         x.issued = true;
         fetches.push((x.id, x.url.clone(), x.method.clone(), x.body.clone(), x.headers.clone(), url.clone()));

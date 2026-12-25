@@ -84,6 +84,8 @@ pub struct JsState {
     pub nav: Option<String>,
     pub errors: u32,
     pub fetches: Vec<JsFetch>,
+    /// Sent requests the page aborted (op 39), for the engine to stop.
+    pub cancels: Vec<u32>,
     next_fetch: u32,
     pub dirty: bool,
     mods: HashMap<String, Module>,
@@ -942,6 +944,15 @@ pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> 
     id
 }
 
+/// The page gave up on request `id` (abort(), XHR open()/timeout, body cancel()).
+fn cancel_fetch(p: *mut Root, id: u32) {
+    let js = &mut root(p).js;
+    if js.fetches.iter().any(|f| f.id == id && f.issued) {
+        js.cancels.push(id);
+    }
+    js.fetches.retain(|f| f.id != id);
+}
+
 /// The context a fetch's response goes to: its worker's, or the page's (None: gone).
 fn fetch_ctx(p: *mut Root, id: u32) -> Option<*mut js::Context> {
     let r = root(p);
@@ -1664,6 +1675,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 Some(b) => vec![b.x, b.y, b.width, b.height],
                 None => vec![0.0; 4],
             })
+        }
+        39 => {
+            cancel_fetch(p, arg(0).int() as u32);
+            Ret::Undef
         }
         40 => {
             let url = doc.url().join(arg(0).str()).map(|u| u.to_string()).unwrap_or_else(|_| arg(0).string());

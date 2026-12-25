@@ -840,8 +840,10 @@ impl App {
         self.start_queued();
         // fetch() calls made by page scripts.
         let mut starts = Vec::new();
+        let mut cancels = Vec::new();
         for t in &self.tabs {
             let Some(r) = t.root() else { continue };
+            cancels.extend(r.js.cancels.drain(..).map(|fid| (t.id, fid)));
             for f in r.js.fetches.iter_mut().filter(|f| !f.issued) {
                 f.issued = true;
                 starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), arena::outside(|| (f.body.clone(), f.headers.clone())), outside_copy(t.url())));
@@ -861,6 +863,9 @@ impl App {
             self.next_req += 1;
             self.script_reqs.insert(id, (tab, k, crate::jsdom::now_ms()));
             self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
+        }
+        for (tab, fid) in cancels {
+            self.cancel_fetch(tab, fid);
         }
         for (tab, fid, url, method, (body, extra), referer) in starts {
             let id = self.next_req;
@@ -1390,10 +1395,17 @@ impl App {
         for &(p, id) in &drops {
             a.enter(|| crate::jsdom::fetch_end(p, id, Some("network error")));
         }
-        if !drops.is_empty() {
-            let tab = t.id;
-            self.js_fetch_reqs.retain(|_, (tb, fid)| *tb != tab || !drops.iter().any(|&(_, id)| id == *fid));
+        let tab = t.id;
+        for (_, fid) in drops {
+            self.cancel_fetch(tab, fid);
         }
+    }
+
+    /// Stop the network side of page request `fid` of tab `tab` and forget it.
+    fn cancel_fetch(&mut self, tab: u64, fid: u32) {
+        let Some((&req, _)) = self.js_fetch_reqs.iter().find(|(_, v)| **v == (tab, fid)) else { return };
+        self.js_fetch_reqs.remove(&req);
+        self.fetcher.cancel(tab, req);
     }
 }
 

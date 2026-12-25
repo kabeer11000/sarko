@@ -557,3 +557,13 @@ using it; until then the Reddit load gap is unmeasured.
 Fixed on the way: `--probe` never followed form submissions or link activations
 (input::queue_navigation was drained only by the windowed loop), so headless probes of sites
 with such bot checks stayed on the challenge.
+
+## 2026-12-25: "private memory up vs 2bc2c6c4" was a phase mismatch (gate fix)
+The baseline's github/mdn/x runs never finished loading (`loaded: false`) and have no
+`mem_cycles`; `run.mjs` compared their pre-scroll `mem_idle` with a new run's post-scroll
+`mem_cycles`. Same phase against same phase, master 2c0512f6 is lower (private MB, baseline ->
+now, one run each except GitHub, 6 runs): GitHub load 507 -> 461, scroll 755 -> 660; MDN scroll
+465 -> 440; X 497 -> 448; Wikipedia (baseline loaded) 546 -> 509. No leak to fix. `compare` now
+picks a phase both runs have. The stored baseline is still stale: refresh it on a quiet machine.
+Item 14 idle check repeated (SARKO_AB_FM switch, not committed), GitHub 3 alternating runs:
+new 18/38.7/36 ms/s, old 38.8/18/28.4. Same range.
