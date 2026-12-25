@@ -126,7 +126,7 @@ const MEDIA_RECTS = `[...document.querySelectorAll('video, canvas, iframe, embed
 const ANIMATED_RECTS = `[...document.querySelectorAll('body *')]
   .filter(e => [null, '::before', '::after'].some(p => (getComputedStyle(e, p).animationName || 'none') !== 'none'))
   .map(e => e.getBoundingClientRect())
-  .map(r => [r.x - 12, r.y - 12, r.width + 24, r.height + 24].map(v => Math.round(v * ${SCALE})))`;
+  .map(r => [r.x - 24, r.y - 24, r.width + 48, r.height + 48].map(v => Math.round(v * ${SCALE})))`;
 
 async function screenshot(cdp, s, file) {
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, s, 30000);

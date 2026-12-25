@@ -32,6 +32,9 @@
 - Later 12-25: two of the three fixed (new Document(); a foreign-namespace on* attribute is not a
   handler). Left: moveBefore/css-transition-trigger (no transitionstart after moveBefore). Real
   attribute namespaces are still missing (getAttributeNS keys on the local name).
+- Full check.sh on db29d635: core gates ok, flexbox reftest ok. FAIL left: X private memory
+  496.6 -> 643 MB (GPU_FX + LAYERS, owner's call), dom/nodes moveBefore transition (1). Wikipedia
+  revive was the pulse halo outside the gate mask: padding widened, 3/3 identical.
 - CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
