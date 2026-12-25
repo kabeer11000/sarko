@@ -18,6 +18,7 @@ stylo = "0.25"
 parley = "0.14"
 skrifa = "0.50" # canvas measureText ink bounds (same version vello and parley use)
 foldhash = "0.2"
+parking_lot = "0.12" # engine::prewarm makes its process-wide table outside every arena
 blitz-paint = "0.3.0-beta.7"
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"

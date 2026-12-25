@@ -1468,6 +1468,9 @@ pub fn prewarm(files: &Files) -> Arena {
     crate::imagecodec::install(); // native decoders for AVIF/HEIF/JPEG XL (outside arenas)
     // A document's selector cache only keeps parses made in the document's own arena.
     let _ = blitz_dom::SARKO_ALLOCATING_NEAR.set(|p| crate::arena::slot_of(p as usize) == crate::arena::current_slot());
+    // Make parking_lot's process-wide table now, outside every arena (vendor/parking_lot_core).
+    let parked = parking_lot::Mutex::new(());
+    parking_lot::Condvar::new().wait_for(&mut parked.lock(), std::time::Duration::ZERO);
     install_parallel_style();
     let statics = Arena::create().expect("statics arena");
     assert_eq!(statics.slot(), 0);

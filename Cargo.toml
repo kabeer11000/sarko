@@ -43,6 +43,8 @@ debug = false
 
 # sarko patches to third-party crates (see tasks/blitz-statics.md).
 [patch.crates-io]
+# The parking hash table never regrows: a regrowth could land in a tab arena (crash on Maps).
+parking_lot_core = { path = "vendor/parking_lot_core" }
 foldhash = { path = "vendor/foldhash" }
 string_cache = { path = "vendor/string_cache" }
 stylo = { path = "vendor/stylo" }

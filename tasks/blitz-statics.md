@@ -67,7 +67,7 @@ in our configuration.
 | vello_cpu | debug `COLOR_INDEX` | ok |
 | taffy | debug `MODE_CHANGE_EVICTIONS` | ok |
 | string_cache | per-arena tables (earlier patch) | R for slot-0 entries |
-| parking_lot_core | `HASHTABLE`, `BACKEND` (allocated on first contended park) | residual risk: only on contention; style and layout are single-threaded |
+| parking_lot_core | `HASHTABLE`, `BACKEND` (allocated on first contended park; the table regrows when a new thread first parks) | fixed 2026-12-25: table created by engine::prewarm outside every arena and sized 4096 up front (vendor patch). It did crash Google Maps: a style worker regrew it inside a tab arena |
 | rayon-core | `THE_REGISTRY` | n/u (no parallel style; vello_cpu `mt` feature off) |
 | memchr, fearless_simd, pxfm | CPU-feature fn pointers / levels into the exe | ok |
 | harfrust, read-fonts, skrifa, vello_common, usvg | OnceLock *fields* inside per-font / per-tree objects | ok (live in the owning arena) |
