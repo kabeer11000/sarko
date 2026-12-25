@@ -478,7 +478,8 @@ function compare(v, old) {
   if (!old) return f;
   for (const k of ['error', 'crash']) if (v[k] && !old[k]) f.push(`new ${k}`);
   if (v.hangs?.length > (old.hangs?.length ?? 0)) f.push('new hang');
-  if (old.error) return f;
+  // A baseline page that never loaded is a fraction of the page: nothing below compares.
+  if (old.error || old.loaded === false) return f;
   // Worse by more than `pct` and by a margin a single run's noise does not reach.
   const worse = (a, b, pct, floor) => a != null && b != null && a - b > floor && (a - b) * 100 / Math.max(b, 1e-9) > pct;
   const P = BUDGET.compare_slower_pct;
