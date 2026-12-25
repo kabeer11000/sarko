@@ -3,10 +3,13 @@
 ## 2026-12-25 morning (lead): Maps jitter fixed, backlog agent
 - web/canvas_blit.rs: axis-aligned drawImage/clearRect bypass vello (36 ms per 2304x1536 raster).
   Real-window Maps, p99 frame: pan 50 -> 20 ms, zoom 104 -> 53 ms. Repro:
-  C:/sarko-build/lead-scratch/mapsdrag.sh <exe> (CDP drag + wheel). Left: zoom p95 ~30 ms;
-  dark satellite patch still unexplained (compare against Edge).
-- A Sonnet agent works the parked/open backlog (worktree C:/sarko-wt/backlog and the parked
-  worktrees); the lead reviews, gates and merges its commits.
+  C:/sarko-build/lead-scratch/mapsdrag.sh <exe> (CDP drag + wheel). Left: zoom p95 ~30 ms. The dark satellite patches are Google's imagery (headless Edge shows the
+  same ones), not a sarko bug.
+- Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
+  "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
+  cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
+- Not merged: tab-economy aff68776 (lazy Streams/Crypto/Compression, ~0.5 MB/tab for ~300 lines of
+  engine hooks; owner's call). Needs a one-line fetch.js conflict resolution (keep the cancel()).
 
 ## 2026-12-25 early morning (lead): crash fixes and release
 - Fixed, all found from WER dumps (%LOCALAPPDATA%/CrashDumps; symbolize by scanning the faulting
