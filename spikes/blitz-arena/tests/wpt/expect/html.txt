@@ -4476,19 +4476,20 @@
 	FAIL	The document base URL of a document containing one or more base elements with href attributes is the frozen base URL of the first base element in the document that has an href attribute, in tree order.
 	FAIL	about:blank with a base element.
 /html/interaction/focus/chrome-object-tab-focus-bug.html	OK	0/1	passes
-/html/interaction/focus/composed.window.html	OK	0/1	passes
+/html/interaction/focus/composed.window.html	OK	1/1
 /html/interaction/focus/document-level-focus-apis/document-has-system-focus.html	TIMEOUT	0/1	passes
-/html/interaction/focus/document-level-focus-apis/document-level-apis.html	OK	1/3	passes
-	PASS	The body element must be the active element if no element is focused
-/html/interaction/focus/focus-01.html	OK	0/3	passes
+/html/interaction/focus/document-level-focus-apis/document-level-apis.html	OK	2/3
+	FAIL	The hasFocus() method must return false if the Document has no browsing context
+/html/interaction/focus/focus-01.html	OK	3/3
 /html/interaction/focus/focus-02.html	OK	0/3	passes
-/html/interaction/focus/focus-file-input.html	OK	0/1	passes
+/html/interaction/focus/focus-file-input.html	OK	1/1
 /html/interaction/focus/focus-input-type-switch.html	OK	1/1
 /html/interaction/focus/focus-keyboard-js.html	OK	0/1	passes
-/html/interaction/focus/focus-management/focus-event-targets-simple.html	OK	0/1	passes
-/html/interaction/focus/focus-management/focus-event-view.html	TIMEOUT	1/5	passes
-	PASS	precondition: the test window has system focus
-/html/interaction/focus/focus-management/focus-events.html	TIMEOUT	0/2	passes
+/html/interaction/focus/focus-management/focus-event-targets-simple.html	OK	1/1
+/html/interaction/focus/focus-management/focus-event-view.html	TIMEOUT	3/5
+	NOTRUN	blur event fired at a Window has that Window as target and as view
+	TIMEOUT	focus event fired at a Window has that Window as target and as view
+/html/interaction/focus/focus-management/focus-events.html	OK	2/2
 /html/interaction/focus/focus-selection.html	OK	0/2	passes
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-children.html	OK	0/20	passes
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-item-elementinternals-nested.html	OK	1/1
@@ -4497,15 +4498,15 @@
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-owner-elementinternals.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-owner.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/ax-role-inference-top-layer.html	OK	0/2	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-focusgroup-root.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-non-focusgroup-item.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item-and-wraps.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-outside-focusgroup.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-wrap-when-not-supported.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-ascend-out-of-focusgroup.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-move-when-axis-not-supported.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-wrap-in-orthogonal-axis.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-focusgroup-root.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-on-non-focusgroup-item.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item-and-wraps.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-only-one-item.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-move-when-outside-focusgroup.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/does-not-wrap-when-not-supported.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-ascend-out-of-focusgroup.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-move-when-axis-not-supported.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/does-not-wrap-in-orthogonal-axis.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/moves-when-only-current-axis-supported.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal/wraps-in-axis.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/moves-to-previous-item-and-skips-focusable-item.html	OK	0/1	passes
@@ -4513,9 +4514,9 @@
 /html/interaction/focus/focusgroup/tentative/backward-navigation/skips-non-focusgroup-subtree.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/skips-root-focusgroup-complex-case.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/skips-root-focusgroup.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-ascend-out-of-focusgroup.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-move-when-axis-not-supported.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-wrap-in-orthogonal-axis.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-ascend-out-of-focusgroup.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-move-when-axis-not-supported.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/does-not-wrap-in-orthogonal-axis.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/moves-when-only-current-axis-supported.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/vertical/wraps-in-axis.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/backward-navigation/wraps-successfully-complex-case.html	OK	0/1	passes
@@ -4547,8 +4548,7 @@
 /html/interaction/focus/focusgroup/tentative/behavior-tokens/menubar.html	OK	2/6	passes
 	PASS	menubar: Down blocked
 	PASS	menubar: Up blocked
-/html/interaction/focus/focusgroup/tentative/behavior-tokens/none.html	OK	3/4
-	FAIL	none: Right blocked
+/html/interaction/focus/focusgroup/tentative/behavior-tokens/none.html	OK	4/4
 /html/interaction/focus/focusgroup/tentative/behavior-tokens/radiogroup.html	OK	3/14	passes
 	PASS	radiogroup inline: Down blocked
 	PASS	radiogroup nowrap: Down does not wrap at end
@@ -4566,24 +4566,25 @@
 	FAIL	toolbar wrap: Right wraps at end
 	FAIL	toolbar: Left navigates to the previous item
 	FAIL	toolbar: Right navigates to the next item
-/html/interaction/focus/focusgroup/tentative/descendant-navigation/deeply-nested-items.html	TIMEOUT	0/3	passes
-/html/interaction/focus/focusgroup/tentative/descendant-navigation/mixed-content-navigation.html	TIMEOUT	0/3	passes
+/html/interaction/focus/focusgroup/tentative/descendant-navigation/deeply-nested-items.html	OK	0/3	passes
+/html/interaction/focus/focusgroup/tentative/descendant-navigation/mixed-content-navigation.html	OK	0/3	passes
 /html/interaction/focus/focusgroup/tentative/descendant-navigation/simple-descendant-test.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/descendant-navigation/various-element-types.html	TIMEOUT	0/4	passes
-/html/interaction/focus/focusgroup/tentative/descendant-navigation/wrapping-with-descendants.html	TIMEOUT	0/4	passes
+/html/interaction/focus/focusgroup/tentative/descendant-navigation/various-element-types.html	OK	1/4	passes
+	PASS	All items in different container types should be focusable within focusgroup
+/html/interaction/focus/focusgroup/tentative/descendant-navigation/wrapping-with-descendants.html	OK	0/4	passes
 /html/interaction/focus/focusgroup/tentative/feed-navigation.html	OK	0/6	passes
 /html/interaction/focus/focusgroup/tentative/feed-role-inference-item.html	OK	0/5	passes
 /html/interaction/focus/focusgroup/tentative/feed-role-inference-owner.html	OK	0/3	passes
 /html/interaction/focus/focusgroup/tentative/focusgroupstart-basic.html	OK	0/7	passes
 /html/interaction/focus/focusgroup/tentative/focusgroupstart-scope-owners.html	OK	0/2	passes
 /html/interaction/focus/focusgroup/tentative/focusgroupstart-tree-pattern.html	OK	0/5	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-focusgroup-root.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-non-item.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item-and-wraps.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-outside-focusgroup.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-wrap-when-not-supported.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/does-not-move-when-axis-not-supported.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-focusgroup-root.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-on-non-item.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item-and-wraps.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-only-one-item.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-move-when-outside-focusgroup.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/does-not-wrap-when-not-supported.html	OK	1/1
+/html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/does-not-move-when-axis-not-supported.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/moves-when-only-current-axis-supported.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal/rtl-inline-only.html	OK	1/3	passes
 	PASS	Down and Up do not move focus in RTL inline-only focusgroup.
@@ -4595,26 +4596,26 @@
 /html/interaction/focus/focusgroup/tentative/forward-navigation/rtl-wraps-correctly.html	OK	0/2	passes
 /html/interaction/focus/focusgroup/tentative/forward-navigation/vertical-writing-mode.html	OK	1/5	passes
 	PASS	Left/Right do not move focus in vertical-rl inline-only focusgroup.
-/html/interaction/focus/focusgroup/tentative/forward-navigation/vertical/does-not-move-when-axis-not-supported.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/forward-navigation/vertical/does-not-move-when-axis-not-supported.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/forward-navigation/vertical/moves-when-only-current-axis-supported.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/forward-navigation/wraps-successfully.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/col-flow-only.html	OK	1/4	passes
-	PASS	Navigating left should not flow the focus horziontally when not supported by the focusgroup.
+/html/interaction/focus/focusgroup/tentative/grid-navigation/col-flow-only.html	OK	2/4
+	FAIL	When on the first row, navigating up should move the focus to last row and previous column if the focusgroup flows horizontally.
+	FAIL	When on the last row, navigating down should move the focus to first row and next column if the focusgroup flows horizontally.
 /html/interaction/focus/focusgroup/tentative/grid-navigation/col-wrap-and-row-flow.html	OK	0/4	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/col-wrap-only.html	OK	1/4	passes
-	PASS	Navigating left should not wrap the focus to the last column when only vertical wrap is supported by the focusgroup.
+/html/interaction/focus/focusgroup/tentative/grid-navigation/col-wrap-only.html	OK	2/4
+	FAIL	When on the first row, navigating up should move the focus to last row if the focusgroup wraps vertically.
+	FAIL	When on the last row, navigating down should move the focus to first row if the focusgroup wraps vertically.
 /html/interaction/focus/focusgroup/tentative/grid-navigation/colspan.html	OK	0/4	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/css-table-not-focusgroup.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/grid-navigation/css-table-not-focusgroup.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/grid-navigation/css-table.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/does-not-wrap-or-flow.html	OK	3/4
-	FAIL	Navigating right should not move the focus when it is at the last column and the focusgroup doesn't wrap or flow.
+/html/interaction/focus/focusgroup/tentative/grid-navigation/does-not-wrap-or-flow.html	OK	4/4
 /html/interaction/focus/focusgroup/tentative/grid-navigation/empty-spaces.html	OK	0/4	passes
 /html/interaction/focus/focusgroup/tentative/grid-navigation/flows-in-both-axes.html	OK	0/4	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/grid-grammar-conflicts.html	OK	2/4
+/html/interaction/focus/focusgroup/tentative/grid-navigation/grid-grammar-conflicts.html	OK	3/4
 	FAIL	A row conflict preserves independent column wrapping
-	FAIL	A row wrap/flow conflict produces a hard inline edge (non-wrapping)
 /html/interaction/focus/focusgroup/tentative/grid-navigation/moves-across-table-sections.html	OK	0/2	passes
-/html/interaction/focus/focusgroup/tentative/grid-navigation/non-table.html	OK	0/1	passes
+/html/interaction/focus/focusgroup/tentative/grid-navigation/non-table.html	OK	1/1
 /html/interaction/focus/focusgroup/tentative/grid-navigation/relayout-before-navigation.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/grid-navigation/row-flow-only.html	OK	2/4
 	FAIL	When on the first column, navigating left should move the focus to last column and previous row if the focusgroup flows horizontally.
@@ -4638,72 +4639,109 @@
 	PASS	Home on first item stays on first item
 /html/interaction/focus/focusgroup/tentative/idl-reflection.html	OK	1/21	passes
 	PASS	focusGroup satisfies [SameObject]
-/html/interaction/focus/focusgroup/tentative/none-anywhere-opts-out.html	OK	2/3
-	FAIL	'none' after a behavior token opts out of focusgroup navigation
-/html/interaction/focus/focusgroup/tentative/opt-out-barriers/complex-nested-opt-out.html	TIMEOUT	0/5	passes
-/html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-creates-barriers.html	TIMEOUT	0/3	passes
-/html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-opt-out-direct-child.html	TIMEOUT	0/3	passes
+/html/interaction/focus/focusgroup/tentative/none-anywhere-opts-out.html	OK	3/3
+/html/interaction/focus/focusgroup/tentative/opt-out-barriers/complex-nested-opt-out.html	OK	2/5	passes
+	PASS	Opt-out subtree blocks navigation for its own items
+	PASS	Outer focusgroup membership excludes opted-out and nested scope items
+/html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-creates-barriers.html	OK	1/3	passes
+	PASS	Directional input should not work within opted-out focusgroup sections
+/html/interaction/focus/focusgroup/tentative/opt-out-barriers/none-opt-out-direct-child.html	OK	2/3
+	FAIL	Directional navigation skips opted-out element
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/explicit-visual-reordering.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/fallback-to-dom-order.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/flex-visual-order-basic.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/nested-containers.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/partial-reordering.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/reading-flow-navigation/simple-mixed.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/basic-tab-behavior.html	TIMEOUT	0/3	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-contenteditable.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-multi-tab-stop.html	TIMEOUT	0/4	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/basic-tab-behavior.html	OK	0/3	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-contenteditable.html	OK	1/2
+	FAIL	contenteditable: directional navigation TO element works
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-multi-tab-stop.html	OK	0/4	passes
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-multiple-in-segment.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-nested-focusgroup.html	OK	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-number.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-only-item.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-radio.html	TIMEOUT	0/5	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-range.html	TIMEOUT	0/2	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-number.html	OK	1/2
+	FAIL	number input: directional navigation TO element works
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-only-item.html	OK	2/2
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-radio.html	OK	2/5	passes
+	PASS	Shift+Tab from radio moves to previous segment entry
+	PASS	Tab from second radio also escapes to next segment entry
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-range.html	OK	1/2
+	FAIL	range input: directional navigation TO element works
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-scrollable-container.html	OK	0/3	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-select.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape-adjacency.html	TIMEOUT	0/4	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape.html	TIMEOUT	0/4	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-text.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-textarea.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-with-explicit-optout.html	TIMEOUT	0/3	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-select.html	OK	1/2
+	FAIL	select: directional navigation TO element works
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape-adjacency.html	OK	4/4
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-tab-escape.html	OK	3/4
+	FAIL	Directional input can navigate TO native directional input handler (entry)
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-text.html	OK	1/2
+	FAIL	text input: directional navigation TO element works
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-textarea.html	OK	1/2
+	FAIL	textarea: directional navigation TO element works
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-with-explicit-optout.html	OK	2/3
+	FAIL	Explicit focusgroup=none excludes element from directional navigation
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/directional-input-handler-with-priority.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/dynamic-changes.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/empty-and-non-focusable.html	TIMEOUT	0/4	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/focusgroup-segments.html	TIMEOUT	0/5	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/dynamic-changes.html	OK	1/2
+	FAIL	Dynamic focusgroupstart changes affect entry element selection
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/empty-and-non-focusable.html	OK	3/4
+	FAIL	Focusgroup with only disabled elements is skipped
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/focusgroup-segments.html	OK	1/5	passes
+	PASS	Directional input does not work within opted-out focusgroup sections
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/focusgroupstart-shadow-tabindex.html	OK	0/5	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/guaranteed-tab-stop-priority.html	TIMEOUT	0/5	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/memory-behavior.html	TIMEOUT	0/5	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/nested-focusgroups.html	TIMEOUT	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/segment-barrier-tabindex-minus1.html	OK	0/6	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/guaranteed-tab-stop-priority.html	OK	2/5	passes
+	PASS	When multiple items have focusgroupstart, earliest in tree order wins
+	PASS	When no elements have focusgroupstart, first in tree order is selected
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/memory-behavior.html	OK	0/5	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/nested-focusgroups.html	OK	0/2	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/segment-barrier-tabindex-minus1.html	OK	6/6
 /html/interaction/focus/focusgroup/tentative/sequential-navigation/tabindex-minus-one-home-end.optional.html	OK	0/2	passes
-/html/interaction/focus/focusgroup/tentative/sequential-navigation/tabindex-minus-one-tab-escape.html	TIMEOUT	0/8	passes
+/html/interaction/focus/focusgroup/tentative/sequential-navigation/tabindex-minus-one-tab-escape.html	OK	2/8	passes
+	PASS	Tab from opted-out barrier reaches second segment entry
+	PASS	Tab from tabindex=-1 exits to sibling focusgroup
 /html/interaction/focus/focusgroup/tentative/shadow/shadow-items-basic.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/shadow/shadow-nested-scope.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/shadow/shadow-reattach.html	OK	0/1	passes
 /html/interaction/focus/focusgroup/tentative/top-layer-dialog-excluded.html	OK	0/1	passes
-/html/interaction/focus/focusgroup/tentative/top-layer-dynamic-exclusion.html	ERROR	0/6	passes
+/html/interaction/focus/focusgroup/tentative/top-layer-dynamic-exclusion.html	OK	1/6	passes
+	PASS	Focusgroup memory falls through when the remembered item enters the top layer
 /html/interaction/focus/focusgroup/tentative/top-layer-inner-focusgroup.html	OK	0/3	passes
-/html/interaction/focus/focusgroup/tentative/top-layer-popover-excluded.html	OK	0/6	passes
-/html/interaction/focus/focusgroup/tentative/top-layer-popover-invoker.html	OK	0/7	passes
+/html/interaction/focus/focusgroup/tentative/top-layer-popover-excluded.html	OK	1/6	passes
+	PASS	Arrow keys do not navigate from inside a top-layer popover without own focusgroup
+/html/interaction/focus/focusgroup/tentative/top-layer-popover-invoker.html	OK	1/7	passes
+	PASS	Tab and Shift+Tab on a tabindex=-1 popover invoker do not crash
 /html/interaction/focus/focusgroup/tentative/untraversable-tabindex-minus-one.html	OK	0/3	passes
-/html/interaction/focus/focusreset/focusreset-basic.tentative.html	TIMEOUT	1/9	passes
+/html/interaction/focus/focusreset/focusreset-basic.tentative.html	OK	4/9	passes
+	PASS	Removing a previously focused element doesn't fire focusreset
+	PASS	Removing an element that was blurred before removal doesn't fire focusreset
+	PASS	Removing an unfocused element doesn't fire focusreset
 	PASS	onfocusreset is only defined on Document
-/html/interaction/focus/focusreset/focusreset-cancelled-by-focus-update.tentative.html	TIMEOUT	0/13	passes
-/html/interaction/focus/focusreset/focusreset-iframe.tentative.html	TIMEOUT	0/8	passes
+/html/interaction/focus/focusreset/focusreset-cancelled-by-focus-update.tentative.html	OK	5/13	passes
+	PASS	Focusing another element after the removal cancels focusreset
+	PASS	Focusing another element from a MutationObserver callback cancels focusreset
+	PASS	Focusing another element in a microtask that runs before the focusreset microtask cancels focusreset
+	PASS	Focusing then blurring another element after the removal cancels focusreset
+	PASS	Re-inserting and re-focusing the same element cancels focusreset
+/html/interaction/focus/focusreset/focusreset-iframe.tentative.html	OK	3/8	passes
+	PASS	Focusing an element in the parent after a removal in the iframe cancels focusreset
+	PASS	Focusing an element in the parent after removing the focused iframe cancels focusreset
+	PASS	Focusing another element in the iframe after a removal in the iframe cancels focusreset
 /html/interaction/focus/focusreset/focusreset-moveBefore.tentative.html	OK	0/3	passes
 /html/interaction/focus/focusreset/focusreset-removal-variants.tentative.html	OK	0/22	passes
-/html/interaction/focus/focusreset/focusreset-timing.tentative.html	TIMEOUT	0/9	passes
-/html/interaction/focus/processing-model/blur-non-focusable.html	OK	0/3	passes
-/html/interaction/focus/processing-model/focus-fixup-rule-disabled.tentative.html	TIMEOUT	0/7	passes
-/html/interaction/focus/processing-model/focus-fixup-rule-one-no-dialogs.html	OK	0/8	passes
-/html/interaction/focus/processing-model/focusVisible-already-focused.html	OK	0/2	passes
+/html/interaction/focus/focusreset/focusreset-timing.tentative.html	OK	0/9	passes
+/html/interaction/focus/processing-model/blur-non-focusable.html	OK	3/3
+/html/interaction/focus/processing-model/focus-fixup-rule-disabled.tentative.html	OK	5/7
+	FAIL	#fieldset-button disabled via #fieldset
+	FAIL	Other focus fixup triggers still apply to disabled elements
+/html/interaction/focus/processing-model/focus-fixup-rule-one-no-dialogs.html	OK	1/8	passes
+	PASS	#button3
+/html/interaction/focus/processing-model/focusVisible-already-focused.html	OK	1/2
+	FAIL	focus({ focusVisible: false }) on the already focused element
 /html/interaction/focus/processing-model/focusVisible.html	OK	1/5	passes
 	PASS	FocusOptions.focusVisible: #not_focusable
-/html/interaction/focus/processing-model/legend-focusable.html	TIMEOUT	0/1	passes
+/html/interaction/focus/processing-model/legend-focusable.html	OK	1/1
 /html/interaction/focus/processing-model/legend.html	OK	1/1
-/html/interaction/focus/processing-model/preventScroll-nested-scroll-elements.html	OK	0/1	passes
-/html/interaction/focus/processing-model/preventScroll-textarea.html	OK	0/1	passes
-/html/interaction/focus/processing-model/preventScroll.html	OK	1/7	passes
-	PASS	elm.focus({preventScroll: true})
+/html/interaction/focus/processing-model/preventScroll-nested-scroll-elements.html	OK	1/1
+/html/interaction/focus/processing-model/preventScroll-textarea.html	OK	1/1
+/html/interaction/focus/processing-model/preventScroll.html	OK	0/7	passes
 /html/interaction/focus/processing-model/textarea-scroll-selection.html	OK	0/1	passes
 /html/interaction/focus/sequential-focus-navigation-after-disabled.html	OK	0/1	passes
 /html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html	OK	2/2
@@ -4714,43 +4752,27 @@
 /html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter-frame.html	OK	6/8
 	FAIL	connected frame element inside frameset .tabIndex should return 0 by default
 	FAIL	disconnected frame element .tabIndex should return 0 by default
-/html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter.html	OK	119/120
+/html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/tabindex-getter.html	OK	115/120
 	FAIL	summary.tabIndex should return 0 by default
-/html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html	OK	5/20	passes
-	PASS	Backwards focus navigation should not be stuck when starting point is inside focused element but before any other focusable areas.
-	PASS	Focus navigation starting point should be maintained when focused button is disabled.
-	PASS	Focus navigation starting point should stay on element when it is blurred.
-	PASS	Focus navigation starting point should stay on element when it is disabled and re-enabled.
-	PASS	Should start from focused element if it was focused after the selection was set.
+	FAIL	svg a.tabIndex should return -1 when set to -1
+	FAIL	svg a.tabIndex should return 0 by default
+	FAIL	svg a.tabIndex should return 0 when set to 0
+	FAIL	svg a.tabIndex should return 1 when set to 1
+/html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html	TIMEOUT	0/1
 /html/interaction/focus/setSequentialFocusStartingPoint.tentative.html	OK	0/1	passes
-/html/interaction/focus/tab-table-caption.html?caption-side=bottom	OK	5/6
-	FAIL	Tab on <span tabindex="0">First tabbable span</span> should move focus to <span tabindex="0">Tabbable in cell</span>
-/html/interaction/focus/tab-table-caption.html?caption-side=top	OK	5/6
-	FAIL	Tab on <span tabindex="0">First tabbable span</span> should move focus to <span tabindex="0">Tabbable in cell</span>
-/html/interaction/focus/tabindex-focus-flag.html	OK	13/35	passes
-	PASS	#summary-out should not be focusable by default.
-	PASS	#summary-second should not be focusable by default.
-	PASS	#svg-a should not be focusable by default.
-	PASS	#svg-text should not be focusable by default.
-	PASS	A with tabindex=invalid should not be focusable.
-	PASS	DIV with tabindex=invalid should not be focusable.
-	PASS	IMG with tabindex=invalid should not be focusable.
-	PASS	SUMMARY#summary-out-tabindex-invalid with tabindex=invalid should not be focusable.
-	PASS	a should not be focusable by default.
-	PASS	a with tabindex=invalid should not be focusable.
-	PASS	img should not be focusable by default.
-	PASS	input[type="hidden"] should not be focusable by default.
-	PASS	text with tabindex=invalid should not be focusable.
+/html/interaction/focus/tab-table-caption.html?caption-side=bottom	OK	6/6
+/html/interaction/focus/tab-table-caption.html?caption-side=top	OK	6/6
+/html/interaction/focus/tabindex-focus-flag.html	OK	35/35
 /html/interaction/focus/the-autofocus-attribute/autofocus-area.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/autofocus-dialog.html	OK	0/2	passes
-/html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html	OK	1/1
-/html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html	OK	0/1	passes
+/html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html	CRASH	0/1
+/html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html	OK	1/1
 /html/interaction/focus/the-autofocus-attribute/autofocus-on-stable-document.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-empty.html	OK	0/2	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-nonexistent.html	OK	0/2	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-removed-target.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-top.html	OK	0/2	passes
-/html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	TIMEOUT	0/3	passes
+/html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	OK	0/3	passes
 /html/interaction/focus/the-autofocus-attribute/first-reconnected.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/first-when-later-but-before.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/first-when-later.html	OK	0/1	passes

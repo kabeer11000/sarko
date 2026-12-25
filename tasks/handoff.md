@@ -49,6 +49,11 @@
   every site); old ones in C:/sarko-build/lead-scratch/edge-refs-751. 7 pass, 4 over, 0 regressed.
 - Released alpha-20261225-2 (edc6331b, master pushed). Also fixed for it: live childNodes/children
   of a shadow host went stale after logical edits (30+ shadow-dom slot subtests).
+- Since: delegatesFocus implemented; WPT baselines updated for dom, shadow-dom, css-scoping,
+  pointerevents, html/interaction. Seven failures are now IN the baseline, so they no longer
+  flag: caretPositionFromPoint throws, innerhtml-on-ordinary-template, event-post-dispatch (target
+  moved), focus-shadowhost-display-none (no blur on display:none), html-forms/test-003,
+  ranges-and-selections/test-001 (2).
 - OPEN after it: 8 shadow-dom regressions vs the 12-22 baseline (focus/delegatesFocus, event
   post-dispatch, ranges, innerhtml-on-ordinary-template, two timeouts); WPT baselines need
   updating; idle CPU (Wikipedia, Guardian, Panes); SpiderMonkey code map in a tab arena.

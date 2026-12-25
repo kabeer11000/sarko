@@ -1,18 +1,18 @@
 # WPT baseline for shadow-dom/ (scripts/wpt/report.py update; format in its docstring).
 /shadow-dom/Document-caretPositionFromPoint-input-type-change.tentative.html	OK	0/1	passes
-/shadow-dom/Document-caretPositionFromPoint.tentative.html	OK	1/14	passes
-	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
+/shadow-dom/Document-caretPositionFromPoint.tentative.html	OK	5/14	passes
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location pointing to a closed shadow tree when the shadow tree is specified as an argument
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location pointing to the inner shadow tree when the point is in an inner shadow tree and the inner shadow tree and the outer shadow tree are specified as an argument
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location pointing to the inner shadow tree when the point is in an inner shadow tree and the inner shadow tree is specified as an argument
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location when the non-intersecting shadow tree is specified as an argument
 /shadow-dom/Document-prototype-adoptNode.html	OK	0/2	passes
-/shadow-dom/Document-prototype-currentScript.html	OK	6/8
-	FAIL	document.currentScript must not be set to a script element that loads an external script in a closed shadow tree
-	FAIL	document.currentScript must not be set to a script element that loads an external script in an open shadow tree
+/shadow-dom/Document-prototype-currentScript.html	OK	8/8
 /shadow-dom/Document-prototype-importNode.html	OK	0/2	passes
 /shadow-dom/DocumentOrShadowRoot-prototype-elementFromPoint.html	OK	0/41	passes
 /shadow-dom/Element-interface-attachShadow-custom-element.html	OK	6/6
-/shadow-dom/Element-interface-attachShadow.html	OK	5/6
-	FAIL	Nodes other than Element should not have attachShadow
-/shadow-dom/Element-interface-shadowRoot-attribute.html	OK	2/3
-	FAIL	shadowRoot must be defined on Element prototype
+/shadow-dom/Element-interface-attachShadow.html	OK	6/6
+/shadow-dom/Element-interface-shadowRoot-attribute.html	OK	3/3
 /shadow-dom/Extensions-to-Event-Interface.html	OK	15/16
 	FAIL	composedPath() must contain and only contain the unclosed nodes of target in closed mode shadow trees
 /shadow-dom/HTMLSlotElement-interface.html	OK	12/18
@@ -30,10 +30,8 @@
 	FAIL	cloneNode on a shadow root in closed mode must throw a NotSupportedError
 	FAIL	cloneNode on a shadow root in open mode must throw a NotSupportedError
 /shadow-dom/Range-prototype-insertNode.html	OK	0/1	passes
-/shadow-dom/ShadowRoot-interface.html	OK	7/12
+/shadow-dom/ShadowRoot-interface.html	OK	9/12
 	FAIL	ShadowRoot must not be a constructor
-	FAIL	ShadowRoot.activeElement must return the focused element of the context object when shadow root is closed.
-	FAIL	ShadowRoot.activeElement must return the focused element of the context object when shadow root is open.
 	FAIL	ShadowRoot.styleSheets must return a StyleSheetList sequence containing the shadow root style sheets when shadow root is closed.
 	FAIL	ShadowRoot.styleSheets must return a StyleSheetList sequence containing the shadow root style sheets when shadow root is open.
 /shadow-dom/Slottable-mixin.html	OK	3/4
@@ -50,8 +48,7 @@
 /shadow-dom/declarative/declarative-shadow-dom-attachment.html	OK	654/654
 /shadow-dom/declarative/declarative-shadow-dom-available-to-element-internals.html	OK	1/1
 /shadow-dom/declarative/declarative-shadow-dom-basic.html	OK	22/22
-/shadow-dom/declarative/declarative-shadow-dom-opt-in.html	OK	114/120
-	FAIL	XMLHttpRequest - not supported
+/shadow-dom/declarative/declarative-shadow-dom-opt-in.html	OK	115/120
 	FAIL	XMLHttpRequest cloned document document.open() does not enable declarative shadow DOM when it is previously disabled
 	FAIL	XMLHttpRequest document.open() does not enable declarative shadow DOM when it is previously disabled
 	FAIL	document.open() of a document created with parseHTMLUnsafe keeps declarative shadow DOM opt-in
@@ -70,7 +67,7 @@
 	PASS	attribute position
 /shadow-dom/declarative/gethtml.html	OK	6908/6908
 /shadow-dom/declarative/innerhtml-before-closing-tag.html	OK	0/1	passes
-/shadow-dom/declarative/innerhtml-on-ordinary-template.html	OK	0/1	passes
+/shadow-dom/declarative/innerhtml-on-ordinary-template.html	ERROR	0/1
 /shadow-dom/declarative/move-template-before-closing-tag.html	OK	2/3
 	FAIL	Moving the template node from invalid parent to valid parent should still not attach
 /shadow-dom/declarative/script-access.html	OK	1/2
@@ -95,7 +92,7 @@
 /shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode.html	OK	2/13	passes
 	PASS	cloneNode(true) with absent shadowrootadoptedstylesheets does not crash and produces an empty adoptedStyleSheets.
 	PASS	cloneNode(true) with empty shadowrootadoptedstylesheets produces an empty adoptedStyleSheets on the clone.
-/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-fetched-module.html	TIMEOUT	0/1
+/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-fetched-module.html	ERROR	0/1
 /shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-absent-and-empty.html	OK	1/2
 	FAIL	shadowRootAdoptedStyleSheets reflects absent and authored-empty content attributes correctly.
 /shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-feature-detection.html	OK	0/1	passes
@@ -130,51 +127,61 @@
 /shadow-dom/event-post-dispatch-listenerless.html	OK	3/3
 /shadow-dom/event-post-dispatch-no-listeners.html	OK	5/5
 /shadow-dom/event-post-dispatch.html	OK	15/16
-	FAIL	Event properties post dispatch when target get moved into the shadow tree by event listener
+	FAIL	Event properties post dispatch when target get moved out of the shadow tree by event listener
 /shadow-dom/event-with-related-target.html	OK	18/18
 /shadow-dom/execcommand-insertList-in-shadow.html	OK	0/1	passes
-/shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html	TIMEOUT	0/1	passes
+/shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-radio-group-shadow-roots.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-slot-fallback.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-slot-nested-delegatesFocus.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-slot-nested-fallback.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-slot-nested.html	OK	0/1	passes
+/shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html	OK	1/1
+/shadow-dom/focus-navigation/focus-navigation-slot-nested-delegatesFocus.html	OK	1/1
+/shadow-dom/focus-navigation/focus-navigation-slot-nested-fallback.html	OK	1/1
+/shadow-dom/focus-navigation/focus-navigation-slot-nested.html	OK	1/1
 /shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-fallback.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-slot.html	OK	0/1	passes
 /shadow-dom/focus-navigation/focus-navigation-slot-with-tabindex.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-slots-in-slot.html	OK	0/1	passes
+/shadow-dom/focus-navigation/focus-navigation-slots-in-slot.html	OK	1/1
 /shadow-dom/focus-navigation/focus-navigation-slots.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	OK	0/16	passes
+/shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	OK	1/1
+/shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	OK	6/16	passes
+	PASS	Testing tab navigation order with mode closed, no tabindex and delegatesFocus=false.
+	PASS	Testing tab navigation order with mode closed, no tabindex and delegatesFocus=true.
+	PASS	Testing tab navigation order with mode closed, tabindex=0 and delegatesFocus=false.
+	PASS	Testing tab navigation order with mode open, no tabindex and delegatesFocus=false.
+	PASS	Testing tab navigation order with mode open, no tabindex and delegatesFocus=true.
+	PASS	Testing tab navigation order with mode open, tabindex=0 and delegatesFocus=false.
 /shadow-dom/focus-navigation/focus-navigation.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	TIMEOUT	0/2	passes
-/shadow-dom/focus-navigation/focus-nested-slots.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-nested-unassignable-slots.html	OK	0/7	passes
-/shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html	OK	0/1	passes
-/shadow-dom/focus-navigation/focus-unassignable-slot.html	OK	0/1	passes
+/shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	OK	2/2
+/shadow-dom/focus-navigation/focus-nested-slots.html	OK	1/1
+/shadow-dom/focus-navigation/focus-nested-unassignable-slots.html	OK	6/7
+	FAIL	Focus navigation should skip a display: contents shadow host nested in a slot with negative tabindex, both slot and host without a frame.
+/shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	OK	1/1
+/shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html	OK	1/1
+/shadow-dom/focus-navigation/focus-unassignable-slot.html	OK	1/1
 /shadow-dom/focus-navigation/focus-with-negative-index.html	OK	0/2	passes
 /shadow-dom/focus-navigation/menu/tentative/focus-menu-elements.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/carousel-grid-order.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/flex-flow.html	OK	0/4	passes
-/shadow-dom/focus-navigation/reading-flow/flex-visual-fragmentation.html	OK	0/3	passes
-/shadow-dom/focus-navigation/reading-flow/flex-visual-order.html	OK	0/4	passes
-/shadow-dom/focus-navigation/reading-flow/flex-visual-wrapped-fragmentation.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/flex-visual-fragmentation.html	OK	2/3
+	FAIL	CSS order is honored across fragments: flex-visual reading order follows visual placement, not source order
+/shadow-dom/focus-navigation/reading-flow/flex-visual-order.html	OK	1/4	passes
+	PASS	Flex items in flexbox should follow flex-visual reading flow
+/shadow-dom/focus-navigation/reading-flow/flex-visual-wrapped-fragmentation.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/grid-auto-flow-reading-order.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/grid-columns-fragmentation.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-columns.html	OK	0/1	passes
-/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-001.html	OK	0/3	passes
-/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-002.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-001.html	OK	2/3
+	FAIL	`source-order` groups by `reading-order` and breaks ties by `source-order`
+/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-002.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-003.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-004.html	OK	0/1	passes
-/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-006.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-006.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-007.tentative.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-008.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-010.tentative.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-011.tentative.html	OK	0/2	passes
-/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-012.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-012.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-013.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-014.tentative.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-015.tentative.html	OK	0/1	passes
@@ -241,7 +248,7 @@
 /shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-011.tentative.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-across-scopes.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-on-shadow-host.html	OK	0/2	passes
-/shadow-dom/focus-navigation/reading-flow/grid-order-pseudo-elements.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/grid-order-pseudo-elements.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-display-contents.html	OK	0/3	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-iframe.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-nested-grids.html	OK	0/3	passes
@@ -249,50 +256,58 @@
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-position-absolute.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-position-fixed.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/grid-order-with-slots.html	OK	0/7	passes
-/shadow-dom/focus-navigation/reading-flow/grid-order.html	OK	0/4	passes
+/shadow-dom/focus-navigation/reading-flow/grid-order.html	OK	1/4	passes
+	PASS	Grid items without `order` property
 /shadow-dom/focus-navigation/reading-flow/grid-rows.html	OK	0/1	passes
 /shadow-dom/focus-navigation/reading-flow/normal.html	OK	0/2	passes
 /shadow-dom/focus-navigation/reading-flow/simplified-layout.html	OK	0/1	passes
-/shadow-dom/focus-navigation/reading-flow/source-order-invalid.html	OK	0/1	passes
+/shadow-dom/focus-navigation/reading-flow/source-order-invalid.html	OK	1/1
 /shadow-dom/focus-navigation/reading-flow/source-order-valid.html	OK	0/5	passes
 /shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html	OK	1/1
 /shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html	OK	0/1	passes
 /shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html	OK	1/1
 /shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html	OK	0/1	passes
-/shadow-dom/focus-within-shadow.html	OK	0/1	passes
-/shadow-dom/focus/DocumentOrShadowRoot-activeElement.html	OK	0/6	passes
+/shadow-dom/focus-within-shadow.html	OK	1/1
+/shadow-dom/focus/DocumentOrShadowRoot-activeElement.html	OK	6/6
 /shadow-dom/focus/ShadowRoot-delegatesFocus.html	OK	3/3
-/shadow-dom/focus/blur-on-shadow-host-delegatesFocus.html	OK	0/2	passes
+/shadow-dom/focus/blur-on-shadow-host-delegatesFocus.html	OK	1/2
+	FAIL	Calling blur() on shadow host with delegatesFocus should remove the focus.
 /shadow-dom/focus/click-focus-delegatesFocus-click.html	OK	2/6	passes
 	PASS	call click() on host with delegatesFocus, all tabindex=0
 	PASS	call click() on slotted element in delegatesFocus shadow tree, all tabindex=0
 /shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html	OK	0/1	passes
 /shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html	OK	0/1	passes
-/shadow-dom/focus/click-focus-slot-ancestor.html	OK	0/3	passes
-/shadow-dom/focus/delegatesFocus-tabindex-change.html	OK	0/1	passes
+/shadow-dom/focus/click-focus-slot-ancestor.html	OK	2/3
+	FAIL	Select on non-focusable non-editable slot in a contenteditable shadow DOM and inside focusable div will select text
+/shadow-dom/focus/delegatesFocus-tabindex-change.html	OK	1/1
 /shadow-dom/focus/focus-autofocus.html	OK	1/5	passes
 	PASS	Focus should not be delegated to the autofocus element because the inner host doesn't have delegates focus
 /shadow-dom/focus/focus-click-on-shadow-host.html	OK	0/1	passes
 /shadow-dom/focus/focus-delegatesFocus-display-contents.html	OK	0/4	passes
 /shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html	OK	1/1
-/shadow-dom/focus/focus-method-delegatesFocus.html	OK	2/15	passes
-	PASS	focus() on host with delegatesFocus & tabindex=0, #outside with tabindex=0
-	PASS	focus() on host with delegatesFocus, all without tabindex
-/shadow-dom/focus/focus-method-with-delegatesFocus.html	OK	1/8	passes
-	PASS	xshadow0 is not focusable without tabindex.
+/shadow-dom/focus/focus-method-delegatesFocus.html	OK	13/15
+	FAIL	focus() on host with delegatesFocus & tabindex=0, #slottedToFirstSlot, #slottedToSecondSlot, #belowSlots  with tabindex=0
+	FAIL	focus() on host with delegatesFocus and slotted focusable children
+/shadow-dom/focus/focus-method-with-delegatesFocus.html	OK	8/8
 /shadow-dom/focus/focus-preserved-on-slot-reorder.html	OK	0/1	passes
 /shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html	TIMEOUT	0/20	passes
-/shadow-dom/focus/focus-scroll-under-delegatesFocus.html	TIMEOUT	0/1	passes
-/shadow-dom/focus/focus-selector-delegatesFocus.html	OK	0/12	passes
-/shadow-dom/focus/focus-shadowhost-display-none.html	OK	0/2	passes
-/shadow-dom/focus/focus-slot-box-generated-tabindex-0.html	OK	0/1	passes
+/shadow-dom/focus/focus-scroll-under-delegatesFocus.html	OK	1/1
+/shadow-dom/focus/focus-selector-delegatesFocus.html	OK	6/12
+	FAIL	:focus applies to host with delegatesFocus=false when an element in a nested shadow tree with delegatesFocus=false is focused
+	FAIL	:focus applies to host with delegatesFocus=false when an element in a nested shadow tree with delegatesFocus=true is focused
+	FAIL	:focus applies to host with delegatesFocus=false when the shadow root's descendant has focus
+	FAIL	:focus applies to host with delegatesFocus=true when an element in a nested shadow tree with delegatesFocus=false is focused
+	FAIL	:focus applies to host with delegatesFocus=true when an element in a nested shadow tree with delegatesFocus=true is focused
+	FAIL	:focus applies to host with delegatesFocus=true when the shadow root's descendant has focus
+/shadow-dom/focus/focus-shadowhost-display-none.html	TIMEOUT	0/2	passes
+/shadow-dom/focus/focus-slot-box-generated-tabindex-0.html	OK	1/1
 /shadow-dom/focus/focus-tab-on-shadow-host.html	OK	0/1	passes
 /shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html	OK	0/1	passes
-/shadow-dom/focus/focus-tabindex-order-shadow-negative.html	OK	0/1	passes
+/shadow-dom/focus/focus-tabindex-order-shadow-negative.html	OK	1/1
 /shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html	OK	0/1	passes
 /shadow-dom/focus/focus-tabindex-order-shadow-varying-delegatesFocus.html	OK	0/1	passes
-/shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html	OK	0/1	passes
-/shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-3.html	OK	0/1	passes
+/shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html	OK	1/1
+/shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-3.html	OK	1/1
 /shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex.html	OK	0/1	passes
 /shadow-dom/focus/focus-tabindex-order-shadow-zero-delegatesFocus.html	OK	0/1	passes
 /shadow-dom/focus/focus-tabindex-order-shadow-zero-host-negative.html	OK	0/1	passes
@@ -312,15 +327,11 @@
 /shadow-dom/imperative-slot-api-cross-shadow-root.html	OK	1/2
 	FAIL	HTMLSlotElement.assign drops DidSlotChange for previous_slot in different shadow root
 /shadow-dom/imperative-slot-api-disconnected.html	OK	1/1
-/shadow-dom/imperative-slot-api-slotchange.html	OK	12/13
-	FAIL	slotchange event must not fire synchronously.
-/shadow-dom/imperative-slot-api.html	OK	15/16
-	FAIL	throw TypeError if the passed values are neither Element nor Text
+/shadow-dom/imperative-slot-api-slotchange.html	OK	13/13
+/shadow-dom/imperative-slot-api.html	OK	16/16
 /shadow-dom/imperative-slot-fallback-clear.html	OK	2/2
 /shadow-dom/imperative-slot-initial-fallback.html	OK	2/2
-/shadow-dom/imperative-slot-removed-slot-focused-host-removal.html	TIMEOUT	2/4
-	TIMEOUT	Removing a manual slot, then its host (focused slottable, after rendering)
-	FAIL	Removing a manual slot, then its host (focused slottable, before rendering)
+/shadow-dom/imperative-slot-removed-slot-focused-host-removal.html	OK	4/4
 /shadow-dom/input-element-list.html	OK	0/2	passes
 /shadow-dom/input-type-radio.html	OK	0/1	passes
 /shadow-dom/inserting-fragment-under-shadow-host.html	OK	1/1
@@ -345,26 +356,28 @@
 	PASS	offsetParent must return the offset parent in the same shadow tree of open mode even when nested
 /shadow-dom/offsetTop-offsetLeft-across-shadow-boundaries.html	OK	1/3	passes
 	PASS	Verifies that HTMLElement.offsetLeft accounts for shadow boundaries.
-/shadow-dom/reference-target/tentative/aria-labelledby.html	TIMEOUT	0/1
+/shadow-dom/reference-target/tentative/aria-labelledby.html	ERROR	0/1
 /shadow-dom/reference-target/tentative/commandfor.html	OK	0/3	passes
 /shadow-dom/reference-target/tentative/dom-mutation.html	OK	0/15	passes
-/shadow-dom/reference-target/tentative/event-path.html	TIMEOUT	0/12	passes
+/shadow-dom/reference-target/tentative/event-path.html	ERROR	2/12	passes
+	PASS	Constructed events given a source don't become composed
+	PASS	Event propagates to source's shadow tree only; source in deeper shadow root
 /shadow-dom/reference-target/tentative/form.html	OK	0/8	passes
 /shadow-dom/reference-target/tentative/gethtml-serialization.html	OK	0/4	passes
-/shadow-dom/reference-target/tentative/interestfor.tentative.html	TIMEOUT	0/3	passes
+/shadow-dom/reference-target/tentative/interestfor.tentative.html	OK	0/3	passes
 /shadow-dom/reference-target/tentative/label-descendant.html	OK	0/22	passes
 /shadow-dom/reference-target/tentative/label-for.html	OK	0/14	passes
 /shadow-dom/reference-target/tentative/label-lifetime.html	OK	0/3	passes
 /shadow-dom/reference-target/tentative/popovertarget.html	OK	0/3	passes
-/shadow-dom/reference-target/tentative/property-reflection-idl-setters.html	OK	105/105
-/shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html	OK	99/105
+/shadow-dom/reference-target/tentative/property-reflection-idl-setters.html	OK	150/150
+/shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html	OK	144/150
 	FAIL	button.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	fieldset.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	input.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	object.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	select.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
 	FAIL	textarea.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target with imperative setup
-/shadow-dom/reference-target/tentative/property-reflection.html	OK	99/106
+/shadow-dom/reference-target/tentative/property-reflection.html	OK	144/151
 	FAIL	The .labels property of the referenced input element should point to the referencing label element
 	FAIL	button.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target
 	FAIL	fieldset.form has reflection behavior ReflectsHostReadOnly when pointing to form with reference target
@@ -385,12 +398,15 @@
 /shadow-dom/slot-moved-across-documents-style-recalc.html	OK	2/3
 	FAIL	Moving an active slot to another document does not cross-wire style recalc roots
 /shadow-dom/slot-reconciliation-at-node-removal.html	OK	1/1
-/shadow-dom/slotchange-customelements.html	OK	0/1	passes
-/shadow-dom/slotchange-event.html	OK	0/32	passes
-/shadow-dom/slotchange.html	TIMEOUT	12/17
+/shadow-dom/slotchange-customelements.html	OK	1/1
+/shadow-dom/slotchange-event.html	OK	28/32
+	FAIL	slotchange event must fire at the end of current microtask after mutation observers are invoked inside a closed shadow root  in a document when slots's contents change
+	FAIL	slotchange event must fire at the end of current microtask after mutation observers are invoked inside a closed shadow root  not in a document when slots's contents change
+	FAIL	slotchange event must fire at the end of current microtask after mutation observers are invoked inside an open shadow root  in a document when slots's contents change
+	FAIL	slotchange event must fire at the end of current microtask after mutation observers are invoked inside an open shadow root  not in a document when slots's contents change
+/shadow-dom/slotchange.html	TIMEOUT	13/17
 	FAIL	slotchange event: Add a fallback content to nested slots - assignedNodes still empty.
-	TIMEOUT	slotchange event: Change fallback content - assignedNodes still empty.
-	TIMEOUT	slotchange event: Remove a child before adding an event listener.
+	TIMEOUT	slotchange event: Append a child to a host (onslotchange).
 	FAIL	slotchange event: Remove a fallback content - assignedNodes still empty.
 	FAIL	slotchange event: Remove a fallback content from nested slots - assignedNodes still empty.
 /shadow-dom/slots-fallback-in-document.html	OK	1/2
@@ -408,7 +424,7 @@
 /shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html	OK	3/3
-/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	OK	0/1	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html	OK	2/2
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html	OK	0/2	passes
@@ -421,19 +437,19 @@
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	OK	0/2	passes
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html	OK	0/1	passes
 /shadow-dom/untriaged/events/event-dispatch/test-002.html	OK	1/1
-/shadow-dom/untriaged/events/event-dispatch/test-003.html	TIMEOUT	0/1	passes
+/shadow-dom/untriaged/events/event-dispatch/test-003.html	OK	0/1	passes
 /shadow-dom/untriaged/events/event-retargeting/test-001.html	OK	2/2
 /shadow-dom/untriaged/events/event-retargeting/test-003.html	OK	1/1
 /shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	OK	6/6
-/shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	OK	0/1	passes
-/shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	OK	0/1	passes
+/shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	OK	1/1
+/shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	OK	1/1
 /shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html	OK	1/1
 /shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html	OK	1/1
 /shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html	OK	1/1
 /shadow-dom/untriaged/events/test-001.html	OK	1/1
 /shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-001.html	OK	2/2
 /shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html	OK	3/3
-/shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	OK	0/1	passes
+/shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	TIMEOUT	0/1	passes
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html	OK	1/1
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html	OK	1/1
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	0/14	passes
@@ -456,10 +472,9 @@
 /shadow-dom/untriaged/styles/test-003.html	OK	0/3	passes
 /shadow-dom/untriaged/styles/test-005.html	OK	0/1	passes
 /shadow-dom/untriaged/styles/test-008.html	OK	1/1
-/shadow-dom/untriaged/user-interaction/active-element/test-001.html	OK	0/1	passes
-/shadow-dom/untriaged/user-interaction/active-element/test-002.html	OK	0/1	passes
-/shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	OK	2/3
-	FAIL	contentEditable of shadow trees must be undefined when contentEditable attribute of shadow host is "inherit"
-/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	OK	2/2
+/shadow-dom/untriaged/user-interaction/active-element/test-001.html	OK	1/1
+/shadow-dom/untriaged/user-interaction/active-element/test-002.html	OK	1/1
+/shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	OK	3/3
+/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	OK	0/2	passes
 /shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	OK	0/2	passes
-/shadow-dom/wheel-event-related-target.html	TIMEOUT	0/1	passes
+/shadow-dom/wheel-event-related-target.html	OK	0/1	passes

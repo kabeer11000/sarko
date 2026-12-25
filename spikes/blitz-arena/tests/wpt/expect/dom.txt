@@ -78,101 +78,52 @@
 /dom/events/Event-dispatch-bubbles-true.html	OK	3/5
 	FAIL	In DOMImplementation.createHTMLDocument()
 	FAIL	In new Document()
-/dom/events/Event-dispatch-click.html	TIMEOUT	12/33	passes
-	PASS	basic with wrong event class
-	PASS	disabled checkbox should fire onclick
-	PASS	disabled checkbox should get legacy-canceled-activation behavior 2
-	PASS	disabled checkbox still has activation behavior
-	PASS	disabled radio should fire onclick
-	PASS	disabled radio should get legacy-canceled-activation behavior 2
-	PASS	disabled submit button should not activate
-	PASS	disconnected form should not submit
-	PASS	look at parents only when event bubbles
-	PASS	pick the first with activation behavior <a href>
-	PASS	submit button should not activate if the event listener disables it
-	PASS	submit button that morphed from checkbox should not activate
+/dom/events/Event-dispatch-click.html	TIMEOUT	21/33
+	FAIL	basic with dispatchEvent()
+	FAIL	disabled checkbox should be checked from dispatchEvent(new MouseEvent("click"))
+	FAIL	disabled checkbox should get legacy-canceled-activation behavior
+	FAIL	disabled radio should be checked from dispatchEvent(new MouseEvent("click"))
+	FAIL	disabled radio should get legacy-canceled-activation behavior
+	FAIL	disconnected checkbox should be checked from dispatchEvent(new MouseEvent('click'))
+	FAIL	disconnected radio should be checked from dispatchEvent(new MouseEvent('click'))
+	TIMEOUT	event state during post-click handling
+	FAIL	look at parents when event bubbles
+	FAIL	pick the first with activation behavior <input type=checkbox>
+	FAIL	pick the first with activation behavior <input type=radio>
+	TIMEOUT	redispatch during post-click handling
 /dom/events/Event-dispatch-click.tentative.html	OK	6/6
 /dom/events/Event-dispatch-detached-click.html	OK	2/2
-/dom/events/Event-dispatch-detached-input-and-change.html	OK	4/12	passes
-	PASS	detached checkbox should not emit input or change events on click().
-	PASS	detached checkbox should not emit input or change events on dispatchEvent(new MouseEvent('click')).
-	PASS	detached radio should not emit input or change events on click().
-	PASS	detached radio should not emit input or change events on dispatchEvent(new MouseEvent('click')).
+/dom/events/Event-dispatch-detached-input-and-change.html	OK	8/12
+	FAIL	attached checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	FAIL	attached radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	FAIL	attached to shadow dom checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
+	FAIL	attached to shadow dom radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
 /dom/events/Event-dispatch-handlers-changed.html	OK	0/1	passes
 /dom/events/Event-dispatch-listener-order.window.html	OK	1/1
 /dom/events/Event-dispatch-multiple-cancelBubble.html	OK	1/1
 /dom/events/Event-dispatch-multiple-stopPropagation.html	OK	1/1
 /dom/events/Event-dispatch-omitted-capture.html	OK	1/1
-/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	3/9	passes
-	PASS	Can dispatch CustomEvents at disabled HTML elements.
-	PASS	Can dispatch untrusted 'click' Events at disabled HTML elements.
-	PASS	Can dispatch untrusted Events at disabled HTML elements.
+/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	5/9
+	TIMEOUT	CSS Animation animationstart, animationiteration, animationend fire on disabled form elements
+	NOTRUN	CSS Animation's animationcancel event fires on disabled form elements
+	FAIL	Calling click() on disabled elements must not dispatch events.
+	NOTRUN	Real clicks on disabled elements must not dispatch events.
 /dom/events/Event-dispatch-order-at-target.html	OK	5/5
 /dom/events/Event-dispatch-order.html	OK	1/1
 /dom/events/Event-dispatch-other-document.html	OK	1/1
 /dom/events/Event-dispatch-propagation-stopped.html	OK	0/1	passes
-/dom/events/Event-dispatch-redispatch.html	OK	1/4	passes
-	PASS	Synthesizing click on button...
+/dom/events/Event-dispatch-redispatch.html	OK	2/4
+	FAIL	Redispatching DOMContentLoaded event after being dispatched
+	FAIL	Redispatching mouseup event whose default action dispatches a click event
 /dom/events/Event-dispatch-reenter.html	OK	1/1
-/dom/events/Event-dispatch-single-activation-behavior.html	OK	50/132	passes
-	PASS	When clicking child <A></A> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <A></A> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <A></A> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <A></A> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <A></A> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <AREA></AREA> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
-	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <A></A>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <AREA></AREA>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <INPUT type=radio></INPUT>, only child should be activated.
-	PASS	When clicking child <LABEL><BUTTON type=button></BUTTON></LABEL> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+/dom/events/Event-dispatch-single-activation-behavior.html	TIMEOUT	0/1
 /dom/events/Event-dispatch-target-moved.html	OK	1/1
 /dom/events/Event-dispatch-target-removed.html	OK	1/1
 /dom/events/Event-dispatch-throwing-multiple-globals.html	OK	0/2	passes
-/dom/events/Event-dispatch-throwing.html	OK	0/2	passes
+/dom/events/Event-dispatch-throwing.html	OK	2/2
 /dom/events/Event-init-while-dispatching.html	OK	1/5	passes
 	PASS	Calling initEvent while dispatching.
-/dom/events/Event-initEvent.html	OK	11/12
-	FAIL	First parameter to initEvent should be mandatory.
+/dom/events/Event-initEvent.html	OK	12/12
 /dom/events/Event-isTrusted.any.html	OK	0/1	passes
 /dom/events/Event-propagation.html	OK	4/7
 	FAIL	After cancelBubble=true
@@ -190,23 +141,24 @@
 /dom/events/Event-type.html	OK	3/3
 /dom/events/EventListener-handleEvent-cross-realm.html	OK	0/5	passes
 /dom/events/EventListener-handleEvent-not-callable-after-caught-exception.html	OK	0/2	passes
-/dom/events/EventListener-handleEvent.html	OK	2/6	passes
-	PASS	calls `handleEvent` method of `EventListener`
-	PASS	doesn't call `handleEvent` method on callable `EventListener`
-/dom/events/EventListener-invoke-legacy.html	TIMEOUT	0/6	passes
-/dom/events/EventListenerOptions-capture.html	OK	2/4
+/dom/events/EventListener-handleEvent.html	OK	3/6
+	FAIL	performs `Get` every time event is dispatched
+	FAIL	throws if `handleEvent` is falsy and not callable
+	FAIL	throws if `handleEvent` is thruthy and not callable
+/dom/events/EventListener-invoke-legacy.html	TIMEOUT	3/6
+	TIMEOUT	Legacy listener of animationend
+	TIMEOUT	Legacy listener of animationstart
+	TIMEOUT	Legacy listener of transitionend
+/dom/events/EventListenerOptions-capture.html	OK	3/4
 	FAIL	Capture boolean should be honored correctly
-	FAIL	Supports capture option
 /dom/events/EventTarget-add-listener-platform-object.html	OK	1/1
 /dom/events/EventTarget-add-remove-listener.any.html	OK	1/1
 /dom/events/EventTarget-addEventListener.any.html	OK	1/1
 /dom/events/EventTarget-constructible.any.html	OK	3/3
 /dom/events/EventTarget-dispatchEvent-returnvalue.html	OK	2/2
-/dom/events/EventTarget-dispatchEvent.html	OK	4/25	passes
-	PASS	Calling dispatchEvent(null).
-	PASS	Capturing event listeners should be called before non-capturing ones
-	PASS	Event listeners added during dispatch should be called
-	PASS	Exceptions from event listeners must not be propagated.
+/dom/events/EventTarget-dispatchEvent.html	OK	23/25
+	FAIL	If the event's initialized flag is not set, an InvalidStateError must be thrown (DeviceMotionEvent).
+	FAIL	If the event's initialized flag is not set, an InvalidStateError must be thrown (DeviceOrientationEvent).
 /dom/events/EventTarget-removeEventListener.any.html	OK	1/1
 /dom/events/EventTarget-this-of-listener.html	OK	6/6
 /dom/events/EventTarget-window-constructor.html	OK	1/1
@@ -214,13 +166,18 @@
 /dom/events/click-on-absolute-pseudo.html	OK	0/1	passes
 /dom/events/element-click.html	OK	3/3
 /dom/events/event-disabled-dynamic.html	OK	1/1
-/dom/events/event-global-event-targets.html	OK	0/5	passes
-/dom/events/event-global-extra.window.html	OK	0/6	passes
+/dom/events/event-global-event-targets.html	OK	4/5
+	FAIL	window.event is set when dispatching on FileReader
+/dom/events/event-global-extra.window.html	OK	1/6	passes
+	PASS	window.event and element from another document
 /dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html	OK	0/1	passes
 /dom/events/event-global-is-still-set-when-reporting-exception-onerror.html	OK	0/1	passes
 /dom/events/event-global-replaceable.html	OK	2/2
-/dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	0/1	passes
-/dom/events/event-global.html	OK	0/8	passes
+/dom/events/event-global-set-before-handleEvent-lookup.window.html	OK	1/1
+/dom/events/event-global.html	OK	5/8
+	FAIL	window.event is set to the current event, which is the event passed to dispatch (2)
+	FAIL	window.event is undefined if the target is in a shadow tree (event dispatched inside shadow tree)
+	FAIL	window.event is undefined inside window.onerror if the target is in a shadow tree (ErrorEvent dispatched inside shadow tree)
 /dom/events/event-handler-attribute-replace-preserves-passive.html	OK	2/2
 /dom/events/event-listener-not-fully-active-adopted-node.html	OK	2/5	passes
 	PASS	Adopting the target into a fully active iframe's document during dispatch
@@ -231,15 +188,14 @@
 /dom/events/event-listener-not-fully-active-target.html	OK	1/16	passes
 	PASS	AbortSignal from a removed iframe is still aborted
 /dom/events/event-src-element-nullable.html	OK	1/1
-/dom/events/focus-event-document-move.html	OK	0/1	passes
+/dom/events/focus-event-document-move.html	OK	1/1
 /dom/events/handler-count.html?document	OK	2/2
 /dom/events/handler-count.html?element	OK	2/2
 /dom/events/handler-count.html?window	OK	2/2
 /dom/events/label-default-action.html	OK	1/1
 /dom/events/legacy-pre-activation-behavior.window.html	OK	1/1
 /dom/events/mouse-event-retarget.html	OK	1/1
-/dom/events/no-focus-events-at-clicking-editable-content-in-link.html	TIMEOUT	1/2
-	TIMEOUT	Click editable link
+/dom/events/no-focus-events-at-clicking-editable-content-in-link.html	OK	2/2
 /dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html	OK	1/1
 /dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-div.html	OK	0/1	passes
@@ -256,8 +212,8 @@
 /dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-document.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-window.html	OK	0/1	passes
-/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html	OK	0/1	passes
-/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html	OK	0/1	passes
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html	OK	1/1
+/dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html	OK	1/1
 /dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html	OK	1/1
 /dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-root.html	OK	1/1
 /dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-window.html	OK	1/1
@@ -283,39 +239,7 @@
 /dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-window.html	OK	0/1	passes
 /dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html	OK	12/12
 /dom/events/passive-by-default-non-node.html	OK	2/2
-/dom/events/passive-by-default.html	OK	68/100
-	FAIL	mousewheel listener is passive by default for Document
-	FAIL	mousewheel listener is passive by default for HTMLBodyElement
-	FAIL	mousewheel listener is passive by default for HTMLHtmlElement
-	FAIL	mousewheel listener is passive by default for Window
-	FAIL	mousewheel listener is passive with {passive:undefined} for Document
-	FAIL	mousewheel listener is passive with {passive:undefined} for HTMLBodyElement
-	FAIL	mousewheel listener is passive with {passive:undefined} for HTMLHtmlElement
-	FAIL	mousewheel listener is passive with {passive:undefined} for Window
-	FAIL	touchmove listener is passive by default for Document
-	FAIL	touchmove listener is passive by default for HTMLBodyElement
-	FAIL	touchmove listener is passive by default for HTMLHtmlElement
-	FAIL	touchmove listener is passive by default for Window
-	FAIL	touchmove listener is passive with {passive:undefined} for Document
-	FAIL	touchmove listener is passive with {passive:undefined} for HTMLBodyElement
-	FAIL	touchmove listener is passive with {passive:undefined} for HTMLHtmlElement
-	FAIL	touchmove listener is passive with {passive:undefined} for Window
-	FAIL	touchstart listener is passive by default for Document
-	FAIL	touchstart listener is passive by default for HTMLBodyElement
-	FAIL	touchstart listener is passive by default for HTMLHtmlElement
-	FAIL	touchstart listener is passive by default for Window
-	FAIL	touchstart listener is passive with {passive:undefined} for Document
-	FAIL	touchstart listener is passive with {passive:undefined} for HTMLBodyElement
-	FAIL	touchstart listener is passive with {passive:undefined} for HTMLHtmlElement
-	FAIL	touchstart listener is passive with {passive:undefined} for Window
-	FAIL	wheel listener is passive by default for Document
-	FAIL	wheel listener is passive by default for HTMLBodyElement
-	FAIL	wheel listener is passive by default for HTMLHtmlElement
-	FAIL	wheel listener is passive by default for Window
-	FAIL	wheel listener is passive with {passive:undefined} for Document
-	FAIL	wheel listener is passive with {passive:undefined} for HTMLBodyElement
-	FAIL	wheel listener is passive with {passive:undefined} for HTMLHtmlElement
-	FAIL	wheel listener is passive with {passive:undefined} for Window
+/dom/events/passive-by-default.html	OK	100/100
 /dom/events/pointer-event-document-move.html	OK	1/1
 /dom/events/preventDefault-during-activation-behavior.html	OK	1/1
 /dom/events/relatedTarget.window.html	OK	1/6	passes
@@ -323,18 +247,22 @@
 /dom/events/remove-all-listeners.html	OK	2/2
 /dom/events/scrolling/iframe-chains.html	OK	0/1	passes
 /dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html	TIMEOUT	0/2	passes
-/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html	OK	2/2
 /dom/events/scrolling/scroll-cross-origin-iframes.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/scroll-event-fired-to-element.html	TIMEOUT	0/4	passes
-/dom/events/scrolling/scroll-event-fired-to-iframe.html	TIMEOUT	0/4	passes
+/dom/events/scrolling/scroll-event-fired-to-element.html	OK	2/4
+	FAIL	scrollTop and scrollLeft should fire scroll event.
+	FAIL	scrollTop and scrollLeft when scrolling above maximum offset.
+/dom/events/scrolling/scroll-event-fired-to-iframe.html	OK	2/4
+	FAIL	scrollX and scrollY should fire scroll event.
+	FAIL	scrollX and scrollY when scrolling above maximum Scroll.
 /dom/events/scrolling/scroll-event-not-fired-on-ancestor-style-change.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html	TIMEOUT	0/2	passes
+/dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html	OK	0/2	passes
 /dom/events/scrolling/scrollIntoView-in-onscroll-to-sticky.html	OK	1/1
 /dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html	TIMEOUT	0/2	passes
-/dom/events/scrolling/scrollend-event-fired-after-snap.html	TIMEOUT	0/2	passes
-/dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html	OK	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-after-snap.html	OK	0/2	passes
+/dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-auto	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollBy-smooth	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html?include=root-scrollTo-auto	OK	0/1	passes
@@ -352,48 +280,52 @@
 /dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-auto	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html?include=subframe-scrollTop-smooth	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=nested-scrollIntoView	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-end-block-end-behavior-auto	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth	TIMEOUT	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-end-block-end-behavior-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=root-inline-start-block-start-behavior-smooth	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-end-block-end-behavior-auto	OK	0/1	passes
+/dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html?include=subframe-inline-start-block-start-behavior-smooth	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-to-document.html	TIMEOUT	0/2	passes
 /dom/events/scrolling/scrollend-event-fired-to-element-with-overscroll-behavior.html	OK	0/1	passes
 /dom/events/scrolling/scrollend-event-fired-to-window.html	TIMEOUT	0/1	passes
 /dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html	TIMEOUT	0/1
+/dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html	ERROR	0/1
 /dom/events/scrolling/scrollend-event-fires-to-iframe-window.html	TIMEOUT	0/6	passes
 /dom/events/scrolling/scrollend-event-for-user-scroll.html	TIMEOUT	0/5	passes
-/dom/events/scrolling/scrollend-event-handler-content-attributes.html	TIMEOUT	0/4	passes
+/dom/events/scrolling/scrollend-event-handler-content-attributes.html	TIMEOUT	1/4	passes
+	PASS	Tests scrollend event is not fired to document body event handler content attribute.
 /dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html	TIMEOUT	0/3	passes
 /dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html	ERROR	1/4	passes
 	PASS	No scroll via wheel on div shouldn't fire scrollend.
 /dom/events/scrolling/scrollend-fires-to-text-input.html	TIMEOUT	0/5	passes
 /dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html	OK	0/1	passes
 /dom/events/scrolling/visibility-hidden-scrolls.html	TIMEOUT	0/2	passes
-/dom/events/scrolling/wheel-event-composed.html	OK	0/1	passes
-/dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-elements.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-move.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-removal.html	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false	TIMEOUT	0/1	passes
-/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true	TIMEOUT	0/1	passes
+/dom/events/scrolling/wheel-event-composed.html	OK	1/1
+/dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html	OK	1/1
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=scroll-over-scrollable-child	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=target-basic	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-basic.html?include=transaction-not-bound-to-scroll-frame	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html	OK	1/1
+/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=contents	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-display-change.html?include=none	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-elements.html	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-move.html	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-removal.html	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false	OK	0/1	passes
+/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true	OK	0/1	passes
 /dom/events/shadow-relatedTarget.html	OK	0/2	passes
 /dom/events/webkit-animation-end-event.html	TIMEOUT	1/13	passes
 	PASS	dispatchEvent of a webkitAnimationEnd event does not trigger an unprefixed event handler or listener
-/dom/events/webkit-animation-iteration-event.html	TIMEOUT	1/13	passes
+/dom/events/webkit-animation-iteration-event.html	OK	4/13	passes
 	PASS	dispatchEvent of a webkitAnimationIteration event does not trigger an unprefixed event handler or listener
+	PASS	webkitAnimationIteration event listener is case sensitive
+	PASS	webkitAnimationIteration event listener should not trigger if an unprefixed event handler also exists
+	PASS	webkitAnimationIteration event listener should not trigger if an unprefixed listener also exists
 /dom/events/webkit-animation-start-event.html	TIMEOUT	1/13	passes
 	PASS	dispatchEvent of a webkitAnimationStart event does not trigger an unprefixed event handler or listener
 /dom/events/webkit-transition-end-event.html	TIMEOUT	1/13	passes
 	PASS	dispatchEvent of a webkitTransitionEnd event does not trigger an unprefixed event handler or listener
 /dom/events/window-composed-path.html	OK	1/1
-/dom/events/window-event-restored-after-throwing-onerror.html	OK	0/1	passes
+/dom/events/window-event-restored-after-throwing-onerror.html	OK	1/1
 /dom/historical-mutation-events.html	OK	10/10
 /dom/historical.html	OK	78/80
 	FAIL	Attr member must be removed: isId
@@ -452,12 +384,12 @@
 	FAIL	classList.forEach
 /dom/lists/DOMTokenList-stringifier.html	OK	0/1	passes
 /dom/lists/DOMTokenList-value.html	OK	0/1	passes
-/dom/nodes/Attr-prefix.html	OK	0/6	passes
-/dom/nodes/CharacterData-appendChild.html	OK	0/9	passes
+/dom/nodes/Attr-prefix.html	OK	4/6
+	FAIL	Attr.prefix present (MathML)
+	FAIL	Attr.prefix present (SVG)
+/dom/nodes/CharacterData-appendChild.html	OK	9/9
 /dom/nodes/CharacterData-appendData.html	OK	14/14
-/dom/nodes/CharacterData-data.html	OK	14/16
-	FAIL	Comment.data = undefined
-	FAIL	Text.data = undefined
+/dom/nodes/CharacterData-data.html	OK	16/16
 /dom/nodes/CharacterData-deleteData.html	OK	18/18
 /dom/nodes/CharacterData-insertData.html	OK	18/18
 /dom/nodes/CharacterData-remove.html	OK	12/12
@@ -484,24 +416,30 @@
 /dom/nodes/DOMImplementation-hasFeature.html	OK	137/137
 /dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.html	OK	1/7	passes
 	PASS	appendChild() template.content: moves children, fragment ownerDocument stays
-/dom/nodes/Document-adoptNode.html	OK	1/7	passes
+/dom/nodes/Document-adoptNode.html	OK	2/7	passes
+	PASS	Adopting an Element should adopt its namespaced attributes.
 	PASS	Explicitly adopting a DocumentType should work.
-/dom/nodes/Document-base-url-not-live.window.html	OK	0/2	passes
+/dom/nodes/Document-base-url-not-live.window.html	OK	2/2
 /dom/nodes/Document-characterSet-normalization-1.html	TIMEOUT	0/315	passes
 /dom/nodes/Document-characterSet-normalization-2.html	TIMEOUT	0/339	passes
-/dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	0/4	passes
-/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	1/5	passes
+/dom/nodes/Document-cloneNode-about-base-url-relative.window.html	OK	3/4
+	FAIL	A data: <base> in an about:blank document and its clone falls back to the inherited base URL
+/dom/nodes/Document-cloneNode-about-base-url.window.html	OK	2/5	passes
 	PASS	Clone of an about:blank document after detaching the source
+	PASS	Clone of an about:blank document with a <base>
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
-/dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	0/11	passes
-/dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	OK	0/4	passes
-/dom/nodes/Document-constructor.html	OK	0/5	passes
+/dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	1/11	passes
+	PASS	Clone of a createHTMLDocument() document with a <base>
+/dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	OK	3/4
+	FAIL	A data: <base> in an about:srcdoc document and its clone falls back to the inherited base URL
+/dom/nodes/Document-constructor.html	OK	1/5	passes
+	PASS	new Document(): children
 /dom/nodes/Document-contentType/contentType/contenttype_bmp.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_css.html	OK	0/1	passes
-/dom/nodes/Document-contentType/contentType/contenttype_datauri_02.html	OK	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_datauri_02.html	OK	1/1
 /dom/nodes/Document-contentType/contentType/contenttype_gif.html	OK	0/1	passes
-/dom/nodes/Document-contentType/contentType/contenttype_html.html	OK	0/1	passes
-/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html	TIMEOUT	0/1	passes
+/dom/nodes/Document-contentType/contentType/contenttype_html.html	OK	1/1
+/dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_jpg.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_png.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/contenttype_txt.html	OK	0/1	passes
@@ -509,8 +447,19 @@
 /dom/nodes/Document-contentType/contentType/createDocument.html	OK	0/1	passes
 /dom/nodes/Document-contentType/contentType/createHTMLDocument.html	OK	1/1
 /dom/nodes/Document-contentType/contentType/xhr_responseType_document.html	OK	0/1	passes
-/dom/nodes/Document-createAttribute.html	OK	0/36	passes
-/dom/nodes/Document-createCDATASection.html	TIMEOUT	0/1	passes
+/dom/nodes/Document-createAttribute.html	OK	11/36	passes
+	PASS	HTML document.createAttribute("") should throw
+	PASS	HTML document.createAttribute(":")
+	PASS	HTML document.createAttribute(":a")
+	PASS	HTML document.createAttribute("TITLE")
+	PASS	HTML document.createAttribute("X")
+	PASS	HTML document.createAttribute("a:0")
+	PASS	HTML document.createAttribute("title")
+	PASS	HTML document.createAttribute("x")
+	PASS	HTML document.createAttribute("x:y:x")
+	PASS	HTML document.createAttribute(null)
+	PASS	HTML document.createAttribute(undefined)
+/dom/nodes/Document-createCDATASection.html	OK	0/1	passes
 /dom/nodes/Document-createComment.html	OK	4/6
 	FAIL	createComment(null)
 	FAIL	createComment(undefined)
@@ -654,11 +603,10 @@
 	FAIL	Should throw an INVALID_CHARACTER_ERR for target "󰀀" and data "x".
 	FAIL	Should throw an INVALID_CHARACTER_ERR for target "􏿿" and data "x".
 /dom/nodes/Document-createTextNode.html	OK	6/6
-/dom/nodes/Document-createTreeWalker.html	OK	4/5
-	FAIL	Required arguments to createTreeWalker should be required.
-/dom/nodes/Document-doctype.html	OK	0/2	passes
-/dom/nodes/Document-getElementById.html	OK	17/18
-	FAIL	changing attribute's value via `Attr` gotten from `Element.attribute`.
+/dom/nodes/Document-createTreeWalker.html	OK	5/5
+/dom/nodes/Document-doctype.html	OK	1/2
+	FAIL	Window document with doctype
+/dom/nodes/Document-getElementById.html	OK	18/18
 /dom/nodes/Document-getElementsByClassName.html	OK	1/1
 /dom/nodes/Document-getElementsByTagName.html	OK	18/18
 /dom/nodes/Document-getElementsByTagNameNS.html	OK	14/14
@@ -679,17 +627,12 @@
 /dom/nodes/Element-childElementCount.html	OK	1/1
 /dom/nodes/Element-children.html	OK	1/2
 	FAIL	HTMLCollection edge cases 1
-/dom/nodes/Element-classlist.html	OK	1370/1420
+/dom/nodes/Element-classlist.html	OK	1385/1420
 	FAIL	.supports() must throw TypeError (HTML node)
 	FAIL	.supports() must throw TypeError (MathML node)
 	FAIL	.supports() must throw TypeError (XHTML node)
 	FAIL	.supports() must throw TypeError (XML node with null namespace)
 	FAIL	.supports() must throw TypeError (foo node)
-	FAIL	Assigning to classList (HTML node)
-	FAIL	Assigning to classList (MathML node)
-	FAIL	Assigning to classList (XHTML node)
-	FAIL	Assigning to classList (XML node with null namespace)
-	FAIL	Assigning to classList (foo node)
 	FAIL	classList.item() when set to "   a  a b" (HTML node)
 	FAIL	classList.item() when set to "   a  a b" (MathML node)
 	FAIL	classList.item() when set to "   a  a b" (XHTML node)
@@ -715,16 +658,6 @@
 	FAIL	classList.item() when set to "aa AA aa" (XHTML node)
 	FAIL	classList.item() when set to "aa AA aa" (XML node with null namespace)
 	FAIL	classList.item() when set to "aa AA aa" (foo node)
-	FAIL	classList.remove("a") with attribute value null (HTML node)
-	FAIL	classList.remove("a") with attribute value null (MathML node)
-	FAIL	classList.remove("a") with attribute value null (XHTML node)
-	FAIL	classList.remove("a") with attribute value null (XML node with null namespace)
-	FAIL	classList.remove("a") with attribute value null (foo node)
-	FAIL	classList.remove("a", "b") with attribute value null (HTML node)
-	FAIL	classList.remove("a", "b") with attribute value null (MathML node)
-	FAIL	classList.remove("a", "b") with attribute value null (XHTML node)
-	FAIL	classList.remove("a", "b") with attribute value null (XML node with null namespace)
-	FAIL	classList.remove("a", "b") with attribute value null (foo node)
 	FAIL	classList.replace(" ", "") with attribute value null (HTML node)
 	FAIL	classList.replace(" ", "") with attribute value null (MathML node)
 	FAIL	classList.replace(" ", "") with attribute value null (XHTML node)
@@ -738,23 +671,23 @@
 /dom/nodes/Element-firstElementChild-namespace.html	OK	1/1
 /dom/nodes/Element-firstElementChild.html	OK	1/1
 /dom/nodes/Element-getElementsByClassName.html	OK	3/3
-/dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	TIMEOUT	0/1	passes
+/dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html	OK	0/1	passes
 /dom/nodes/Element-getElementsByTagName.html	OK	19/19
 /dom/nodes/Element-getElementsByTagNameNS.html	OK	16/16
 /dom/nodes/Element-hasAttribute.html	OK	2/2
 /dom/nodes/Element-hasAttributes.html	OK	2/2
-/dom/nodes/Element-insertAdjacentElement.html	OK	0/6	passes
-/dom/nodes/Element-insertAdjacentText.html	OK	0/6	passes
+/dom/nodes/Element-insertAdjacentElement.html	OK	5/6
+	FAIL	Adding more than one child to document should cause a HierarchyRequestError exception
+/dom/nodes/Element-insertAdjacentText.html	OK	6/6
 /dom/nodes/Element-lastElementChild.html	OK	1/1
 /dom/nodes/Element-matches-active-pseudo-class.html	OK	4/4
 /dom/nodes/Element-matches-complex-nth-last-of-type.html	OK	1/1
 /dom/nodes/Element-matches-disabled-pseudo-class.html	OK	1/11	passes
 	PASS	Input in enabled fieldset should match :enabled pseudo-class
 /dom/nodes/Element-matches-namespaced-elements.html	OK	6/6
-/dom/nodes/Element-matches.html	OK	657/669
+/dom/nodes/Element-matches.html	OK	658/669
 	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Detached Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
-	FAIL	Document should not support matches
 	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with exact value (with no refNodes): #pseudo-lang-div2:lang(fr)
 	FAIL	Fragment Element.matches: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.matches: :lang pseudo-class selector, matching inherited language (1) (with no refNodes): #pseudo-lang-div1:lang(en)
@@ -791,9 +724,7 @@
 	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (1) (with no refNodes): #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.webkitMatchesSelector: :lang pseudo-class selector, matching specified language with partial value (with no refNodes): #pseudo-lang-div3:lang(en)
 	FAIL	In-document Element.webkitMatchesSelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
-/dom/nodes/MutationObserver-attributes.html	TIMEOUT	37/42
-	TIMEOUT	attributes Element.attributes.value: same id mutation
-	TIMEOUT	attributes Element.attributes.value: update mutation
+/dom/nodes/MutationObserver-attributes.html	OK	39/42
 	FAIL	attributes Element.removeAttributeNS: removal mutation
 	FAIL	attributes Element.setAttributeNS: creation mutation
 	FAIL	attributes Element.setAttributeNS: prefixed attribute creation mutation
@@ -839,26 +770,23 @@
 	FAIL	Should throw if none of childList, attributes, characterData are true
 	TIMEOUT	attributeOldValue:false (present) auto-enables attribute observation
 /dom/nodes/MutationObserver-takeRecords.html	OK	3/3
-/dom/nodes/MutationObserver-textContent.html	TIMEOUT	1/4	passes
-	PASS	Setting Element.textContent
+/dom/nodes/MutationObserver-textContent.html	ERROR	3/4
+	NOTRUN	Setting Element.textContent to the same value when the old node is a CDATASection
 /dom/nodes/MutationObserver-transient-registered-observers.window.html	OK	5/17	passes
 	PASS	A removed subtree is no longer observed after mutation observers are notified, even if no record was queued
 	PASS	A removed subtree is no longer observed after mutation observers are notified, even if the callback was not invoked
 	PASS	disconnect() stops observing a removed subtree
 	PASS	disconnect() stops observing a subtree removed from a removed subtree
 	PASS	observe() on a node in a removed subtree keeps observing it after mutation observers are notified
-/dom/nodes/Node-appendChild-cereactions-vs-script.window.html	OK	0/1	passes
-/dom/nodes/Node-appendChild.html	OK	6/11
+/dom/nodes/Node-appendChild-cereactions-vs-script.window.html	OK	1/1
+/dom/nodes/Node-appendChild.html	OK	8/11
 	FAIL	Adopting a non-orphan
 	FAIL	Adopting an orphan
 	FAIL	Appending a document
-	FAIL	Appending to a comment
-	FAIL	Appending to a text node
-/dom/nodes/Node-baseURI.html	OK	0/9	passes
+/dom/nodes/Node-baseURI.html	OK	9/9
 /dom/nodes/Node-childNodes-cache-2.html	OK	1/1
 /dom/nodes/Node-childNodes-cache.html	OK	1/1
-/dom/nodes/Node-childNodes.html	OK	1/6	passes
-	PASS	Iterator behavior of Node.childNodes
+/dom/nodes/Node-childNodes.html	OK	6/6
 /dom/nodes/Node-cloneNode-XMLDocument.html	OK	0/1	passes
 /dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.html	OK	0/1	passes
 /dom/nodes/Node-cloneNode-document-with-doctype.html	OK	2/3
@@ -867,10 +795,8 @@
 /dom/nodes/Node-cloneNode-svg.html	OK	2/4
 	FAIL	cloned <svg>'s xmlns:xlink attribute should have the right properties
 	FAIL	cloned <use>'s xlink:href attribute should have the right properties
-/dom/nodes/Node-cloneNode.html	OK	127/135
+/dom/nodes/Node-cloneNode.html	OK	129/135
 	FAIL	Node with custom prototype
-	FAIL	createAttribute
-	FAIL	createAttributeNS
 	FAIL	createElement(unknown)
 	FAIL	createProcessingInstruction
 	FAIL	implementation.createDocument
@@ -879,9 +805,25 @@
 /dom/nodes/Node-compareDocumentPosition.html	ERROR	0/1
 /dom/nodes/Node-constants.html	OK	0/8	passes
 /dom/nodes/Node-contains.html	ERROR	0/1
-/dom/nodes/Node-insertBefore.html	OK	2/40	passes
+/dom/nodes/Node-insertBefore.html	OK	18/40	passes
+	PASS	Calling insertBefore an a leaf node Comment must throw HIERARCHY_REQUEST_ERR.
 	PASS	Calling insertBefore an a leaf node DocumentType must throw HIERARCHY_REQUEST_ERR.
+	PASS	Calling insertBefore an a leaf node ProcessingInstruction must throw HIERARCHY_REQUEST_ERR.
+	PASS	Calling insertBefore an a leaf node Text must throw HIERARCHY_REQUEST_ERR.
+	PASS	Calling insertBefore with a non-Node first argument must throw TypeError.
+	PASS	Calling insertBefore with a non-Node first argument on a leaf node Comment must throw TypeError.
 	PASS	Calling insertBefore with a non-Node first argument on a leaf node DocumentType must throw TypeError.
+	PASS	Calling insertBefore with a non-Node first argument on a leaf node ProcessingInstruction must throw TypeError.
+	PASS	Calling insertBefore with a non-Node first argument on a leaf node Text must throw TypeError.
+	PASS	Calling insertBefore with a reference child whose parent is not the context node must throw a NotFoundError.
+	PASS	Calling insertBefore with an inclusive ancestor of the context object must throw HIERARCHY_REQUEST_ERR.
+	PASS	Calling insertBefore with second argument missing, or other than Node, null, or undefined, must throw TypeError.
+	PASS	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
+	PASS	Inserting a node before itself should not move the node
+	PASS	Should check that 'node' is not an ancestor of 'parent' before checking whether 'child' is a child of 'parent'
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' can be inserted into the document given the kids the document has right now.
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' is of a type that can have a parent of the type that 'parent' is.
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' is of a type that can have a parent.
 /dom/nodes/Node-isConnected-shadow-dom.html	OK	2/2
 /dom/nodes/Node-isConnected.html	OK	1/2
 	FAIL	Test with iframes
@@ -890,9 +832,11 @@
 	PASS	document fragments should not be compared based on properties
 	PASS	documents should not be compared based on properties
 	PASS	text nodes should be compared on data
-/dom/nodes/Node-isSameNode.html	OK	8/9
-	FAIL	attributes should be compared on reference
-/dom/nodes/Node-lookupNamespaceURI.html	OK	0/68	passes
+/dom/nodes/Node-isSameNode.html	OK	9/9
+/dom/nodes/Node-lookupNamespaceURI.html	OK	72/75
+	FAIL	Comment should inherit bar namespace
+	FAIL	Document has bar namespace
+	FAIL	Element has bar namespace
 /dom/nodes/Node-mutation-adoptNode.html	OK	0/2	passes
 /dom/nodes/Node-nodeName.html	OK	6/6
 /dom/nodes/Node-nodeValue.html	OK	7/7
@@ -905,19 +849,51 @@
 /dom/nodes/Node-parentElement.html	OK	12/12
 /dom/nodes/Node-parentNode.html	OK	5/5
 /dom/nodes/Node-properties.html	ERROR	0/1
-/dom/nodes/Node-removeChild.html	OK	0/28	passes
-/dom/nodes/Node-replaceChild.html	OK	7/29	passes
+/dom/nodes/Node-removeChild.html	OK	19/28
+	FAIL	Calling removeChild on a comment from a synthetic document with no children should throw NOT_FOUND_ERR.
+	FAIL	Calling removeChild on a element from a synthetic document with no children should throw NOT_FOUND_ERR.
+	FAIL	Calling removeChild on a text from a synthetic document with no children should throw NOT_FOUND_ERR.
+	FAIL	Passing a detached comment from a synthetic document to removeChild should not affect it.
+	FAIL	Passing a detached element from a synthetic document to removeChild should not affect it.
+	FAIL	Passing a detached text from a synthetic document to removeChild should not affect it.
+	FAIL	Passing a non-detached comment from a synthetic document to removeChild should not affect it.
+	FAIL	Passing a non-detached element from a synthetic document to removeChild should not affect it.
+	FAIL	Passing a non-detached text from a synthetic document to removeChild should not affect it.
+/dom/nodes/Node-replaceChild.html	OK	14/29	passes
+	PASS	If child's parent is not the context node, a NotFoundError exception should be thrown
+	PASS	If node is an inclusive ancestor of the context node, a HierarchyRequestError should be thrown.
+	PASS	Passing null to replaceChild should throw a TypeError.
 	PASS	Replacing a node with its next sibling should work (2 children)
 	PASS	Replacing a node with its next sibling should work (4 children)
 	PASS	Replacing an element with a DocumentFragment should allow a child of the DocumentFragment to be found by Id.
 	PASS	Replacing the document element with a DocumentFragment containing a single element and comments should work.
 	PASS	Replacing the document element with a DocumentFragment containing a single element should work.
 	PASS	Replacing the document element with a single element should work.
+	PASS	Should check that 'node' is not an ancestor of 'parent' before checking whether 'child' is a child of 'parent'
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' can be inserted into the document given the kids the document has right now.
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' is of a type that can have a parent of the type that 'parent' is.
+	PASS	Should check whether 'child' is a child of 'parent' before checking whether 'node' is of a type that can have a parent.
 	PASS	replaceChild should work in the presence of mutation events.
-/dom/nodes/Node-textContent.html	TIMEOUT	0/1
-/dom/nodes/NodeList-Iterable.html	OK	7/8
-	FAIL	live NodeLists are for-of iterable and update appropriately
-/dom/nodes/NodeList-live-mutations.window.html	OK	0/4	passes
+/dom/nodes/Node-textContent.html	OK	65/81
+	FAIL	DocumentFragment with children set to undefined
+	FAIL	DocumentFragment with descendants set to undefined
+	FAIL	DocumentFragment with empty text node as child set to undefined
+	FAIL	DocumentFragment without children set to undefined
+	FAIL	Element with children set to undefined
+	FAIL	Element with descendants set to undefined
+	FAIL	Element with empty text node as child set to undefined
+	FAIL	Element without children set to undefined
+	FAIL	For DocumentType created by parser, setting textContent should do nothing
+	FAIL	For DocumentType created by parser, textContent should be null
+	FAIL	For DocumentType created by script, setting textContent should do nothing
+	FAIL	For DocumentType created by script, textContent should be null
+	FAIL	For Documents created by createDocument, setting textContent should do nothing
+	FAIL	For Documents created by createDocument, textContent should be null
+	FAIL	For Documents created by createHTMLDocument, setting textContent should do nothing
+	FAIL	For Documents created by createHTMLDocument, textContent should be null
+/dom/nodes/NodeList-Iterable.html	OK	8/8
+/dom/nodes/NodeList-live-mutations.window.html	OK	3/4
+	FAIL	NodeList live mutations: NodeList ownPropertyNames
 /dom/nodes/NodeList-static-length-getter-tampered-1.html	OK	0/1	passes
 /dom/nodes/NodeList-static-length-getter-tampered-2.html	OK	0/1	passes
 /dom/nodes/NodeList-static-length-getter-tampered-3.html	OK	0/1	passes
@@ -927,24 +903,22 @@
 /dom/nodes/NonDocumentTypeChildNode-sibling-element.html	OK	2/6	passes
 	PASS	Element's nextElementSibling chains correctly and ends with null
 	PASS	Element's previousElementSibling chains correctly and ends with null
-/dom/nodes/ParentNode-append.html	OK	16/25
+/dom/nodes/ParentNode-append.html	OK	17/25
 	FAIL	If node is a DocumentFragment with an element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is a document with an element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is a document with another doctype, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
-	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is an Element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
-/dom/nodes/ParentNode-children.html	OK	0/1	passes
-/dom/nodes/ParentNode-prepend.html	OK	14/22
+/dom/nodes/ParentNode-children.html	OK	1/1
+/dom/nodes/ParentNode-prepend.html	OK	15/22
 	FAIL	If node is a DocumentFragment with an element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is a document with another doctype, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
-	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is an Element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
 /dom/nodes/ParentNode-properties.html	OK	12/12
@@ -998,7 +972,7 @@
 	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
-/dom/nodes/ParentNode-querySelector-basic-has.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelector-basic-has.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-case-insensitive.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-class-change.html	OK	6/6
 /dom/nodes/ParentNode-querySelector-dupe-id.html	OK	2/2
@@ -1033,7 +1007,7 @@
 	PASS	Descendant combinator with *
 /dom/nodes/ParentNode-querySelectorAll-case-insensitive-attribute-flag.html	OK	2/2
 /dom/nodes/ParentNode-querySelectorAll-namespace.html	OK	0/1	passes
-/dom/nodes/ParentNode-querySelectorAll-nested-not-has.html	OK	0/1	passes
+/dom/nodes/ParentNode-querySelectorAll-nested-not-has.html	OK	1/1
 /dom/nodes/ParentNode-querySelectorAll-not-descendant.html	OK	1/1
 /dom/nodes/ParentNode-querySelectorAll-removed-elements.html	OK	1/1
 /dom/nodes/ParentNode-querySelectorAll-scope-change.html	OK	1/1
@@ -1043,7 +1017,7 @@
 /dom/nodes/ParentNode-querySelectors-exclusive.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-namespaces.html	OK	1/1
 /dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html	OK	2/2
-/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	20/31
+/dom/nodes/ParentNode-replaceChildren.html	TIMEOUT	21/31
 	FAIL	Document.replaceChildren() with text throws a HierarchyRequestError.
 	FAIL	Document.replaceChildren() with two elements throws a HierarchyRequestError.
 	FAIL	DocumentFragment.replaceChildren() should move nodes in the right order
@@ -1051,39 +1025,50 @@
 	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a Text node and parent is a document, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a doctype and parent is not a document, then throw a HierarchyRequestError DOMException.
-	FAIL	If node is a host-including inclusive ancestor of parent, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is not a DocumentFragment, DocumentType, Element, Text, ProcessingInstruction, or Comment node, then throw a HierarchyRequestError DOMException.
 	TIMEOUT	There should be MutationRecords for the nodes removed from another parent node.
 	TIMEOUT	There should be a MutationRecord for the node removed from another parent node.
-/dom/nodes/SameObject-collections.window.html	OK	3/7	passes
-	PASS	HTMLDataListElement.options is [SameObject]
-	PASS	HTMLTableElement.rows is [SameObject]
-	PASS	HTMLTableSectionElement.rows is [SameObject]
+/dom/nodes/SameObject-collections.window.html	OK	6/7
+	FAIL	HTMLFieldSetElement.elements is [SameObject]
 /dom/nodes/Text-constructor.html	TIMEOUT	15/16
 	TIMEOUT	new Text() should get the correct ownerDocument across globals
 /dom/nodes/Text-splitText.html	OK	6/6
 /dom/nodes/Text-wholeText.html	OK	1/1
-/dom/nodes/adoption.window.html	OK	1/6	passes
+/dom/nodes/adoption.window.html	OK	2/6	passes
+	PASS	adoptNode() and DocumentFragment
 	PASS	appendChild() and DocumentFragment with host
 /dom/nodes/append-on-Document.html	OK	2/5	passes
 	PASS	Document.append() with only one element as an argument, on a Document having no child.
 	PASS	Document.append() without any argument, on a Document having no child.
 /dom/nodes/attach-shadow-realm-after-adoption.html	OK	0/5	passes
-/dom/nodes/attr-identity-preserved-across-gc.html	OK	0/3	passes
+/dom/nodes/attr-identity-preserved-across-gc.html	OK	3/3
 /dom/nodes/attr-realm-preserved-across-adoption.html	OK	0/1	passes
 /dom/nodes/attributes-namednodemap-cross-document.window.html	OK	0/2	passes
 /dom/nodes/attributes-namednodemap.html	OK	6/8
 	FAIL	setNamedItem and removeNamedItem on `attributes` should add and remove fields from `attributes`
 	FAIL	setNamedItem and removeNamedItem on `attributes` should not interfere with existing method names
-/dom/nodes/attributes.html	OK	9/67	passes
+/dom/nodes/attributes.html	OK	22/67	passes
+	PASS	Attribute values should not be parsed.
+	PASS	Attributes should work in document fragments.
+	PASS	Basic functionality of getAttributeNode/getAttributeNodeNS
+	PASS	Basic functionality of removeAttributeNode
 	PASS	Basic functionality should be intact.
 	PASS	Basic functionality should be intact. (toggleAttribute)
+	PASS	Entities in attributes should have been expanded while parsing.
+	PASS	Replacing an attr by itself
+	PASS	Specified attributes should be accessible.
 	PASS	Style attributes are not normalized
 	PASS	Toggling element with inline style should make inline style disappear
 	PASS	Unset attributes return null
+	PASS	null and the empty string should result in a null namespace.
+	PASS	setAttribute should not change the order of previously set attributes.
 	PASS	setAttribute should not throw even if a load is not allowed
 	PASS	setAttribute should not throw even when qualifiedName starts with 'xmlns'
+	PASS	setAttributeNode called with an Attr that has the same name as an existing one should not change attribute order
+	PASS	setAttributeNode doesn't have case-insensitivity even with an HTMLElement 2
 	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute
+	PASS	setAttributeNode, if it fires mutation events, should fire one with the new node when resetting an existing attribute (outer shell)
+	PASS	toggleAttribute should not change the order of previously set attributes.
 	PASS	toggleAttribute should not throw even when qualifiedName starts with 'xmlns'
 /dom/nodes/case.html	OK	176/285
 	FAIL	getAttributeNS ABC
@@ -1215,12 +1200,12 @@
 /dom/nodes/getElementsByClassName-17.htm	OK	1/1
 /dom/nodes/getElementsByClassName-18.htm	OK	1/1
 /dom/nodes/getElementsByClassName-19.htm	OK	1/1
-/dom/nodes/getElementsByClassName-20.htm	OK	0/1	passes
-/dom/nodes/getElementsByClassName-21.htm	OK	0/1	passes
-/dom/nodes/getElementsByClassName-22.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-20.htm	OK	1/1
+/dom/nodes/getElementsByClassName-21.htm	OK	1/1
+/dom/nodes/getElementsByClassName-22.htm	OK	1/1
 /dom/nodes/getElementsByClassName-23.htm	OK	1/1
 /dom/nodes/getElementsByClassName-24.htm	OK	1/1
-/dom/nodes/getElementsByClassName-25.htm	OK	0/1	passes
+/dom/nodes/getElementsByClassName-25.htm	OK	1/1
 /dom/nodes/getElementsByClassName-26.htm	OK	1/1
 /dom/nodes/getElementsByClassName-27.htm	OK	1/1
 /dom/nodes/getElementsByClassName-28.htm	OK	1/1
@@ -1230,16 +1215,18 @@
 /dom/nodes/getElementsByClassName-32.html	OK	4/4
 /dom/nodes/getElementsByClassName-empty-set.html	OK	3/3
 /dom/nodes/getElementsByClassName-whitespace-class-names.html	OK	26/26
-/dom/nodes/insert-adjacent.html	OK	1/14	passes
-	PASS	invalid object argument insertAdjacentElement
-/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html	OK	0/1	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html	OK	0/1	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html	OK	0/1	passes
+/dom/nodes/insert-adjacent.html	OK	12/14
+	FAIL	invalid caller object insertAdjacentElement
+	FAIL	invalid caller object insertAdjacentText
+/dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html	OK	1/1
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html	OK	1/1
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html	OK	1/1
 /dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html	OK	0/1	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html	OK	0/1	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html	OK	0/4	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html	OK	0/1	passes
-/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html	OK	0/5	passes
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html	OK	1/1
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html	OK	1/4	passes
+	PASS	Script inserted after an iframe in the same appendChild() call can observe the iframe's non-null contentWindow
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html	OK	1/1
+/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html	OK	5/5
 /dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html	OK	0/1	passes
 /dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html	OK	0/1	passes
 /dom/nodes/insertion-removing-steps/Node-appendChild-text-and-script-in-style.html	OK	0/1	passes
@@ -1251,93 +1238,121 @@
 /dom/nodes/insertion-removing-steps/frame-post-connection-steps.html	OK	0/4	passes
 /dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html	OK	3/4
 	FAIL	Insertion steps: load event fires synchronously *after* iframe DOM insertion, as part of the iframe element's insertion steps
-/dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.html	OK	0/1	passes
+/dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.html	OK	1/1
 /dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html	OK	2/2
 /dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.html	OK	1/1
 /dom/nodes/live-collections-batched-mutations.window.html	OK	0/2	passes
-/dom/nodes/moveBefore/Node-moveBefore.html	OK	3/32	passes
-	PASS	Calling moveBefore with a non-Node first argument must throw TypeError.
-	PASS	Calling moveBefore with second argument missing, or other than Node, null, or undefined, must throw TypeError.
-	PASS	moveBefore() method does not exist on non-ParentNode Nodes
+/dom/nodes/moveBefore/Node-moveBefore.html	OK	31/32
+	FAIL	moveBefore() with a non-{Element, CharacterData} throws a HierarchyRequestError
 /dom/nodes/moveBefore/active-style-update.html	OK	0/1	passes
-/dom/nodes/moveBefore/child-style-preserve.html	OK	0/1	passes
-/dom/nodes/moveBefore/continue-css-animation-left.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/continue-css-animation-transform.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/continue-css-transition-left.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/continue-css-transition-transform.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/css-animation-commit-styles.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/child-style-preserve.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-animation-left.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-animation-transform.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-transition-left-pseudo.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-transition-left.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html	OK	1/1
+/dom/nodes/moveBefore/continue-css-transition-transform.html	OK	0/1	passes
+/dom/nodes/moveBefore/css-animation-commit-styles.html	OK	0/1	passes
 /dom/nodes/moveBefore/css-transition-cross-document.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/css-transition-cross-shadow.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/css-transition-to-disconnected-document.html	TIMEOUT	0/1	passes
-/dom/nodes/moveBefore/css-transition-trigger.html	OK	0/1	passes
-/dom/nodes/moveBefore/custom-element-move-reactions.html	OK	0/7	passes
-/dom/nodes/moveBefore/dialog-moveBefore-shadow-root.html	OK	0/7	passes
-/dom/nodes/moveBefore/fieldset-child-blur-event.html	OK	0/1	passes
-/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html	OK	0/1	passes
-/dom/nodes/moveBefore/fire-focusin-focusout.html	OK	0/5	passes
+/dom/nodes/moveBefore/css-transition-cross-shadow.html	OK	1/1
+/dom/nodes/moveBefore/css-transition-to-disconnected-document.html	OK	1/1
+/dom/nodes/moveBefore/css-transition-trigger.html	OK	1/1
+/dom/nodes/moveBefore/custom-element-move-reactions.html	OK	7/7
+/dom/nodes/moveBefore/dialog-moveBefore-shadow-root.html	OK	1/7	passes
+	PASS	moveBefore into a shadow host with no matching slot clears :focus-within on old ancestors
+/dom/nodes/moveBefore/fieldset-child-blur-event.html	OK	1/1
+/dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html	OK	1/1
+/dom/nodes/moveBefore/fire-focusin-focusout.html	OK	3/5
+	FAIL	Don't fire focusin and then correct when moving to a tree that is made inert using style
+	FAIL	Don't fire focusin and then correct when moving to an inert subtree
 /dom/nodes/moveBefore/focus-preserve.html	OK	0/5	passes
 /dom/nodes/moveBefore/focus-within.html	OK	0/5	passes
 /dom/nodes/moveBefore/form-associated-custom-element-reset.html	OK	0/4	passes
-/dom/nodes/moveBefore/form-owner-after-move.html	OK	0/28	passes
+/dom/nodes/moveBefore/form-owner-after-move.html	OK	4/28	passes
+	PASS	Moving an ancestor of an input into a form associates the input with the form
+	PASS	Moving an input from one form to another associates it with the new form
+	PASS	Moving an input into a form associates it with the form
+	PASS	Moving an input out of a form disassociates it
 /dom/nodes/moveBefore/fullscreen-preserve.html	OK	0/1	passes
-/dom/nodes/moveBefore/hover-style-update.html	OK	0/2	passes
+/dom/nodes/moveBefore/hover-style-update.html	OK	1/2
+	FAIL	Element loses hover when moved to different position
 /dom/nodes/moveBefore/iframe-document-preserve.window.html	TIMEOUT	0/7	passes
-/dom/nodes/moveBefore/listed-form-element-reset.html	OK	0/6	passes
-/dom/nodes/moveBefore/live-range-updates.html	OK	0/3	passes
-/dom/nodes/moveBefore/modal-dialog.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-child-list-selector-invalidation.html	OK	0/9	passes
+/dom/nodes/moveBefore/listed-form-element-reset.html	OK	3/6
+	FAIL	Moving an ancestor of an ID match across a shadow boundary updates form owners in both trees
+	FAIL	Moving an ancestor without an ID across a shadow boundary resets a descendant input's form owner
+	FAIL	Moving an input without an ID across a shadow boundary resets its form owner
+/dom/nodes/moveBefore/live-range-updates.html	OK	3/3
+/dom/nodes/moveBefore/modal-dialog.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-child-list-selector-invalidation.html	OK	9/9
 /dom/nodes/moveBefore/moveBefore-custom-element-registry.html	OK	0/4	passes
 /dom/nodes/moveBefore/moveBefore-dir-auto-shadow-host.html	OK	0/2	passes
 /dom/nodes/moveBefore/moveBefore-dir.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-disconnected-id-map.html	OK	0/4	passes
-/dom/nodes/moveBefore/moveBefore-display-contents-detach.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-disconnected-id-map.html	OK	4/4
+/dom/nodes/moveBefore/moveBefore-display-contents-detach.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-display-lock-preserve.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-first-letter-detach.html	OK	0/3	passes
-/dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-id-map.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-first-letter-detach.html	OK	2/3
+	FAIL	moveBefore() of element with ::first-letter into visible container reattaches cleanly
+/dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-id-map.html	OK	2/4
+	FAIL	moveBefore() correctly updates id map when moving into shadow root
+	FAIL	moveBefore() correctly updates window map when moving id-mapped element into shadow root
 /dom/nodes/moveBefore/moveBefore-image-map.html	OK	0/3	passes
-/dom/nodes/moveBefore/moveBefore-img-fallback-shadow-detach.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-img-fallback-shadow-detach.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-into-disconnecting-subtree-iframe.html	OK	0/5	passes
-/dom/nodes/moveBefore/moveBefore-into-display-none.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-into-display-none.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-lang.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-legend-into-content-visibility-hidden.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-name-map.html	OK	0/3	passes
+/dom/nodes/moveBefore/moveBefore-legend-into-content-visibility-hidden.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-name-map.html	OK	1/3	passes
+	PASS	moveBefore() correctly updates window map
 /dom/nodes/moveBefore/moveBefore-nodeiterator.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-old-parent-removed-recalc.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-optgroup.html	OK	0/3	passes
-/dom/nodes/moveBefore/moveBefore-option-recalc-style.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-old-parent-removed-recalc.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-optgroup.html	OK	3/3
+/dom/nodes/moveBefore/moveBefore-option-recalc-style.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-parent-slot-changed-detach.html	OK	2/3
 	FAIL	ParentSlotChanged() preserves scroll offset on eager kAtomicMove detach
-/dom/nodes/moveBefore/moveBefore-radio-groups.html	OK	0/8	passes
-/dom/nodes/moveBefore/moveBefore-scroll-marker.html	OK	0/1	passes
+/dom/nodes/moveBefore/moveBefore-radio-groups.html	OK	3/8	passes
+	PASS	A radio moved into a shadow root leaves the document's radio button group
+	PASS	A radio moved out of a shadow root joins the document's radio button group
+	PASS	A radio moved within the same tree stays in its radio button group
+/dom/nodes/moveBefore/moveBefore-scroll-marker.html	OK	1/1
 /dom/nodes/moveBefore/moveBefore-scroll-offset-preserve.html	OK	0/2	passes
-/dom/nodes/moveBefore/moveBefore-selector-matching.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html	OK	0/2	passes
-/dom/nodes/moveBefore/moveBefore-shadow-host-id-map.html	OK	0/4	passes
-/dom/nodes/moveBefore/moveBefore-shadow-inside.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-shadow-root.html	OK	0/5	passes
+/dom/nodes/moveBefore/moveBefore-selector-matching.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html	OK	1/2
+	FAIL	Changing the id of an element moved into a shadow root only updates the shadow root's id map
+/dom/nodes/moveBefore/moveBefore-shadow-host-id-map.html	OK	2/4
+	FAIL	moveBefore() of a shadow host leaves the id map of its shadow tree alone
+	FAIL	moveBefore() of an ancestor of a shadow host leaves the id map of its shadow tree alone
+/dom/nodes/moveBefore/moveBefore-shadow-inside.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-shadow-root.html	OK	2/5	passes
+	PASS	moveBefore() is allowed in ShadowRoots (i.e., connected DocumentFragments)
+	PASS	moveBefore() preserves active fallback state and invalidates style across same-task slot roundtrips
 /dom/nodes/moveBefore/moveBefore-size-query.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-source-in-picture.html	OK	0/1	passes
-/dom/nodes/moveBefore/moveBefore-style-roots.html	OK	0/4	passes
+/dom/nodes/moveBefore/moveBefore-source-in-picture.html	OK	1/1
+/dom/nodes/moveBefore/moveBefore-style-roots.html	OK	4/4
 /dom/nodes/moveBefore/mutation-observer-moved-subtree.window.html	OK	0/1	passes
-/dom/nodes/moveBefore/mutation-observer.html	OK	0/2	passes
-/dom/nodes/moveBefore/object-crash-regression.html	OK	0/1	passes
+/dom/nodes/moveBefore/mutation-observer.html	OK	2/2
+/dom/nodes/moveBefore/object-crash-regression.html	OK	1/1
 /dom/nodes/moveBefore/pointer-events.html	OK	0/1	passes
-/dom/nodes/moveBefore/popover-preserve.html	OK	0/1	passes
-/dom/nodes/moveBefore/preserve-render-blocking-script.html	TIMEOUT	0/1	passes
+/dom/nodes/moveBefore/popover-preserve.html	OK	1/1
+/dom/nodes/moveBefore/preserve-render-blocking-script.html	OK	1/1
 /dom/nodes/moveBefore/preserve-render-blocking-style.html	OK	0/1	passes
 /dom/nodes/moveBefore/relevant-mutations.html	TIMEOUT	0/2	passes
 /dom/nodes/moveBefore/role-updates-after-move.html	OK	0/1	passes
-/dom/nodes/moveBefore/script-move-before.html	OK	0/2	passes
-/dom/nodes/moveBefore/select-option-optgroup.html	OK	0/2	passes
-/dom/nodes/moveBefore/selection-preserve.html	OK	0/6	passes
-/dom/nodes/moveBefore/slotchange-events.html	OK	0/4	passes
-/dom/nodes/moveBefore/style-applies.html	OK	0/1	passes
-/dom/nodes/moveBefore/throws-exception.html	OK	0/1	passes
+/dom/nodes/moveBefore/script-move-before.html	OK	2/2
+/dom/nodes/moveBefore/select-option-optgroup.html	OK	1/2
+	FAIL	Option selectedness is updated on option and optgroup DOM moves
+/dom/nodes/moveBefore/selection-preserve.html	OK	2/6	passes
+	PASS	moveBefore move intersecting nodes out of a selection
+	PASS	moveBefore selection is not preserved, especially when underlying range gets inverted
+/dom/nodes/moveBefore/slotchange-events.html	OK	2/4
+	FAIL	Moving default content into a slot fires 'slotchange' event
+	FAIL	Moving default content out of a slot fires 'slotchange' event
+/dom/nodes/moveBefore/style-applies.html	OK	1/1
+/dom/nodes/moveBefore/stylesheet-cascade-order.html	OK	0/1	passes
+/dom/nodes/moveBefore/stylesheet-no-refetch.html	OK	0/1	passes
+/dom/nodes/moveBefore/throws-exception.html	OK	1/1
 /dom/nodes/name-validation.html	OK	0/5	passes
-/dom/nodes/namespaced-attribute-mutations.html	OK	8/24	passes
+/dom/nodes/namespaced-attribute-mutations.html	OK	10/24	passes
 	PASS	A namespaced multiple attribute does not reset a select
 	PASS	A namespaced src attribute does not prepare a script
 	PASS	append a namespaced event handler attribute preserves an HTML event handler
@@ -1346,12 +1361,14 @@
 	PASS	change a namespaced event handler attribute preserves an SVG event handler
 	PASS	remove a namespaced event handler attribute preserves an HTML event handler
 	PASS	remove a namespaced event handler attribute preserves an SVG event handler
+	PASS	replace a namespaced event handler attribute preserves an HTML event handler
+	PASS	replace a namespaced event handler attribute preserves an SVG event handler
 /dom/nodes/node-creation-realm.html	OK	0/13	passes
 /dom/nodes/node-realm-adoption-after-frame-removal.html	OK	0/3	passes
 /dom/nodes/node-realm-mixed-across-adoption.html	OK	0/4	passes
 /dom/nodes/node-realm-preserved-across-adoption.html	OK	0/5	passes
 /dom/nodes/node-realm-preserved-across-frameless-adoption.html	OK	0/4	passes
-/dom/nodes/post-connection-steps-shadow-tree.html	OK	0/1	passes
+/dom/nodes/post-connection-steps-shadow-tree.html	OK	1/1
 /dom/nodes/prepend-on-Document.html	OK	2/5	passes
 	PASS	Document.prepend() with only one element as an argument, on a Document having no child.
 	PASS	Document.prepend() without any argument, on a Document having no child.
@@ -1365,7 +1382,7 @@
 /dom/nodes/querySelector-id-nth-child.html	OK	2/2
 /dom/nodes/querySelector-mixed-case.html	OK	1/1
 /dom/nodes/remove-and-adopt-thcrash.html	OK	0/1	passes
-/dom/nodes/remove-next-sibling-during-replace-with.html	OK	0/1	passes
+/dom/nodes/remove-next-sibling-during-replace-with.html	OK	1/1
 /dom/nodes/remove-unscopable.html	OK	0/6	passes
 /dom/nodes/rootNode.html	OK	5/5
 /dom/nodes/svg-template-querySelector.html	OK	3/3
