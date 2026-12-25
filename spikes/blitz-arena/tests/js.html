@@ -183,6 +183,13 @@ body { font-family: sans-serif; margin: 20px }
     outer.remove(); scrollTo(0, 0);
     check('scrollIntoView in nested scrollers (' + got.join(' ') + ')', got.join(' ') === '200,300 160,300 120,300 120,300' && threw);
   })();
+  (() => {
+    const e = document.createElement('div'), h = () => {}, ns = 'https://example.com/attributes';
+    e.onclick = h; e.setAttributeNS(ns, 'onclick', 'after');
+    const attr = document.createAttributeNS(ns, 'onclick'); attr.value = 'after'; e.setAttributeNodeNS(attr);
+    check('a foreign-namespace on* attribute is not an event handler', e.onclick === h && e.getAttributeNS(ns, 'onclick') === 'after' && !e.hasAttribute('onclick'));
+    check('new Document()', new Document().nodeType === 9 && new Document().documentElement === null);
+  })();
   (function () {
     // DOM "get the parent": an element's load event stops at the document (web-vitals adds a
     // capturing window load listener that re-adds itself; element loads must not reach it).

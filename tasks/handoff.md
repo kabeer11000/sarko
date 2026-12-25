@@ -29,6 +29,9 @@
   onclick runs: "after is not defined"); Document is not constructible (inert documents are plain
   objects); moveBefore/css-transition-trigger times out (not investigated). The first two were
   silent before errors reached window.onerror. Fix = real attribute namespaces and Document nodes.
+- Later 12-25: two of the three fixed (new Document(); a foreign-namespace on* attribute is not a
+  handler). Left: moveBefore/css-transition-trigger (no transitionstart after moveBefore). Real
+  attribute namespaces are still missing (getAttributeNS keys on the local name).
 - CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
   one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
   IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the

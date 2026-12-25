@@ -109,10 +109,16 @@
     },
     configurable: true,
   });
-  Element.prototype.getAttributeNS = function (_, k) { return this.getAttribute(k); };
-  Element.prototype.setAttributeNS = function (_, k, v) { this.setAttribute(String(k).replace(/^.*:/, ''), v); };
-  Element.prototype.removeAttributeNS = function (_, k) { this.removeAttribute(k); };
-  Element.prototype.hasAttributeNS = function (_, k) { return this.hasAttribute(k); };
+  // Attribute namespaces are not stored (the local name is the name), except that a foreign
+  // namespace's on* attribute is kept apart: it is not an event handler.
+  const nsName = (ns, k) => {
+    const local = String(k).replace(/^.*:/, '');
+    return ns && !/^http:\/\/www\.w3\.org\//.test(ns) && /^on/i.test(local) ? 'ns:' + local : local;
+  };
+  Element.prototype.getAttributeNS = function (ns, k) { return this.getAttribute(nsName(ns, k)); };
+  Element.prototype.setAttributeNS = function (ns, k, v) { this.setAttribute(nsName(ns, k), v); };
+  Element.prototype.removeAttributeNS = function (ns, k) { this.removeAttribute(nsName(ns, k)); };
+  Element.prototype.hasAttributeNS = function (ns, k) { return this.hasAttribute(nsName(ns, k)); };
   Element.prototype.animate = function () { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, addEventListener() {}, onfinish: null }; };
   Element.prototype.getAnimations = function () { return []; };
   Element.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
@@ -479,7 +485,10 @@
 
   // Document is a Node, not an Element (DOM 4.5): it shares only the ParentNode members and the
   // getElementsBy* queries with Element. (Its own members are own properties of `document`.)
-  function Document() { throw new TypeError('Illegal constructor'); }
+  function Document() {
+    if (!new.target) throw new TypeError('Illegal constructor');
+    return document.implementation.createDocument(null, null, null);
+  }
   Document.prototype = Object.create(Node.prototype, { constructor: { value: Document, writable: true, configurable: true } });
   for (const k of ['children', 'childElementCount', 'firstElementChild', 'lastElementChild', 'querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'getElementsByTagName', 'getElementsByTagNameNS', 'getElementsByClassName']) {
     Object.defineProperty(Document.prototype, k, Object.getOwnPropertyDescriptor(Element.prototype, k));
@@ -491,7 +500,7 @@
     if (!/^[A-Za-z_:\u00C0-\uFFFF][\w.:\-\u00B7\u00C0-\uFFFF]*$/.test(name)) throw new DOMException(`Failed to execute 'createAttribute' on 'Document': The localName provided ('${name}') contains an invalid character.`, 'InvalidCharacterError');
     return makeAttr(this.contentType === 'text/html' || this.contentType === undefined ? name.toLowerCase() : name, null, '');
   };
-  Document.prototype.createAttributeNS = function (_, qname) { return this.createAttribute(String(qname).replace(/^.*:/, '')); };
+  Document.prototype.createAttributeNS = function (ns, qname) { return this.createAttribute(nsName(ns, qname)); };
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
