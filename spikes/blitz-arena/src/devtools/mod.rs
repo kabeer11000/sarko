@@ -59,11 +59,15 @@ pub fn port_arg() -> Option<u16> {
         .and_then(|v| v.trim().parse().ok())
 }
 
+/// Called from page code too: the send can allocate the channel's next block, which must not
+/// land in a tab arena (the receiver reads it after the tab is gone).
 fn wake() {
-    if let Some((tx, w)) = TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        let _ = tx.send(server::Msg::Wake);
-        w();
-    }
+    crate::arena::outside(|| {
+        if let Some((tx, w)) = TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = tx.send(server::Msg::Wake);
+            w();
+        }
+    });
 }
 
 fn mut_lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
