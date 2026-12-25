@@ -25,6 +25,10 @@
 - Wikipedia revive "99.9%" was the pulsing dot (CSS animation) caught at two moments; the gate now
   masks animated elements and compares the rest exactly: identical, gate row no longer regressed.
   Found on the way: document.getAnimations() does not list CSS animations (open, WPT gap).
+- dom/nodes 3 "regressions" (causes): platform.js setAttributeNS drops the namespace (a namespaced
+  onclick runs: "after is not defined"); Document is not constructible (inert documents are plain
+  objects); moveBefore/css-transition-trigger times out (not investigated). The first two were
+  silent before errors reached window.onerror. Fix = real attribute namespaces and Document nodes.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
