@@ -22,9 +22,16 @@ pub fn run_one(app: &mut App, base: &str, url: &str, limit: Duration) -> Value {
     let report = |app: &App| app.tabs[i].root().and_then(|r| r.doc.get_element_by_id("__wpt").and_then(|n| r.doc.get_node(n)).map(|n| n.text_content()));
     let mut page = None;
     let mut driver = super::driver::Driver::default();
+    let (mut frame, mut pixels) = (Instant::now(), Vec::new());
     while t0.elapsed() < limit {
         app.pump_network();
         app.tick_js();
+        // Animation and transition events are sent after a rendered frame: render while one runs.
+        if frame.elapsed() >= Duration::from_millis(16) && app.tabs[i].root().is_some_and(|r| r.doc.sarko_needs_frames()) {
+            frame = Instant::now();
+            pixels.resize(app.w * app.h, 0);
+            app.render_content(&mut pixels);
+        }
         driver.tick(app, i);
         page = report(app);
         if page.is_some() {
