@@ -190,3 +190,47 @@ html.rs, commands.rs, settings.rs, favicon.rs.
   Ctrl+Tab, Ctrl+1..9, F5/Ctrl+R, Alt+Left/Right, Ctrl+L, favicons, spinner.
 - Not done yet: pinned tabs, typing a custom home page, history times of day (day groups use
   UTC days; ponytail in pages.rs), zero-suggest on focus.
+
+## 6. Settings page and update UI (2026-12-25)
+
+- Settings are a real page, `sarko://settings[/general|appearance|performance|privacy|about]`
+  (chrome/settings_page.rs), replacing the chrome popup: left section navigation, search
+  (`?q=`, GET form), switches and segmented choices as links to `sarko://settings/do?c=s-...`
+  (run by `pages::intercept`; web pages cannot reach them), typed home page, clear-data
+  confirmation. History, bookmarks and downloads share the sidebar layout.
+- A settings change or update status change regenerates shown internal pages from
+  `chrome_tick` (`Shell::pages_stale`, `update::take_changed`).
+- Updates: see tasks/release-ux.md section 3.
+- Basics added: page context menu link and selection entries, middle click on a bookmark,
+  Ctrl+PageUp/PageDown, Ctrl+Shift+Delete, Alt+Home, Escape stops loading, find closes on tab
+  switch.
+- Verified: `--selftest --chrome` 61 passed; screenshots via SARKO_SHOT.
+
+## 7. Loading bar, status strip, missing basics (2026-12-25)
+
+- The engine status strip under the toolbar is gone (`CHROME_H` 76, was 94; the bookmarks bar
+  is its own 28 px row, `chrome_h()`). Slot, arena and revive numbers are in the diagnostics
+  panel. Link addresses and short messages show in a bottom-left bubble that is never hit.
+- Load bar (chrome/progress.rs, per tab): spinner and stop at once; floors at request sent,
+  response headers, document committed (then subresources); never goes back; completes, holds
+  150 ms and fades 250 ms. Covers reload, link, back/forward fetches and form POST. A
+  back/forward cache hit and internal pages load synchronously and show none.
+- Address bar mouse (caret, drag, Shift+arrows), its right-click menu, Cut/Paste in the page
+  menu for text fields.
+- Downloads: open (programs and scripts are only shown in their folder), show in folder,
+  cancel, list kept in the profile's `downloads.tsv`.
+- Mouse back/forward buttons (minifb already reported them; no patch).
+- Toolbar tooltips; menus by keyboard (F10, Alt+F, arrows, Home, End, Enter, Escape;
+  chrome/menus.rs).
+- Find recounts after navigation or reload. Pinned tabs (`Shell::pinned` leading tabs, saved as
+  a `pinned` line in session.txt).
+- View source (Ctrl+U, `sarko://source?tab=N`) and Save page (Ctrl+S) serialize the current
+  DOM, not the response bytes (chrome/source.rs).
+- Verified: `--selftest --chrome` 79 passed; `--selftest`, `--forms`, `--interaction` pass.
+  Unit tests: progress, downloads, source, update.
+
+Missing basics (open): print; new window and private window; double/triple click and
+horizontal scrolling in the address bar; original source and complete-page save (with
+resources); download pause/resume; dragging a tab does not pin or unpin it; settings actions
+return to the top of a long search result list; process mode (SARKO_PROCESS=1) does not run
+chrome_tick, so no load bar, tooltips or update indicator there.

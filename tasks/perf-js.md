@@ -319,14 +319,69 @@ the syntax parser there) and a mozjs rebuild, which we do not do today (prebuilt
 Value: module-heavy pages (github: ~4 MB of module text) pay a full parse and bytecode for every
 function on a cache miss; the stencil cache hides it on hits.
 
+## Round 7 (2026-12-25): classList and style attributes native-shaped, custom element inserts
+
+- classList one-token calls: `__sarko_b.tokens` (bindings/tokens.rs), a direct JSNative instead
+  of op 923 through the dispatcher (op number free again). It reads the realm's `observed` flag
+  itself and answers undefined when the JS path must run; a page override of
+  Element.prototype.setAttribute no longer slows classList (DOMTokenList does not call it).
+- el.style / rule.style / getComputedStyle: declarations are ordinary objects of
+  `CSSStyleProperties` (webstd/dom.js) with real accessors per property, defined on first use;
+  a proxy under that prototype handles only first uses and indices. Was a scripted Proxy per
+  declaration (trap, kebab regex, setProperty on every access). Unknown names are now expandos
+  / undefined and `'color' in el.style` is true, as in browsers.
+- Custom elements: `__sarko_b.hasCustom(id)` lets insertions of subtrees without candidates
+  skip the two candidate walks and their arrays.
+
+bench `--only dom --no-net --quick`, 8 alternating runs, one other rustc running, median (min) ms;
+base = tree before these changes (other streams' uncommitted work included in both):
+| case | base | new |
+|---|---|---|
+| class_list (20k toggle+contains) | 23.8 (20.7) | 16.8 (12.8) |
+| style_read (20k) | 19.8 (6.1) | 8.6 (5.5) |
+| style_write_tween (20k) | 145.5 (120) | 113.5 (105) |
+| style_write (20k, repeated) | 59.3 (49.2) | 55.1 (39.9) |
+| create_append_defined (new case: 5k appends, a definition in the realm) | 30.6 (27.8) | 24.3 (22.1) |
+Speedometer (`--quick`, 3 alternating runs of React-Redux, NewsSite-Next, Perf-Dashboard and
+three Complex-DOM suites; 6 more of Perf-Dashboard): no difference outside the noise. All finish.
+
+Gates: `--jstest` 117 PASS / 0 FAIL / 0 js errors, `--jsrevive` PASS (SARKO_SM_AUDIT=1),
+`--selftest` pixel-identical. WPT new vs base exe: dom/ 9068/14154, no regression that the base
+exe does not also show; html/dom no subtest failures (document.open / readyState files time out
+intermittently, and on both builds when run alone); custom-elements 3734/4830 -> 3751/4860, 0
+regressions; css/cssom 3672 -> 3684/4454 with one subtest lost: "in operator works for indexed
+properties" (`"1" in style` is now true past the length; a proxy under the prototype has no
+receiver). Exact behaviour needs a native indexed getter.
+
+Profile notes (SARKO_PROF_GATE=steps, 6 TodoMVC suites): no DOM shim is a top cost in
+Speedometer. React/Preact run in an iframe and spend their time in cross-compartment calls and
+JS; jQuery-Complex in innerHTML and tree mutation. `web::store::load_cookies` (first
+read_to_string of cookies.txt) showed up as 40-50% of the samples of the Lit and
+WebComponents-Complex profiles on both builds: a one-off open on the page thread, not looked
+into (web stream).
+
+## PGO for releases (assessed, not done)
+Where: scripts/release-alpha.sh, around its one `cargo build`, in the same target dir.
+1. Once per machine: `rustup component add llvm-tools` (llvm-profdata is not installed).
+2. `RUSTFLAGS="-Cprofile-generate=$(cygpath -m "$CARGO_TARGET_DIR/pgo")"`, build browser and
+   bench.
+3. Train: `bench --only speedometer,dom,load --quick` and `browser --selftest --jstest`, with
+   `LLVM_PROFILE_FILE=<pgo>/%m_%p.profraw` (children write on a normal exit only).
+4. `llvm-profdata merge -o <pgo>/merged.profdata <pgo>`, rebuild with
+   `RUSTFLAGS="-Cprofile-use=<pgo>/merged.profdata"`, then embed-smlayout and the gates as
+   today (the statics layout comes from the final link map).
+Cost: two full builds instead of one, plus the training run. Limits: the prebuilt mozjs
+library and JIT code are not affected, so only the Rust side (style, layout, paint, bindings,
+parser) can gain. Gain unmeasured: A/B with scripts/perf/ab-bench.py before adopting.
+
 ## What remains (in order of value)
-1. Re-profile Speedometer on the new build (the first profiles were taken with a build whose map
-   was overwritten; prof.py needs that build's own map) and pick the next boundary hotspot.
-2. Delazifications: encode on a worker to lift the 2 MB cap; module functions compiled
-   eagerly (above).
-3. Inline style writes still pay the proxy trap, kebab regex and memo key (~3 us on a hit).
-4. Multi-token classList calls and DOMTokenList reads (`length`, iteration) still use the JS
-   tokenizer.
-5. Module functions are parsed eagerly after the first import/export (SpiderMonkey parser,
-   above): needs a patched mozjs build.
-6. Source compression with helper threads on: check that it runs and what it saves.
+1. Event dispatch and listener bookkeeping are still boot JS (prelude.js dispatch/invoke); a
+   native EventTarget is the next large shim.
+2. DOMTokenList multi-token calls, `length` and iteration still use the JS tokenizer; a native
+   indexed getter would also serve CSSStyleDeclaration indices (above).
+3. Under custom element definitions or MutationObservers, classList and style writes take the
+   JS paths (records and reactions); native records would remove the hook chain.
+4. Delazifications: encode on a worker to lift the 2 MB cap; module functions compiled eagerly
+   (needs a patched mozjs build).
+5. innerHTML's extra UTF-8 copy: tried, no gain (speedometer.md). Source compression with helper
+   threads on: check that it runs and what it saves.

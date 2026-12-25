@@ -303,3 +303,115 @@ CPU of all threads but the two busiest, median ms/s: pulse page 9.9 -> 3.1 (12 p
 resolve it (pulse 103 -> 90, Wikipedia 130 -> 124). Left, from the profile: restyle and paint
 walk on the page thread, and present / submit / encode on the render thread; per-frame bind
 groups (TextureBlitter, guard, composite) are about 9% of the render thread's busy samples.
+
+### H3: idle CPU measured again, and the composited frame writes the shown frame (2026-12-25, not committed)
+
+**Measure idle in CPU cycles, not thread times.** `GetThreadTimes` (and CDP `cpuTime`) charge
+whole 15.6 ms ticks to whoever is running at the tick; a 60 Hz loop aliases with it (the main
+thread read 0 to 36 ms/s across identical runs). `QueryThreadCycleTime` repeats within a few
+percent on a quiet machine. Scripts (not tracked): C:/sarko-build/lead-scratch/anim/idle.py
+(off-screen window, scratch SARKO_DATA, per-thread cycles, alternating A/B), edge.py, an.py
+(busy samples of a SARKO_PROF_RENDER / SARKO_PROF_MAIN file by phase and DLL).
+
+tests/anim-pulse.html, GTX 1070, 60 Hz, off-screen window, Mcyc/s of all threads and processes
+(3.7 GHz part: 100 Mcyc/s is about 27 ms/s):
+
+| | animating | static page |
+|---|---|---|
+| sarko (before this change) | 257, 257, 266 (render 188, main 65) | 4, 5 |
+| sarko `SARKO_ANIM_LAYER=0` | 391, 394, 483 | |
+| sarko `SARKO_DCOMP=1` | 277, 283, 286 | |
+| Edge, off-screen window | 320, 354, 390 (GPU process 212-257) | 44, 46, 56 |
+| Edge `--headless=new` | 311, 312 | |
+
+So on this page sarko is not above Edge; the "Edge 7-19 ms/s" figure is the gate's Wikipedia
+replay, measured in tick-based CPU time, and whether the dot runs in that replay is unchecked.
+
+Where a frame goes (sampling profiler, wall clock; only busy samples counted):
+- Render thread, about 6% busy: encoder finish 24%, present 22%, submit 15%, bind group
+  creation 12%, anim composite 9%, guard 3%, vello 3%. By module: NVIDIA user driver 39%, our
+  exe 19%, win32u 17%, d3d12core 10%, ntdll 10%. vello no longer runs per frame.
+- Main thread, about 2% busy: style resolve 44%, paint walk and cut 25%, JS 7%.
+
+Landed: when no part was re-rendered and no overflow counters are outstanding, the composite
+writes the shown frame directly (no guard dispatch, counter readback or timestamps) and its
+bind group is kept until a part or the target changes. Portable. Render thread, 14 alternating
+8 s pairs: median 177 -> 154 Mcyc/s (paired median -29, lower in 12 of 14). Whole process
+312 -> 297 in 5 pairs (inside the noise). `--anim` 33/0 (composited pulse: 0 pixels differ by
+more than 1), `--selftest` passes. Not run: bench, `--interaction`, `--media`, `--process`.
+
+Measured, not landed:
+
+| option | Mcyc/s | against base | |
+|---|---|---|---|
+| Vulkan (`WGPU_BACKEND=vulkan`) | 309 | 288 | no gain |
+| `SARKO_FRAME_LATENCY=1` | 323 | 288 | no gain |
+| compositor-only frames capped at 30 fps (sleep on the render thread) | 138 | 312 | -55%, visibly less smooth: owner's call |
+
+Platform and main-thread options, not prototyped:
+- Skipping the main-thread resolve and paint walk can save at most the main thread's 65 of 257
+  (25%), and needs its own invalidation. Not worth it alone.
+- Windows DirectComposition animation of the element's visual is the only option that stops
+  producing frames (floor: the static page plus whatever still ticks the animation for events
+  and computed values). It needs three content visuals, keyframes turned into
+  IDCompositionAnimation cubics, an effect group for opacity, the same fallback conditions as
+  anim_layer.rs, and DComp on by default (+30-47 MB private, H1). wgpu has no damage-rect
+  present, so Present1 dirty rects would mean our own swapchain. CoreAnimation and Wayland
+  subsurfaces wait for those ports.
+
+### Frame-rate policy (2026-12-25, not committed)
+The policy of tasks/render-experiments.md ("Follow-up: throttling and platform presentation").
+`anim/throttle.rs` (pure, unit tests), `anim/presence.rs` (per-OS queries), wired in browser.rs
+only (embedders, content processes and selftests are not throttled). Only frames that are due for
+CSS animations alone wait; any other paint resets to full rate.
+- Window nobody sees for 1 s (covered by opaque windows above, cloaked, display off, session
+  locked): nothing painted, `App::visible` false; visible again is believed at the next poll
+  (4 a second). Not asked while DevTools drives the browser.
+- Endless CSS animations only: every 2nd blank above 75 Hz; 30 fps in energy saver; every 2nd or
+  4th blank when the composited element moves at most 0.5 px and 2/255 alpha between them (after
+  1 s of that; up at once). Finite animations and transitions are never slowed. Not throttled:
+  unfocused, battery without energy saver, off-screen ones beyond what anim/damage.rs already did.
+- requestAnimationFrame: every 2nd refresh in energy saver (vsync.rs `raf_divisor`).
+- `wait_input` (chrome/win.rs) waits on a high-resolution timer: a plain timeout rounds up to
+  15.6 ms and missed the blank.
+- SARKO_ANIM_THROTTLE=0 off, =saver forces energy saver.
+
+tests/anim-pulse.html, Mcyc/s, medians of 5 alternating 8 s runs (machine shared with builds):
+
+| mode | Mcyc/s |
+|---|---|
+| default (60 Hz, not saver: the pulse fades too fast to slow) | 251 |
+| `=0` | 359 (same code path as default at 60 Hz: the difference is noise) |
+| energy saver (forced) | 181 |
+| covered by another window | 9 (static page 4-5) |
+
+Presented intervals in forced saver: 194 of 211 at exactly 2 refreshes (the rest mostly load and
+startup), short of the 99% target on this loaded machine.
+
+Not done from the policy: the step is measured from the last frames, not sampled over an
+iteration; animations are not sampled at the presenting blank; no back-off when a rate cannot be
+held; video presentation not checked. Not verified: lock, display off, cloaked, a real energy
+saver switch, rAF halving (no test), 120/144 Hz. macOS and Linux: `presence.rs` answers
+"visible, not saving" (not compiled here); NSWindow.occlusionState, isLowPowerModeEnabled,
+Wayland frame callbacks and power-profiles-daemon remain.
+
+Wikipedia replay (site-archives, the gate's launchers: sarko windowed off-screen, Edge headless;
+the dot animates in Edge and sarko presents throughout), whole process tree, 4 alternating 15 s
+runs, loaded machine: sarko 287, 267, 424, 472; Edge 332, 455, 762, 564; sarko forced saver 164,
+215, 227, 249 Mcyc/s. sarko was below Edge in all 4 pairs.
+
+### DirectComposition animation: prototyped, measured, not landed (2026-12-25)
+Temporary code (removed): after 120 composited frames of the pulse page, the element texture went
+into a premultiplied composition surface on a **topmost** DComp target over the plain wgpu
+swapchain, with `IDCompositionScaleTransform` and `IDCompositionEffectGroup` opacity animations
+(`AddCubic` per keyframe segment, `AddRepeat`), and the browser stopped ticking the animation.
+The overlay does show above the flip-model swapchain (PrintWindow: the dot's box keeps changing),
+so no permanent visual tree is needed. 5 alternating 8 s runs, median: **309 -> 12 Mcyc/s**
+(covered window 8). `dwm.exe` cannot be opened without elevation, so DWM's added work is not
+measured; render-experiments.md's stop criterion (sarko plus dwm at least 50% down) is open.
+
+To land it: a third visual for what paints above the element; premultiplied element pixels;
+curves and timing taken from Stylo (keyframes, easing, delay, direction, play state); teardown on
+any DOM or style change, scroll, resize, occlusion and device loss; animation events still fired
+on time and computed values still current; the fallback conditions of anim_layer.rs. macOS
+(CAAnimation) can take the same curve table; Linux has no server-side animation.

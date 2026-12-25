@@ -102,3 +102,18 @@ Changes:
   ms (inside "app" 14 ms and "session" 5-36 ms).
 - bench --quick --only boot (new): frames boot 364 ms median (first 488), simple 0 docs; this
   change does not touch the per-document boot path.
+
+## 3. Update UI (2026-12-25)
+
+Owner report: updates seemed not to work (they did, but checked once per start and showed
+almost nothing). update.rs now keeps a `Status` (idle, checking, up to date, downloading %,
+ready, failed), checks 20 s after start, then every 4 h and on "Check for updates". The setting
+"Automatic updates" stops only the timed checks. Settings > About shows version, status and the
+button; a ready update adds an "Update" pill to the toolbar and a menu entry. "Restart to
+update" saves the session, starts the exe with `--restarted` (waits up to 30 s for the profile
+lock, restores the session whatever the startup setting) and exits. Development builds say they
+do not update.
+
+Not verified: a real download and restart with a release build (needs SARKO_RELEASE_TAG set to
+an old tag, SARKO_PORTABLE=1, a scratch SARKO_DATA).
+

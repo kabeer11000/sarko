@@ -133,3 +133,102 @@ in any Chromium (or chrome://inspect -> Configure -> localhost:9222). Manual; no
 - iframes as child frames / OOPIF targets (frames are realms in the tab today).
 - file: URLs with a query string fail to load (engine, not devtools): `cdp.html?x` shows
   "Problem loading page".
+
+## Built-in DevTools: F12 and "Inspect" (2026-12-25)
+
+The browser carries the Chrome DevTools front end and opens it in a tab for the current page.
+
+- F12 / Ctrl+Shift+I: Elements. Ctrl+Shift+J: Console. Page menu "Inspect": Elements with that
+  node selected (waits for `Overlay.enable`). F12 on the DevTools tab closes it. The old F12
+  diagnostics panel is now Shift+F12.
+- Code: `devtools/frontend.rs` (archive reader), `devtools/server.rs` (`Guard`, static files),
+  `devtools/cdp.rs` (`open_ui`), `chrome/commands.rs`, `bin/browser.rs`.
+
+### The front end
+- `scripts/fetch-devtools.sh` downloads `chii-1.15.5.tgz` (npm; MIT packaging of the BSD-3
+  DevTools front end) to `.fetched/devtools/` (ignored by git) and checks a pinned sha512.
+  Nothing in it is executed or unpacked to disk. Licences: `devtools/FRONTEND-LICENSE.txt`,
+  served at `/devtools/<token>/LICENSE.txt` and shipped in the release zip.
+- `build.rs` embeds the .tgz (cfg `sarko_devtools_ui`); it is gunzipped into system-heap memory
+  on the first request (server threads, never an arena). Without the file a dev build works
+  but has no UI; a release build (`SARKO_RELEASE_TAG`) fails. `release-alpha.sh` fetches it.
+- Entry is `devtools_app.html` (`inspector.html` turns on screencast mode).
+- Cost: 3,486,099 bytes of archive; exe 93.5 MB before, 97.2 MB right after embedding (+3.7 MB,
+  which includes a little of other work landing at the same time).
+
+### Security
+- Binds 127.0.0.1 only. A random 128-bit token per process is part of the front-end path and of
+  the WebSocket path (`/devtools/<token>/...`).
+- Server started by F12 serves nothing without the token: no discovery, no token-less sockets.
+  `--remote-debugging-port` keeps the Chrome-compatible open endpoints for Puppeteer.
+- `Host` must be loopback with our port; an `Origin`, if sent, must be our own front end.
+- DevTools tabs are not written to history or the saved session (their URL holds the token).
+- The front end's own requests are left out of the Network events.
+
+### Protocol added
+DOM mutation events and `requestChildNodes`, `getNodeForLocation`, `setAttributesAsText`,
+`Overlay.inspectNodeRequested`, `CSS.getMatchedStylesForNode` (read only),
+`CSS.getPlatformFontsForNode`/`getBackgroundColors`, `Page.getResourceTree`/`getResourceContent`,
+`Debugger.enable`/`scriptParsed`/`getScriptSource`, `Network.getResponseBody` (8 MB per body,
+32 MB total), console replay on `Runtime.enable`, Runtime previews and side-effect refusal.
+`Target.setAutoAttach` on a page socket attaches nothing (it used to attach every tab, which
+duplicated console lines and mixed the DevTools tab's own log into the page's).
+
+### Engine gaps the front end hit (fixed)
+Constructed stylesheets had no live rules; `DOMTokenList` global, `console.timeStamp`,
+`ShadowRoot.getSelection` missing; `Highlight` missing (stub, not painted); a page-replaced
+`appendChild` was re-entered; shadow CSS (`:not` slotted rule excluded whole nested components,
+`:host` on plain elements became a global rule, adopted sheets leaked outward); no caret in an
+empty editing line; selection calls did nothing inside shadow trees.
+
+### Not working
+- Breakpoints and stepping (no JS debugger).
+- Hover highlight on the page and the element picker.
+- Editing rules or inline styles in the Styles pane; user-agent rules and specificity order.
+- `console.log` arguments arrive as one string (no expandable objects); no `$0`/command-line API.
+- Performance, Memory, Application, Lighthouse, Recorder panels.
+- Elements does not enter shadow roots or iframes.
+- Network lists only requests made after DevTools first connected (reload the page).
+- `SARKO_PROCESS=1` has no CDP.
+- Cosmetic: tab titles are truncated ("Eleme..."), the Network filter bar is spread vertically.
+
+### Checks
+- `browser --selftest --cdp` (65 pass): guard refusals, new protocol methods, the front end
+  loaded in a sarko tab showing the DOM and styles (writes `devtools-selftest.png`).
+- `browser --selftest --chrome`: F12/Inspect raise the request; DevTools opens in a tab and F12
+  closes it.
+- Not covered: the window loop's on-demand start in `bin/browser.rs` and Inspect selecting the
+  node in the open front end (needs a window; try by hand).
+
+## DevTools on big pages (2026-12-25)
+
+Owner report: opening DevTools on Gmail halts the browser. The front end runs on the page's
+thread, so anything slow on either side stops the page.
+
+Reproduce: `node tools/cdp-smoke/devtools-perf.mjs <browser.exe> <scratch data dir>` with
+`SHEETS=200 DEEP=20 ROWS=2500` (22.7k elements, 20k rules, ~600 mutations/s).
+
+| Page while DevTools is open | before | after |
+|---|---|---|
+| Elements open: command round trip, median | 630-730 ms | 5-6 ms |
+| Elements open: 16 ms page timer, ticks/s (60 without DevTools) | 8-9 | 35-45 |
+| Elements open: longest page stall | 0.9-2.6 s | 0.05-0.08 s |
+| 2500-row list expanded (DEEP=6): round trip, median / max | 478 ms / 10 s | 1-36 ms / 0.9 s |
+| 2500-row list expanded: ticks/s, front end | 0.7, killed by the script watchdog | 17-44, keeps working |
+
+Opening takes 1.7-2.2 s (was 2.6-6.2 s).
+
+- `CSS.getMatchedStylesForNode` was 0.9-2.6 s per call: every rule of every sheet against the
+  node and each ancestor, asked again on each mutation of the selection. Rules are now indexed
+  per sheet by the rightmost compound selector (built once, ~0.4 s for 20k rules; rebuilt when
+  a sheet's rule count or `<style>` text changes).
+- A changed child list re-sent all children (`setChildNodes`). Now `childNodeInserted` /
+  `childNodeRemoved`, as Chrome.
+- Mutations are sent as net changes in batches with back-pressure: the next batch waits three
+  times as long as the front end took with the last one.
+- The DOM was already lazy (depth 2, children on request); that was not the problem.
+
+Left (engine, not DevTools): the front end redrawing a long list is slow (native insert and
+live `childNodes` refill in our DOM): first expansion of 2500 rows stalls 3-7 s once, one
+changed row 25-70 ms. One run in about a dozen had a command unanswered for 120 s after
+expanding the list; not reproduced since.

@@ -187,7 +187,7 @@ only, no image cap).
   added (an image cap at the engine level was tried and made things worse, see above). If
   net.rs grows a scheduler, `loading::Kind` already says what each request is
   (blocking css / font + font-display / image / other).
-- **Streaming HTML**: net.rs delivers the whole body, so neither parsing nor the preload
+- **Streaming HTML** (tried, see "Streaming document loads" below): net.rs delivers the whole body, so neither parsing nor the preload
   scanner can start before the last byte. With a streaming response the scanner could run
   per chunk (it is a pure function of the bytes so far).
 - **Fonts Blitz fetches but no text uses**: Blitz requests every `@font-face` source (rust-lang
@@ -214,3 +214,127 @@ only, no image cap).
   differs, by design).
 - `browser --selftest --jstest`: 12/12 PASS.
 - `cargo test -p blitz-arena --release --lib preload_scan`: pass.
+
+## Streaming document loads (experiment, 2026-12-25): behind SARKO_STREAM, default off
+
+`SARKO_STREAM=preload`: the document request is streamed (`Fetcher::start_streaming`) and the
+preload scanner runs over the partial body, now also finding external scripts and images, which
+the script loader and Blitz adopt. `SARKO_STREAM=paint`: the same, plus a preview when the body
+is still incomplete 150 ms after its first bytes and the stylesheets are in.
+
+Code: `spikes/blitz-arena/src/stream.rs` (new), `loading.rs` (scanner, adoption), `engine.rs`
+(hooks), `net.rs` (`Response: Clone`).
+
+**Not an incremental html5ever parse.** The preview is a throwaway document parsed from the
+prefix (no scripts, no frames, no history entry; cut before the first parser-blocking script).
+The real document is parsed once from the whole body and replaces it, so script order,
+document.write, charset sniffing and base URL handling are unchanged, and no parser state
+outlives a call. A loading tab refuses to hibernate, as before. Cost: the prefix is parsed
+twice, one preview per load, scroll is carried over. A preview skips inline head scripts, so a
+page whose script restyles the document can flash.
+
+### Trickled page (deterministic; 2 s body, CSS 150-200 ms; median of 5, ms)
+
+| page | off fcp / load | preload | paint |
+|---|---|---|---|
+| trickled body | 2528 / 2529 | 2514 / 2547 | **252** / 2338 |
+| trickled, blocking head script (no preview) | 2512 / 2525 | 2345 / 2362 | 2631 / 2659 |
+| body in one piece (9 runs, interleaved) | 366 / 369 | 366 / 368 | 382 / 384 |
+
+Script order, document.write output, windows-1251 text and applied CSS were identical in all
+modes. Script: `C:/sarko-build/lead-scratch/stream/trickle.mjs` (`mid.mjs`: hibernate refused
+mid-load, navigation away mid-stream, hibernate/revive after, scroll kept).
+
+### Real network (through a tunnelling proxy, interleaved, median of 5, fcp ms)
+
+| site | off | preload | paint |
+|---|---|---|---|
+| wikipedia article | 906 | 900 | 878 |
+| github repo | 824 | 715 | 708 |
+| mdn reference | 814 | 948 | 1002 |
+| guardian | 1573 | 885 | 1040 |
+| bbc news | 1504 | 1377 | 1376 |
+
+Run-to-run spread is as large as most differences (guardian off: 870-1849). The gain is mostly
+the earlier requests; the preview adds little on a fast link. These documents take only 0-250 ms
+from first to last byte (curl), which bounds what streaming can win.
+
+### Gate replay (wikipedia, github, mdn, guardian, panes; 3 rounds, `--no-revive`)
+
+Median fcp off / preload / paint: panes 384/489/434, wikipedia 329/303/288, github
+434/450/416, guardian 715/957/1053, mdn 354/767/361. No consistent difference: the replay
+sends bodies whole, and guardian and mdn swing 2-3x between rounds in every mode. 0 JS errors.
+So the fcp gap to Edge in the gate is **not** caused by whole-body delivery.
+
+### Default
+
+Off. It clearly helps only when the body is slow; on real sites it is within noise or modest.
+To reconsider: more runs on a quiet machine, a slow-link profile, and the full gate with revive.
+
+### Gates
+
+`--selftest --jstest --jsrevive` with `SARKO_STREAM=paint` (and `SARKO_SM_AUDIT=1`): PASS, js
+errors 0. `cargo test -p sarko`: 40 passed, 8 ignored. `preload_scan*`: 3 passed.
+
+## Load event vs Edge (2026-12-25)
+
+The gate said Edge loads faster on all 11 sites (x 11524 vs 625 ms). Two things made it unfair:
+
+- sarko's CDP `Page.loadEventFired` fired at **network idle** (`busy()`: any fetch/XHR or lazy
+  `import()` still running), Edge's at the window load event. Fixed in `devtools/cdp.rs`: it
+  follows `load_fired` (idle remains the fallback when JavaScript is off).
+- `edge.json` references are warm-connection loads from another day. New mode
+  `node scripts/gate/run.mjs --load N [--sites a,b]`: both browsers cold (new process and
+  profile), interleaved on one replay, medians, `<work>/load.json`. The full gate's `load`
+  column still compares against the warm references.
+
+### Root causes fixed
+
+- **Whole lazy import graphs were prefetched**: `scan_imports` listed `import("...")` calls and
+  `need_module` recursed, so x.com fetched and compiled 1341 chunks (Edge's archive holds a
+  few dozen of them) before `load`. Only static imports are prefetched now.
+- **Shadow style promotion on every detach** (reddit: 11.5% of samples): `promote_styles` scans
+  every style piece and ran once per node inserted, also off-document. It now runs when a
+  connected subtree is detached, or on a connected insert while a piece lacks a carrier.
+- **`<base href>`** is honoured for parser-found stylesheets, images, iframes and scripts, link
+  load events and the preload scanner (vendor/blitz-dom: `sarko_base`, `sarko_base_url()`).
+  Link clicks and the other `doc.url().join` users still ignore it.
+
+### Load, ms: cold, median of 3, replay, loaded machine
+
+| site | sarko before | sarko after | Edge |
+|---|---|---|---|
+| x | 2333 | 825 | 347 |
+| reddit | 4002 | 3471 | 1769 |
+| guardian | 1148 | 1104 | 555 |
+| github | 1299 | 1076 | 534 |
+| bing-images | 2232 | 812 | 483 |
+| bing | 2951 | 222 | 212 |
+| youtube | 2371 | 1652 | 1983 |
+| icon-kitchen | 1365 | 405 | 1128 |
+| panes | 799 | 340 | 1256 |
+| wikipedia | 575 | 470 | 320 |
+| mdn | 997 | 339 | 333 |
+
+"Before" is the same tree without these changes, but already with the old event, measured with
+`--load`; the shared build folder also picked up other streams' work in progress between builds.
+
+Tried and dropped: fetching `<link rel=modulepreload>` graphs (github): no load gain on the
+replay, and first paint went 355 -> 1030 ms because the whole module graph then ran in one
+650 ms task before the first frame. Worth retrying with a real-network profile once a frame is
+painted before deferred/module scripts run.
+
+### Still behind Edge (x, reddit, guardian, github, bing-images, wikipedia)
+
+Main thread JavaScript, not network. reddit has single tasks of 1.5 s, forced style resolves
+(`getBoundingClientRect` and friends) about 20% of samples; guardian and github have 300-650 ms
+script tasks before load; bing-images spends about 20% of its first second creating JS contexts
+(cold boot cache in a fresh profile). Next: profile those tasks, paint before deferred scripts.
+
+### Gates
+
+`--selftest`: all pixels identical across processes. `--selftest --jstest`: 117 PASS, 0 FAIL, 0
+JS errors. `--selftest --cdp`: 67 PASS, 0 FAIL. `cargo test -p blitz-arena --lib scan`: 5
+passed. A CDP check (base href requests, load with a hanging fetch, shadow style promotion)
+passed. `bench` was not run.
+

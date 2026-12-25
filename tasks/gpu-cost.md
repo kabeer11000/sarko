@@ -143,3 +143,50 @@ hashing (0.3-1 ms per frame on wikipedia) for an unchanged document. Startup (no
 CPU first frame is up in 0.3-1 s; the GPU takes over 2-6 s later (instance 0.3-1.5 s, adapter +
 device 0.5-2.4 s, vello pipelines 0.7-1.8 s, already compiled in parallel; DX12 has no wgpu
 pipeline cache).
+
+## Software adapters and CPU-rastered rows (2026-12-25, tasks/render-experiments.md 1 and 2)
+
+Experiment 1 (kept, on by default): a `DeviceType::Cpu` adapter (WARP) is refused in `Gpu::open`
+(render/device.rs) and the CPU renderer stays. `SARKO_SOFT_GPU=1` takes the old path. The CPU
+present now counts in the frame log (`present_cpu`, bin/browser.rs). `GpuDevice::open` and
+`on_device` (canvas hosts) are unchanged.
+
+Gate, `--low-power --no-revive` (WARP, 4 threads), one run each, other builds running:
+
+| scroll | wikipedia | github | guardian |
+|---|---|---|---|
+| fps, WARP on vello -> CPU renderer | 1.3 -> 41.6 | 0.9 -> 41.6 | 1.4 -> 31.9 |
+| p95 ms | 1111 -> 36 | 1121 -> 34 | 1125 -> 69 |
+| private after scroll MB | 395 -> 239 | 574 -> 319 | 787 -> 436 |
+
+Still over the 33 ms low-power budget. `--low-power` no longer exercises the GPU path without the
+override. GTX 1070 profile: unchanged (p95 17 ms, 61 fps, before and after).
+
+Experiment 2 (killed and removed): changed rows rastered by vello_cpu on the render thread and
+uploaded into the item's ring, one thread, band unchanged. `bench --child-scroll`, 1536x826 at
+1.25, affinity 0xF, GTX 1070, medians of 5, vello -> CPU rows:
+
+| | article | cards | glass | wikipedia |
+|---|---|---|---|---|
+| render-side p95 ms | 1.75 -> 4.74 | 2.23 -> 20.56 | 1.96 -> 8.83 | 4.32 -> 10.97 |
+| render-side p50 ms | 0.59 -> 0.59 | 0.62 -> 0.58 | 0.72 -> 0.83 | 1.38 -> 0.89 |
+| CPU ms / frame | 2.26 -> 2.46 | 3.55 -> 5.06 | 1.96 -> 2.77 | 6.56 -> 7.38 |
+| GPU p95 ms | 0.75 -> 0.24 | 0.87 -> 0.86 | 3.21 -> 2.69 | 1.46 -> 3.75 |
+| missed frames % | 0 -> 0 | 0 -> 9.6 | 0 -> 0.8 | 10.0 -> 12.1 |
+
+Kill criterion (p95 at least 30% lower, CPU at most +15%) fails on every fixture: a half-viewport
+band move on one thread costs more than the vello render it replaces. Gate with it on: GTX p95
+unchanged (vsync-capped), private memory +70-100 MB (second glyph and image cache). Forced onto
+WARP (`SARKO_SOFT_GPU=1`): wikipedia 1.3 -> 3.4 fps, github and guardian no change (the
+composite is still on WARP). Not tried: creeping band, row-band threads, an iGPU.
+
+Pixels (render/scroll_check.rs): the test never rendered a partial span (every step stayed in the
+band or redrew everything). It now moves the band and asserts single spans are rendered; the
+vello path matches full repaints exactly at 1 and 1.25. The reference is a fresh `State` per
+frame: `reset()` counted as churn, dropped the margin, and blitz-paint then culled a box above
+the viewport together with its visible shadow (rows 0-4 differed; a blitz-paint culling gap that
+a margin-less band also has on screen).
+
+Seen once, not reproduced in 9 further runs: `bench --child-scroll` on glass.html crashed
+(0xC0000005, "live world slot -1") on the vello path
+(CPU rows off).

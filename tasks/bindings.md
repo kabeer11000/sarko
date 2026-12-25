@@ -53,7 +53,9 @@ only path (no `SARKO_BINDINGS` switch any more).
   set `has_changes`; `js::turn()`, bumped on every outermost engine entry). It was 0.4 ms per
   call on the 4101-node fixture even with nothing to do.
 - classList: [SameObject] (cached per element), contains/toggle read the class attribute
-  without building token lists. Inline style: the parsed declarations of the last `style`
+  without building token lists (2026-12-25: one-token calls are the hand-written JSNative
+  `__sarko_b.tokens`, jsdom op 923 is free; style declarations are CSSStyleProperties objects
+  with lazy accessors, perf-js.md round 7). Inline style: the parsed declarations of the last `style`
   text are cached per element (no reparse per read or one-property write); property names
   are converted to kebab-case once.
 
