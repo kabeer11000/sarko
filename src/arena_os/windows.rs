@@ -185,8 +185,11 @@ pub(super) unsafe fn recommit(addr: usize, len: usize) -> bool {
         let failed = unsafe {
             if mi.kind == MEM_MAPPED {
                 mi.protect == PAGE_NOACCESS && VirtualProtect(at as *mut c_void, end - at, PAGE_WRITECOPY, &mut old) == 0
+            } else if mi.state != MEM_COMMIT {
+                VirtualAlloc(at as *mut c_void, end - at, MEM_COMMIT, PAGE_READWRITE).is_null()
             } else {
-                mi.state != MEM_COMMIT && VirtualAlloc(at as *mut c_void, end - at, MEM_COMMIT, PAGE_READWRITE).is_null()
+                // A revive can restore a decommitted page as committed no-access memory.
+                mi.protect == PAGE_NOACCESS && VirtualProtect(at as *mut c_void, end - at, PAGE_READWRITE, &mut old) == 0
             }
         };
         if failed {

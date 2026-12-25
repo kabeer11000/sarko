@@ -102,6 +102,23 @@ fn large_free_merges_and_trims() {
     });
 }
 
+/// A revive can bring a given-back page back as committed no-access memory; `recommit` must
+/// make it writable (it only looked at the commit state: tabs crashed on their first reuse).
+#[cfg(windows)]
+#[test]
+fn recommit_restores_committed_no_access_pages() {
+    let a = Arena::create().unwrap();
+    a.enter(|| {
+        let v = vec![1u8; 3 * PAGE];
+        let p = (v.as_ptr() as usize).next_multiple_of(PAGE);
+        // Safety: a whole page inside `v`, not touched until recommitted.
+        assert!(unsafe { os::protect(p, PAGE, PAGE_NOACCESS) });
+        assert!(unsafe { os::recommit(p, PAGE) });
+        // Safety: a whole page inside `v`, writable again.
+        unsafe { std::ptr::write_volatile(p as *mut u8, 2) };
+    });
+}
+
 /// Freed large blocks give their whole snapshot chunks back (decommit on Windows, discard
 /// on POSIX) and are reused intact: before a hibernate (revived as reserved gaps), and after a
 /// revive, where a block that was live at the hibernate sits in a copy-on-write view (no-access
