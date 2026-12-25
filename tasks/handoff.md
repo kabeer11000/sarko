@@ -19,6 +19,9 @@
   CORRECTION to the backlog-agent note: X memory is NOT down. Every gate run since before
   alpha-20261225-1 has ~650 MB after scroll vs 496.6 in baseline 2bc2c6c4: open. Wikipedia revive
   99.9% (baseline identical) repeats too, also seen at release time: open.
+  X gap attributed (one gate run each, after scroll): default 650, SARKO_GPU_FX=0 568,
+  SARKO_LAYERS=0 586, SARKO_PARALLEL_STYLE=0 648. It is GPU memory of those two features; the pool
+  leak is fixed (4189442a). Accept and re-baseline, or budget the textures: owner's call.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
