@@ -942,6 +942,9 @@ impl SpiderMonkey {
                     world::enter(slot);
                     stencil::abort(&*c);
                     mozjs::jsapi::JS_RemoveExtraGCRootsTracer(t.cx, Some(trace_ctx), c as *mut c_void);
+                    // The weak-pointer callback (weak_ctx) stays registered: empty the reflector
+                    // table now, or later GCs read through pointers to collected objects.
+                    (*c).dom = Default::default();
                 }
             });
             // Unrooted, the realm goes with the next GC once nothing references it. Functions
