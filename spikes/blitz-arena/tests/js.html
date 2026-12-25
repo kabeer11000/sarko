@@ -168,6 +168,21 @@ body { font-family: sans-serif; margin: 20px }
     box.remove(); tall.remove();
     check('scrollTo / scrollBy / scrollTop (element + viewport, abspos in scrolling area)', a === 30 && b === 40 && c === 5 && w1 === 120 && w2 === 150 && w3 === 0 && threw && sh >= 5000);
   })();
+  (() => {
+    // scrollIntoView moves nested scroll containers (100px port, items of 20px).
+    const outer = document.createElement('div');
+    outer.style.cssText = 'height:100px;overflow:auto';
+    outer.innerHTML = '<div style="height:300px"></div><div style="height:100px;overflow:auto"></div><div style="height:300px"></div>';
+    const inner = outer.children[1];
+    inner.innerHTML = '<div style="height:20px"></div>'.repeat(30);
+    document.body.append(outer);
+    const item = inner.children[10];
+    const at = (arg) => { outer.scrollTop = 0; inner.scrollTop = 0; item.scrollIntoView(arg); return inner.scrollTop + ',' + outer.scrollTop; };
+    const got = [at(), at({ block: 'center' }), at(false), at({ block: 'nearest' })];
+    let threw = false; try { item.scrollIntoView({ block: 'middle' }); } catch (e) { threw = e instanceof TypeError; }
+    outer.remove(); scrollTo(0, 0);
+    check('scrollIntoView in nested scrollers (' + got.join(' ') + ')', got.join(' ') === '200,300 160,300 120,300 120,300' && threw);
+  })();
   (function () {
     // DOM "get the parent": an element's load event stops at the document (web-vitals adds a
     // capturing window load listener that re-adds itself; element loads must not reach it).

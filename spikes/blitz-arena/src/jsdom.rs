@@ -1478,6 +1478,19 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         65 => return crate::webstd::elements_from_point(p, arg(0).num(), arg(1).num(), arg(2).int() != 0),
+        // scrollIntoView (node, block, inline), alignments 0 start, 1 center, 2 end, 3 nearest.
+        // ponytail: instant, like op 66.
+        67 => {
+            crate::webstd::fresh(doc);
+            if let Some(id) = node_ok(doc, 0) {
+                use blitz_dom::ScrollLogicalPosition as P;
+                let at = |v: i64| match v { 0 => P::Start, 1 => P::Center, 2 => P::End, _ => P::Nearest };
+                doc.scroll_into_view(id, blitz_dom::ScrollBehavior::Instant, at(arg(1).int()), at(arg(2).int()));
+                r.scroll = doc.viewport_scroll().y;
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
         66 => {
             // scroll (node or -1 for the viewport, x, y, by): CSSOM View scroll() / scrollTo() /
             // scrollBy() and the scrollTop / scrollLeft setters. A NaN coordinate keeps the

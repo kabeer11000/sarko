@@ -623,6 +623,21 @@
   // focusing steps change nothing (https://html.spec.whatwg.org/#dom-window-focus).
   if (typeof W.focus !== 'function') { W.focus = function focus() {}; W.blur = function blur() {}; }
   EP.scroll = scrollEl(false, 'scroll'); EP.scrollTo = scrollEl(false, 'scrollTo'); EP.scrollBy = scrollEl(true, 'scrollBy');
+  // https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview (native op 67)
+  const ALIGN = ['start', 'center', 'end', 'nearest'];
+  EP.scrollIntoView = function scrollIntoView(arg = true) {
+    let block = arg === false ? 2 : 0, inline = 3;
+    if (arg !== null && typeof arg === 'object') {
+      const read = (k, d) => {
+        if (arg[k] === undefined) return d;
+        const i = ALIGN.indexOf(String(arg[k]));
+        if (i < 0) throw new TypeError("Failed to execute 'scrollIntoView' on 'Element': The provided value '" + arg[k] + "' is not a valid enum value of type ScrollLogicalPosition.");
+        return i;
+      };
+      block = read('block', 0); inline = read('inline', 3);
+    }
+    N(67, this.__sarko_id, block, inline);
+  };
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');
   def(EP, 'scrollLeft', { get() { return viewportEl(this) ? W.scrollX : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, fin(v), NaN, 0); } });

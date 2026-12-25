@@ -811,7 +811,8 @@ impl BaseDocument {
         }
     }
 
-    /// Scroll the viewport so that the given element has the requested alignment in each axis.
+    /// Scroll every scrolling box around the element, then the viewport, so that it has the
+    /// requested alignment in each axis (CSSOM View "scroll into view").
     pub fn scroll_into_view(
         &mut self,
         node_id: NodeId,
@@ -822,9 +823,49 @@ impl BaseDocument {
         let Some(node) = self.nodes.get(node_id) else {
             return;
         };
-        let target =
+        let mut target =
             node.absolute_position(node.scroll_offset().x as f32, node.scroll_offset().y as f32);
         let target_size = node.final_layout().size;
+        // sarko patch: nested scroll containers, innermost first. Each one's (clamped) move is
+        // taken off the target's position before the next box out is aligned.
+        let root = self.try_root_element().map(|root| root.id);
+        let mut next = node.containing_block();
+        while let Some(id) = next.filter(|id| Some(*id) != root) {
+            let Some(a) = self.nodes.get(id) else {
+                break;
+            };
+            next = a.containing_block();
+            let (min, max) = node_scroll_range(a, true);
+            if min == max {
+                continue;
+            }
+            let cur = *a.scroll_offset();
+            let l = a.final_layout();
+            let port_x = (l.size.width - l.border.left - l.border.right - l.scrollbar_size.width) as f64;
+            let port_y = (l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height) as f64;
+            let at = a.absolute_position(cur.x as f32, cur.y as f32);
+            let x = Self::aligned_scroll_offset(
+                cur.x,
+                port_x,
+                (target.x - at.x - l.border.left) as f64 + cur.x,
+                target_size.width as f64,
+                horizontal,
+            )
+            .clamp(min.x, max.x);
+            let y = Self::aligned_scroll_offset(
+                cur.y,
+                port_y,
+                (target.y - at.y - l.border.top) as f64 + cur.y,
+                target_size.height as f64,
+                vertical,
+            )
+            .clamp(min.y, max.y);
+            if (x, y) != (cur.x, cur.y) {
+                target.x -= (x - cur.x) as f32;
+                target.y -= (y - cur.y) as f32;
+                self.scroll_to(id, x, y, behavior);
+            }
+        }
         let Some(root_id) = self.try_root_element().map(|root| root.id) else {
             return;
         };
