@@ -143,6 +143,21 @@ unsafe fn report(cx: *mut JSContext, host: *mut c_void) {
         rooted!(in(cx) let mut exc = UndefinedValue());
         mozjs::jsapi::JS_GetPendingException(cx, exc.handle_mut().into());
         mozjs::jsapi::JS_ClearPendingException(cx);
+        // HTML "report an exception": the page's reportError (platform.js) fires `error` at the
+        // window (window.onerror, error trackers) and logs. It guards against recursion.
+        rooted!(in(cx) let global = mozjs::jsapi::CurrentGlobalOrNull(cx));
+        if !global.get().is_null() {
+            rooted!(in(cx) let mut f = UndefinedValue());
+            if mozjs::jsapi::JS_GetProperty(cx, global.handle().into(), c"reportError".as_ptr(), f.handle_mut().into()) && f.get().is_object() {
+                rooted!(in(cx) let args = ValueArray::new([exc.get()]));
+                rooted!(in(cx) let mut r = UndefinedValue());
+                let args = mozjs::jsapi::HandleValueArray::from(&args);
+                if mozjs::jsapi::JS_CallFunctionValue(cx, global.handle().into(), f.handle().into(), &args, r.handle_mut().into()) {
+                    return;
+                }
+            }
+            mozjs::jsapi::JS_ClearPendingException(cx);
+        }
         let msg = to_string(cx, exc.handle().into()).unwrap_or_else(|| "<exception>".into());
         js::log(host, 2, &msg);
         if exc.get().is_object() {
