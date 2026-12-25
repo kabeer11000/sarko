@@ -60,7 +60,7 @@
 
   // https://xhr.spec.whatwg.org/#request-error-steps: abort, timeout and network errors.
   function fail(x, s, type) {
-    s.gen++;
+    if (s.cancel) s.cancel(); s.gen++;
     s.state = DONE; s.sent = false;
     fresh(s);
     emit(x, 'readystatechange');
@@ -151,7 +151,7 @@
       if (!async && isWindow && (s.timeout !== 0 || s.type !== '')) throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests from a document must not set a timeout or a response type.", 'InvalidAccessError');
       if (user !== undefined && user !== null) parsed.username = String(user);
       if (password !== undefined && password !== null) parsed.password = String(password);
-      s.gen++; clearTimeout(s.timer);
+      if (s.cancel) s.cancel(); s.gen++; clearTimeout(s.timer);
       s.method = method; s.url = ''; s.reqUrl = parsed.href; s.async = async; s.req = []; s.sent = false; s.uploadDone = false;
       fresh(s);
       if (s.state !== OPENED) { s.state = OPENED; emit(this, 'readystatechange'); }
@@ -198,7 +198,9 @@
       if (!s.uploadDone) emit(s.upload, 'loadstart', progress(0, 0));
       if (s.gen !== g) return; // a loadstart listener aborted or reopened
       arm(this, s);
-      startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest').then((r) => {
+      const req = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest');
+      s.cancel = req.cancel;
+      req.then((r) => {
         if (s.gen !== g) return;
         if (!s.uploadDone) { s.uploadDone = true; for (const t of ['progress', 'load', 'loadend']) emit(s.upload, t, progress(0, 0)); if (s.gen !== g) return; }
         s.status = r.status; s.statusText = r.status === 200 ? 'OK' : ''; s.ct = r.ct; s.url = r.url;

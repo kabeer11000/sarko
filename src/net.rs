@@ -64,7 +64,7 @@ pub enum Part {
 pub type Chunk = (u64, u32, Part); // (tab, request, part)
 
 /// Called for every body chunk read from the network: (final URL, status, content type, bytes).
-type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8])>;
+type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]) -> bool>;
 
 pub struct Fetcher {
     tx: Sender<Done>,
@@ -76,6 +76,8 @@ pub struct Fetcher {
     /// Called on the request's thread after its result was queued (a canvas host's loop
     /// sleeps until then instead of polling).
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Streaming requests to stop (`cancel`), removed by the request's thread.
+    cancelled: Arc<std::sync::Mutex<std::collections::HashSet<(u64, u32)>>>,
 }
 
 /// A request as an `Interceptor` sees it (only requests started through a `Fetcher`).
@@ -498,7 +500,10 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             }
             bytes.extend_from_slice(&chunk[..n]);
             if let Some(s) = sink.as_mut() {
-                s(&url, status, &content_type, &resp_headers, &chunk[..n]);
+                if !s(&url, status, &content_type, &resp_headers, &chunk[..n]) {
+                    // Dropping `resp` with an unread body closes the connection.
+                    return Err("aborted".into());
+                }
             }
         }
         match &sent {
@@ -803,6 +808,34 @@ fn streaming_and_binary_bodies() {
     }
 }
 
+/// An aborted streaming request closes its connection instead of downloading to the end.
+#[test]
+fn cancel_stops_the_download() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/endless", listener.local_addr().unwrap().port());
+    let (closed_tx, closed_rx) = channel::<()>();
+    std::thread::spawn(move || {
+        let mut c = listener.accept().unwrap().0;
+        let _ = std::io::Read::read(&mut c, &mut [0u8; 4096]);
+        c.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\n").unwrap();
+        // No length: the body goes on until the client hangs up.
+        while c.write_all(&[b'x'; 1024]).is_ok() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = closed_tx.send(());
+    });
+    let f = Fetcher::new();
+    f.start_streaming(1, 1, url, "GET".into(), None, Vec::new(), "xhr");
+    let t0 = std::time::Instant::now();
+    while !f.poll_parts().iter().any(|(_, _, p)| matches!(p, Part::Data(_))) {
+        assert!(t0.elapsed() < Duration::from_secs(10), "no data");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    f.cancel(1, 1);
+    closed_rx.recv_timeout(Duration::from_secs(10)).expect("connection still open after cancel");
+}
+
 /// Fetches the sites in SARKO_NET_PROBE (space-separated) and prints status, size, HTTP
 /// version and title: `SARKO_NET_PROBE="https://..." cargo test -p sarko net_probe -- --ignored --nocapture`.
 #[test]
@@ -829,7 +862,14 @@ impl Fetcher {
     pub fn new() -> Fetcher {
         let (tx, rx) = channel();
         let (parts_tx, parts_rx) = channel();
-        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None, waker: None }
+        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None, waker: None, cancelled: Default::default() }
+    }
+
+    /// Give up on a `start_streaming` request the page aborted: the download stops at its
+    /// next chunk. ponytail: a read that is blocked (a silent long poll) lasts until the
+    /// client's timeout; an async client could interrupt it.
+    pub fn cancel(&self, tab: u64, req: u32) {
+        self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert((tab, req));
     }
 
     /// Install (or remove) the function called whenever a result is ready to `poll`.
@@ -890,17 +930,22 @@ impl Fetcher {
         let (tx, parts) = (self.tx.clone(), self.parts_tx.clone());
         let ic = self.interceptor.clone();
         let wake = self.waker.clone();
+        let cancelled = self.cancelled.clone();
         // ponytail: one thread per request (they share the client's connection pool); a
         // bounded pool if pages issue hundreds.
         std::thread::spawn(move || {
             let headed = std::cell::Cell::new(false);
             let mut send_part = |url: &str, status: u16, ct: &str, hs: &[(String, String)], data: &[u8]| {
+                if cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&(tab, req)) {
+                    return false;
+                }
                 if !headed.replace(true) {
                     let _ = parts.send((tab, req, Part::Head { url: url.into(), status, content_type: ct.into(), headers: hs.to_vec() }));
                 }
                 if !data.is_empty() {
                     let _ = parts.send((tab, req, Part::Data(data.to_vec())));
                 }
+                true
             };
             let Some(ic) = ic else {
                 let res = fetch_hooked(&url, &method, body, &headers, kind, None, if stream { Some(&mut send_part) } else { None });
@@ -957,7 +1002,7 @@ impl Fetcher {
 /// Deliver a finished request: whole through `poll`, or (streaming) the parts not sent yet
 /// and `End`. Responses not read from the network (file:, data:, cache hits, interceptor
 /// answers) stream as one chunk.
-fn finish(stream: bool, tx: &Sender<Done>, parts: &Sender<Chunk>, (tab, req): (u64, u32), res: Result<Response, String>, send_part: &mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]), headed: bool) {
+fn finish(stream: bool, tx: &Sender<Done>, parts: &Sender<Chunk>, (tab, req): (u64, u32), res: Result<Response, String>, send_part: &mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]) -> bool, headed: bool) {
     if !stream {
         let _ = tx.send((tab, req, res));
         return;

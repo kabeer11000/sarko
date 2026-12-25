@@ -166,3 +166,14 @@ Needs Rust: (1) uncaught script errors are only logged (js_sm/mod.rs report()), 
 and error trackers never see them: hand the exception to globalThis.reportError with a
 recursion guard; (2) a native fetch cancel op (aborted requests still download).
 Gates with the edited JS: --jstest, --jsrevive, --forms, --interaction pass; --selftest not run.
+
+## 2026-12-25: native fetch cancel (the second "Needs Rust" item)
+Op 39 from fetch() abort, XHR abort/timeout/open() and response body cancel(): the engine calls
+`Fetcher::cancel`, and the request thread drops the response at its next chunk (connection
+closed, nothing cached). Sleep's `drop_requests` cancels too. Checked: `cargo test -p sarko`
+(cancel_stops_the_download), and a local endless-body server with `--probe`: page abort, body
+cancel, XHR abort and worker abort closed at ~210 ms, an untouched fetch stayed open. WPT
+fetch/api/abort, fetch/api/basic and xhr identical to master (16, 23, 478). --jstest, --jsrevive,
+--sleep, --interaction, --selftest pass.
+Left: a read blocked on a silent server (long poll) lasts until the client's 30 s timeout;
+frame fetches are not streamed, so they finish.

@@ -57,7 +57,6 @@
     // The body's ReadableStream record (Fetch: "set up with byte reading support"), pulling
     // from this source, which it then owns: enqueue() transfers (detaches) each chunk's buffer,
     // so a source read by stream() must not also be read by all() (XHR has its own).
-    // ponytail: cancel() does not abort the network request; the source keeps filling.
     stream() {
       let i = 0;
       const src = this;
@@ -67,7 +66,7 @@
         if (src.done) { if (src.error) c.error(new TypeError('network error')); else { c.close(); if (c.byobRequest) c.byobRequest.respond(0); } return; }
         return S.then(src.changed(), () => pull(c));
       };
-      return S.slots.get(new S.ReadableStream({ type: 'bytes', start(c) { src.controller = c; }, pull }));
+      return S.slots.get(new S.ReadableStream({ type: 'bytes', start(c) { src.controller = c; }, pull, cancel() { if (src.drop) src.drop(); } }));
     }
   }
 
@@ -279,14 +278,17 @@
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
     // Resource Timing record (webstd/perf.js).
     const rt = hooks.rt ? hooks.rt(String(url), initiator || 'fetch') : null;
-    return new Promise((resolve, reject) => {
-      const p = { resolve, reject, url: String(url), src: null, rt };
+    // Stops the request unless it already ended (op 39).
+    const drop = () => { if (pending.delete(id)) native(39, id); };
+    const res = new Promise((resolve, reject) => {
+      const p = { resolve, reject, url: String(url), src: null, rt, drop };
       pending.set(id, p);
       if (!signal) return;
       // Fetch "abort fetch": reject, or error the response body; later network events find no id.
-      // ponytail: no native cancel op, so the request itself still runs to the end.
-      signal.addEventListener('abort', () => { pending.delete(id); if (p.src) p.src.abort(signal.reason); else reject(signal.reason); });
+      signal.addEventListener('abort', () => { drop(); if (p.src) p.src.abort(signal.reason); else reject(signal.reason); });
     });
+    res.cancel = drop; // XHR: abort(), timeout, a new open()
+    return res;
   }
 
   globalThis.__sarko_fetch_head = (id, payload) => {
@@ -299,6 +301,7 @@
     const headers = [];
     if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i > 0) headers.push([line.slice(0, i), line.slice(i + 2)]); }
     p.src = new BodySource();
+    p.src.drop = p.drop;
     p.resolve({ status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || p.url, headers, src: p.src });
   };
   globalThis.__sarko_fetch_chunk = (id, buf) => {
