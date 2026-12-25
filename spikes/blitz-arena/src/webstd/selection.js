@@ -421,7 +421,13 @@
   for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {
     if (!Object.prototype.hasOwnProperty.call(p, 'focus')) continue;
     const focus0 = p.focus;
-    p.focus = function focus(...args) { const r = focus0.apply(this, args); globalThis.__sarko_focus_host(this); return r; };
+    p.focus = function focus(...args) {
+      const to = globalThis.__sarko_delegate?.(this); // shadow.js: delegatesFocus
+      if (to === null) return;
+      const el = to || this, r = focus0.apply(el, args);
+      globalThis.__sarko_focus_host(el);
+      return r;
+    };
     break;
   }
 

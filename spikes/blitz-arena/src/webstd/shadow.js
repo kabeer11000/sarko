@@ -41,6 +41,27 @@
     return r && !(flags(r) & CLOSED) ? r : null;
   });
 
+  // delegatesFocus: what focus() on the host focuses instead. undefined: the host does not
+  // delegate; null: nothing to do (focus is already inside, or nothing there can take it).
+  const FOCUSABLE = 'a[href], area[href], button, input:not([type=hidden]), select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable=false])';
+  globalThis.__sarko_delegate = (host) => {
+    const root = host.nodeType === 1 ? wrap(N(46, host.__sarko_id, 1)) : null;
+    if (!root || !(flags(root) & DELEGATES)) return undefined;
+    if (root.activeElement) return null;
+    // Flat tree order: a slot stands for what is assigned to it.
+    const find = (node) => {
+      for (const c of node.localName === 'slot' && node.assignedNodes().length ? node.assignedNodes() : node.childNodes) {
+        if (c.nodeType !== 1) continue;
+        const inner = globalThis.__sarko_delegate(c);
+        if (inner === undefined && c.matches(FOCUSABLE) && !c.matches(':disabled')) return c;
+        const found = inner || find(c);
+        if (found) return found;
+      }
+      return null;
+    };
+    return find(root);
+  };
+
   getter(SRP, 'mode', function () { return flags(this) & CLOSED ? 'closed' : 'open'; });
   getter(SRP, 'delegatesFocus', function () { return !!(flags(this) & DELEGATES); });
   getter(SRP, 'clonable', function () { return !!(flags(this) & CLONABLE); });
