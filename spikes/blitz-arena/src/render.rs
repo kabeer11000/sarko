@@ -38,6 +38,9 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 pub(crate) mod dcomp;
 mod device;
 pub(crate) mod anim_layer;
+pub(crate) mod scroll;
+#[cfg(test)]
+mod scroll_check;
 pub use device::{instance_order, GpuDevice, PendingGpu};
 mod last;
 pub use last::LastState;
@@ -285,10 +288,16 @@ impl Renderer {
     /// on every loop iteration, painting or not, so a held-back frame is noticed while idle.
     pub fn take_repaint(&mut self) -> bool {
         match &mut self.backend {
-            Backend::Gpu(g) => match &mut g.link {
-                Link::Inline(r) => arena::outside(|| r.take_repaint()),
-                Link::Thread(t) => t.take_repaint(),
-            },
+            Backend::Gpu(g) => {
+                let repaint = match &mut g.link {
+                    Link::Inline(r) => arena::outside(|| r.take_repaint()),
+                    Link::Thread(t) => t.take_repaint(),
+                };
+                if repaint {
+                    g.layer_state.reset(); // an overflowed render may sit in an item texture
+                }
+                repaint
+            }
             Backend::Cpu(_) | Backend::Scene(_) => false,
         }
     }
@@ -414,10 +423,9 @@ impl Renderer {
                 if g.painted.contains(&(x, y, w, h)) {
                     // Its filter jobs still run: the EffectsCache holds their images and the
                     // next paint draws them without a job (render_layers::paint).
-                    let mut jobs = std::mem::take(&mut g.frame.jobs);
-                    if let Some(lf) = g.frame.layers.take() {
+                    let jobs = std::mem::take(&mut g.frame.jobs);
+                    if g.frame.layers.take().is_some() {
                         g.layer_state.reset(); // its items never reach the render side
-                        jobs.extend(lf.items.into_iter().flat_map(|i| i.jobs));
                     }
                     g.frame.clear();
                     g.frame.jobs = jobs;

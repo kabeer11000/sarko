@@ -112,3 +112,34 @@ wikipedia 4.0 -> 2.9, guardian 5.1 -> 4.7, youtube 4.7 -> 4.2, github 2.7 -> 3.1
   (its largest blur is 14 device px).
 - Sporadic 15-60 ms r_compose with one item re-rendered: not explained yet (no per-frame
   sample attribution); next: log the composite's sub-phases when it exceeds 15 ms.
+
+## Changed rows only (2026-12-25, weak GPUs)
+
+Band layers as before (a scroll inside the band renders nothing), but a changed item, or a band
+move, now renders only the rows that differ (`render/scroll.rs`): each command is hashed in
+document space, compared per 64 px tile with last frame's, and the item texture is a ring over
+document rows, so no pixels move. No extra composite passes (what sank `compositor-tiles`).
+Whole-item redraw when in doubt: layer filters, custom paints, WebGPU stand-ins, over 2/3 of the
+rows dirty, size change, overflowed frame. Churn no longer falls back to the one-scene path.
+
+Checks: `render::scroll_check` (partial frames against full ones, GPU readback, scale 1 and
+1.25), `browser --selftest` and `--anim` (33/0). `SARKO_LAYERS_PARTIAL=0` renders whole (A/B).
+
+`bench --child-scroll`, 1536x826 at 1.25, fixtures, before -> after:
+
+| | article | cards | glass |
+|---|---|---|---|
+| GTX 1070 GPU p95 ms (3 runs) | 1.5-2.2 -> 0.7-1.1 | 1.1-1.5 -> 0.6-0.9 | 4.2-5.7 -> 2.4 |
+| GTX 1070 GPU p50 ms | 0.2 -> 0.2 | 0.2 -> 0.2 | 2.3 -> 1.9 |
+| WARP fps (1 run, 60 frames) | 3.1 -> 7.6 | 1.5 -> 2.4 | 0.4 -> 0.7 |
+| WARP main-thread p95 ms (waits on GPU) | 4277 -> 1682 | 8309 -> 4015 | 11480 -> 3667 |
+
+The gate's low-power scroll stays at 1-2 fps (p95 ~1.1 s): it scrolls 240 px per frame, so the
+band moves every other frame, and on WARP one vello render of a few rows still costs hundreds of
+ms (fixed cost). Default profile (wikipedia, github): 17 ms p95 both. No iGPU here.
+
+Open: a paint generation counter in blitz-dom (compositor.md item 2) would skip the walk and the
+hashing (0.3-1 ms per frame on wikipedia) for an unchanged document. Startup (not changed): the
+CPU first frame is up in 0.3-1 s; the GPU takes over 2-6 s later (instance 0.3-1.5 s, adapter +
+device 0.5-2.4 s, vello pipelines 0.7-1.8 s, already compiled in parallel; DX12 has no wgpu
+pipeline cache).

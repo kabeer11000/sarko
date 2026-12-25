@@ -1,5 +1,6 @@
-//! Retained layers for the page (tasks/perf-plan.md, P3 step 3): a pure scroll frame reuses
-//! the textures of the last frame instead of rendering the page with vello again.
+//! Retained layers for the page (tasks/perf-plan.md, P3 step 3): a frame reuses the textures of
+//! the last one and renders only the rows that changed with vello.
+//! A frame that scrolls inside the painted band renders nothing for unchanged content.
 //!
 //! The content document is painted every frame as before, but recorded (`LayerPainter`) and cut
 //! into **items** in paint order:
@@ -11,38 +12,49 @@
 //!   fill in white inside the same layers); the render side cuts the backdrop from the
 //!   composite so far and mixes it in through the mask (render_compose.rs).
 //!
-//! Each item is a vello scene and a hash of its encoding (fonts and images by blob id: Mirror
-//! ids are stable). An item that hashes like last frame's item at the same index is sent without
-//! its scene and the render side keeps its texture. That makes reuse correct by construction:
-//! video and canvas frames, DOM changes and nested scrolls change the commands and re-render.
+//! Each item's commands are compared with last frame's item at the same index, rows at a time
+//! (render/scroll.rs): the newly scrolled-in rows and the rows whose commands differ are
+//! rendered, the render side keeps the rest of its texture. That makes reuse correct by
+//! construction: video and canvas frames, DOM changes and nested scrolls change the commands.
 //!
 //! A run boundary inside a layer that a split would change (opacity, blend or mask already
 //! holding content) cannot be composited apart: the frame falls back to the single-scene path.
 
-use crate::render::Mirror;
+use crate::render::{scroll, Mirror};
 use crate::render_fx::FxJob;
 use crate::render_mirror::replay_outside;
 use anyrender::recording::RenderCommand;
 use anyrender::{
-    AntiAliasing, BoxShadowKind, Filter, Glyph, GlyphPixelSnap, MaskMode, NonUniformRoundedRect, NormalizedCoord, Paint, PaintRef, PaintScene, RenderContext,
+    AntiAliasing, BoxShadowKind, Filter, Glyph, GlyphPixelSnap, MaskMode, NonUniformRoundedRect, NormalizedCoord, PaintRef, PaintScene, RenderContext,
     Scene as Recording,
 };
 use anyrender_vello::VelloScenePainter;
 use blitz_paint::FilterOp;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::hash::{BuildHasher, Hasher};
+use std::hash::Hasher;
 use std::sync::Arc;
 use vello::kurbo::{Affine, Rect, Shape, Stroke, Vec2};
 use vello::peniko::{BlendMode, Blob, Color, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality, StyleRef};
 
-/// Where an item's texture lives.
+/// What an item scrolls with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Space {
-    /// Scrolled content: band space (y = 0 at the band origin).
+    /// Scrolled content.
     Band,
-    /// Viewport-fixed content: viewport space.
+    /// Viewport-fixed content.
     Viewport,
+}
+
+/// What to render into an item's texture, a ring of rows: texture row (y + offset) % rows
+/// shows region row y (`Item::offset`, `Item::rows`).
+pub(crate) enum Draw {
+    /// Unchanged but for the offset.
+    Keep,
+    /// The whole item, from texture row 0.
+    Full(vello::Scene),
+    /// Only these rows: (first texture row, row count, scene with that row at y = 0).
+    Rows(Vec<(u32, u32, vello::Scene)>),
 }
 
 pub(crate) enum Body {
@@ -54,14 +66,10 @@ pub(crate) enum Body {
 }
 
 pub(crate) struct Item {
-    pub space: Space,
-    pub hash: u64,
-    /// Texture size (device px).
-    pub size: (u32, u32),
-    /// None: unchanged since the last frame, keep the texture.
-    pub scene: Option<vello::Scene>,
-    /// Filter regions the scene draws (only with a scene).
-    pub jobs: Vec<FxJob>,
+    /// Texture height (the band's, or the viewport's).
+    pub rows: u32,
+    pub offset: u32,
+    pub draw: Draw,
     pub body: Body,
 }
 
@@ -70,10 +78,19 @@ pub(crate) struct LayerFrame {
     pub items: Vec<Item>,
     /// Content region size (device px).
     pub size: (u32, u32),
-    /// Band space to viewport space: y_viewport = y_band - shift (device px).
-    pub shift: f64,
     /// Drawn by the frame's scene at the content region; bound to the composite.
     pub image: ImageData,
+}
+
+/// What the render side holds of one item.
+struct Kept {
+    /// Document row at the item's top (0 for viewport content), the one at the texture's row 0
+    /// (the last whole render), and the texture's height.
+    top: i64,
+    base: i64,
+    rows: u32,
+    /// None: cannot be compared, render it whole next time.
+    sigs: Option<Vec<scroll::Sig>>,
 }
 
 /// Layer state across frames (main thread).
@@ -82,21 +99,23 @@ pub(crate) struct State {
     /// Band top (CSS px) and margin (CSS px) of the last frame.
     origin: f64,
     margin: f64,
-    /// Region size (device px) the items were made for.
-    size: (u32, u32),
-    /// Item hashes the render side holds, by index.
-    held: Vec<u64>,
-    /// Frames left without a margin: a scrolled run changed although the band did not move
-    /// (video, animation, scroll-driven script), so painting more than the viewport each frame
+    /// Frames left without a margin: scrolled content was rendered whole although the band did
+    /// not move (something changes all over it), so painting more than the viewport each frame
     /// is wasted. Counted down so a margin change (itself a band move) does not flip it back.
     unstable: u32,
-    /// The last frame changed a scrolled run without moving the band.
+    /// The last frame did that.
     churned: bool,
+    /// Region size (device px) the items were made for.
+    size: (u32, u32),
+    /// What the render side holds, by index.
+    held: Vec<Kept>,
     image: Option<ImageData>,
+    /// Rows rendered for the last frame, all items (trace, tests).
+    pub(crate) drawn: u32,
 }
 
 impl State {
-    /// Forget what the render side holds (resize, new render side).
+    /// Forget what the render side holds (resize, new render side, an overflowed frame).
     pub(crate) fn reset(&mut self) {
         self.held.clear();
     }
@@ -497,18 +516,6 @@ pub(crate) fn scene_hash(h: &mut impl Hasher, s: &vello::Scene) {
     }
 }
 
-/// Images the commands draw (to send each filter job with the item that draws it).
-fn images(cmds: &[RenderCommand]) -> Vec<u64> {
-    let id = |p: &Paint| if let Paint::Image(b) = p { Some(b.image.data.id()) } else { None };
-    cmds.iter()
-        .filter_map(|c| match c {
-            RenderCommand::Fill(f) => id(&f.brush),
-            RenderCommand::Stroke(s) => id(&s.brush),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Regions at least this tall (device px) are layered: the page, not the chrome's bars.
 pub(crate) const MIN_HEIGHT: u32 = 300;
 
@@ -544,8 +551,7 @@ pub(crate) fn paint(
         state.image = None;
     }
     // The band: the viewport plus a margin above and below, kept while the viewport is inside.
-    // The shift between band and viewport stays a whole number of device pixels, so the
-    // composite samples band pixels 1:1 (a fractional shift would resample and blur text).
+    // The root scroll paints at whole device pixels (blitz-paint), so rows move exactly.
     let scroll = doc.viewport_scroll();
     let view = h as f64 / scale;
     // SARKO_LAYERS_MARGIN=0: band = viewport (tests the composite without a band shift).
@@ -554,18 +560,16 @@ pub(crate) fn paint(
     let tall = doc.try_root_element().is_some_and(|r| r.final_layout().size.height.max(r.scroll_height()) as f64 > view + 0.5);
     let margin_dev = if state.unstable > 0 || no_margin || !tall { 0.0 } else { (h as f64 / 2.0).floor() };
     let margin = margin_dev / scale;
-    let shift_now = (scroll.y - state.origin) * scale;
-    let aligned = (shift_now - shift_now.round()).abs() < 1e-3;
-    let inside = aligned && scroll.y >= state.origin && scroll.y + view <= state.origin + view + 2.0 * state.margin + 1e-6;
-    let moved = !inside || margin != state.margin;
+    let s_dev = (scroll.y * scale).round();
+    let shift_now = s_dev - (state.origin * scale).round();
+    let moved = margin != state.margin || shift_now < 0.0 || shift_now > 2.0 * margin_dev;
     if moved {
-        let s_dev = scroll.y * scale;
-        let back = margin_dev.min(s_dev.floor());
-        state.origin = (s_dev - back) / scale;
+        state.origin = (s_dev - margin_dev.min(s_dev)) / scale;
         state.margin = margin;
     }
     let band_h = h + 2 * margin_dev as u32;
-    let shift = ((scroll.y - state.origin) * scale).round();
+    let top = (state.origin * scale).round() as i64;
+    let shift = s_dev as i64 - top;
 
     let shared = RefCell::new(Shared::default());
     let t_rec = std::time::Instant::now();
@@ -580,7 +584,6 @@ pub(crate) fn paint(
         lp.finish()
     };
     let rec_ms = t_rec.elapsed().as_secs_f64() * 1e3;
-    let (mut replay_ms, mut hash_ms) = (0.0, 0.0);
     let mut sh = shared.into_inner();
     // Every filter job recorded goes to the render side, whatever becomes of this frame:
     // blitz-paint's EffectsCache now holds their placeholder images and draws them again next
@@ -594,94 +597,76 @@ pub(crate) fn paint(
         return None;
     }
 
-    // Items: scenes in their space, hashed against what the render side holds.
-    let hasher = foldhash::fast::FixedState::default();
+    // Every filter job runs before the items (a re-filtered image has a new id, so the rows
+    // that draw it differ and are rendered).
+    jobs.append(&mut sh.jobs);
+
+    // SARKO_LAYERS_PARTIAL=0: render changed items whole (A/B, pixel comparisons).
+    let partial = std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0");
+    let t_diff = std::time::Instant::now();
+    let mut old = std::mem::take(&mut state.held).into_iter();
     let mut items = Vec::with_capacity(recs.len());
-    let mut held = Vec::with_capacity(recs.len());
-    let mut band_changed = false;
-    let to_viewport = Affine::translate((0.0, -shift));
+    let mut drawn = Vec::new();
+    let mut churn = false;
     for r in recs {
         let (space, cmds, body) = match r {
             Rec::Run(space, cmds) => (space, cmds, Body::Run),
-            Rec::Backdrop(space, cmds, Marker::Backdrop { region, w, h, k, ops }) => {
-                let region = if space == Space::Viewport { region + Vec2::new(0.0, -shift) } else { region };
-                (space, cmds, Body::Backdrop { region, w, h, k, ops })
-            }
+            // The composite works in viewport space.
+            Rec::Backdrop(space, cmds, Marker::Backdrop { region, w, h, k, ops }) => (space, cmds, Body::Backdrop { region: region + Vec2::new(0.0, -shift as f64), w, h, k, ops }),
             Rec::Backdrop(..) => continue,
         };
-        let used = images(&cmds);
-        let mut scene = vello::Scene::new();
-        let t = if space == Space::Viewport { to_viewport } else { Affine::IDENTITY };
-        let t0 = std::time::Instant::now();
-        Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut scene), t);
-        replay_ms += t0.elapsed().as_secs_f64() * 1e3;
-        let t0 = std::time::Instant::now();
-        let size = if space == Space::Viewport { (w, h) } else { (w, band_h) };
-        let mut hs = hasher.build_hasher();
-        scene_hash(&mut hs, &scene);
-        hs.write_u8(space as u8);
-        hs.write_u32(size.0);
-        hs.write_u32(size.1);
-        if let Body::Backdrop { region, w, h, k, ops } = &body {
-            for v in [region.x0, region.y0, region.x1, region.y1, *k] {
-                hs.write_u64(v.to_bits());
-            }
-            hs.write_u32(*w);
-            hs.write_u32(*h);
-            hs.write(format!("{ops:?}").as_bytes());
-        }
-        let hash = hs.finish();
-        hash_ms += t0.elapsed().as_secs_f64() * 1e3;
-        let same = state.held.get(held.len()) == Some(&hash);
-        if !same && space == Space::Band {
-            band_changed = true;
-        }
-        let jobs: Vec<FxJob> = if same {
-            Vec::new()
-        } else {
-            let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut sh.jobs).into_iter().partition(|j| used.contains(&j.image.data.id()));
-            sh.jobs = rest;
-            mine
+        // The item's height, the document row at its top, and where its commands (recorded in
+        // band space) go in it.
+        let (rows, top, at) = match space {
+            Space::Band => (band_h, top, 0),
+            Space::Viewport => (h, 0, -shift),
         };
-        held.push(hash);
-        items.push(Item { space, hash, size, scene: (!same).then_some(scene), jobs, body });
+        let sigs = scroll::signatures(&cmds, top + at);
+        let prev = old.next();
+        let spans = match (&prev, &sigs) {
+            (Some(Kept { top: t, rows: r, sigs: Some(s), .. }), Some(new)) if *r == rows => scroll::dirty(s, *t, new, top, rows),
+            _ => None,
+        }
+        .filter(|s| partial || s.is_empty());
+        let render = |cmds: Vec<RenderCommand>, y: u32| {
+            let mut scene = vello::Scene::new();
+            Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut scene), Affine::translate((0.0, (at - y as i64) as f64)));
+            scene
+        };
+        let base = match (&spans, &prev) {
+            (Some(_), Some(p)) => p.base,
+            _ => top,
+        };
+        let draw = match spans {
+            None => {
+                churn |= space == Space::Band && !moved;
+                drawn.push(rows);
+                Draw::Full(render(cmds, 0))
+            }
+            Some(spans) if spans.is_empty() => {
+                drawn.push(0);
+                Draw::Keep
+            }
+            Some(spans) => {
+                drawn.push(spans.iter().map(|(a, b)| b - a).sum());
+                let new = sigs.as_deref().unwrap_or_default();
+                let ring = |y: u32| (y as i64 + top - base).rem_euclid(rows as i64) as u32;
+                Draw::Rows(spans.into_iter().map(|span| (ring(span.0), span.1 - span.0, render(scroll::cull(&cmds, new, top, span), span.0))).collect())
+            }
+        };
+        state.held.push(Kept { top, base, rows, sigs });
+        // Scrolled items are read from the viewport's row on.
+        let view_at = if space == Space::Band { shift } else { 0 };
+        items.push(Item { rows, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
     }
-    // Jobs no changed item draws directly: a filter nested in another filter's region (the
-    // outer job's scene draws it). They run with the frame's jobs, before the items.
-    jobs.append(&mut sh.jobs);
-    if crate::render::trace_on() {
-        let desc: Vec<String> = items
-            .iter()
-            .map(|i| {
-                let b = match &i.body {
-                    Body::Run => "run".to_string(),
-                    Body::Backdrop { region, k, .. } => format!("backdrop {:.0},{:.0} {:.0}x{:.0} k{k}", region.x0, region.y0, region.width(), region.height()),
-                };
-                format!("{:?} {}x{} {}{b}", i.space, i.size.0, i.size.1, if i.scene.is_some() { "*" } else { "" })
-            })
-            .collect();
-        log::info!(target: "render", "layers scroll {:.1} origin {:.1} shift {shift} (paint+record {rec_ms:.2} ms, replay {replay_ms:.2}, hash {hash_ms:.2}): {}", scroll.y, state.origin, desc.join(" | "));
-    }
-    // A scrolled run that changes while the band stays, two frames running (video, animation;
-    // not a one-off late image), gets no margin for a while: no point painting more than the
-    // viewport every frame.
-    let churn = band_changed && !moved;
     state.unstable = if churn && state.churned { 60 } else { state.unstable.saturating_sub(1) };
     state.churned = churn;
-    // Then the scrolled content re-renders every frame anyway (hover under a scrolling pointer,
-    // video, animation), and only backdrops still gain from layers (the filter work on the
-    // composite instead of a repaint). Without one, paint the page as one scene: no composite,
-    // no second image draw.
-    // ponytail: one band for the whole page, so any change re-renders all of it. Tiles of the
-    // band with their own hashes would keep the rest; each costs a vello render (~0.7 ms fixed).
-    if state.unstable > 0 && !items.iter().any(|i| matches!(i.body, Body::Backdrop { .. })) {
-        state.reset();
-        jobs.extend(items.into_iter().flat_map(|i| i.jobs));
-        return None;
+    state.drawn = drawn.iter().sum();
+    if crate::render::trace_on() {
+        log::info!(target: "render", "layers scroll {:.1} shift {shift} (paint+record {rec_ms:.2} ms, compare+replay {:.2} ms): rows drawn per item {drawn:?} of {band_h}", scroll.y, t_diff.elapsed().as_secs_f64() * 1e3);
     }
-    state.held = held;
     let image = state.image.get_or_insert_with(|| placeholder(w, h)).clone();
-    Some(LayerFrame { items, size, shift, image })
+    Some(LayerFrame { items, size, image })
 }
 
 /// A frame cut around one element (`paint_parts`), as recorded commands in scene coordinates.

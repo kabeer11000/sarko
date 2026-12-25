@@ -294,7 +294,7 @@ impl GpuRender {
         let mut layered = None;
         let page = f.layers.take().map(|lf| {
             let n = lf.items.len();
-            let changed = lf.items.iter().filter(|i| i.scene.is_some()).count();
+            let changed = lf.items.iter().filter(|i| !matches!(i.draw, crate::render_layers::Draw::Keep)).count();
             layered = Some((n, changed));
             let image = lf.image.clone();
             let t0 = std::time::Instant::now();

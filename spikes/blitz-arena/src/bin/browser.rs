@@ -1246,6 +1246,9 @@ fn run() {
     // with main-thread and render-side phases (tasks/compositor.md).
     let frame_trace: Option<f64> = std::env::var("SARKO_FRAME_TRACE").ok().and_then(|v| v.parse().ok());
     let mut trace_last = Instant::now();
+    // Without it, a frame over 100 ms still reaches the log (at most one per 5 s): slow
+    // machines we do not have report their phases in the log the owner can send.
+    let mut slow_logged: Option<Instant> = None;
     // SARKO_AUTOSCROLL=<px per frame>: the page scrolls itself up and down (frame-time
     // measurements in a real window without synthetic input).
     let mut autoscroll: f64 = std::env::var("SARKO_AUTOSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -1263,7 +1266,7 @@ fn run() {
                     window.sarko_forget_buffer(); // the CPU frame it points into is freed next
                     app.renderer = Some(r);
                     device = (0, 0); // scale and size applied below; everything repaints
-                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms", common::since_process_start_ms());
+                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms ({})", common::since_process_start_ms(), app.renderer.as_ref().map_or("", |r| r.backend()));
                 }
                 Err(e) => {
                     // ponytail: no offscreen-GPU-with-readback fallback here (Renderer::new has
@@ -1613,15 +1616,20 @@ fn run() {
                     log::info!(target: "session", "restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
                 }
                 app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
-                if let Some(min) = frame_trace {
+                {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
                     let now = Instant::now();
                     let interval = ms(trace_last, now);
                     trace_last = now;
-                    if interval > min {
+                    let slow = ms(t_frame, now) > 100.0 && slow_logged.is_none_or(|t| t.elapsed() > Duration::from_secs(5));
+                    if slow {
+                        slow_logged = Some(now);
+                    }
+                    if slow || frame_trace.is_some_and(|min| interval > min) {
+                        let level = if slow { log::Level::Warn } else { log::Level::Info };
                         let r = app.renderer.as_ref().unwrap();
                         let (l, rt) = (r.last, r.render_last);
-                        log::info!(target: "render", 
+                        log::log!(target: "render", level,
                             "frame {interval:.1} ms: input={:.1} js={:.1} build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
