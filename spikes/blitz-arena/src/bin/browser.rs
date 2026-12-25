@@ -1222,7 +1222,7 @@ fn run() {
 
     // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
     blitz_arena::devtools::prof_main();
-    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, || {}).map_err(|e| log::error!(target: "devtools", "{e}")).ok());
+    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, blitz_arena::chrome::win::wake_window).map_err(|e| log::error!(target: "devtools", "{e}")).ok());
     let mut buf: Vec<u32> = Vec::new();
     // Mouse buttons (left, middle, right): down last frame, and whether the press began on
     // the page (its release then goes to the page too, wherever the pointer is).
@@ -1666,7 +1666,7 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
+                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some());
             }
             continue;
         }
@@ -1685,7 +1685,7 @@ fn run() {
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.is_some() || app.polling() || pending_gpu.is_some());
+            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms()), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some());
         }
     }
     os_win::save_placement(&dir, hwnd);

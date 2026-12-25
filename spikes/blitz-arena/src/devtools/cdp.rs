@@ -104,7 +104,7 @@ pub(super) fn busy(app: &App, i: usize) -> bool {
 
 impl Devtools {
     /// Listen on 127.0.0.1:`port` (0: any free port). `wake` runs on the server threads after
-    /// each message (sarko-host wakes its message wait; the browser needs nothing).
+    /// each message (wakes the message wait of the browser or sarko-host).
     pub fn start(app: &mut App, port: u16, own_tabs: bool, wake: fn()) -> Result<Devtools, String> {
         let (tx, rx) = channel();
         let port = server::listen(port, tx.clone(), wake).map_err(|e| format!("devtools: cannot listen on port {port}: {e}"))?;
@@ -133,6 +133,12 @@ impl Devtools {
             gesture: None,
             quit: false,
         })
+    }
+
+    /// A scripted scroll or a navigation in progress: the browser loop must keep turning at
+    /// frame rate. Otherwise the server threads wake it (`start`'s `wake`).
+    pub fn polling(&self) -> bool {
+        self.gesture.is_some() || self.tracks.values().any(|t| t.navigating || t.loading)
     }
 
     /// Handle everything that arrived since the last call (never blocks). Call once per frame.

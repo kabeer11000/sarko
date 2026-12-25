@@ -126,3 +126,43 @@ known 0x110000 audit false positive in some runs on both base and branch, `--pro
 sizes within noise (per-tab arena +0.2%), revive/hibernate within HDD noise (the 350-490 ms
 "revive 200 ms later" outlier on table shows on both).
 Not run: `cargo test -p sarko` (root crate untouched), `sarko-host --selftest` (embed untouched).
+
+## Idle CPU and startup pass (2026-12-25, GTX 1070, other agents on the machine)
+
+Probe: browser.exe (GPU path, off-screen window, gate replay proxy), 3-4 s after load, process
+CPU ms per wall second. base = tree at 14:44, new = base + the two changes below (and whatever
+others had landed by 15:3x).
+
+Changes:
+- The browser loop polled at 60 Hz whenever a CDP server was on. The server now wakes the
+  window (`Devtools::start` wake), and the loop polls only for a scripted scroll or a
+  navigation (`Devtools::polling`). This also made the gate's idle column wrong: it measured
+  the polling, not the page. Static pages, 3 runs each: github 15.5 / 11.6 / 0 -> 0 / 0 / 0
+  ms/s, mdn 3.9 / 19.4 / 3.9 -> 0 / 0 / 3.9. Users without CDP were already idle-waiting.
+- `render_mirror::half` (mip level of a video frame, built every frame on panes: 14% of the
+  idle main thread): u32 lanes instead of a closure per channel, 8.2 -> 4.5 ms per 1080p frame
+  opaque, 6.4 translucent; output identical to the old code on random images (standalone
+  harness). Not measurable end to end: see the classList regression below.
+
+Where the rest of idle CPU goes (profiles, SARKO_PROF_MAIN with a delay):
+- wikipedia 70-140 ms/s (Edge 7): the pulsating dot (`#ca-bookmark::before`, infinite) is
+  composited, but still presents at 60 Hz; main thread about 3% busy (tick + partial paint),
+  the rest is the render thread compositing the whole frame. Next: cheaper present for one
+  small layer (render_compose.rs), or partial swapchain presents.
+- panes 500-900 ms/s (Edge 172): main thread and render thread about equal; video mips, SVG
+  dash arc lengths (kurbo), full recomposite per frame.
+
+First launch (SARKO_RENDER_TRACE=1 SARKO_LOG=render=info, warm disk): first CPU frame
+110-180 ms (1.4 s the very first time a new exe runs), GPU ready 1.25-1.4 s = instance 90 ms +
+adapter/device 550 ms + vello pipelines 600 ms (already parallel, area AA only; D3D12 has no
+pipeline cache in wgpu, so only precompiled DXIL would remove it). A fresh profile also writes
+the 14 MB dxcompiler.dll. Nothing changed here.
+
+Preload scanning of scripts/images (perf-ideas 19) not done: the body arrives whole and parses
+in under 30 ms, after which the requests go out anyway; it needs a streaming response first.
+
+OPEN REGRESSION seen while measuring (src/prelude.js, DOMTokenList rewrite in progress):
+`get native() { return this.name === 'class' && this.native; }` recurses forever; it must be
+`&& nativeClass(this.el)`. panes: main thread 100% busy unwinding the exceptions (60 ms
+frames, 22 instead of 60 presents/s); `--selftest --jstest` 2 js errors, 10 PASS lines instead
+of 116.
