@@ -24,6 +24,7 @@ code { overflow-wrap: anywhere; }
 pre code { overflow-wrap: normal; }
 .scroll { overflow-x: auto; }
 @media (max-width: 48rem) { .src + pre { font-size: 0.72rem; padding: 0.7rem 0.75rem; } .src { padding: 0.35rem 0.75rem; } table { font-size: 0.82rem; } }
+.k { color: #8430ce; } .s { color: #137333; } .n { color: #a0480a; } .c { color: #5f6368; font-style: italic; } .f { color: #1558b0; } .t { color: #00696e; }
 </style>
 </head>
 <body>
@@ -57,6 +58,7 @@ pre code { overflow-wrap: normal; }
 <h3 id="reserve">Reserve and commit</h3>
 <p><em>Reserving</em> memory claims a range of addresses. <em>Committing</em> it makes it usable. A reserved range costs no RAM and takes no space in a snapshot.</p>
 <h3 id="heaps">Heaps</h3>
+<p class="meta">More diagrams: <a href="/docs/memory/">How Sarko allocates memory</a>.</p>
 <p>A heap is a pool that programs take memory from. The <strong>system heap</strong> is the ordinary one of the process. Each arena has its own <strong>arena heap</strong>. Inside a tab, the JavaScript engine also keeps a <strong>GC heap</strong> (objects the garbage collector manages) and a <strong>C heap</strong> (everything else it allocates).</p>
 <p>Each thread has a "current arena". While it is set, new allocations go there; otherwise they go to the system heap.</p>
 <figure>
