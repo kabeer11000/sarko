@@ -9,8 +9,7 @@
       the same commit; verify --selftest and --jsrevive (statics layout reads the linker map).
 - [ ] Streaming load: parse HTML as bytes arrive; start stylesheet, script and image fetches from
       the partial document; progressive first paint.
-- [ ] Scroll off the page thread: input and scroll on the render thread while page script runs
-      (tasks/render-experiments.md). Design first; blocked on input living on the main thread (minifb).
+- [x] Scroll off the page thread (Windows, GPU renderer): see "UI thread" below.
 - [ ] Process per tab by default: measure memory, hibernate/revive and startup cost of
       SARKO_PROCESS=1 against one process; close its gaps (no update pill or restart there).
 
@@ -49,9 +48,45 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
 
 - [x] Task Manager memory metric in the gate (private_ws)
 - [x] DevTools no longer stalls big pages; UI batch; JS shims native; throttling; streaming experiment (off)
-- [ ] Load time on all sites (running)
-- [ ] Memory after scroll (running)
-- [ ] Build, full checks, commit by topic, release
+- [ ] Load time: Edge still faster on 6 of 11 (tasks/first-load.md)
+- [ ] Memory after scroll: panes and youtube still above Edge (tasks/memory.md)
+- [x] Build, full checks, commit, release (alpha-20261225-5)
 - [ ] Gate fails on any loss to Edge (memory, idle CPU, FCP, load), median of 3 on a quiet machine
 - [ ] WPT and site compatibility toward 95%
 - [ ] blocking="render" on scripts/styles is not implemented (WPT dom/nodes/moveBefore/preserve-render-blocking-*); the script variant used to pass by event-loop timing only
+
+## Laptop report 2026-12-25 20:00-20:10 (alpha-20261225-5, i5 10th gen, UHD)
+- [ ] Crash: socket/EventSource threads free tab-arena strings (cause found, fix in progress)
+- [ ] Silent death twice in CPU rendering mode (20:02, 20:03), no crash line
+- [ ] js= phases 1-6 s freeze the whole browser (window thread + script budget, in progress)
+- [ ] Toolbar 55-85 ms per frame (CPU mode and cold GPU)
+- [ ] Install over a running copy: "Access is denied" (updater fix written, untested)
+- [ ] Fonts twitch on reload; layout_style() panic node.rs:1277; telemetry send failures
+
+## UI thread (2026-12-25, not committed)
+
+- [x] A: the window has its own thread "sarko-ui" (src/bin/browser_parts/ui_window.rs): creates the
+      minifb window, pumps messages, queues keys and button changes (with their position), owns OLE
+      drop registration, drag-out, cursor, frame subclass. The engine loop uses a proxy with minifb's
+      methods and never blocks the window. macOS/Linux keep minifb on the main thread.
+      Measured: page blocked 5 s, 45 SendMessageTimeout(WM_NULL) in the block, 0 failed, max 0.14 ms.
+- [x] B: wheel turns scroll off the engine (src/offthread.rs, render_gpu.rs scroll_tick) inside the
+      painted band (about +-half a viewport, clamped); the engine applies the same distance at its
+      next turn. Falls back to the engine for: nested scrollers/iframe/textarea/select under the
+      pointer, non-passive wheel listeners, position: sticky, fixed backgrounds, backdrops, popups
+      (including the link status bubble), partial or composited-animation frames, pages without
+      layers, CPU renderer, SARKO_PROCESS=1.
+      Measured (GTX 1070, 100 ms script block every 200 ms): present interval p50 16.7, p95 17.4,
+      p99 24.9, max 58.5 ms. Reproduce: SARKO_UI_SCROLL_TEST=8 (posts to our own window only).
+- [x] Chrome cost: progress-bar creep rebuilt the chrome every loop turn while loading; unchanged
+      chrome is now neither rebuilt (GPU) nor re-rastered (CPU); diagnostics panel 40 lines of 2000
+      chars to 14 of 400. Panel open, 11 tabs: build 8.5 to 4.7 ms; CPU unchanged chrome 0.9 ms.
+      Cold first-frame glyph cost (20-60 ms) is not reduced.
+- [ ] C: chrome on the UI thread, so tabs and buttons act while the engine is blocked (today clicks
+      are only queued). Needs: Arena::quiesce drains all SpiderMonkey helper tasks on reset, so the
+      chrome cannot share that path as is; Stylo thread-locals must be forced outside arenas on the
+      new UI thread; engine commands (switch/close/navigate) become messages.
+- [ ] Gaps: scrollbar thumb is stale during an off-thread scroll; no horizontal; the
+      wheel-blocking flag is sticky and onwheel properties do not set it; offthread::page walks every
+      node per painted frame (cost not measured); new size is not seen during a modal move/resize.
+- [ ] All 64 arena slots taken (hibernated tabs keep theirs; about 62 pages): following a link loses the current page, a new tab stays empty (engine.rs document_arrived). From reading the code, not run.

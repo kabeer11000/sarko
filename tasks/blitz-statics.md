@@ -284,3 +284,8 @@ still there), a revive in another process dangles.
   globals on the system heap: every log call formats and stores under `arena::outside`, the message
   is formatted before the lock is taken (no deadlock from a logging Display impl). No arena data
   references any of it; the file handle is rebuilt by the next process (invariant 4).
+
+- UI thread (`offthread.rs`, `bin/browser_parts/ui_window.rs`, `dnd::os::VIA_WINDOW_THREAD`):
+  process statics with numbers, rectangles, a wake closure and a fn pointer, all on the system
+  heap. Nothing points into an arena and no arena data depends on them; the window thread never
+  enters one. `offthread::page` copies plain numbers out of the tab (stack array inside `enter`).

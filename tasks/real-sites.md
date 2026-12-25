@@ -1,0 +1,59 @@
+# Real sites: live YouTube, Maps, reload and the laptop crashes (2026-12-25)
+
+Owner report (Intel UHD laptop, alpha-20261225-5): YouTube lags and hangs while loading, Maps and
+Gmail feel unusable, fonts "move and twitch" on reload, several crashes, some with no crash line.
+The replay gate does not show these, so everything here was reproduced or read from logs.
+
+## How to reproduce
+Own instance only, scratch profile (`SARKO_DATA`, `SARKO_PORTABLE=1`), driven over CDP
+(`--remote-debugging-port=0`, `SARKO_WINDOW_POS=-20000,-20000`, `SARKO_NET_LOG=1`), cold load,
+reload, scroll or drag. The driver scripts are throwaway (`C:/sarko-build/live/`).
+
+## Root causes and fixes
+
+| Symptom | Cause | Fix | Check |
+|---|---|---|---|
+| Access violation reading `0x100X_0000_0458` (laptop, repeated) | EventSource/WebSocket threads kept strings in the tab arena; the tab was dropped under them | `web/socket.rs`: copy with `arena::outside` | `web::socket::sse_thread_outlives_its_arena` |
+| Process gone with no crash line | A fault on the page thread's switched stack never reaches the unhandled-exception filter | `common.rs`: vectored handler logs `CRASH fault ...`; `logging`: `running` marker reports "unclean exit", stderr goes to `logs/stderr.log` | 8000 nested divs now logs `0xc00000fd` |
+| Panic `layout_style() ... without computed styles` | Layout reached a node Stylo had not styled | vendor blitz-dom: initial values instead of panic | `anim::damage::unstyled_node_has_a_layout_style` |
+| Google Maps blank | `blob:` URLs did not load through `<img>`, `fetch` or XHR | `web/mod.rs` ops 350/351 mirror blobs for the net layer | js.html "blob: URL loads ..." |
+| Input waits while responses arrive | All responses and all pending scripts ran in one turn | 8 ms budget in `pump_network` and `run_scripts`; leftovers run next turn without idle wait | `--jstest` |
+| Content jumps on reload | `<img width height>` did not reserve its ratio, so `height:auto` images were 0 high until the pixels arrived | vendor blitz-dom `layout/mod.rs` | js.html "img width/height attributes reserve ..." |
+| Fonts could miss first paint under load | A font response could wait behind the 8 ms slice | fonts are handled first in `pump_network` | measured, see below |
+
+Diagnostics added: watchdog kills are logged as `warn` (target `js`: duration, script, line), and
+slow-frame lines split `js=` into `net= script= frames= sleep= devtools=`.
+
+## Measured (desktop, live, not logged in; network and A/B content vary run to run)
+- YouTube home cold 2.5 s (one 1.0 s long task; logged-out home has no videos). Search results:
+  28 long tasks, mostly 60-250 ms, one 980 ms. Watch page: 44 long tasks. No watchdog kills.
+- CPU renderer, search: slow frames are mostly script (113 of 128 ms).
+- Maps after the blob fix: drag input p50 22 ms, p95 109 ms, max 150 ms.
+- Wikipedia reload before: thumbnails 0 high at 233 ms, text re-wraps when they arrive and ran
+  under the figure. After: the first reload frame (219 ms) has the final layout.
+- Web fonts on reload: The Verge and YouTube search have all first-paint fonts in before paint
+  (served from the HTTP cache). The visible reload movement was images, not fonts.
+
+## Not fixed / not proven
+- YouTube watch: "Something went wrong" after about 60 s. BotGuard attestation
+  (tasks/youtube.md), needs an owner decision on the UA policy.
+- The "check your internet connection" banner was not reproduced.
+- 20 s stalls in this machine's log (18:01, a logged-in Gmail tab) fit two 10 s watchdog kills
+  but that build did not log kills. Not reproducible logged out. The next log will say.
+- YouTube load is still dominated by long script tasks. The 8 ms budget splits between scripts,
+  not inside one.
+- Laptop CPU-mode silent exits (20:02, 20:03): not reproduced (24 rounds of tab switch, scroll,
+  resize, reload on 5 heavy tabs). The new handler and marker should name it next time. The fixed
+  socket and fault paths are candidates, not a confirmed cause.
+- Very deep DOM (about 8000 levels) still overflows the page stack in block layout. Chrome caps
+  parser depth at 512; not done here.
+- Memory: 5 heavy tabs reach 2.0-2.4 GB private with the CPU renderer; not attributed
+  (tasks/memory.md).
+- Laptop slow frame `chrome=61.4 ms`, first frame up to 8.9 s, GPU ready up to 15 s,
+  `input=1031 ms`: not investigated.
+- Blitz fetches and registers every `@font-face` of every sheet copy, used or not (150 woff2
+  requests on a YouTube search reload, all cache hits). Chrome fetches only used faces.
+- Seen once: when a float grows after layout, following lines are not re-wrapped (Wikipedia
+  before the image fix). Belongs to tasks/incremental-layout.md.
+- Not run: Edge side-by-side on the live pages, the `--low-power` conditions, `bench --quick`
+  (another stream was editing the render path), WPT script tests.
