@@ -1284,19 +1284,22 @@
   globalThis.Selection = globalThis.Selection || function Selection() {};
 
   // HTML "report an exception": a cancelable ErrorEvent at the window (window.onerror, error
-  // trackers); the console gets it unless a handler cancels.
+  // trackers). False when a handler cancelled it. Uncaught script errors come here from Rust
+  // (js_sm report), which has already logged them.
   let reporting = false;
-  globalThis.reportError = globalThis.reportError || function reportError(e) {
-    if (!arguments.length) throw new TypeError("Failed to execute 'reportError': 1 argument required, but only 0 present.");
-    const log = () => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+  globalThis.__sarko_uncaught = (e) => {
     // A throwing error listener is only logged.
-    if (reporting) return log();
+    if (reporting) return true;
     reporting = true;
     try {
       const ev = new ErrorEvent('error', { message: 'Uncaught ' + String(e), filename: String((e && e.fileName) || location.href), lineno: (e && e.lineNumber) || 0, colno: (e && e.columnNumber) || 0, error: e, cancelable: true });
       ev.isTrusted = true;
-      if (dispatchEvent(ev)) log();
-    } catch (x) { log(); } finally { reporting = false; }
+      return dispatchEvent(ev);
+    } catch (x) { return true; } finally { reporting = false; }
+  };
+  globalThis.reportError = globalThis.reportError || function reportError(e) {
+    if (!arguments.length) throw new TypeError("Failed to execute 'reportError': 1 argument required, but only 0 present.");
+    if (globalThis.__sarko_uncaught(e)) console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
   };
 
   // Reflected attributes, on the interfaces that have them (a generic Element-level
