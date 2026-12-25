@@ -29,6 +29,10 @@
   onclick runs: "after is not defined"); Document is not constructible (inert documents are plain
   objects); moveBefore/css-transition-trigger times out (not investigated). The first two were
   silent before errors reached window.onerror. Fix = real attribute namespaces and Document nodes.
+- CDP captureScreenshot and embed capture_view left out large images (decode queued for workers,
+  one frame painted): fixed (42fe3a30). Gate visual scores before this undercount image-heavy pages.
+  IconKitchen now matches Edge; left: icon grid not scrolled to the selection, "+" tile under the
+  toolbar, no scrollbars.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
