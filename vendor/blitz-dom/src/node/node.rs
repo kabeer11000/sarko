@@ -1166,7 +1166,7 @@ impl Node {
     /// containing block is the root element, or a box inside one. Such a box does not move
     /// when the page scrolls.
     pub fn is_viewport_anchored(&self) -> bool {
-        let Some(containing_block) = self.containing_block().map(|id| self.with(id)) else {
+        let Some(containing_block) = self.containing_block().and_then(|id| self.tree().get(id)) else {
             return false;
         };
         (self.is_fixed() && containing_block.is_root_element())
@@ -1977,7 +1977,8 @@ impl Node {
     pub fn offset_parent(&self) -> Option<&Node> {
         let mut node = self;
         loop {
-            node = self.with(node.containing_block()?);
+            // sarko patch: a layout parent removed from the DOM since the last layout.
+            node = self.tree().get(node.containing_block()?)?;
             if node.is_offset_parent() {
                 return Some(node);
             }
