@@ -239,6 +239,10 @@ fn selftest_run(app: &mut App, child: bool) {
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
+        // PROBE_DRAG=<frames>: pan the page with the mouse at 60 Hz (map panning).
+        if let Some(n) = std::env::var("PROBE_DRAG").ok().and_then(|v| v.parse().ok()) {
+            probe_drag(app, &mut buf, n);
+        }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
             // Debug hook: run JS in the page after loading (console output goes to stderr).
             let tab = &app.tabs[0];
@@ -786,6 +790,44 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         shown_views: Vec::new(),
         dir,
     }
+}
+
+/// Drag from the middle of the page for `frames` frames, a circle so the map keeps loading new
+/// tiles, and print what each frame cost. PROBE_DRAG_PROF=<file> samples the drag only.
+fn probe_drag(app: &mut App, buf: &mut [u32], frames: u32) {
+    let m = blitz_arena::input::Mods::default();
+    let (cx, cy) = (app.w as f32 * 0.6, app.h as f32 * 0.5);
+    let prof = std::env::var("PROBE_DRAG_PROF").ok().and_then(|path| Some((path, blitz_arena::prof::Prof::start()?)));
+    app.pointer_move(cx, cy, m);
+    app.pointer_down(cx, cy, 0, m);
+    let mut costs = Vec::with_capacity(frames as usize);
+    let (mut script, mut paint) = (0.0, 0.0);
+    for i in 0..frames {
+        let t0 = Instant::now();
+        let a = i as f32 / 60.0;
+        app.pointer_move(cx + 250.0 * (a.cos() - 1.0), cy + 250.0 * a.sin(), m);
+        app.pump_network();
+        app.tick_js();
+        let t1 = Instant::now();
+        if app.content_dirty {
+            app.content_dirty = false;
+            app.render_content(buf);
+            let _ = app.renderer.as_mut().map(|r| r.present());
+        }
+        script += (t1 - t0).as_secs_f64() * 1e3;
+        paint += t1.elapsed().as_secs_f64() * 1e3;
+        costs.push(t0.elapsed().as_secs_f64() * 1e3);
+        std::thread::sleep(Duration::from_micros(16_667).saturating_sub(t0.elapsed()));
+    }
+    app.pointer_up(cx, cy, 0, m);
+    if let Some((path, p)) = prof {
+        println!("probe drag prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
+    }
+    costs.sort_by(f64::total_cmp);
+    let at = |q: f64| costs[((costs.len() - 1) as f64 * q) as usize];
+    let over = costs.iter().filter(|c| **c > 16.7).count();
+    let n = f64::from(frames);
+    println!("probe drag: {frames} frames, p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} ms, {over} over 16.7 ms; mean input+script {:.1} ms, style+paint {:.1} ms", at(0.5), at(0.95), at(0.99), at(1.0), script / n, paint / n);
 }
 
 /// A GPU driver crash (Intel's Vulkan driver igvk64.dll on UHD Graphics, 2026-12-14) kills the
