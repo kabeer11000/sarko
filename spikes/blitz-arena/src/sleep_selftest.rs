@@ -2,6 +2,7 @@
 //! never answers must still hibernate once idle (engine.rs `drop_requests`), and after the
 //! revive each sees its request fail like a dropped connection and sends it again.
 
+use crate::arena::Arena;
 use crate::engine::{App, State};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -89,6 +90,29 @@ pub fn run(app: &mut App) -> bool {
     app.ensure_live();
     check("page saw its request fail once", pump_until(app, |a| drops(a) == "1"), &drops(app));
     check("page and iframe send theirs again", pump_until(app, |_| HANGING.load(Ordering::SeqCst) >= sent + 2), &(HANGING.load(Ordering::SeqCst) - sent).to_string());
+    // Every arena slot taken: a navigation unloads the oldest hibernated tab, or with none
+    // reuses the old page's slot; neither loses a tab or leaves the new one empty.
+    let plain = format!("{url}plain");
+    let loaded = |i: usize| move |a: &App| a.tabs[i].root().is_some() && a.tabs[i].load.gate.is_none() && a.tabs[i].doc_req.is_none();
+    app.new_tab(&plain);
+    let old = app.tabs.len() - 1;
+    pump_until(app, loaded(old));
+    app.new_tab(&plain);
+    let cur = old + 1;
+    pump_until(app, loaded(cur));
+    check("a second tab hibernates", app.sleep(old).is_ok(), "");
+    let mut held: Vec<Arena> = std::iter::from_fn(|| Arena::create().ok()).collect();
+    for name in ["unload-a-tab", "reuse-the-slot"] {
+        let target = format!("{url}{name}");
+        app.load(cur, target.clone(), true);
+        let ok = pump_until(app, |a| loaded(cur)(a) && a.tabs[cur].root().is_some_and(|r| r.doc.url().as_str() == target));
+        check(&format!("slots full: {name} shows the new page"), ok, &app.status);
+        check(&format!("slots full: {name} leaves the unloaded tab its address"), app.tabs[old].url() == plain && matches!(app.tabs[old].state, State::Blank), "");
+        // Second round: no hibernated tab and no kept page to give up.
+        crate::bfcache::forget_tab(app, app.tabs[cur].id);
+        held.extend(std::iter::from_fn(|| Arena::create().ok()));
+    }
+    drop(held);
     println!("SLEEP {}", if failed == 0 { "PASS" } else { "FAIL" });
     failed == 0
 }

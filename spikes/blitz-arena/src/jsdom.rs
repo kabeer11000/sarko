@@ -96,6 +96,9 @@ pub struct JsState {
     pub cancels: Vec<u32>,
     next_fetch: u32,
     pub dirty: bool,
+    /// Only pixels changed (a new video frame): repaint, but nothing moved, so the observers
+    /// (`__sarko_observe`, which forces a layout) are not run for it.
+    pub repaint: bool,
     mods: HashMap<String, Module>,
     /// Parked import() calls: (id, base, specifier, resolved url).
     imports: Vec<(i32, String, String, String)>,

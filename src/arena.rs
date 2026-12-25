@@ -676,6 +676,11 @@ fn code_addr() -> u64 {
 #[inline(never)]
 fn code_anchor() {}
 
+/// Whether `Arena::create` still has a slot to give out (every live and hibernated tab keeps one).
+pub fn slot_free() -> bool {
+    CLAIMED.iter().any(|c| !c.load(Ordering::Acquire))
+}
+
 impl Arena {
     pub fn create() -> io::Result<Arena> {
         Arena::fresh(Claim::any()?)

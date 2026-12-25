@@ -159,7 +159,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             match st {
                 Some((v, fresh)) => {
                     if fresh {
-                        unsafe { (*p).js.dirty = true };
+                        unsafe { (*p).js.repaint = true };
                     }
                     Ret::List(v.to_vec())
                 }

@@ -432,6 +432,29 @@ impl App {
         }
     }
 
+    /// Make sure a new arena can be had for tab `keep`. When every slot is taken, give up the
+    /// oldest back/forward page, else the document of the hibernated tab used longest ago: its
+    /// tab stays, with its URL, history and captured page state, and loads again when shown.
+    fn free_slot(&mut self, keep: usize) -> bool {
+        if arena::slot_free() || crate::bfcache::drop_oldest(self) {
+            return true;
+        }
+        let lru = (0..self.tabs.len())
+            .filter(|&j| j != keep && !self.shown(j) && matches!(self.tabs[j].state, State::Asleep(_)))
+            .min_by_key(|&j| self.tabs[j].last_active);
+        let Some(j) = lru else { return false };
+        let State::Asleep(h) = std::mem::replace(&mut self.tabs[j].state, State::Blank) else { return false };
+        log::info!(target: "hibernate", "all arena slots in use: unloading tab {}", self.tabs[j].id);
+        let path = self.snap_path(h.slot());
+        drop(h);
+        let _ = std::fs::remove_file(path);
+        if let Some(r) = self.renderer.as_mut() {
+            r.drop_last(self.tabs[j].id);
+        }
+        self.tabs[j].note = "unloaded to free memory; reloads when shown".into();
+        arena::slot_free()
+    }
+
     pub fn document_arrived(&mut self, i: usize, res: &Result<net::Response, String>) {
         let tab_id = self.tabs[i].id;
         // stream.rs: `res` is the prefix of a document still arriving. A preview it replaces
@@ -457,7 +480,8 @@ impl App {
         // A painted page stays on screen (in its own arena) until the new one may paint.
         let mut prev = None;
         let arena = match state {
-            State::Live(a) if a.root() != 0 && self.tabs[i].load.gate.is_none() && !crate::loading::legacy() => {
+            // With no slot to be had the new page takes the old one's (`reset` below) instead.
+            State::Live(a) if a.root() != 0 && self.tabs[i].load.gate.is_none() && !crate::loading::legacy() && self.free_slot(i) => {
                 prev = Some(a);
                 Arena::create()
             }
@@ -468,7 +492,10 @@ impl App {
                 let _ = std::fs::remove_file(p);
                 Arena::create()
             }
-            State::Blank => Arena::create(),
+            State::Blank => {
+                self.free_slot(i);
+                Arena::create()
+            }
         };
         let arena = match arena {
             Ok(a) => a,
@@ -1227,7 +1254,7 @@ impl App {
                 }
             });
             let r = unsafe { &mut *p };
-            if r.js.dirty {
+            if r.js.dirty | std::mem::take(&mut r.js.repaint) {
                 r.js.dirty = false;
                 dirty_active |= i == self.active;
             }

@@ -840,6 +840,9 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
     if std::mem::take(&mut root(f).js.dirty) {
         root(top).js.dirty = true;
     }
+    if std::mem::take(&mut root(f).js.repaint) {
+        root(top).js.repaint = true;
+    }
     scripts.extend(jsdom::pending_script_urls(f));
     let url = root(f).doc.url().to_string();
     let mut fetches = Vec::new();
@@ -885,7 +888,7 @@ pub fn tick(app: &mut App) {
             }
             arena::outside(|| work.iter().map(|(i, s, x)| (*i, s.clone(), x.clone())).collect::<Vec<_>>())
         });
-        if i == app.active && root(top).js.dirty {
+        if i == app.active && (root(top).js.dirty | std::mem::take(&mut root(top).js.repaint)) {
             dirty_active = true;
         }
         for (fid, scripts, fetches) in work {

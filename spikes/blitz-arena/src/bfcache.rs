@@ -192,6 +192,13 @@ fn evict(app: &App, mut pick: impl FnMut(&Cache) -> Option<usize>) {
     }
 }
 
+/// Give up the oldest kept page to free its arena slot; false when none is hibernated.
+pub fn drop_oldest(app: &App) -> bool {
+    let n = with(|c| c.entries.len());
+    evict(app, |c| c.entries.iter().enumerate().min_by_key(|(_, e)| e.at).map(|(k, _)| k).filter(|_| c.entries.len() == n));
+    with(|c| c.entries.len()) < n
+}
+
 /// A new entry is pushed after history index `hist` of tab `tab`: later entries are gone.
 pub fn prune(app: &App, tab: u64, hist: usize) {
     evict(app, |c| c.entries.iter().position(|e| e.key.tab == tab && e.key.hist > hist));

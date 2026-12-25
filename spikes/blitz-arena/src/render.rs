@@ -812,12 +812,14 @@ pub fn memory_hints() -> wgpu::MemoryHints {
     wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..64 * MB }
 }
 
+/// Read once: asked many times a frame.
 pub(crate) fn trace_on() -> bool {
-    std::env::var_os("SARKO_RENDER_TRACE").is_some()
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("SARKO_RENDER_TRACE").is_some());
+    *ON
 }
 
 pub fn trace(stage: &str, t0: std::time::Instant) {
-    if std::env::var_os("SARKO_RENDER_TRACE").is_none() {
+    if !trace_on() {
         return;
     }
     let (private, ws) = process_memory();

@@ -57,3 +57,35 @@ slow-frame lines split `js=` into `net= script= frames= sleep= devtools=`.
   before the image fix). Belongs to tasks/incremental-layout.md.
 - Not run: Edge side-by-side on the live pages, the `--low-power` conditions, `bench --quick`
   (another stream was editing the render path), WPT script tests.
+
+## Full arena slots, and YouTube again (2026-12-26)
+
+Arena slots: with all 64 taken, a navigation dropped the shown page (the second arena it needs
+could not be made) and a new tab stayed empty. `engine.rs free_slot` now gives up the oldest
+back/forward page, else the hibernated tab used longest ago (URL, history and captured state
+stay; it reloads when shown), else the new page reuses the old page's slot. Check: `browser
+--selftest --sleep`.
+
+YouTube (desktop with a GTX 1070, shared with a WPT run; `SARKO_PROF_MAIN` over CDP):
+
+| main thread | cause | fix | before -> after |
+|---|---|---|---|
+| playing video | a new video frame set `js.dirty`, so every frame ran the Intersection/ResizeObservers and forced a layout | `js.repaint`: paint only | observer samples per 10 s 189-392 -> 0-2 |
+| every loop turn | env lookups (`SARKO_UI_SCROLL_TEST`, `SARKO_SCALE`, layer and trace knobs) | read once | getenv samples 98-131 -> 5 |
+
+Where the time goes (not fixed):
+- Load: long tasks sum about 1.4-1.5 s in Edge (home and watch), several times that here; watch
+  has single tasks of 2.5-3.4 s with `SARKO_FORCED_LOG` on. The longest run (5 s of samples) is
+  JS execution 2.2, parse 0.7, forced reflow 0.4, DOM natives 0.4, style 0.2. Next step is
+  parsing big bundles off the page thread.
+- Forced reflow on the watch page: 2-3 s over 700-900 reads (offsetWidth and friends about
+  2-5 ms each; observers again 0.8 s). Layout cost is tasks/incremental-layout.md.
+- Playback: recording the visible band for every video frame is most of what is left (3-6 ms a
+  frame, about a quarter of a core here). The partial repaint refuses the player (over half the
+  region). Needs the video as its own composited layer, like the animation layer.
+- Tried: `stencil::COLLECT_MAX` 2 -> 8 MB (keep delazifications of the big bundles); no
+  measurable change on a warm load, reverted.
+- Seen once with `SARKO_FORCED_LOG` on the home page: access violation in Stylo calc resolution
+  under `resolve_transforms` / `round_layout` (stale calc pointer after a style-only resolve is a
+  guess; `getComputedStyle` takes that path without the log).
+- The watch page shows no channel name or subscriber count next to Subscribe (Edge does).

@@ -239,7 +239,9 @@ pub fn dpi_aware() {
 /// Device pixels per CSS pixel for a window (its monitor's DPI / 96; hwnd 0: the primary
 /// monitor). `SARKO_SCALE` overrides (tests, screenshots). Call after `dpi_aware`.
 pub fn dpi_scale(hwnd: Hwnd) -> f64 {
-    if let Some(s) = std::env::var("SARKO_SCALE").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0) {
+    // Read once: the browser asks every loop turn.
+    static FORCED: std::sync::LazyLock<Option<f64>> = std::sync::LazyLock::new(|| std::env::var("SARKO_SCALE").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0));
+    if let Some(s) = *FORCED {
         return s;
     }
     let dpi = if hwnd == 0 { unsafe { GetDpiForSystem() } } else { unsafe { GetDpiForWindow(hwnd as HWND) } };

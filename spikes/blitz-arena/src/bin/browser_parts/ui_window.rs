@@ -347,7 +347,9 @@ thread_local! {
 /// The pointer in client device px.
 fn cursor(hwnd: usize) -> (f32, f32) {
     // The scroll test's pointer: the real one is not over an off-screen window.
-    if std::env::var_os("SARKO_UI_SCROLL_TEST").is_some() {
+    // Read once: this runs every loop turn (the lookup was 4% of a playing video's main thread).
+    static SCROLL_TEST: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("SARKO_UI_SCROLL_TEST").is_some());
+    if *SCROLL_TEST {
         return (300.0, 400.0);
     }
     let mut p = POINT { x: 0, y: 0 };

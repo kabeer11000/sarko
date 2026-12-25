@@ -33,7 +33,7 @@ use blitz_paint::FilterOp;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::Hasher;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use vello::kurbo::{Affine, Rect, Shape, Stroke, Vec2};
 use vello::peniko::{BlendMode, Blob, Color, Fill, FontData, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality, StyleRef};
 
@@ -560,7 +560,8 @@ pub(crate) fn paint(
     let scroll = doc.viewport_scroll();
     let view = h as f64 / scale;
     // SARKO_LAYERS_MARGIN=0: band = viewport (tests the composite without a band shift).
-    let no_margin = std::env::var_os("SARKO_LAYERS_MARGIN").is_some_and(|v| v == "0");
+    static NO_MARGIN: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SARKO_LAYERS_MARGIN").is_some_and(|v| v == "0"));
+    let no_margin = *NO_MARGIN;
     // Nothing to scroll (an app shell, a login wall): a margin would only hold memory.
     let tall = doc.try_root_element().is_some_and(|r| r.final_layout().size.height.max(r.scroll_height()) as f64 > view + 0.5);
     let margin_dev = if state.unstable > 0 || no_margin || !tall { 0.0 } else { (h as f64 / 2.0).floor() };
@@ -607,7 +608,8 @@ pub(crate) fn paint(
     jobs.append(&mut sh.jobs);
 
     // SARKO_LAYERS_PARTIAL=0: render changed items whole (A/B, pixel comparisons).
-    let partial = std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0");
+    static PARTIAL: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0"));
+    let partial = *PARTIAL;
     let t_diff = std::time::Instant::now();
     let mut old = std::mem::take(&mut state.held).into_iter();
     let mut items = Vec::with_capacity(recs.len());
