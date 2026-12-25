@@ -2,7 +2,7 @@
 
 use blitz_traits::node_id::NodeId;
 use std::sync::Mutex;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::StyleThreading;
 use crate::node::Node;
@@ -159,17 +159,20 @@ impl crate::document::BaseDocument {
                     let mut token = Some(token);
                     (a.outside)(&mut || {
                         // A drop guard, so a panicking traversal flushes too.
-                        struct Flush<'a>(Option<&'a rayon::ThreadPool>, fn());
+                        // Workers are woken only if one took part: most restyles (an
+                        // animation frame) stay on this thread, and waking the pool for
+                        // them costs CPU on every worker at every frame.
+                        struct Flush<'a>(Option<&'a rayon::ThreadPool>, &'a AtomicBool, fn());
                         impl Drop for Flush<'_> {
                             fn drop(&mut self) {
-                                let flush = self.1;
-                                if let Some(pool) = self.0 {
+                                let flush = self.2;
+                                if let Some(pool) = self.0.filter(|_| self.1.load(Ordering::Relaxed)) {
                                     pool.broadcast(|_| flush());
                                 }
                                 flush();
                             }
                         }
-                        let _flush = Flush(rayon_pool, a.flush);
+                        let _flush = Flush(rayon_pool, &traverser.shared_out, a.flush);
                         if let Some(token) = token.take() {
                             style::driver::traverse_dom(&traverser, token, rayon_pool);
                         }
@@ -320,6 +323,10 @@ pub struct RecalcStyle<'a> {
     newly_hidden_nodes: Mutex<Vec<NodeId>>,
     /// sarko patch: `StyleArena::current` of the thread that started a parallel traversal.
     arena: Option<usize>,
+    /// sarko patch: the starting thread's pool index, and whether any other thread styled an
+    /// element (its allocation cache then needs the flush).
+    caller: Option<usize>,
+    shared_out: AtomicBool,
 }
 
 impl<'a> RecalcStyle<'a> {
@@ -329,6 +336,8 @@ impl<'a> RecalcStyle<'a> {
             nodes_needing_style_image_flush: Mutex::new(Vec::new()),
             newly_hidden_nodes: Mutex::new(Vec::new()),
             arena: None,
+            caller: rayon::current_thread_index(),
+            shared_out: AtomicBool::new(false),
         }
     }
 }
@@ -343,6 +352,10 @@ impl<'dom> DomTraversal<BlitzNode<'dom>> for RecalcStyle<'_> {
     ) {
         // sarko patch: a pool worker allocates in the document's memory for this element.
         let mut note_child = note_child;
+        // The traversal's end (the scope's join) orders this store before the flush's load.
+        if rayon::current_thread_index() != self.caller {
+            self.shared_out.store(true, Ordering::Relaxed);
+        }
         match SARKO_STYLE_ARENA.get().zip(self.arena) {
             Some((a, slot)) => (a.inside)(slot, &mut || self.sarko_preorder(context, node, &mut note_child)),
             None => self.sarko_preorder(context, node, &mut note_child),

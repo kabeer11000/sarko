@@ -293,3 +293,13 @@ The gate's idle number cannot resolve 25 ms/s on 4 rounds: the identical pair av
 and 126.3, and single runs reach 220 (any build). The identical-frame skip never fired on
 Wikipedia (instrumented: 0 skips, 534 presents), so it cannot change that page. For idle
 comparisons use a local page, or 12+ rotated rounds with an A/A pair.
+
+### H3: style workers no longer woken per frame (2026-12-25, not committed)
+The arena-cache flush after a style traversal broadcast to every Stylo worker, also when the
+traversal stayed on the page thread (every animation frame). It now does so only when another
+thread styled an element (`vendor/blitz-dom/src/stylo/traversal.rs`). Alternating 15 s runs,
+CPU of all threads but the two busiest, median ms/s: pulse page 9.9 -> 3.1 (12 pairs, lower in
+12), Wikipedia replay 9.4 -> 3.1 (10 pairs, lower in 8). Whole-process totals are too noisy to
+resolve it (pulse 103 -> 90, Wikipedia 130 -> 124). Left, from the profile: restyle and paint
+walk on the page thread, and present / submit / encode on the render thread; per-frame bind
+groups (TextureBlitter, guard, composite) are about 9% of the render thread's busy samples.
