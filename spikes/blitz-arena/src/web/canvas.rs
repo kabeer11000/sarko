@@ -11,6 +11,7 @@
 //! A bitmap costs w*h*4 bytes of snapshot; replaying recorded commands instead would be
 //! unbounded for animated canvases.
 
+use super::canvas_blit::{blit, clear, device_area, place, Place};
 use super::canvas_text::{align_offset, baseline_y, metrics, shape, text_ctx};
 use super::{latin1, state, unlatin1};
 use crate::arena;
@@ -463,13 +464,49 @@ fn image_of(blob: &Blob<u8>, w: u32, h: u32) -> peniko::ImageData {
     peniko::ImageData { data: blob.clone(), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h }
 }
 
+/// An op the CPU fast path (canvas_blit.rs) can do.
+enum Direct<'a> {
+    Image(&'a peniko::ImageData, Place),
+    Clear([i64; 4]),
+}
+
+fn direct(op: &Op) -> Option<Direct<'_>> {
+    if !op.clips.is_empty() {
+        return None;
+    }
+    match &op.kind {
+        Kind::Clear(rect) => device_area(op.transform, *rect).map(Direct::Clear),
+        Kind::Image(img, rect, map) if op.blend == BlendMode::default() && img.format == ImageFormat::Rgba8 && img.alpha_type == ImageAlphaType::Alpha => {
+            place(op.transform, *map, *rect, img.width, img.height).map(|at| Direct::Image(img, at))
+        }
+        _ => None,
+    }
+}
+
 /// Rasterize pending ops over the current bitmap (outside the arena), then store the result
 /// as the new bitmap (inside).
 fn raster(c: &mut Canvas) {
     let (w, h) = (c.w, c.h);
     let full = c.full();
+    let mut ops = std::mem::take(&mut c.ops);
+    // Leading tile draws and clears are done directly; vello only gets what is left.
+    let plain = ops.iter().position(|op| direct(op).is_none()).unwrap_or(ops.len());
+    if plain > 0 {
+        let mut px = c.blob.data().to_vec();
+        for op in ops.drain(..plain) {
+            match direct(&op) {
+                Some(Direct::Image(img, at)) => blit(&mut px, (w, h), img.data.data(), (img.width, img.height), at, (op.alpha * 255.0).round() as u8),
+                Some(Direct::Clear(area)) => clear(&mut px, (w, h), area),
+                None => {}
+            }
+        }
+        c.blob = Blob::new(Arc::new(px));
+        c.fresh = true;
+        if ops.is_empty() {
+            return;
+        }
+    }
     let prev = image_of(&c.blob, w, h);
-    let ops = std::mem::take(&mut c.ops);
     let out = arena::outside(|| {
         anyrender::render_to_buffer::<VelloCpuImageRenderer, _>(
             |s| {

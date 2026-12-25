@@ -12,6 +12,7 @@
 //!   tab (or another process) is ever delivered to it.
 
 mod canvas;
+mod canvas_blit;
 mod canvas_text;
 mod socket;
 pub mod store;

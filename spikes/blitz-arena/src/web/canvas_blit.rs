@@ -1,0 +1,239 @@
+//! CPU fast path for axis-aligned `drawImage` and `clearRect` (a map's tiles): straight-alpha
+//! source-over with bilinear sampling, row by row, on the canvas bitmap. Running a map's tiles
+//! through vello cost 36 ms per frame on a 2304x1536 canvas.
+//!
+//! ponytail: a tile-sized draw with fractional edges snaps them to whole pixels (no
+//! anti-aliased border, and an unscaled one is not resampled); small draws stay exact.
+
+use vello::kurbo::{Affine, Rect};
+
+/// Draws of at least this many device pixels may be snapped to whole pixels.
+const TILE: f64 = 65536.0;
+
+/// Where an image lands: image pixel (u, v) covers device (e + a*u, f + d*v).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub a: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+    /// Device pixels written: x0, y0, x1, y1.
+    pub area: [i64; 4],
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+/// The device pixels of `rect` under `transform`, if it stays an upright rectangle that needs
+/// no anti-aliasing (or is large enough to snap).
+pub fn device_area(transform: Affine, rect: Rect) -> Option<[i64; 4]> {
+    let t = transform.as_coeffs();
+    if !(near(t[1], 0.0) && near(t[2], 0.0)) {
+        return None;
+    }
+    let dev = transform.transform_rect_bbox(rect);
+    let v = [dev.x0, dev.y0, dev.x1, dev.y1];
+    if v.iter().any(|v| !(v.abs() < 1e9)) || (dev.area() < TILE && dev.area() != 0.0 && v.iter().any(|v| !near(*v, v.round()))) {
+        return None;
+    }
+    Some(v.map(|v| (v + 0.5).floor() as i64))
+}
+
+/// The blit equivalent of filling `rect` (user space) under `transform` with an `iw` x `ih`
+/// image placed by `map` (image to user space). None when it rotates, flips, needs
+/// anti-aliased edges or reaches outside the image.
+pub fn place(transform: Affine, map: Affine, rect: Rect, iw: u32, ih: u32) -> Option<Place> {
+    if rect.area() == 0.0 {
+        return Some(Place { a: 1.0, d: 1.0, e: 0.0, f: 0.0, area: [0; 4] });
+    }
+    let area = device_area(transform, rect)?;
+    let [mut a, b, c, mut d, mut e, mut f] = (transform * map).as_coeffs();
+    if !(near(b, 0.0) && near(c, 0.0) && a > 1e-3 && d > 1e-3 && e.abs() < 1e9 && f.abs() < 1e9) {
+        return None;
+    }
+    let dev = transform.transform_rect_bbox(rect);
+    let inside = |lo: f64, hi: f64, n: u32| lo > -1e-3 && hi < n as f64 + 1e-3;
+    if !inside((dev.x0 - e) / a, (dev.x1 - e) / a, iw) || !inside((dev.y0 - f) / d, (dev.y1 - f) / d, ih) {
+        return None;
+    }
+    if near(a, 1.0) && near(d, 1.0) {
+        (a, d) = (1.0, 1.0);
+        if dev.area() >= TILE || (near(e, e.round()) && near(f, f.round())) {
+            (e, f) = ((e + 0.5).floor(), (f + 0.5).floor());
+        }
+    }
+    Some(Place { a, d, e, f, area })
+}
+
+fn clip(area: [i64; 4], (w, h): (u32, u32)) -> Option<[usize; 4]> {
+    let (x0, y0) = (area[0].max(0), area[1].max(0));
+    let (x1, y1) = (area[2].min(w as i64), area[3].min(h as i64));
+    (x0 < x1 && y0 < y1).then_some([x0 as usize, y0 as usize, x1 as usize, y1 as usize])
+}
+
+/// `clearRect`: transparent black over `area`.
+pub fn clear(dst: &mut [u8], size: (u32, u32), area: [i64; 4]) {
+    let Some([x0, y0, x1, y1]) = clip(area, size) else { return };
+    for y in y0..y1 {
+        let row = y * size.0 as usize;
+        dst[(row + x0) * 4..(row + x1) * 4].fill(0);
+    }
+}
+
+/// Draw `src` (`sw` x `sh`) onto `dst` as `at` says, scaled by `alpha`.
+pub fn blit(dst: &mut [u8], size: (u32, u32), src: &[u8], (sw, sh): (u32, u32), at: Place, alpha: u8) {
+    let Some([x0, y0, x1, y1]) = clip(at.area, size) else { return };
+    let (dw, sw, sh) = (size.0 as usize, sw as usize, sh as usize);
+    let len = (x1 - x0) * 4;
+    // Whole-pixel copy.
+    let (ox, oy) = (at.e as i64, at.f as i64);
+    if at.a == 1.0 && at.d == 1.0 && at.e.fract() == 0.0 && at.f.fract() == 0.0 && x0 as i64 >= ox && y0 as i64 >= oy && x1 as i64 <= ox + sw as i64 && y1 as i64 <= oy + sh as i64 {
+        for y in y0..y1 {
+            let s = ((y as i64 - oy) as usize * sw + (x0 as i64 - ox) as usize) * 4;
+            let d = (y * dw + x0) * 4;
+            let (d, s) = (&mut dst[d..d + len], &src[s..s + len]);
+            if alpha == 255 && s.chunks_exact(4).all(|p| p[3] == 255) {
+                d.copy_from_slice(s);
+                continue;
+            }
+            for (d, s) in d.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
+                over(d, [s[0], s[1], s[2], s[3]], alpha);
+            }
+        }
+        return;
+    }
+    // Bilinear: sample positions per column, then one horizontal pass per source row (kept
+    // while upscaling reuses it) and one vertical blend per device row.
+    let sample = |dev: usize, scale: f64, origin: f64, n: usize| {
+        let u = ((dev as f64 + 0.5 - origin) / scale - 0.5).clamp(0.0, (n - 1) as f64);
+        let i = u as usize;
+        (i, (i + 1).min(n - 1), ((u - i as f64) * 256.0) as u32)
+    };
+    let cols: Vec<_> = (x0..x1).map(|x| sample(x, at.a, at.e, sw)).collect();
+    let mut rows = [Row::new(cols.len()), Row::new(cols.len())];
+    for y in y0..y1 {
+        let (j0, j1, wy) = sample(y, at.d, at.f, sh);
+        // Source rows j0 and j0 + 1 live in slots of their parity, so stepping down reuses one.
+        for j in [j0, j1] {
+            rows[j & 1].load(src, sw, j, &cols);
+        }
+        let (top, bottom) = (&rows[j0 & 1], &rows[j1 & 1]);
+        let d = (y * dw + x0) * 4;
+        let out = dst[d..d + len].chunks_exact_mut(4);
+        let px = top.px.iter().zip(&bottom.px);
+        if alpha == 255 && top.opaque && bottom.opaque {
+            for (d, (&p, &q)) in out.zip(px) {
+                d.copy_from_slice(&lerp(p, q, wy).to_le_bytes());
+            }
+        } else {
+            for (d, (&p, &q)) in out.zip(px) {
+                let mut s = lerp(p, q, wy).to_le_bytes();
+                if s[3] != 0 && s[3] != 255 {
+                    for i in 0..3 {
+                        s[i] = ((s[i] as u32 * 255 + s[3] as u32 / 2) / s[3] as u32).min(255) as u8;
+                    }
+                }
+                over(d, s, alpha);
+            }
+        }
+    }
+}
+
+/// One source row resampled to the device columns, premultiplied.
+struct Row {
+    j: usize,
+    px: Vec<u32>,
+    opaque: bool,
+}
+
+impl Row {
+    fn new(n: usize) -> Row {
+        Row { j: usize::MAX, px: vec![0; n], opaque: true }
+    }
+
+    fn load(&mut self, src: &[u8], sw: usize, j: usize, cols: &[(usize, usize, u32)]) {
+        if self.j == j {
+            return;
+        }
+        self.j = j;
+        let row = &src[j * sw * 4..(j + 1) * sw * 4];
+        self.opaque = row.chunks_exact(4).all(|p| p[3] == 255);
+        let read = |i: usize| {
+            let p = &row[i * 4..i * 4 + 4];
+            let a = p[3] as u32;
+            if a == 255 {
+                return u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+            }
+            let m = |c: u8| ((c as u32 * a + 127) / 255) as u8;
+            u32::from_le_bytes([m(p[0]), m(p[1]), m(p[2]), p[3]])
+        };
+        for (out, &(i0, i1, w)) in self.px.iter_mut().zip(cols) {
+            *out = lerp(read(i0), read(i1), w);
+        }
+    }
+}
+
+/// Four bytes at once: `p` to `q` by `w`/256.
+fn lerp(p: u32, q: u32, w: u32) -> u32 {
+    const M: u32 = 0x00ff_00ff;
+    let lo = ((p & M) * (256 - w) + (q & M) * w + 0x0080_0080) >> 8;
+    let hi = ((p >> 8) & M) * (256 - w) + ((q >> 8) & M) * w + 0x0080_0080;
+    (lo & M) | (hi & !M)
+}
+
+fn over(d: &mut [u8], s: [u8; 4], alpha: u8) {
+    let sa = (s[3] as u32 * alpha as u32 + 127) / 255;
+    if sa == 255 {
+        d.copy_from_slice(&s);
+    } else if sa != 0 {
+        let da = (d[3] as u32 * (255 - sa) + 127) / 255;
+        let a = sa + da;
+        for i in 0..3 {
+            d[i] = ((s[i] as u32 * sa + d[i] as u32 * da + a / 2) / a) as u8;
+        }
+        d[3] = a as u8;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(a: f64, e: f64, area: [i64; 4]) -> Place {
+        Place { a, d: a, e, f: 0.0, area }
+    }
+
+    #[test]
+    fn blit_copies_clips_scales_and_blends() {
+        let src = [10, 20, 30, 255, 40, 50, 60, 255, 200, 0, 0, 128, 0, 0, 0, 0];
+        let mut dst = vec![0u8; 2 * 2 * 4];
+        dst[8..12].copy_from_slice(&[0, 0, 200, 255]);
+        // 2x2 image at (-1, 0): only its right column lands, the rest is clipped.
+        blit(&mut dst, (2, 2), &src, (2, 2), at(1.0, -1.0, [-1, 0, 1, 2]), 255);
+        assert_eq!(dst[0..4], [40, 50, 60, 255]);
+        assert_eq!(dst[4..8], [0, 0, 0, 0]);
+        assert_eq!(dst[8..12], [0, 0, 200, 255]);
+        blit(&mut dst, (2, 2), &src, (2, 2), at(1.0, 0.0, [0, 0, 2, 2]), 255);
+        assert_eq!(dst[8..12], [100, 0, 100, 255]);
+        clear(&mut dst, (2, 2), [1, 0, 9, 9]);
+        assert_eq!((&dst[4..8], dst[3]), (&[0u8; 4][..], 255));
+
+        // A 2x1 black/white image stretched to four pixels: clamped ends, blends between.
+        let src = [0, 0, 0, 255, 255, 255, 255, 255];
+        let mut dst = vec![0u8; 4 * 4];
+        blit(&mut dst, (4, 1), &src, (2, 1), at(2.0, 0.0, [0, 0, 4, 1]), 255);
+        assert_eq!(dst.chunks(4).map(|p| (p[0], p[3])).collect::<Vec<_>>(), [(0, 255), (64, 255), (191, 255), (255, 255)]);
+
+        let r = Rect::new(5.0, 6.0, 7.0, 8.0);
+        let map = Affine::translate((5.0, 6.0));
+        assert_eq!(place(Affine::IDENTITY, map, r, 2, 2).map(|p| p.area), Some([5, 6, 7, 8]));
+        assert_eq!(place(Affine::translate((0.5, 0.0)), map, r, 2, 2), None);
+        assert_eq!(place(Affine::rotate(1.0), map, r, 2, 2), None);
+        assert_eq!(place(Affine::IDENTITY, map, r, 1, 2), None);
+        let tile = Rect::new(0.0, 0.0, 384.0, 384.0);
+        let area = |x| place(Affine::translate((x, -1.5)), Affine::IDENTITY, tile, 384, 384).map(|p| p.area);
+        assert_eq!(area(-0.5), Some([0, -1, 384, 383]));
+        assert_eq!(area(383.5), Some([384, -1, 768, 383]));
+    }
+}
