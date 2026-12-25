@@ -5,6 +5,9 @@
   Real-window Maps, p99 frame: pan 50 -> 20 ms, zoom 104 -> 53 ms. Repro:
   C:/sarko-build/lead-scratch/mapsdrag.sh <exe> (CDP drag + wheel). Left: zoom p95 ~30 ms. The dark satellite patches are Google's imagery (headless Edge shows the
   same ones), not a sarko bug.
+- Profiled the rest (PROBE_DRAG=300 + PROBE_DRAG_PROF, prof.py --focus tick_js): script is
+  2.7 ms/frame on average, spread over JIT code and engine internals; JPEG decode ~5% of it,
+  canvas raster ~1%. No targeted fix left; further gains are general JS/DOM speed.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
