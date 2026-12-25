@@ -195,6 +195,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 root.children.iter().find_map(|id| {
                     dom.get_node(*id)
                         .filter(|node| node.data.is_element_with_tag_name(&local_name!("body")))
+                        .filter(|node| node.primary_styles().is_some_and(|s| !s.clone_display().is_none())) // sarko patch: a display:none body has no canvas background
                         .map(|body| body.id)
                 })
             } else {
@@ -650,6 +651,11 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             return;
         }
 
+        // sarko patch: the back of a flip card.
+        if blitz_dom::backface_hidden(node) {
+            return;
+        }
+
         let effects = styles.get_effects();
         // sarko patch: software filters (effects.rs). `raw`: this is the offscreen pass of
         // the element's own filter, so its effects are applied by the caller. A filter list of
@@ -917,6 +923,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                             _ => None,
                         };
                         if paints_own_box {
+                            cx.draw_positioned_row_background(scene);
                             cx.draw_background(scene);
                             cx.draw_inset_box_shadow(scene);
                         }

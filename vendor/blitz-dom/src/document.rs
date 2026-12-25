@@ -288,6 +288,8 @@ pub struct BaseDocument {
     /// sarko patch: the device scale of the last `round_layout`; 0 before the first. A layout
     /// pass that laid out nothing at the same scale skips rounding (see `resolve_layout`).
     pub(crate) sarko_rounded_k: f32,
+    /// sarko patch: sticky boxes and the offsets added to their layout (layout/sticky.rs).
+    pub(crate) sarko_positioned: crate::layout::sticky::PositionedState,
     /// The time the document was created, on the embedder's clock
     pub(crate) time_origin: Timestamp,
     /// The time of the current frame, set by [`resolve_frame`](Self::resolve_frame)
@@ -657,6 +659,7 @@ impl BaseDocument {
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
             sarko_rounded_k: 0.0,
+            sarko_positioned: Default::default(),
             time_origin: config.time_origin,
             frame_time: config.time_origin,
             subdocument_depth: config.subdocument_depth,

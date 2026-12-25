@@ -26,6 +26,9 @@ use std::sync::mpsc;
 use vello::peniko::Color;
 use vello::wgpu;
 
+#[path = "render/press_mark.rs"]
+mod press_mark;
+
 /// One painted frame for the render side.
 #[derive(Default)]
 pub(crate) struct Frame {
@@ -46,6 +49,8 @@ pub(crate) struct Frame {
     pub anim: Option<crate::render::anim_layer::AnimFrame>,
     /// What the engine says about scrolling this page without it (src/offthread.rs).
     pub scroll: Option<offthread::Page>,
+    /// `press::taken` when this frame was handed over (src/press.rs).
+    pub press_acked: u64,
     /// Render-side phase times of this frame (filled by `GpuRender::frame`).
     pub times: RenderTimes,
 }
@@ -135,6 +140,11 @@ impl Target {
     }
 }
 
+/// The shown frame's texture: read back and, under a press outline, written again.
+fn shown_view(device: &wgpu::Device, w: u32, h: u32) -> wgpu::TextureView {
+    target_view(device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST)
+}
+
 /// An Rgba8Unorm texture vello can render into (storage binding), plus `usage`.
 pub(crate) fn target_view(device: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -184,6 +194,11 @@ pub(crate) struct GpuRender {
     /// smooth scroll has come.
     scrollable: Option<Scrollable>,
     smooth: f64,
+    /// Press outline drawn into `shown` (src/press.rs): its number and the pixels under its
+    /// strips, put back before anything else is drawn there.
+    marked: Option<(u64, Vec<(render_list::Rect, wgpu::Texture)>)>,
+    /// `press_acked` of the shown frame.
+    acked: u64,
 }
 
 /// The shown frame's page, as far as scrolling it alone goes.
@@ -222,15 +237,16 @@ impl GpuRender {
     pub(crate) fn new(device: wgpu::Device, queue: wgpu::Queue, target: Target, vello: vello::Renderer, w: u32, h: u32) -> GpuRender {
         let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| GpuFx::new(&device));
         let guard = FrameGuard::new(&device, &queue);
-        let shown = target_view(&device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+        let shown = shown_view(&device, w, h);
         let compose = Compositor::new(&device);
         let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
         let skip_on = std::env::var("SARKO_ANIM_SKIP").as_deref() != Ok("0");
-        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target() }
+        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target(), marked: None, acked: 0 }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
-        self.shown = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
+        self.shown = shown_view(&self.device, w, h);
+        self.marked = None;
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
         self.held.clear();
         self.anim.clear();
@@ -266,6 +282,7 @@ impl GpuRender {
     /// targets without readback set `repaint` nowhere else.
     pub(crate) fn set_shown(&mut self, v: &wgpu::TextureView) {
         self.shown = v.clone();
+        self.marked = None;
         self.scrollable = None;
         self.held.clear(); // another view's texture
         self.anim.dirty();
@@ -332,6 +349,8 @@ impl GpuRender {
             f.partial = None;
             return self.skipped();
         }
+        self.unmark();
+        self.acked = f.press_acked;
         // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
         // now, if it may move alone.
         self.scrollable = None;
@@ -380,7 +399,10 @@ impl GpuRender {
         let mut anim_rendered = Ok(());
         if let Some(a) = &anim {
             match self.anim.render(a, &mut self.vello, &mut self.guard, &self.device, &self.queue) {
-                Ok(false) if self.skip_on && f.list.layers.is_empty() => return self.skipped(),
+                Ok(false) if self.skip_on && f.list.layers.is_empty() => {
+                    self.mark();
+                    return self.skipped();
+                }
                 Ok(_) => self.held.clear(), // `shown` changes under the held layers
                 Err(e) => {
                     anim = None;
@@ -514,6 +536,7 @@ impl GpuRender {
             }).collect();
             tree.damage(&rects);
         }
+        self.mark();
         if rendered.is_err() {
             return false;
         }
@@ -664,8 +687,8 @@ enum Msg {
     Frame(Frame),
     Resize(u32, u32),
     Trim,
-    /// The wheel moved (src/offthread.rs).
-    Scroll,
+    /// The wheel moved or a press landed (src/offthread.rs, src/press.rs).
+    Wake,
 }
 
 /// What the render thread reports back without blocking the main thread.
@@ -697,7 +720,7 @@ impl RenderThread {
         let (took, taken) = mpsc::channel();
         let wake = std::sync::Mutex::new(tx.clone());
         offthread::set_wake(Some(Box::new(move || {
-            let _ = wake.lock().map(|tx| tx.send(Msg::Scroll));
+            let _ = wake.lock().map(|tx| tx.send(Msg::Wake));
         })));
         r.threaded = true;
         let (back_tx, back) = mpsc::channel();
@@ -734,7 +757,7 @@ impl RenderThread {
                         rx.recv_timeout(std::time::Duration::from_millis(16))
                     };
                     match msg {
-                        Ok(Msg::Scroll) => {}
+                        Ok(Msg::Wake) => r.press_tick(),
                         Ok(Msg::Frame(mut f)) => {
                             let _ = took.send(());
                             r.frame(&mut f, &mut []);

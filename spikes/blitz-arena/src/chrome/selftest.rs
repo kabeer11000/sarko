@@ -85,6 +85,35 @@ pub(super) fn shot(app: &mut App, name: &str) {
     }
 }
 
+/// A press on a tab is outlined by the renderer alone, and the outline goes once a frame made
+/// after the engine took the press is shown (src/press.rs). GPU only.
+fn press_outline(app: &mut App, c: &mut Checks) {
+    let gpu = Renderer::offscreen(Want::Gpu, app.w as u32, app.h as u32);
+    if gpu.backend().starts_with("cpu") {
+        println!("  (press outline: no GPU adapter, skipped)");
+        return;
+    }
+    let old = app.renderer.replace(gpu);
+    let shot = |app: &mut App| {
+        app.content_dirty = true;
+        app.chrome_dirty = true;
+        app.render_chrome();
+        let mut buf = vec![0u32; app.w * app.h];
+        app.render_content(&mut buf);
+        app.paint_chrome();
+        app.renderer.as_mut().and_then(|r| r.present().map(|p| p[..app.w * crate::engine::chrome_h()].to_vec())).unwrap_or_default()
+    };
+    let before = shot(app);
+    let at = find(app, "tab-0").unwrap_or_default();
+    let seq = crate::press::down(at.0, at.1);
+    let pressed = shot(app);
+    crate::press::take(seq);
+    let after = shot(app);
+    let changed = before.iter().zip(&pressed).filter(|(a, b)| a != b).count();
+    c.check("press on a tab outlined before the engine takes it, gone after", seq > 0 && changed > 100 && !before.is_empty() && after == before, format!("press {seq}, {changed} px outlined, restored {}", after == before));
+    app.renderer = old;
+}
+
 pub fn run(app: &mut App, child: bool) -> bool {
     crate::input::use_fake_clipboard();
     app.renderer = Some(Renderer::offscreen(Want::Cpu, app.w as u32, app.h as u32));
@@ -106,6 +135,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     app.chrome_dirty = false;
     app.chrome_tick();
     c.check("no chrome repaint when idle", !app.chrome_dirty, "chrome_tick left chrome_dirty false");
+    press_outline(app, &mut c);
 
     // Console capture.
     let slot = app.tabs[0].arena().map(|a| a.slot()).unwrap_or(0);

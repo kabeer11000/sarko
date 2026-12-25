@@ -372,6 +372,7 @@ impl BaseDocument {
                         entries.push(HoistedPaintChild::new(child_id, z_index))
                     } else if !is_layer_root
                         && (child.is_in_flow_positioned()
+                            || child.in_positioned_row() // sarko patch
                             || child.oof_containing_block().is_some_and(|cb| cb != node_id))
                     {
                         // Positioned boxes paint above all in-flow content of
@@ -523,6 +524,30 @@ impl Node {
         })
     }
 
+    /// sarko patch: a table cell of a sticky or relative row or row group. Rows have no box
+    /// here, so their cells carry the positioning: they paint with the positioned boxes, and
+    /// paint the row backgrounds themselves.
+    pub fn in_positioned_row(&self) -> bool {
+        if !self.display_style().is_some_and(|d| d.inside() == DisplayInside::TableCell) {
+            return false;
+        }
+        let tree = self.tree();
+        let row = self.parent.and_then(|id| tree.get(id));
+        let group = row.and_then(|r| r.parent).and_then(|id| tree.get(id));
+        [row, group].into_iter().flatten().any(|part| {
+            part.is_in_flow_positioned()
+                && part.display_style().is_some_and(|d| {
+                    matches!(
+                        d.inside(),
+                        DisplayInside::TableRow
+                            | DisplayInside::TableRowGroup
+                            | DisplayInside::TableHeaderGroup
+                            | DisplayInside::TableFooterGroup
+                    )
+                })
+        })
+    }
+
     /// sarko patch: whether this out-of-flow box has its containing block outside its nearest
     /// ancestor stacking context (a fixed box inside a z-indexed container). CSS stacks a box in the
     /// stacking context of its nearest ancestor that forms one, whatever its containing block
@@ -611,8 +636,9 @@ fn node_to_paint_order(node: &Node, is_flex_or_grid: bool) -> (i32, i32) {
             Position::Absolute | Position::Fixed => (2, 0),
         }
     } else {
+        let row = if position == Position::Static && node.in_positioned_row() { 2 } else { 0 };
         (
-            position_to_order(position) + float_to_order(style.clone_float()),
+            position_to_order(position) + float_to_order(style.clone_float()) + row,
             0,
         )
     }

@@ -41,8 +41,9 @@ struct State {
     size: (usize, usize),
     buttons: [bool; 5],
     /// Button changes not yet seen by the engine, with the pointer where each happened (client
-    /// device px): a click made while the engine was busy is not lost.
-    clicks: VecDeque<((f32, f32), [bool; 5])>,
+    /// device px): a click made while the engine was busy is not lost. With the press number
+    /// of src/press.rs (0: none).
+    clicks: VecDeque<((f32, f32), [bool; 5], u64)>,
     wheel: f32,
     keys: Vec<Ev>,
 }
@@ -247,7 +248,10 @@ impl Window {
         }
         match click {
             // One button change a turn, so the loop sees every press and release.
-            Some((at, b)) => (self.mouse, self.buttons) = (at, b),
+            Some((at, b, press)) => {
+                (self.mouse, self.buttons) = (at, b);
+                blitz_arena::press::take(press);
+            }
             None => (self.mouse, self.buttons) = (cursor(self.hwnd), buttons),
         }
         if more {
@@ -257,11 +261,15 @@ impl Window {
 
     /// Show a CPU frame (the window thread keeps a copy for WM_PAINT).
     pub fn update_with_buffer(&mut self, px: &[u32], w: usize, h: usize) -> Result<(), ()> {
-        let copy = px[..(w * h).min(px.len())].to_vec();
+        let mut copy = px[..(w * h).min(px.len())].to_vec();
         let hwnd = self.hwnd;
+        let acked = blitz_arena::press::taken();
         self.shared.run(move |window| {
             FRAME.with(|f| {
                 let mut f = f.borrow_mut();
+                if copy.len() == w * h {
+                    outline(&mut copy, w, h, acked); // a press the engine has not seen yet
+                }
                 *f = copy;
                 if f.len() == w * h {
                     window.sarko_set_buffer(&f, w, h);
@@ -323,6 +331,33 @@ fn cursor(hwnd: usize) -> (f32, f32) {
     (p.x as f32, p.y as f32)
 }
 
+/// Draw the outline of a press newer than `acked` into a CPU frame.
+fn outline(px: &mut [u32], w: usize, h: usize, acked: u64) {
+    let Some((_, strips, rgb)) = blitz_arena::press::outline(acked) else { return };
+    for (x, y, sw, sh) in strips {
+        for row in (y as usize).min(h)..((y + sh) as usize).min(h) {
+            px[row * w + (x as usize).min(w)..row * w + ((x + sw) as usize).min(w)].fill(rgb);
+        }
+    }
+}
+
+/// CPU renderer (no render thread): the press is drawn into the frame WM_PAINT blits (in
+/// place: the window keeps the same buffer).
+fn cpu_outline(window: &minifb::Window) {
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        let (w, h) = window.get_size();
+        // Empty while the GPU renderer presents. A frame of another size is being replaced.
+        if f.len() != w * h || f.is_empty() {
+            return;
+        }
+        outline(&mut f, w, h, blitz_arena::press::taken());
+        // SAFETY: our window.
+        unsafe { InvalidateRect(window.get_window_handle() as HWND, std::ptr::null(), 0) };
+        log::info!(target: "ui", "press outlined in the CPU frame");
+    })
+}
+
 /// Copy the window's state for the engine, waking it if something changed.
 fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
     let (open, active, size) = (window.is_open(), window.is_active(), window.get_size());
@@ -335,7 +370,11 @@ fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
         // Where the button message says, else where the pointer is now.
         let at = at.unwrap_or_else(|| cursor(window.get_window_handle() as usize));
         if s.clicks.len() < 64 {
-            s.clicks.push_back((at, buttons));
+            let press = if buttons[0] && !s.clicks.back().is_some_and(|c| c.1[0]) { blitz_arena::press::down(at.0, at.1) } else { 0 };
+            s.clicks.push_back((at, buttons, press));
+            if press != 0 {
+                cpu_outline(window);
+            }
         }
         changed = true;
     }
@@ -347,12 +386,14 @@ fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
 
 fn pump(mut window: minifb::Window, shared: &Shared) {
     let mut test = ScrollTest::from_env(window.get_window_handle() as usize);
+    let mut click = ClickTest::from_env();
     while !shared.quit.load(Relaxed) {
         let tasks = std::mem::take(&mut *shared.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         for task in tasks {
             task(&mut window);
         }
-        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick);
+        let hwnd = window.get_window_handle() as usize;
+        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick).min(click.as_mut().map_or(u32::MAX, |c| c.tick(hwnd)));
         // SAFETY: a standard message loop on the thread that owns the window.
         unsafe {
             // QS_ALLINPUT includes sent messages (resize, close), delivered during the wait.
@@ -437,6 +478,37 @@ impl ScrollTest {
             }
         }
         self.next.saturating_duration_since(Instant::now()).as_millis() as u32
+    }
+}
+
+/// `SARKO_UI_CLICK_TEST=<s>,<x>,<y>`: <s> seconds after start, post a left click at client
+/// device point (x, y) to our own window (module doc of src/press.rs). No desktop input.
+struct ClickTest {
+    at: Instant,
+    point: isize,
+}
+
+impl ClickTest {
+    fn from_env() -> Option<ClickTest> {
+        let v = std::env::var("SARKO_UI_CLICK_TEST").ok()?;
+        let mut parts = v.split(',').filter_map(|p| p.parse::<u16>().ok());
+        let (secs, x, y) = (parts.next()?, parts.next()?, parts.next()?);
+        Some(ClickTest { at: Instant::now() + Duration::from_secs(secs as u64), point: ((y as u32) << 16 | x as u32) as isize })
+    }
+
+    /// Post the click when due; how long to wait for it (ms).
+    fn tick(&mut self, hwnd: usize) -> u32 {
+        let now = Instant::now();
+        if self.point != -1 && now >= self.at {
+            log::warn!(target: "ui", "click test: posting");
+            // SAFETY: our window.
+            unsafe {
+                PostMessageW(hwnd as HWND, WM_LBUTTONDOWN, 1, self.point);
+                PostMessageW(hwnd as HWND, WM_LBUTTONUP, 0, self.point);
+            }
+            self.point = -1;
+        }
+        if self.point == -1 { u32::MAX } else { self.at.saturating_duration_since(now).as_millis() as u32 }
     }
 }
 

@@ -137,9 +137,11 @@ impl BaseDocument {
         timer.record_time("pconstruct");
 
         // Next we resolve layout with the data resolved by stlist
+        self.remove_position_offsets(); // sarko patch: layout/sticky.rs
         self.resolve_layout();
         self.clamp_viewport_scroll();
         self.clamp_scroll_animation();
+        self.apply_position_offsets(); // sarko patch: after the scroll clamp
         self.queue_scrollend_events();
         self.check_resize_observers();
         timer.record_time("layout");
@@ -613,6 +615,11 @@ impl BaseDocument {
                 state.round_k = 1.0;
                 state.sarko_rounded_k = k;
             }
+        }
+
+        // sarko patch: a pass that laid something out may have added or removed sticky boxes.
+        if state.touched {
+            state.collect_positioned();
         }
 
         // println!("\n\n");

@@ -84,6 +84,15 @@ pub(super) struct ImageLayerStyles<'a> {
     pub text_clip: bool,
     pub origin: BoxModelBox,
     pub attachment: StyloBackgroundAttachment,
+    /// sarko patch: image pixels per CSS px (`image-set()`; 1 otherwise).
+    pub resolution: f32,
+}
+
+fn image_resolution(image: &style::values::computed::image::Image) -> f32 {
+    match image {
+        style::values::computed::image::Image::ImageSet(set) => set.items.get(set.selected_index).map_or(1.0, |item| item.resolution.dppx()),
+        _ => 1.0,
+    }
 }
 
 impl<'a> ImageLayerStyles<'a> {
@@ -93,7 +102,8 @@ impl<'a> ImageLayerStyles<'a> {
         idx: usize,
     ) -> Self {
         Self {
-            stylo_image: &bg_styles.background_image.0[idx],
+            stylo_image: blitz_dom::sarko_used_image(&bg_styles.background_image.0[idx]),
+            resolution: image_resolution(&bg_styles.background_image.0[idx]),
             image_data: image_data.get(idx).and_then(Option::as_ref),
             position_x: get_cyclic(&bg_styles.background_position_x.0, idx),
             position_y: get_cyclic(&bg_styles.background_position_y.0, idx),
@@ -112,7 +122,8 @@ impl<'a> ImageLayerStyles<'a> {
         idx: usize,
     ) -> Self {
         Self {
-            stylo_image: &svg_styles.mask_image.0[idx],
+            stylo_image: blitz_dom::sarko_used_image(&svg_styles.mask_image.0[idx]),
+            resolution: image_resolution(&svg_styles.mask_image.0[idx]),
             image_data: image_data.get(idx).and_then(Option::as_ref),
             position_x: get_cyclic(&svg_styles.mask_position_x.0, idx),
             position_y: get_cyclic(&svg_styles.mask_position_y.0, idx),
@@ -371,11 +382,13 @@ impl ElementCx<'_, '_> {
         let after = gutter - before;
 
         for cell in &table.cells {
+            // sarko patch: those cells paint their row's background themselves.
+            let positioned = self.context.dom.get_node(cell.node_id).is_some_and(|n| n.in_positioned_row());
             let no_colors = [None, None];
             let column = column_colors
                 .get(cell.column as usize)
                 .unwrap_or(&no_colors);
-            let row = row_colors.get(cell.row as usize).unwrap_or(&no_colors);
+            let row = row_colors.get(cell.row as usize).filter(|_| !positioned).unwrap_or(&no_colors);
             let mut colors = column.iter().chain(row).flatten().peekable();
             if colors.peek().is_none() {
                 continue;
@@ -403,6 +416,23 @@ impl ElementCx<'_, '_> {
                     &shape,
                     AntiAliasing::Enabled,
                 );
+            }
+        }
+    }
+
+    /// sarko patch: the row group and row backgrounds of a cell in a sticky or relative row
+    /// (`draw_table_row_backgrounds` leaves those to the cell, so they move and stack with it).
+    pub(super) fn draw_positioned_row_background(&self, scene: &mut impl PaintScene) {
+        if !self.node.in_positioned_row() {
+            return;
+        }
+        let row = self.node.parent.and_then(|id| self.context.dom.get_node(id));
+        let group = row.and_then(|r| r.parent).and_then(|id| self.context.dom.get_node(id));
+        for part in [group, row].into_iter().flatten() {
+            let Some(style) = part.primary_styles() else { continue };
+            let color = style.get_background().background_color.resolve_to_absolute(&style.clone_color()).as_srgb_color();
+            if color != Color::TRANSPARENT {
+                scene.fill(Fill::NonZero, self.transform, color, None, &self.box_path(BoxModelBox::BorderBox), AntiAliasing::Enabled);
             }
         }
     }
@@ -568,7 +598,7 @@ impl ElementCx<'_, '_> {
             layer,
             origin_rect.width() / self.scale,
             origin_rect.height() / self.scale,
-            BackgroundSizeComputeMode::Size(image_width as f32, image_height as f32),
+            BackgroundSizeComputeMode::Size(image_width as f32 / layer.resolution, image_height as f32 / layer.resolution),
         );
 
         let bg_pos = (bg_pos.to_vec2() * self.scale).to_point();

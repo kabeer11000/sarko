@@ -183,7 +183,7 @@ fn fill(bytes: &[u8], key: u64, w: u32, h: u32, level: u32) -> Option<Px> {
                     (vello::peniko::Blob::new(px), nw, nh)
                 }
                 None => {
-                    let (nw, nh, raw) = match image::load_from_memory(bytes) {
+                    let (nw, nh, raw) = match blitz_dom::sarko_decode_oriented(bytes) {
                         Ok(img) => {
                             let img = img.into_rgba8();
                             let (nw, nh) = img.dimensions();

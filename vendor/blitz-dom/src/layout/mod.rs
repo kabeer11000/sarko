@@ -37,6 +37,7 @@ pub(crate) mod placeholder; // sarko patch
 mod quotes; // sarko patch
 pub(crate) mod replaced;
 pub mod select; // sarko patch
+pub(crate) mod sticky; // sarko patch
 pub(crate) mod table;
 mod table_caption;
 pub(crate) mod table_fixup;

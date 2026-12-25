@@ -68,6 +68,7 @@ pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
 pub mod offthread;
+pub mod press;
 pub mod stream;
 pub mod logging;
 // Media Foundation backend: Windows only until a Linux decoder exists (platform-ports.md 1.8).

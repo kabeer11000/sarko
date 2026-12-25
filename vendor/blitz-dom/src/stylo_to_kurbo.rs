@@ -127,3 +127,36 @@ pub fn resolve_2d_transform(
         None
     }
 }
+
+/// sarko patch: an element with `backface-visibility: hidden` turned away from the viewer (a
+/// flip card's hidden face): the product of its own and its `preserve-3d` ancestors' z axes
+/// points away.
+/// ponytail: `rotate` (the individual property) and the perspective divide are ignored, and a
+/// hidden face still takes hits.
+pub fn backface_hidden(node: &crate::Node) -> bool {
+    use style::computed_values::backface_visibility::T as Backface;
+    use style::computed_values::transform_style::T as TransformStyle;
+    let Some(styles) = node.primary_styles() else {
+        return false;
+    };
+    // preserve-3d children have faces of their own and stay.
+    if styles.get_box().backface_visibility != Backface::Hidden || styles.get_box().transform_style == TransformStyle::Preserve3d {
+        return false;
+    }
+    let z = |b: &BoxStyleStruct| {
+        let zero = CSSPixelLength::new(0.0);
+        let reference = Rect::new(euclid::default::Point2D::new(zero, zero), euclid::default::Size2D::new(zero, zero));
+        b.transform.to_transform_3d_matrix(Some(&reference)).map_or(1.0, |(m, _)| m.m33)
+    };
+    let mut facing = z(styles.get_box());
+    let mut current = node;
+    while let Some(parent) = current.parent.and_then(|id| current.tree().get(id)) {
+        let Some(styles) = parent.primary_styles() else { break };
+        if styles.get_box().transform_style != TransformStyle::Preserve3d {
+            break;
+        }
+        facing *= z(styles.get_box()).signum();
+        current = parent;
+    }
+    facing < -1e-4
+}

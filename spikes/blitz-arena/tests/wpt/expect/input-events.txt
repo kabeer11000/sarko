@@ -404,7 +404,7 @@
 	FAIL	Backspace at "<p>a[bc<span contenteditable="false">non-editable<span contenteditable>de]f</span></span></p>"
 	FAIL	Backspace at "<p>ab[c<span contenteditable="false">no]n-editable</span>def</p>"
 /input-events/input-events-get-target-ranges-during-and-after-dispatch.tentative.html	OK	3/3
-/input-events/input-events-get-target-ranges-forwarddelete.tentative.html	OK	135/176
+/input-events/input-events-get-target-ranges-forwarddelete.tentative.html	OK	136/176
 	FAIL	Alt + Delete at "<p>abc []def   </p>" - comparing innerHTML
 	FAIL	Control + Delete at "<p>abc []def   </p>"
 	FAIL	Delete at "<div>abc  []<ul><li> def </li></ul>  ghi</div>" - comparing innerHTML
@@ -434,7 +434,6 @@
 	FAIL	Delete at "<p>{}<br></p><p contenteditable="false">abc</p><p>def</p>" - comparing innerHTML
 	FAIL	Delete at "<p>{}<br></p><table><tr><td>cell</td></tr></table>"
 	FAIL	Delete at "<table><caption>{}<br></caption><tr><td>cell</td></tr></table>"
-	FAIL	Delete at "<table><caption>{}<br></caption><tr><td>cell</td></tr></table>" - comparing innerHTML
 	FAIL	Delete at "<table><tr><td>cell1</td><td>cell2</td></tr><tr>{<td>cell3</td>}{<td>cell4</td>}</tr></table>"
 	FAIL	Delete at "<table><tr><td>{}<br></td><td>cell2</td></tr></table>"
 	FAIL	Delete at "<table><tr><td>{}<br></td><td>cell2</td></tr></table>" - comparing innerHTML

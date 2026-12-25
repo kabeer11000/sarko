@@ -459,6 +459,16 @@
   // The interface object: pages patch DOMTokenList.prototype (DevTools' dom_extension).
   Object.defineProperty(globalThis, 'DOMTokenList', { configurable: true, writable: true, value: ClassList });
 
+  // https://html.spec.whatwg.org/#rendered-text-fragment (innerText / outerText setters).
+  function renderedTextFragment(v) {
+    const frag = document.createDocumentFragment();
+    String(v === null ? '' : v).split(/\r\n|\r|\n/).forEach((line, i) => {
+      if (i) frag.appendChild(document.createElement('br'));
+      if (line) frag.appendChild(document.createTextNode(line));
+    });
+    return frag;
+  }
+
   class Element extends Node {
     get namespaceURI() { return N(OP.ns, this.__sarko_id) || null; }
     toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
@@ -494,7 +504,23 @@
     set innerHTML(v) { N(OP.setHTML, this.__sarko_id, v == null ? '' : String(v)); }
     get outerHTML() { const t = this.localName; return '<' + t + '>' + this.innerHTML + '</' + t + '>'; }
     get innerText() { return N(1210, this.__sarko_id); } // rendered text (webstd/inner_text.rs)
-    set innerText(v) { this.textContent = v; }
+    set innerText(v) { this.textContent = ''; this.appendChild(renderedTextFragment(v)); }
+    // https://html.spec.whatwg.org/#the-innertext-idl-attribute: outerText reads as innerText.
+    get outerText() { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.innerText : undefined; }
+    set outerText(v) {
+      // Only HTML elements have it: elsewhere it is an ordinary property.
+      if (this.namespaceURI !== 'http://www.w3.org/1999/xhtml') { Object.defineProperty(this, 'outerText', { value: v, writable: true, enumerable: true, configurable: true }); return; }
+      const parent = this.parentNode;
+      if (!parent) throw new DOMException("Failed to set 'outerText': the element has no parent node.", 'NoModificationAllowedError');
+      const frag = renderedTextFragment(v);
+      if (!frag.firstChild) frag.appendChild(document.createTextNode(''));
+      const prev = this.previousSibling, next = this.nextSibling;
+      parent.replaceChild(frag, this);
+      // Merge the new text with the text nodes around it (end first, so `prev` stays valid).
+      const merge = (node) => { const n = node && node.nextSibling; if (n && node.nodeType === 3 && n.nodeType === 3) { node.data += n.data; parent.removeChild(n); } };
+      if (next) merge(next.previousSibling);
+      merge(prev);
+    }
     get style() { return styleOf(this.__sarko_id); }
     get value() { const t = this.localName; return t === 'textarea' ? this.textContent : this.getAttribute('value') || ''; }
     set value(v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); }

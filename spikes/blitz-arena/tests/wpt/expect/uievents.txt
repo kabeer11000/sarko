@@ -12,75 +12,12 @@
 	FAIL	relatedTarget for blur when focusing on another element
 /uievents/getModifierState.html	OK	7/7
 /uievents/historical.html	OK	2/2
-/uievents/idlharness.window.html	OK	67/163	passes
-	PASS	CompositionEvent interface object name
-	PASS	CompositionEvent interface: existence and properties of interface prototype object
-	PASS	CompositionEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	CompositionEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	CompositionEvent must be primary interface of new CompositionEvent("event")
-	PASS	FocusEvent interface object name
-	PASS	FocusEvent interface: existence and properties of interface prototype object
-	PASS	FocusEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	FocusEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	FocusEvent must be primary interface of new FocusEvent("event")
-	PASS	InputEvent interface object name
-	PASS	InputEvent interface: existence and properties of interface prototype object
-	PASS	InputEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	InputEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	InputEvent must be primary interface of new InputEvent("event")
-	PASS	KeyboardEvent interface object name
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_LEFT on interface object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_LEFT on interface prototype object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_NUMPAD on interface object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_NUMPAD on interface prototype object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_RIGHT on interface object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_RIGHT on interface prototype object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_STANDARD on interface object
-	PASS	KeyboardEvent interface: constant DOM_KEY_LOCATION_STANDARD on interface prototype object
-	PASS	KeyboardEvent interface: existence and properties of interface prototype object
-	PASS	KeyboardEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	KeyboardEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_LEFT" with the proper type
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_NUMPAD" with the proper type
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_RIGHT" with the proper type
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "DOM_KEY_LOCATION_STANDARD" with the proper type
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "getModifierState(DOMString)" with the proper type
-	PASS	KeyboardEvent interface: new KeyboardEvent("event") must inherit property "initKeyboardEvent(DOMString, optional boolean, optional boolean, optional Window?, optional DOMString, optional unsigned long, optional boolean, optional boolean, optional boolean, optional boolean)" with the proper type
-	PASS	KeyboardEvent must be primary interface of new KeyboardEvent("event")
-	PASS	Partial dictionary KeyboardEventInit: member names are unique
-	PASS	Partial dictionary KeyboardEventInit: original dictionary defined
-	PASS	Partial dictionary UIEventInit: member names are unique
-	PASS	Partial dictionary UIEventInit: original dictionary defined
-	PASS	Partial interface CompositionEvent: member names are unique
-	PASS	Partial interface CompositionEvent: original interface defined
-	PASS	Partial interface KeyboardEvent: member names are unique
-	PASS	Partial interface KeyboardEvent: original interface defined
-	PASS	Partial interface KeyboardEvent[2]: member names are unique
-	PASS	Partial interface KeyboardEvent[2]: original interface defined
-	PASS	Partial interface UIEvent: member names are unique
-	PASS	Partial interface UIEvent: original interface defined
-	PASS	Partial interface UIEvent[2]: member names are unique
-	PASS	Partial interface UIEvent[2]: original interface defined
-	PASS	Partial interface Window: member names are unique
-	PASS	UIEvent interface object name
-	PASS	UIEvent interface: existence and properties of interface prototype object
-	PASS	UIEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	UIEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	UIEvent interface: new CompositionEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
-	PASS	UIEvent interface: new FocusEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
-	PASS	UIEvent interface: new InputEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
-	PASS	UIEvent interface: new KeyboardEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
-	PASS	UIEvent interface: new UIEvent("event") must inherit property "initUIEvent(DOMString, optional boolean, optional boolean, optional Window?, optional long)" with the proper type
-	PASS	UIEvent must be primary interface of new UIEvent("event")
-	PASS	Window includes AnimationFrameProvider: member names are unique
-	PASS	Window includes GlobalEventHandlers: member names are unique
-	PASS	Window includes WindowEventHandlers: member names are unique
-	PASS	Window includes WindowLocalStorage: member names are unique
-	PASS	Window includes WindowOrWorkerGlobalScope: member names are unique
-	PASS	Window includes WindowSessionStorage: member names are unique
-	PASS	idl_test setup
-	PASS	idl_test validation
-/uievents/interface/click-event.htm	OK	0/1	passes
+/uievents/idlharness.window.html	OK	159/163
+	FAIL	CompositionEvent interface: operation initCompositionEvent(DOMString, optional boolean, optional boolean, optional WindowProxy?, optional DOMString)
+	FAIL	TextEvent interface object length
+	FAIL	TextEvent interface: existence and properties of interface object
+	FAIL	TextEvent interface: operation initTextEvent(DOMString, optional boolean, optional boolean, optional Window?, optional DOMString)
+/uievents/interface/click-event.htm	OK	1/1
 /uievents/interface/keyboard-accesskey-click-event.html	TIMEOUT	0/3	passes
 /uievents/interface/keyboard-click-event.html	OK	4/4
 /uievents/keyboard/keyboardevent-composed.html	OK	3/3
@@ -91,17 +28,15 @@
 /uievents/keyboard/modifier-keys-combinations.html	OK	0/4	passes
 /uievents/keyboard/modifier-keys.html	OK	3/4
 	FAIL	Check sending Meta key
-/uievents/legacy-domevents-tests/approved/dispatchEvent.click.checkbox.html	OK	1/2
-	FAIL	Test Description: MouseEvent: Default action is performed when a synthetic click event is dispatched on a checkbox element
+/uievents/legacy-domevents-tests/approved/dispatchEvent.click.checkbox.html	OK	2/2
 /uievents/legacy-domevents-tests/approved/stopImmediatePropagation.effect.html	OK	1/1
 /uievents/legacy-domevents-tests/approved/stopPropagation.deferred.effect.html	OK	1/1
 /uievents/legacy-domevents-tests/submissions/Microsoft/converted/EventListener.dispatch.new.event.html	OK	1/1
-/uievents/legacy/Event-subclasses-init.html	OK	0/4	passes
+/uievents/legacy/Event-subclasses-init.html	OK	4/4
 /uievents/mouse/attributes.html	OK	1/1
 /uievents/mouse/cancel-mousedown-in-subframe.html	TIMEOUT	0/2	passes
 /uievents/mouse/layer-coords-transform.html	OK	0/2	passes
-/uievents/mouse/layout_change_should_fire_mouseover.html	TIMEOUT	1/188	passes
-	PASS	Tests that the mouseover event is fired and the element has a hover effect when the element underneath the mouse cursor is changed.
+/uievents/mouse/layout_change_should_fire_mouseover.html	OK	1/1
 /uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html	OK	2/11	passes
 	PASS	After re-appending the last over element to outside the deepest mouseenter target after mouseover, mouse boundary events should be fired only on the element under the cursor
 	PASS	After removing after mouseover and re-appending the last over element at next animation frame, mouse boundary events should be fired
@@ -152,15 +87,15 @@
 /uievents/order-of-events/mouse-events/mousemove-across.html	OK	0/1	passes
 /uievents/order-of-events/mouse-events/mousemove-between.html	OK	1/1
 /uievents/order-of-events/mouse-events/mouseover-out.html	OK	1/1
-/uievents/order-of-events/mouse-events/wheel-basic.html	TIMEOUT	0/1
+/uievents/order-of-events/mouse-events/wheel-basic.html	OK	1/1
 /uievents/order-of-events/mouse-events/wheel-multiple-sources-deadlock.html	OK	0/1	passes
-/uievents/order-of-events/mouse-events/wheel-scrolling.html	TIMEOUT	0/1
-/uievents/textInput/api.html	TIMEOUT	1/9	passes
-	PASS	initTextEvent() no arguments
-/uievents/textInput/backspace.html	TIMEOUT	0/1
-/uievents/textInput/basic.html	TIMEOUT	0/1
-/uievents/textInput/delete-selection.html	TIMEOUT	0/1
-/uievents/textInput/delete.html	TIMEOUT	0/1
-/uievents/textInput/enter-input.html	TIMEOUT	0/1
-/uievents/textInput/enter-textarea-contenteditable.html	TIMEOUT	0/1
+/uievents/order-of-events/mouse-events/wheel-scrolling.html	OK	1/1
+/uievents/textInput/api.html	OK	8/9
+	FAIL	No constructor
+/uievents/textInput/backspace.html	ERROR	0/1
+/uievents/textInput/basic.html	ERROR	0/1
+/uievents/textInput/delete-selection.html	ERROR	0/1
+/uievents/textInput/delete.html	ERROR	0/1
+/uievents/textInput/enter-input.html	ERROR	0/1
+/uievents/textInput/enter-textarea-contenteditable.html	ERROR	0/1
 /uievents/ui_event_pseudo_target.html	OK	0/2	passes

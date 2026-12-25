@@ -286,9 +286,10 @@ function setCheckedness(el, v) {
   N(1189, el.__sarko_id, v ? 1 : 0, 1);
 }
 def(Input.prototype, 'checked', function () { return checkedOf(this); }, function (v) { setCheckedness(this, !!v); });
-// click() on a checkbox or radio (HTML legacy-pre-activation behavior): the checkedness flips
-// before the click is dispatched and is restored if it was cancelled, then input and change
-// fire. The plain click() only dispatched the event, so scripted clicks never toggled.
+// A script's click on a checkbox or radio, click() or dispatchEvent(new MouseEvent('click'))
+// (HTML legacy-pre-activation behavior): the checkedness flips before the click is dispatched
+// and is restored if it was cancelled, then input and change fire. Trusted events are user
+// clicks: the engine toggles those itself (input/bridge.rs).
 // Checkedness changes here, not through the checked setter: React's value tracker wraps that
 // setter and must see the change as the user's.
 const plainClick = Input.prototype.click;
@@ -296,18 +297,25 @@ Input.prototype.click = function click() {
   const t = typeOf(this);
   if (t !== 'checkbox' && t !== 'radio') return plainClick.call(this);
   if (isDisabled(this)) return;
+  const C = globalThis.PointerEvent || globalThis.MouseEvent || Ev;
+  this.dispatchEvent(new C('click', { bubbles: true, cancelable: true, composed: true, view: globalThis, detail: 1 }));
+};
+const plainDispatch = Input.prototype.dispatchEvent;
+Input.prototype.dispatchEvent = function dispatchEvent(ev) {
+  const t = ev && ev.type === 'click' && !ev.isTrusted && ev instanceof globalThis.MouseEvent && !isDisabled(this) ? typeOf(this) : '';
+  if (t !== 'checkbox' && t !== 'radio') return plainDispatch.apply(this, arguments);
   const was = checkedOf(this);
   const prev = t === 'radio' ? radioGroup(this).find(checkedOf) || null : null;
   setCheckedness(this, t === 'checkbox' ? !was : true);
-  const C = globalThis.PointerEvent || globalThis.MouseEvent || Ev;
-  const ok = this.dispatchEvent(new C('click', { bubbles: true, cancelable: true, composed: true, view: globalThis, detail: 1 }));
+  const ok = plainDispatch.call(this, ev);
   if (!ok) {
     // Legacy-canceled-activation behavior.
     if (t === 'checkbox') setCheckedness(this, was);
-    else if (!was) { if (prev) setCheckedness(prev, true); else setCheckedness(this, false); }
-    return;
+    else if (!was) { setCheckedness(this, false); if (prev) setCheckedness(prev, true); }
+    return false;
   }
   if (this.isConnected && (t === 'checkbox' || !was)) { fire(this, 'input', { bubbles: true, composed: true }); fire(this, 'change', { bubbles: true }); }
+  return true;
 };
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
 def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; statesStale(); });

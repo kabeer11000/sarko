@@ -57,6 +57,13 @@ pub(crate) fn set_wake(wake: Option<Box<dyn Fn() + Send>>) {
     *lock(&WAKE) = wake;
 }
 
+/// Wake the render thread (a wheel turn here, a press: src/press.rs).
+pub(crate) fn wake() {
+    if let Some(wake) = lock(&WAKE).as_ref() {
+        wake();
+    }
+}
+
 pub(crate) fn set_hint(hint: Option<Hint>) {
     *lock(&HINT) = hint;
 }
@@ -72,9 +79,7 @@ pub fn wheel(x: f32, y: f32, dy: f64) -> bool {
     TARGET.store((target() + dy).to_bits(), Relaxed);
     POINT.store((x.to_bits() as u64) << 32 | y.to_bits() as u64, Relaxed);
     TAKEN.fetch_add(1, Relaxed);
-    if let Some(wake) = lock(&WAKE).as_ref() {
-        wake();
-    }
+    wake();
     true
 }
 

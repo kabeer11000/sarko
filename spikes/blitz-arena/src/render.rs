@@ -746,6 +746,7 @@ impl Renderer {
             Backend::Gpu(g) => {
                 g.painted.clear();
                 g.frame.scroll = g.scroll_page.take();
+                g.frame.press_acked = crate::press::taken();
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);

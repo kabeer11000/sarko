@@ -84,7 +84,7 @@ pub use resolved_style::{
     css_property_is_supported, parse_transform_matrix, resolved_style_property_names,
 };
 pub use stylo_taffy::CopyStyleGetters;
-pub use stylo_to_kurbo::resolve_2d_transform;
+pub use stylo_to_kurbo::{backface_hidden, resolve_2d_transform};
 
 pub mod net;
 pub mod util;
@@ -215,6 +215,40 @@ pub static SARKO_IMAGE_PRIME: std::sync::OnceLock<SarkoImagePrime> = std::sync::
 /// like the common formats. A fn pointer into the exe image, set once at start-up.
 pub type SarkoImageSize = fn(&[u8]) -> Option<(u32, u32)>;
 pub static SARKO_IMAGE_SIZE: std::sync::OnceLock<SarkoImageSize> = std::sync::OnceLock::new();
+
+/// sarko patch: decode with the EXIF orientation applied (`image-orientation: from-image`, the
+/// initial value: phone photos are stored sideways). Shared by net.rs and the embedder's
+/// paint-time decode, so the size and the pixels agree.
+/// ponytail: `image-orientation: none` is not supported.
+pub fn sarko_decode_oriented(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = image::DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
+
+/// sarko patch: the oriented size of an image, from its header.
+pub(crate) fn sarko_oriented_dimensions(bytes: &[u8]) -> image::ImageResult<(u32, u32)> {
+    use image::ImageDecoder as _;
+    use image::metadata::Orientation as O;
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    Ok(match decoder.orientation() {
+        Ok(O::Rotate90 | O::Rotate270 | O::Rotate90FlipH | O::Rotate270FlipH) => (h, w),
+        _ => (w, h),
+    })
+}
+
+/// sarko patch: the image a CSS image value stands for: `image-set()` is its selected option.
+pub fn sarko_used_image(image: &style::values::computed::image::Image) -> &style::values::computed::image::Image {
+    use style::values::computed::image::Image;
+    match image {
+        Image::ImageSet(set) => set.items.get(set.selected_index).map_or(image, |item| &item.image),
+        _ => image,
+    }
+}
 
 pub type SarkoImageCache = (fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>, fn(&[u8], u32, u32, &[u8]));
 pub static SARKO_IMAGE_CACHE: std::sync::OnceLock<SarkoImageCache> = std::sync::OnceLock::new();

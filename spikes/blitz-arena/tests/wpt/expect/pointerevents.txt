@@ -169,8 +169,7 @@
 /pointerevents/pointerevent_lostpointercapture_remove_setcapture_node.html	ERROR	0/1	passes
 /pointerevents/pointerevent_mouse_capture_change_hover.html	OK	1/3	passes
 	PASS	Mouse down and capture to green.
-/pointerevents/pointerevent_mouse_pointercapture_inactivate_pointer.html	TIMEOUT	1/2
-	TIMEOUT	setPointerCapture: pointer active in inner frame, set capture to outer frame
+/pointerevents/pointerevent_mouse_pointercapture_inactivate_pointer.html	OK	2/2
 /pointerevents/pointerevent_movementxy.html?mouse	OK	0/1	passes
 /pointerevents/pointerevent_movementxy.html?pen	OK	0/1	passes
 /pointerevents/pointerevent_movementxy.html?touch	OK	0/1	passes

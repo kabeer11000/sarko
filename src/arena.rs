@@ -718,6 +718,8 @@ impl Arena {
 
     /// Run `f` with all allocations of this thread going into the arena.
     pub fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
+        // The browser's window thread must never wait for, or run in, a tab.
+        debug_assert!(std::thread::current().name() != Some("sarko-ui"), "arena entered on the UI thread");
         with_current(self.slot(), f)
     }
 

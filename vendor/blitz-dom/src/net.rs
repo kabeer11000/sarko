@@ -634,7 +634,7 @@ impl ImageHandler {
             use image::ImageFormat as F;
             let reader = image::ImageReader::new(Cursor::new(&bytes)).with_guessed_format().expect("IO errors impossible with Cursor");
             if matches!(reader.format(), Some(F::Png | F::Jpeg | F::Gif | F::WebP)) {
-                if let Ok((width, height)) = reader.into_dimensions() {
+                if let Ok((width, height)) = crate::sarko_oriented_dimensions(&bytes) {
                     return Ok(Resource::EncodedImage(self.kind, width, height, bytes.to_vec(), content_key(&bytes)));
                 }
             }
@@ -647,11 +647,7 @@ impl ImageHandler {
         if let Some((width, height, rgba)) = cache.and_then(|(get, _)| get(&bytes)) {
             return Ok(self.decoded(&bytes, width, height, rgba));
         }
-        let image_err = match image::ImageReader::new(Cursor::new(&bytes))
-            .with_guessed_format()
-            .expect("IO errors impossible with Cursor")
-            .decode()
-        {
+        let image_err = match crate::sarko_decode_oriented(&bytes) {
             Ok(image) => {
                 let width = image.width();
                 let height = image.height();

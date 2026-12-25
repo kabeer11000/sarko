@@ -57,7 +57,9 @@ class Blob {
   get _t() { return dec.decode(this._b); }
   slice(start, end, type) {
     const n = this._b.length;
-    const norm = (v, d) => { if (v === undefined) return d; v = Math.trunc(Number(v)) || 0; return v < 0 ? Math.max(n + v, 0) : Math.min(v, n); };
+    // WebIDL [Clamp] long long: halves round to even.
+    const even = (x) => { const r = Math.round(x); return r - x === 0.5 && r % 2 !== 0 ? r - 1 : r; };
+    const norm = (v, d) => { if (v === undefined) return d; v = even(Number(v)) || 0; return v < 0 ? Math.max(n + v, 0) : Math.min(v, n); };
     return new Blob([this._b.subarray(norm(start, 0), Math.max(norm(start, 0), norm(end, n)))], { type });
   }
   text() { return Promise.resolve(dec.decode(this._b)); }

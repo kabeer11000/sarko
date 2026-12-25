@@ -78,34 +78,24 @@
 /dom/events/Event-dispatch-bubbles-true.html	OK	3/5
 	FAIL	In DOMImplementation.createHTMLDocument()
 	FAIL	In new Document()
-/dom/events/Event-dispatch-click.html	TIMEOUT	21/33
-	FAIL	basic with dispatchEvent()
+/dom/events/Event-dispatch-click.html	OK	28/33
 	FAIL	disabled checkbox should be checked from dispatchEvent(new MouseEvent("click"))
 	FAIL	disabled checkbox should get legacy-canceled-activation behavior
 	FAIL	disabled radio should be checked from dispatchEvent(new MouseEvent("click"))
 	FAIL	disabled radio should get legacy-canceled-activation behavior
-	FAIL	disconnected checkbox should be checked from dispatchEvent(new MouseEvent('click'))
-	FAIL	disconnected radio should be checked from dispatchEvent(new MouseEvent('click'))
-	TIMEOUT	event state during post-click handling
 	FAIL	look at parents when event bubbles
-	FAIL	pick the first with activation behavior <input type=checkbox>
-	FAIL	pick the first with activation behavior <input type=radio>
-	TIMEOUT	redispatch during post-click handling
 /dom/events/Event-dispatch-click.tentative.html	OK	6/6
 /dom/events/Event-dispatch-detached-click.html	OK	2/2
-/dom/events/Event-dispatch-detached-input-and-change.html	OK	8/12
-	FAIL	attached checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
-	FAIL	attached radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
-	FAIL	attached to shadow dom checkbox should emit input and change events on dispatchEvent(new MouseEvent('click')).
-	FAIL	attached to shadow dom radio should emit input and change events on dispatchEvent(new MouseEvent('click')).
+/dom/events/Event-dispatch-detached-input-and-change.html	OK	12/12
 /dom/events/Event-dispatch-handlers-changed.html	OK	0/1	passes
 /dom/events/Event-dispatch-listener-order.window.html	OK	1/1
 /dom/events/Event-dispatch-multiple-cancelBubble.html	OK	1/1
 /dom/events/Event-dispatch-multiple-stopPropagation.html	OK	1/1
 /dom/events/Event-dispatch-omitted-capture.html	OK	1/1
-/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	6/9
-	TIMEOUT	CSS Animation animationstart, animationiteration, animationend fire on disabled form elements
+/dom/events/Event-dispatch-on-disabled-elements.html	TIMEOUT	5/9
+	NOTRUN	CSS Animation animationstart, animationiteration, animationend fire on disabled form elements
 	NOTRUN	CSS Animation's animationcancel event fires on disabled form elements
+	TIMEOUT	CSS Transitions transitioncancel event fires on disabled form elements
 	NOTRUN	Real clicks on disabled elements must not dispatch events.
 /dom/events/Event-dispatch-order-at-target.html	OK	5/5
 /dom/events/Event-dispatch-order.html	OK	1/1
@@ -544,7 +534,7 @@
 	PASS	Clone of an about:blank document after detaching the source
 	PASS	Clone of an about:blank document with a <base>
 /dom/nodes/Document-cloneNode-base-url-xml.window.html	OK	0/3	passes
-/dom/nodes/Document-cloneNode-base-url.window.html	TIMEOUT	1/11	passes
+/dom/nodes/Document-cloneNode-base-url.window.html	OK	1/11	passes
 	PASS	Clone of a createHTMLDocument() document with a <base>
 /dom/nodes/Document-cloneNode-srcdoc-base-url.window.html	OK	3/4
 	FAIL	A data: <base> in an about:srcdoc document and its clone falls back to the inherited base URL
@@ -1506,7 +1496,9 @@
 /dom/ranges/Range-comparePoint.html	ERROR	0/1
 /dom/ranges/Range-constructor.html	OK	1/1
 /dom/ranges/Range-deleteContents-around-shadow.html	OK	27/27
-/dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	0/2	passes
+/dom/ranges/Range-deleteContents-around-shadow.tentative.html	OK	2/6	passes
+	PASS	Range.deleteContents() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>"
+	PASS	Range.deleteContents() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>"
 /dom/ranges/Range-deleteContents-in-ShadowRoot.html	OK	4/4
 /dom/ranges/Range-deleteContents.html	ERROR	0/1
 /dom/ranges/Range-detach.html	OK	1/1

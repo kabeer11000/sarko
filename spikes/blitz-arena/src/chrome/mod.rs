@@ -171,6 +171,9 @@ pub struct Docs {
     keys: (u64, u64, Vec<u64>),
 }
 
+/// Tabs, buttons and menu entries of the chrome documents.
+const PRESSABLE: &str = ".tab, .btn:not(.off), .x, .star, .badge, .bmi, .upd, [id^='m-'], [id^='om-']";
+
 fn key(of: impl std::hash::Hash) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
@@ -394,6 +397,8 @@ impl App {
         let w = self.w;
         let out = &mut self.chrome_buf;
         out.resize(w * chrome_h(), 0);
+        let accent = u32::from_str_radix(&html::colour(&self.shell, "accent")[1..], 16).unwrap_or(0);
+        let mut hits = Vec::new();
         favicon::serve(icons, || {
             chrome.enter(|| {
                 let build = |html: &str, wc: f32, hc: f32| {
@@ -418,12 +423,22 @@ impl App {
                         *px = crate::engine::blend_white(c);
                     }
                 }
-                let layers = layers.iter().map(|(r, h)| (*r, build(h, r.2, r.3))).collect();
+                let layers: Vec<((f32, f32, f32, f32), HtmlDocument)> = layers.iter().map(|(r, h)| (*r, build(h, r.2, r.3))).collect();
+                // Where a press gets feedback while the engine is busy (src/press.rs).
+                for (at, doc) in std::iter::once(((0.0, 0.0), &bar)).chain(layers.iter().map(|(r, d)| ((r.0, r.1), d))) {
+                    let found = doc.query_selector_all(PRESSABLE).unwrap_or_default();
+                    for r in found.iter().filter_map(|&n| doc.get_client_bounding_rect(n)) {
+                        let px = |v: f64| (v * dpi as f64).round().max(0.0) as u32;
+                        let rect = (px(r.x + at.0 as f64), px(r.y + at.1 as f64), px(r.width), px(r.height));
+                        crate::arena::outside(|| hits.push(rect));
+                    }
+                }
                 let bubble = bubble.as_ref().map(|(r, h): &((f32, f32, f32, f32), String)| (*r, build(h, r.2, r.3)));
                 let keys = (keys.0, keys.1, keys.2.clone()); // into the arena
                 chrome.set_root(Box::into_raw(Box::new(Docs { bar, layers, bubble, keys })) as usize);
             })
         });
+        crate::press::publish(hits, (2.0 * dpi).round() as u32, accent);
         self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.chrome = Some(chrome);
         self.chrome_dirty = false;

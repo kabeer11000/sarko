@@ -6,7 +6,8 @@
 /resize-observer/devicepixel2.html	TIMEOUT	0/1
 /resize-observer/entry-size-arrays-cached.html	OK	1/1
 /resize-observer/eventloop.html	OK	5/5
-/resize-observer/fragments.html	TIMEOUT	1/5	passes
+/resize-observer/fragments.html	OK	2/5	passes
+	PASS	Removing 2nd fragment
 	PASS	Single fragment
 /resize-observer/idlharness.window.html	OK	49/49
 /resize-observer/iframe-same-origin.html	TIMEOUT	0/1
@@ -17,7 +18,7 @@
 /resize-observer/observe-003.html	OK	1/1
 /resize-observer/observe-004.html	OK	1/1
 /resize-observer/observe-005.html	OK	1/1
-/resize-observer/observe-006.html	TIMEOUT	0/1
+/resize-observer/observe-006.html	OK	1/1
 /resize-observer/observe-007.html	OK	0/1	passes
 /resize-observer/observe-008.html	OK	1/1
 /resize-observer/observe-009.html	OK	1/1
@@ -34,11 +35,16 @@
 /resize-observer/observe-020.html	OK	0/1	passes
 /resize-observer/ordering.html	OK	1/1
 /resize-observer/scrollbars-2.html	OK	1/1
-/resize-observer/scrollbars.html	TIMEOUT	0/1	passes
+/resize-observer/scrollbars.html	OK	0/1	passes
 /resize-observer/svg-with-css-box-001.html	OK	3/4
 	FAIL	test0: observe `foreignObject` SVG in HTML document
-/resize-observer/svg.html	TIMEOUT	1/2
-	NOTRUN	guard
-/resize-observer/zoom-fractional.html	TIMEOUT	1/3	passes
+/resize-observer/svg.html	OK	14/20
+	FAIL	test15: observe svg:text content and border box
+	FAIL	test17: observe g:rect content, border and device-pixel-content boxes with zoom
+	FAIL	test1: observe svg:ellipse
+	FAIL	test2: observe svg:foreignObject
+	FAIL	test3: observe svg:image
+	FAIL	test9: observe svg:text
+/resize-observer/zoom-fractional.html	OK	1/3	passes
 	PASS	devicePixelContentBoxSize is the content box in device pixels
 /resize-observer/zoom.html	OK	0/1	passes

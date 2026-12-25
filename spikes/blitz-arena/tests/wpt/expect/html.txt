@@ -1,4 +1,302 @@
 # WPT baseline for html/ (scripts/wpt/report.py update; format in its docstring).
+/html/canvas/canvas-css-random.html	OK	0/1	passes
+/html/canvas/color.window.html	OK	2/15	passes
+	PASS	'color(srgb 1 0 1)' should serialize as 'color(srgb 1 0 1)'
+	PASS	'color(srgb 1 none 1)' should serialize as 'color(srgb 1 none 1)'
+/html/canvas/element/2d.text-root-font-relative-units.html	OK	0/11	passes
+/html/canvas/element/canvas-context/getContext-options-reentrancy.window.html	OK	4/40	passes
+	PASS	getContext("webgl") returns null after getContext("webgl2") and an earlier throwing getContext("webgl") call
+	PASS	getContext("webgl") whose options getter throws leaves the context mode as none
+	PASS	getContext("webgl2") returns null after getContext("webgl") and an earlier throwing getContext("webgl2") call
+	PASS	getContext("webgl2") whose options getter throws leaves the context mode as none
+/html/canvas/element/global-linear-hdr-headroom/attribute.tentative.html	OK	0/2	passes
+/html/canvas/element/global-linear-hdr-headroom/clli-mdcv-png.tentative.html	OK	0/4	passes
+/html/canvas/element/global-linear-hdr-headroom/drawing-state.tentative.html	OK	0/5	passes
+/html/canvas/element/global-linear-hdr-headroom/iso21496-1-jpg.tentative.html	OK	0/5	passes
+/html/canvas/element/global-linear-hdr-headroom/put-image-data.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/context-attributes/canvas-with-padding.html	OK	1/1
+/html/canvas/element/manual/context-attributes/getContextAttributes.html	OK	4/16	passes
+	PASS	Test context creation attributes alpha: true
+	PASS	Test context creation attributes colorSpace: 'srgb'
+	PASS	Test context creation attributes desynchronized: false
+	PASS	Test context creation attributes willReadFrequently: false
+/html/canvas/element/manual/draw-element-image/animated-gif-pinned-to-element-image.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/animated-gif.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/backdrop-filter-bounds-expansion.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/canvas-content-attribute-reflection.tentative.html	OK	364/425
+	FAIL	canvas.content: IDL get with DOM attribute unset
+	FAIL	canvas.content: IDL set to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
+	FAIL	canvas.content: IDL set to ""
+	FAIL	canvas.content: IDL set to "+100"
+	FAIL	canvas.content: IDL set to ".5"
+	FAIL	canvas.content: IDL set to "5%"
+	FAIL	canvas.content: IDL set to "DRAWABLE"
+	FAIL	canvas.content: IDL set to "FALLBACK"
+	FAIL	canvas.content: IDL set to "\\0"
+	FAIL	canvas.content: IDL set to "allback"
+	FAIL	canvas.content: IDL set to "drawable"
+	FAIL	canvas.content: IDL set to "drawable\\0"
+	FAIL	canvas.content: IDL set to "fallback"
+	FAIL	canvas.content: IDL set to "fallback\\0"
+	FAIL	canvas.content: IDL set to "fallbacK"
+	FAIL	canvas.content: IDL set to "rawable"
+	FAIL	canvas.content: IDL set to "xdrawable"
+	FAIL	canvas.content: IDL set to "xfallback"
+	FAIL	canvas.content: IDL set to -Infinity
+	FAIL	canvas.content: IDL set to 1.5
+	FAIL	canvas.content: IDL set to 7
+	FAIL	canvas.content: IDL set to Infinity
+	FAIL	canvas.content: IDL set to NaN
+	FAIL	canvas.content: IDL set to false
+	FAIL	canvas.content: IDL set to null
+	FAIL	canvas.content: IDL set to object "[object Object]"
+	FAIL	canvas.content: IDL set to object "test-toString"
+	FAIL	canvas.content: IDL set to object "test-valueOf"
+	FAIL	canvas.content: IDL set to true
+	FAIL	canvas.content: IDL set to undefined
+	FAIL	canvas.content: setAttribute() to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
+	FAIL	canvas.content: setAttribute() to ""
+	FAIL	canvas.content: setAttribute() to "+100"
+	FAIL	canvas.content: setAttribute() to ".5"
+	FAIL	canvas.content: setAttribute() to "5%"
+	FAIL	canvas.content: setAttribute() to "DRAWABLE"
+	FAIL	canvas.content: setAttribute() to "FALLBACK"
+	FAIL	canvas.content: setAttribute() to "\\0"
+	FAIL	canvas.content: setAttribute() to "allback"
+	FAIL	canvas.content: setAttribute() to "drawable"
+	FAIL	canvas.content: setAttribute() to "drawable\\0"
+	FAIL	canvas.content: setAttribute() to "fallback"
+	FAIL	canvas.content: setAttribute() to "fallback\\0"
+	FAIL	canvas.content: setAttribute() to "fallbacK"
+	FAIL	canvas.content: setAttribute() to "rawable"
+	FAIL	canvas.content: setAttribute() to "xdrawable"
+	FAIL	canvas.content: setAttribute() to "xfallback"
+	FAIL	canvas.content: setAttribute() to -Infinity
+	FAIL	canvas.content: setAttribute() to 1.5
+	FAIL	canvas.content: setAttribute() to 7
+	FAIL	canvas.content: setAttribute() to Infinity
+	FAIL	canvas.content: setAttribute() to NaN
+	FAIL	canvas.content: setAttribute() to false
+	FAIL	canvas.content: setAttribute() to null
+	FAIL	canvas.content: setAttribute() to object "[object Object]"
+	FAIL	canvas.content: setAttribute() to object "test-toString"
+	FAIL	canvas.content: setAttribute() to object "test-valueOf"
+	FAIL	canvas.content: setAttribute() to true
+	FAIL	canvas.content: setAttribute() to undefined
+	FAIL	canvas.content: typeof IDL attribute
+	FAIL	canvas.tabIndex: setAttribute() to "-0"
+/html/canvas/element/manual/draw-element-image/canvas-transform-get-bounding-client-rect.tentative.html	OK	0/7	passes
+/html/canvas/element/manual/draw-element-image/canvas-transform-get-set.tentative.html	OK	1/13	passes
+	PASS	updateElementGeometry() with invalid DOMMatrixInit throws TypeError
+/html/canvas/element/manual/draw-element-image/canvas-transform-update-element-image.tentative.html	ERROR	0/1
+/html/canvas/element/manual/draw-element-image/canvas-transform-update.tentative.html	ERROR	0/13	passes
+/html/canvas/element/manual/draw-element-image/captureElementImage.tentative.html	ERROR	0/6	passes
+/html/canvas/element/manual/draw-element-image/containment.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/content-drawable-no-hit-test.tentative.html	OK	3/3
+/html/canvas/element/manual/draw-element-image/css-backdrop-filter-with-mix-blend-mode-and-sibling.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/display-contents.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/draw-element-image/draw-element-different-canvas.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/draw-element-image-detached.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/draw-element-image-different-canvas.tentative.html	ERROR	0/2	passes
+/html/canvas/element/manual/draw-element-image/draw-element-image-display-none.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/draw-element-image-empty.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/draw-element-image-get-image-data.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/draw-element-image/drawElementImage-zero-size.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/drawing-display-none-fails.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/element-image-fractional-size.tentative.html	ERROR	0/2	passes
+/html/canvas/element/manual/draw-element-image/error-conditions.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-no-content-drawable.tentative.html	OK	1/1
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-contain-tall.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-contain-wide.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-cover-tall.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-cover-wide.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-fill-tall.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-fill-wide.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-none-tall.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-object-fit-none-wide.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-update-element-geometry-offscreen.tentative.html	OK	0/10	passes
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint-update-element-geometry.tentative.html	OK	1/21	passes
+	PASS	Canvas descendants are not hit-testable before updateElementGeometry.
+/html/canvas/element/manual/draw-element-image/hit-test/elementsFromPoint.tentative.html	OK	1/7	passes
+	PASS	Canvas descendants are not hit-testable before they are drawn.
+/html/canvas/element/manual/draw-element-image/hit-test/low-dpi-hit-test.tentative.html	OK	0/3	passes
+/html/canvas/element/manual/draw-element-image/hit-test/selection.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/hit-test/z-index.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/intersection-observer-visibility.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/layout-canvas-children.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/moved-nested-content-drawable-canvas.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/moved-webgl-canvas.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/nested-div-content-drawable-canvas.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-after-scroll-2.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-after-scroll.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-changedElements.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/draw-element-image/onpaint-css-animation.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-display-none.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-fires-post-intersection-observation-steps.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-fires-post-resize-observer.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-iframe-nested-invalidation.tentative.html	ERROR	0/8	passes
+/html/canvas/element/manual/draw-element-image/onpaint-iframe-post-tree-order.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/draw-element-image/onpaint-iframe.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-offscreen-canvas-invalidation.tentative.html	OK	0/2	passes
+/html/canvas/element/manual/draw-element-image/onpaint-post-tree-order-shadow-dom.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/onpaint-post-tree-order.tentative.html	OK	0/5	passes
+/html/canvas/element/manual/draw-element-image/onpaint-remove-drawable-element.tentative.html	OK	0/7	passes
+/html/canvas/element/manual/draw-element-image/onpaint-remove-iframe.tentative.html	TIMEOUT	0/2	passes
+/html/canvas/element/manual/draw-element-image/onpaint-remove-non-drawable-element.tentative.html	OK	0/4	passes
+/html/canvas/element/manual/draw-element-image/onpaint-zindex.tentative.html	OK	1/1
+/html/canvas/element/manual/draw-element-image/onpaint.tentative.html	ERROR	4/12	passes
+	PASS	onpaint should not fire if a canvas ancestor changes
+	PASS	onpaint should not fire if a canvas sibling changes
+	PASS	onpaint should not fire if the canvas itself changes
+	PASS	onpaint should not fire without changes
+/html/canvas/element/manual/draw-element-image/privacy/canvas-in-custom-element-images-ignored.tentative.html	ERROR	0/1
+/html/canvas/element/manual/draw-element-image/privacy/pseudos/first-letter-visited-link-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/pseudos/first-letter-visited-link-currentcolor-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/pseudos/first-line-visited-link-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/pseudos/first-line-visited-link-color-moved-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/pseudos/first-line-visited-link-currentcolor-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-linear-gradient-href-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-linear-gradient-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-pattern-href-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-pattern-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-radial-gradient-href-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/svg/svg-radial-gradient-outside-subtree-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/image-map-area-visited-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-currentcolor-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-custom-selection-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-decoration-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-image-currentcolor-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-slotted-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-svg-fill-stroke-color-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-svg-linear-gradiant-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-svg-pattern-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/privacy/visited-link/visited-link-svg-radiant-gradiant-ignored.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/requestPaint.tentative.html	OK	0/3	passes
+/html/canvas/element/manual/draw-element-image/top-layer-direct-child.tentative.html	OK	4/9	passes
+	PASS	<dialog> child through display: contents under canvas keeps fixed position in top layer
+	PASS	Direct <dialog> child in top layer under fixed size-container canvas keeps fixed position without crashing
+	PASS	Direct [popover] child in top layer under fixed size-container canvas keeps fixed position without crashing
+	PASS	Direct [popover] child under anchor-sized canvas keeps fixed position on anchor resize without crashing
+/html/canvas/element/manual/draw-element-image/triple-nested-content-drawable-canvas.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/draw-element-image/update-element-geometry-get-bounding-client-rect.tentative.html	ERROR	0/8	passes
+/html/canvas/element/manual/draw-element-image/video.tentative.html	OK	0/1	passes
+/html/canvas/element/manual/drawing-images-to-the-canvas/desynchronized-crossorigin-snapshot-isolation.html	TIMEOUT	0/10	passes
+/html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_canvas.html	OK	131/151
+	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 19,19 should be blue.
+	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 20,20 should be black.
+	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 20,99 should be black.
+	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 99,20 should be black.
+	FAIL	Test scenario 11: sx = 0, sy = 0, sw = 100, sh = 100, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 0,25 should be red.
+	FAIL	Test scenario 11: sx = 0, sy = 0, sw = 100, sh = 100, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,0 should be red.
+	FAIL	Test scenario 11: sx = 0, sy = 0, sw = 100, sh = 100, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,25 should be red.
+	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 69,69 should be red.
+	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 82,82 should be blue.
+	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 0,25 should be red.
+	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,0 should be red.
+	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,25 should be red.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 50,50 should be blue.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 50,99 should be blue.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 55,55 should be black.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 55,94 should be black.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 94,55 should be black.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 94,94 should be black.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 99,50 should be blue.
+	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 99,99 should be blue.
+/html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_html_image.html	OK	124/127
+	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 69,69 should be red.
+	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 69,99 should be red.
+	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 99,69 should be red.
+/html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_svg_image_with_foreign_object_does_not_taint.html	OK	1/1
+/html/canvas/element/manual/drawing-paths-to-the-canvas/canvas_complexshapes_ispointInpath_001.htm	OK	1/1
+/html/canvas/element/manual/drawing-paths-to-the-canvas/drawFocusIfNeeded_001.html	OK	0/1	passes
+/html/canvas/element/manual/drawing-paths-to-the-canvas/drawFocusIfNeeded_002.html	OK	1/1
+/html/canvas/element/manual/drawing-paths-to-the-canvas/drawFocusIfNeeded_003.html	OK	1/1
+/html/canvas/element/manual/drawing-paths-to-the-canvas/drawFocusIfNeeded_004.html	OK	0/1	passes
+/html/canvas/element/manual/drawing-paths-to-the-canvas/drawFocusIfNeeded_005.html	OK	0/1	passes
+/html/canvas/element/manual/fill-and-stroke-styles/canvas_colorsandstyles_createlineargradient_001.htm	OK	0/1	passes
+/html/canvas/element/manual/filters/2d.filter.function-then-svg-reference.html	OK	0/2	passes
+/html/canvas/element/manual/filters/svg-diffuse-filter-visited-color-taints.html	OK	0/1	passes
+/html/canvas/element/manual/filters/svg-drop-shadow-filter-visited-color-taints.html	OK	0/1	passes
+/html/canvas/element/manual/filters/svg-filter-visited-link-color-taints.html	OK	1/11	passes
+	PASS	feFlood inside a display:none <svg> after getComputedStyle does not leak :visited color to canvas
+/html/canvas/element/manual/filters/svg-flood-filter-visited-color-taints.html	OK	0/1	passes
+/html/canvas/element/manual/filters/svg-specular-filter-visited-color-taints.html	OK	0/1	passes
+/html/canvas/element/manual/image-smoothing/imagesmoothing.html	OK	4/9	passes
+	PASS	On getting imageSmoothingEnabled, the user agent must return the last value it was set to.
+	PASS	Test that image smoothing is actually on by default and just the attribute value.
+	PASS	Test that image smoothing works when imageSmoothingEnabled is set to true
+	PASS	When the canvas context is created, imageSmoothingEnabled must be set to true.
+/html/canvas/element/manual/imagebitmap/canvas-ImageBitmap-close.html	OK	0/1	passes
+/html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-resize.html	OK	0/6	passes
+/html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-video-resize.html	TIMEOUT	0/1	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-crop-outside-source.html	OK	0/4	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-exif-orientation.html	OK	1/7	passes
+	PASS	createImageBitmap with EXIF rotation, imageOrientation from-image, and no cropping
+/html/canvas/element/manual/imagebitmap/createImageBitmap-exif-orientation_none.html	TIMEOUT	0/8	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-in-worker-transfer.html	TIMEOUT	0/1	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-invalid-args.html	CRASH	0/1
+/html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html	ERROR	0/34	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	ERROR	0/12	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-sizeOverflow.html	OK	5/7
+	FAIL	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big height
+	FAIL	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big width
+/html/canvas/element/manual/imagebitmap/createImageBitmap-transfer.html	CRASH	0/1
+/html/canvas/element/manual/imagebitmap/imagebitmap-replication-exif-orientation.html	OK	3/8	passes
+	PASS	ImageBitmap from file with EXIF rotation, loaded via <img>
+	PASS	ImageBitmap from file with EXIF rotation, loaded via <img> in DOM, imageOrientation = none
+	PASS	ImageBitmap from file with EXIF rotation, loaded via <img> not in DOM, imageOrientation = none
+/html/canvas/element/manual/imagedata/imagedata-data-attribute.any.html	OK	1/3	passes
+	PASS	ImageData's data getter returns the same Uint8ClampedArray each time
+/html/canvas/element/manual/shadows/canvas_shadows_001.htm	OK	0/1	passes
+/html/canvas/element/manual/shadows/shadowBlur_gaussian_tolerance.1.html	OK	0/4	passes
+/html/canvas/element/manual/the-canvas-state/2d.state.saverestore.imageSmoothingEnabled.html	OK	3/3
+/html/canvas/element/manual/the-canvas-state/2d.zero.size.canvas.html	OK	1/1
+/html/canvas/element/manual/transformations/2d.transformation.getTransform.html	OK	1/1
+/html/canvas/element/manual/wide-gamut-canvas/ImageData-fidelity.html	OK	4/4
+/html/canvas/element/manual/wide-gamut-canvas/canvas-color-space-settings.html	OK	4/25	passes
+	PASS	Context srgb, ImageData srgb
+	PASS	Context srgb, ImageData undefined
+	PASS	Context undefined, ImageData srgb
+	PASS	Context undefined, ImageData undefined
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-Blob.html	ERROR	0/208	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-ImageBitmap.html	TIMEOUT	0/208	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-ImageData.html	OK	0/16	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-canvas.html	OK	4/16	passes
+	PASS	Source display-p3, destination srgb, color 255,0,0,204, cropSource=false
+	PASS	Source display-p3, destination srgb, color 255,0,0,204, cropSource=true
+	PASS	Source display-p3, destination srgb, color 255,0,0,255, cropSource=false
+	PASS	Source display-p3, destination srgb, color 255,0,0,255, cropSource=true
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html	TIMEOUT	0/208	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-image.html	TIMEOUT	0/208	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-video.html	OK	0/32	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-video.html	OK	0/32	passes
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-pattern-canvas.html	OK	2/8	passes
+	PASS	Source display-p3, destination srgb, color 255,0,0,204
+	PASS	Source display-p3, destination srgb, color 255,0,0,255
+/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-pattern-image.html	TIMEOUT	0/104	passes
+/html/canvas/element/manual/wide-gamut-canvas/encode-hdr.html	OK	0/36	passes
+/html/canvas/element/manual/wide-gamut-canvas/imagebitmap-hdr.html	OK	0/4	passes
+/html/canvas/element/text/2d.text.draw.align.center.complex-shaping.html	OK	2/2
+/html/canvas/element/text/2d.text.variationSelectors.html	OK	0/1	passes
+/html/canvas/element/text/parent-style-relative-units.html	OK	0/2	passes
+/html/canvas/historical.any.html	OK	0/1	passes
+/html/canvas/historical.window.html	OK	0/1	passes
+/html/canvas/offscreen/OffscreenCanvas-ctx-font-sibling-index-invalid.tentative.html	OK	0/1	passes
+/html/canvas/offscreen/canvas-context/2d.getContext.options.any.html	OK	0/1	passes
+/html/canvas/offscreen/canvas-context/getContext-options-reentrancy.any.html	ERROR	0/1
+/html/canvas/offscreen/manual/context-attributes/getContextAttributes.html	ERROR	0/1
+/html/canvas/offscreen/manual/draw-element-image/animated-gif-worker.tentative.html	ERROR	0/1	passes
+/html/canvas/offscreen/manual/draw-element-image/canvas-transform-update-worker.tentative.html	ERROR	0/1
+/html/canvas/offscreen/manual/draw-element-image/offscreenCanvas-drawElementImage-worker.tentative.html	OK	0/1	passes
+/html/canvas/offscreen/manual/draw-element-image/offscreenCanvas-drawElementImage.tentative.html	OK	0/2	passes
+/html/canvas/offscreen/manual/draw-element-image/video-worker.tentative.html	OK	0/1	passes
+/html/canvas/offscreen/manual/filter/offscreencanvas.filter.html	CRASH	0/1
+/html/canvas/offscreen/manual/filter/offscreencanvas.filter.w.html	OK	0/1	passes
+/html/canvas/offscreen/manual/image-smoothing/image.smoothing.html	OK	0/9	passes
+/html/canvas/offscreen/manual/the-offscreen-canvas/offscreencanvas.placeholder.size.html	OK	0/4	passes
+/html/canvas/offscreen/manual/the-offscreen-canvas/offscreencanvas.transfer.to.imagebitmap.nocrash.html	OK	0/1	passes
+/html/canvas/offscreen/manual/transformations/2d.transformation.getTransform.html	ERROR	0/1
 /html/dom/access-key-label.html	OK	1/2
 	FAIL	Returns empty string when accesskey is invalid
 /html/dom/aria-attribute-reflection-enumerated.tentative.html	OK	1727/1761
@@ -201,42 +499,69 @@
 /html/dom/elements/global-attributes/translate-inherit-no-parent-element.html	OK	0/5	passes
 /html/dom/elements/global-attributes/translate-non-html-translation-mode.html	OK	0/3	passes
 /html/dom/elements/name-content-attribute-and-property.html	OK	141/141
-/html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html	OK	0/9	passes
-/html/dom/elements/the-innertext-and-outertext-properties/getter-first-letter-marker-multicol.html	OK	0/1	passes
-/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	0/276	passes
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-setter.html	OK	90/126
-	FAIL	CR/CR pair converts to two <br>s in non-white-space:pre element
-	FAIL	CR/CR pair converts to two <br>s in non-white-space:pre element, detached
-	FAIL	CRs convert to <br> in <pre> element
-	FAIL	CRs convert to <br> in <pre> element, detached
-	FAIL	CRs convert to <br> in non-white-space:pre elements
-	FAIL	CRs convert to <br> in non-white-space:pre elements, detached
-	FAIL	CRs convert to <br> in white-space:pre element
-	FAIL	CRs convert to <br> in white-space:pre element, detached
-	FAIL	End with CR
-	FAIL	End with CR, detached
-	FAIL	End with CRLF
-	FAIL	End with CRLF, detached
-	FAIL	End with LF
-	FAIL	End with LF, detached
-	FAIL	Newline/CR pair converts to <br> in non-white-space:pre element
-	FAIL	Newline/CR pair converts to <br> in non-white-space:pre element, detached
-	FAIL	Newline/newline pair converts to two <br>s in non-white-space:pre element
-	FAIL	Newline/newline pair converts to two <br>s in non-white-space:pre element, detached
-	FAIL	Newlines convert to <br> in <pre> element
-	FAIL	Newlines convert to <br> in <pre> element, detached
-	FAIL	Newlines convert to <br> in <textarea> element
-	FAIL	Newlines convert to <br> in <textarea> element, detached
-	FAIL	Newlines convert to <br> in non-white-space:pre elements
-	FAIL	Newlines convert to <br> in non-white-space:pre elements, detached
-	FAIL	Newlines convert to <br> in white-space:pre element
-	FAIL	Newlines convert to <br> in white-space:pre element, detached
-	FAIL	Start with CR
-	FAIL	Start with CR, detached
-	FAIL	Start with CRLF
-	FAIL	Start with CRLF, detached
-	FAIL	Start with LF
-	FAIL	Start with LF, detached
+/html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html	OK	9/9
+/html/dom/elements/the-innertext-and-outertext-properties/getter-first-letter-marker-multicol.html	OK	1/1
+/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	217/276
+	FAIL	::first-letter styles applied ("<div class='first-letter-uppercase' style='width:0'>abc def")
+	FAIL	::first-line styles applied ("<div class='first-line-uppercase' style='width:0'>abc def")
+	FAIL	::first-line styles applied ("<div class='first-line-uppercase'>abc")
+	FAIL	<audio> contents ignored ("<audio style='display:block'>abc")
+	FAIL	<br> content ignored ("<div><br class='poke'>")
+	FAIL	<canvas> contents ignored ("<canvas>abc")
+	FAIL	<canvas> contents ignored ("<div><canvas>abc")
+	FAIL	<canvas> should not collapse following space ("<div><canvas></canvas> abc")
+	FAIL	<div> in <option> ("<select><option class='poke-div'>123</select>")
+	FAIL	<iframe> contents ignored ("<div><iframe>abc")
+	FAIL	<iframe> contents ignored ("<iframe><div id='target'>abc")
+	FAIL	<iframe> contents ignored ("<iframe>abc")
+	FAIL	<img> contents ignored ("<img src='about:blank' class='poke'>")
+	FAIL	<object> contents ignored ("<div><object>abc")
+	FAIL	<optgroup> containing <optgroup> ("<select><optgroup class='poke-optgroup'></select>")
+	FAIL	<optgroup> containing <option> ("<select><optgroup><option>abc</select>")
+	FAIL	<optgroup> in <div> ("<div>a<optgroup>123</optgroup>bc")
+	FAIL	<option> in <div> ("<div>a<option>123</option>bc")
+	FAIL	<select size='1'> contents of options preserved ("<div><select size='1'><option>abc</option><option>def")
+	FAIL	<select size='1'> contents of options preserved ("<select size='1'><option>abc</option><option>def")
+	FAIL	<select size='2'> contents of options preserved ("<div><select size='2'><option>abc</option><option>def")
+	FAIL	<select size='2'> contents of options preserved ("<select size='2'><option>abc</option><option>def")
+	FAIL	<select> containing text node child ("<select class='poke'></select>")
+	FAIL	<svg> non-rendered text ignored ("<div><svg><stop>abc</stop></svg></div>")
+	FAIL	<svg><defs> text contents ignored ("<div><svg><defs><text>abc</text></defs></svg></div>")
+	FAIL	<textarea> contents ignored ("<div><textarea>abc")
+	FAIL	<textarea> contents ignored ("<textarea>abc")
+	FAIL	<video> contents ignored ("<div><video>abc")
+	FAIL	<video> contents ignored ("<video>abc")
+	FAIL	Ignoring non-rendered table whitespace ("<div><table style='white-space:pre'>  <td>abc</td>  </table>")
+	FAIL	Internal whitespace collapsed ("<div style='white-space:pre-line'>abc  def")
+	FAIL	Invisible <p> doesn't induce extra line breaks ("<div style='visibility:hidden'><p><span style='visibility:visible'>abc</span></p>\\n<div style='visibility:visible'>def</div>")
+	FAIL	Leading whitesapce should not be collapsed ("<div><img> abc")
+	FAIL	Leading whitespace removed ("<div style='white-space:pre-line'> abc")
+	FAIL	Leading/trailing space removal at display:inline-block boundary ("<div>123<span style='display:inline-block'> abc </span>def")
+	FAIL	Leading/trailing space removal at display:inline-flex boundary ("<div>123<span style='display:inline-flex'> abc </span>def")
+	FAIL	Leading/trailing space removal at display:inline-grid boundary ("<div>123<span style='display:inline-grid'> abc </span>def")
+	FAIL	Shadow DOM contents ignored ("<div class='shadow'>")
+	FAIL	Shadow DOM contents ignored ("<div><div class='shadow'>")
+	FAIL	Tab-separated table cells ("<div><div class='itable'><span class='cell'>abc</span>\\n<span class='cell'>def</span></div>")
+	FAIL	Tab-separated table cells ("<div><div class='table'><span class='cell'>abc</span>\\n<span class='cell'>def</span></div>")
+	FAIL	Trailing whitesapce should not be collapsed ("<div>abc <img>")
+	FAIL	Trailing whitespace removed ("<div style='white-space:pre-line'>abc ")
+	FAIL	Whitespace around <img> should not be collapsed ("<div>abc <img width=1 height=1> def")
+	FAIL	Whitespace around <img> should not be collapsed ("<div>abc <img> def")
+	FAIL	Whitespace around <input> should not be collapsed ("<div>abc <input> def")
+	FAIL	Whitespace around inline-block should not be collapsed ("<div>abc <span style='display:inline-block'></span> def")
+	FAIL	Whitespace around inline-flex should not be collapsed ("<div>abc <span style='display:inline-flex'></span> def")
+	FAIL	Whitespace around inline-grid should not be collapsed ("<div>abc <span style='display:inline-grid'></span> def")
+	FAIL	\\t converted to space ("<div style='white-space:pre-line'>abc\\tdef")
+	FAIL	empty <optgroup> in <div> ("<div>a<optgroup></optgroup>bc")
+	FAIL	empty <optgroup> in <select> ("<div>a<select><optgroup></select>bc")
+	FAIL	empty <option> in <div> ("<div>a<option></option>bc")
+	FAIL	empty <option> in <select> ("<div>a<select><option></select>bc")
+	FAIL	innerText not supported on MathML elements ("<math>abc")
+	FAIL	innerText not supported on SVG elements ("<svg>abc")
+	FAIL	text-transform handles Turkish casing ("<div><div lang='tr' style='text-transform:uppercase'>i ı")
+	FAIL	undefined ("<select><option>one</option><div><optgroup label=optgroup><div><option><span>two")
+	FAIL	unopened <details> ignored ("<div><details><summary>abc</summary>123")
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-setter.html	OK	122/126
 	FAIL	innerText not supported on MathML elements
 	FAIL	innerText not supported on MathML elements, detached
 	FAIL	innerText not supported on SVG elements
@@ -351,10 +676,8 @@
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap&contenteditable=plaintext-only	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap&contenteditable=true	OK	79/79
-/html/dom/elements/the-innertext-and-outertext-properties/multiple-text-nodes.window.html	OK	0/1	passes
-/html/dom/elements/the-innertext-and-outertext-properties/outertext-setter.html	OK	2/43	passes
-	PASS	outerText not supported on MathML elements
-	PASS	outerText not supported on SVG elements
+/html/dom/elements/the-innertext-and-outertext-properties/multiple-text-nodes.window.html	OK	1/1
+/html/dom/elements/the-innertext-and-outertext-properties/outertext-setter.html	OK	43/43
 /html/dom/historical.html	OK	8/13
 	FAIL	<applet> is HTMLUnknownElement
 	FAIL	<attachment> is HTMLUnknownElement
@@ -3225,8 +3548,7 @@
 /html/dom/render-blocking/script-inserted-stylesheet-link.html	OK	2/2
 /html/dom/render-blocking/stylesheet-link-href-change-keeps-blocking.html	OK	0/1	passes
 /html/dom/self-origin.any.html	OK	1/1
-/html/editing/activation/click-bail-on-disabled.html	OK	3/4
-	FAIL	clicking a disabled text input should not cause a click event
+/html/editing/activation/click-bail-on-disabled.html	OK	4/4
 /html/editing/activation/click.html	OK	1/1
 /html/editing/activation/click_checkbox.html	OK	1/1
 /html/editing/dnd/canvas/001.html	OK	1/1
@@ -3476,8 +3798,10 @@
 	FAIL	div.hidden = "UNTIL-FOUND"
 	FAIL	div.hidden = "UnTiL-FoUnD"
 	FAIL	div.hidden = "until-found"
-/html/editing/the-hidden-attribute/hidden-ua-stylesheet.html	OK	1/8	passes
-	PASS	hidden-ua-stylesheet
+/html/editing/the-hidden-attribute/hidden-ua-stylesheet.html	OK	5/8
+	FAIL	div.setAttribute('hidden', 'UNTIL-FOUND')
+	FAIL	div.setAttribute('hidden', 'UnTiL-FoUnD')
+	FAIL	div.setAttribute('hidden', 'until-found')
 /html/editing/the-hidden-attribute/hidden-until-found-002.html	OK	0/1	passes
 /html/editing/the-hidden-attribute/hidden-until-found-and-details.html	ERROR	0/1	passes
 /html/editing/the-hidden-attribute/hidden-until-found-idl.html	OK	0/1	passes
@@ -3633,10 +3957,10 @@
 /html/infrastructure/urls/base-url/document-base-uri-synthetic-document.html	OK	0/2	passes
 /html/infrastructure/urls/base-url/initial-about-blank-baseURI.window.html	ERROR	0/1
 /html/infrastructure/urls/base-url/matches-about-blank-base-url.window.html	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=base-href	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=eventsource	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=history	OK	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=nested-browsing	TIMEOUT	0/4	passes
@@ -3652,11 +3976,11 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=window-open	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xhr	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xml	TIMEOUT	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16be.html?include=xml	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=base-href	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=eventsource	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=history	OK	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=nested-browsing	TIMEOUT	0/4	passes
@@ -3672,11 +3996,11 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=window-open	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xhr	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xml	TIMEOUT	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-16le.html?include=xml	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=base-href	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=eventsource	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=history	OK	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=nested-browsing	TIMEOUT	0/4	passes
@@ -3692,11 +4016,11 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=window-open	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=xhr	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=xml	TIMEOUT	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/utf-8.html?include=xml	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=base-href	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=eventsource	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=history	OK	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=nested-browsing	TIMEOUT	0/4	passes
@@ -3712,11 +4036,11 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=window-open	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=xhr	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=xml	TIMEOUT	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=base-href	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html?include=xml	OK	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=base-href	OK	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=css	OK	0/21	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=eventsource	TIMEOUT	0/2	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=history	TIMEOUT	0/2	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=history	OK	0/2	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=hyperlink-search	OK	2/2
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=loading	TIMEOUT	0/11	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=nested-browsing	TIMEOUT	0/4	passes
@@ -3732,7 +4056,7 @@
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=window-open	TIMEOUT	0/1	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=workers	TIMEOUT	0/6	passes
 /html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xhr	OK	0/1	passes
-/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xml	TIMEOUT	0/1	passes
+/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html?include=xml	OK	0/1	passes
 /html/infrastructure/urls/terminology-0/document-base-url.html	OK	6/6
 /html/interaction/focus/chrome-object-tab-focus-bug.html	OK	0/1	passes
 /html/interaction/focus/composed.window.html	OK	1/1
@@ -4026,7 +4350,7 @@
 /html/interaction/focus/tabindex-focus-flag.html	OK	35/35
 /html/interaction/focus/the-autofocus-attribute/autofocus-area.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/autofocus-dialog.html	OK	0/2	passes
-/html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html	CRASH	0/1
+/html/interaction/focus/the-autofocus-attribute/autofocus-in-not-fully-active-document.html	OK	1/1
 /html/interaction/focus/the-autofocus-attribute/autofocus-not-processed-when-top-document-has-focused-element.html	OK	1/1
 /html/interaction/focus/the-autofocus-attribute/autofocus-on-stable-document.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-empty.html	OK	0/2	passes
@@ -4215,7 +4539,7 @@
 /html/semantics/document-metadata/the-link-element/link-rel-attribute-tokenization.html	OK	0/1	passes
 /html/semantics/document-metadata/the-link-element/link-rel-attribute.html	OK	0/2	passes
 /html/semantics/document-metadata/the-link-element/link-rellist.html	OK	1/1
-/html/semantics/document-metadata/the-link-element/link-style-data-url-quirks.html	TIMEOUT	0/3	passes
+/html/semantics/document-metadata/the-link-element/link-style-data-url-quirks.html	OK	0/3	passes
 /html/semantics/document-metadata/the-link-element/link-style-error-01.html	TIMEOUT	7/26	passes
 	PASS	Should get an error event for a 404 error.
 	PASS	Stylesheet loading using <link> with broken Content-Type, same-origin, and nosniff
@@ -4294,7 +4618,7 @@
 /html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/allow-scripts-flag-changing-1.html	TIMEOUT	0/1	passes
 /html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/allow-scripts-flag-changing-2.html	TIMEOUT	0/1	passes
 /html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/dynamic-append.html	TIMEOUT	0/1	passes
-/html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/not-in-shadow-tree.html	TIMEOUT	0/1	passes
+/html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/not-in-shadow-tree.html	OK	1/1
 /html/semantics/document-metadata/the-meta-element/pragma-directives/attr-meta-http-equiv-refresh/remove-from-document.html	TIMEOUT	0/1	passes
 /html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-enumerated-ascii-case-insensitive.html	OK	0/1	passes
 /html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-lang-removal.html	OK	0/1	passes
@@ -4313,8 +4637,7 @@
 /html/semantics/document-metadata/the-style-element/sheet-with-disconnected-style.html	OK	2/2
 /html/semantics/document-metadata/the-style-element/sheet-with-empty-style.html	OK	1/1
 /html/semantics/document-metadata/the-style-element/style-error-01.html	TIMEOUT	0/1	passes
-/html/semantics/document-metadata/the-style-element/style-hash-collision.html	OK	2/3
-	FAIL	Constructable CSSStyleSheet >= 1024 chars with colliding CityHash64 does not reuse <style> cache
+/html/semantics/document-metadata/the-style-element/style-hash-collision.html	OK	3/3
 /html/semantics/document-metadata/the-style-element/style-load-after-mutate.html	OK	1/1
 /html/semantics/document-metadata/the-style-element/style_disabled.html	OK	0/1	passes
 /html/semantics/document-metadata/the-style-element/style_events.html	TIMEOUT	0/2	passes
@@ -4426,7 +4749,7 @@
 	PASS	HTMLAreaElement stringifier 8
 /html/semantics/embedded-content/the-audio-element/audio-loading-autoplay-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-eager.html	OK	0/1	passes
-/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-autoplay-when-visible.html	CRASH	0/1
+/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-autoplay-when-visible.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-disconnected.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
@@ -4499,9 +4822,9 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-load-event.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-eager.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-adopt-lazy-iframe-from-script-disabled-document.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url-2.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url-3.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url-2.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url-3.html	ERROR	0/1
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-base-url.html	ERROR	0/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-case-insensitive.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-pushState.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-history-replaceState.html	OK	0/1	passes
@@ -4543,7 +4866,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_not_about_blank.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_javascript_url_remove_srcdoc.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_navigate_javascript_url.htm	TIMEOUT	0/2	passes
-/html/semantics/embedded-content/the-iframe-element/iframe_remove_src.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe_remove_src.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_script.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation-1.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe_sandbox_allow_top_navigation-2.html	TIMEOUT	0/1	passes
@@ -4579,7 +4902,7 @@
 /html/semantics/embedded-content/the-iframe-element/sandbox-ascii-case-insensitive.html	OK	0/2	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox-inherit-to-blank-document-unsandboxed-frame.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/sandbox_001.htm	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/sandbox_002.htm	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/sandbox_002.htm	CRASH	0/1
 /html/semantics/embedded-content/the-iframe-element/sandbox_004.htm	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/sandbox_005.htm	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/sandbox_011.htm	OK	0/8	passes
@@ -4605,7 +4928,7 @@
 /html/semantics/embedded-content/the-iframe-element/srcdoc-anchor.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/srcdoc-attribute-reset.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/srcdoc_change_hash.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/srcdoc_process_attributes.html	TIMEOUT	0/3	passes
+/html/semantics/embedded-content/the-iframe-element/srcdoc_process_attributes.html	OK	0/3	passes
 /html/semantics/embedded-content/the-img-element/Image-constructor.html	OK	4/5
 	FAIL	NamedConstructor creates the correct object structure.
 /html/semantics/embedded-content/the-img-element/adoption.html	TIMEOUT	2/8	passes
@@ -4690,8 +5013,7 @@
 /html/semantics/embedded-content/the-img-element/invisible-image.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/many-same-src.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/natural-size-orientation.html	OK	1/3	passes
-	PASS	naturalWidth and naturalHeight return correct values for an image without orientation metadata
+/html/semantics/embedded-content/the-img-element/natural-size-orientation.html	OK	3/3
 /html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width-height.html	OK	147/258
 	FAIL	SVG image with height attr, no natural dimensions
 	FAIL	SVG image with height attr, no natural dimensions (with srcset/1x)
@@ -5007,15 +5329,15 @@
 /html/semantics/embedded-content/the-video-element/resize-during-playback.html	OK	0/2	passes
 /html/semantics/embedded-content/the-video-element/video-loading-autoplay-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-eager.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-autoplay-when-visible.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-autoplay-when-visible.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-below-viewport-load-event.html	OK	3/3
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-disconnected.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-in-scroller.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-load-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	CRASH	0/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
@@ -5136,11 +5458,11 @@
 	FAIL	Entries added to the "formdata" IDL attribute shouldn't be newline normalized in the resulting FormData
 	FAIL	The button cannot be setted if it is not a submitter.
 /html/semantics/forms/form-submission-0/form-data-set-usv.html	OK	0/2	passes
-/html/semantics/forms/form-submission-0/form-double-submit-2.html	OK	0/1	passes
-/html/semantics/forms/form-submission-0/form-double-submit-3.html	TIMEOUT	0/1	passes
+/html/semantics/forms/form-submission-0/form-double-submit-2.html	OK	1/1
+/html/semantics/forms/form-submission-0/form-double-submit-3.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-double-submit-default-action.html	OK	5/5
 /html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html	OK	20/20
-/html/semantics/forms/form-submission-0/form-double-submit-multiple-targets.html	TIMEOUT	0/1	passes
+/html/semantics/forms/form-submission-0/form-double-submit-multiple-targets.html	OK	1/1
 /html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html	OK	3/3
 /html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html	OK	1/2
 	FAIL	PreventDefaulting form onsubmit should allow submit() to succeed and the second submit() which is invalid should not supersede first one
@@ -5158,17 +5480,13 @@
 	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
 	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
 /html/semantics/forms/form-submission-0/form-double-submit-to-different-origin-frame.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/form-double-submit.html	TIMEOUT	0/1	passes
+/html/semantics/forms/form-submission-0/form-double-submit.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-submission-algorithm.html	OK	8/12
 	FAIL	Cannot navigate (after constructing the entry list)
 	FAIL	Cannot navigate when formdata event listener detaches the submitting iframe
 	FAIL	If constructing entry list flag of form is true, then return
 	FAIL	If form's firing submission events is true, then return; 'invalid' event
-/html/semantics/forms/form-submission-0/form-submit-action.html	TIMEOUT	4/10	passes
-	PASS	button - missing form action
-	PASS	button - no formaction, expect to navigate to document URL (base URL in this case)
-	PASS	input - missing form action
-	PASS	input - no formaction, expect to navigate to document URL (base URL in this case)
+/html/semantics/forms/form-submission-0/form-submit-action.html	OK	10/10
 /html/semantics/forms/form-submission-0/form-submit-iframe-then-location-navigate.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-submit-invalid.html	OK	3/3
 /html/semantics/forms/form-submission-0/form-submitters.html	OK	5/5
@@ -5205,8 +5523,7 @@
 /html/semantics/forms/form-submission-target/rel-form-target.html	TIMEOUT	0/7	passes
 /html/semantics/forms/form-submission-target/rel-input-target.html	TIMEOUT	0/7	passes
 /html/semantics/forms/historical-search-event.html	OK	1/1
-/html/semantics/forms/historical.html	TIMEOUT	14/15
-	TIMEOUT	<input name=isindex> should not be supported
+/html/semantics/forms/historical.html	OK	15/15
 /html/semantics/forms/input-change-event-properties.html	OK	10/11
 	FAIL	<select> pressing down arrow
 /html/semantics/forms/resetting-a-form/reset-event.html	OK	1/1
@@ -5250,10 +5567,10 @@
 /html/semantics/forms/the-button-element/button-labels.html	OK	0/1	passes
 /html/semantics/forms/the-button-element/button-menu-historical.html	OK	2/2
 /html/semantics/forms/the-button-element/button-setcustomvalidity.html	OK	1/1
-/html/semantics/forms/the-button-element/button-submit-children.html	TIMEOUT	0/2	passes
-/html/semantics/forms/the-button-element/button-submit-remove-children-jssubmit.html	TIMEOUT	0/1	passes
+/html/semantics/forms/the-button-element/button-submit-children.html	OK	2/2
+/html/semantics/forms/the-button-element/button-submit-remove-children-jssubmit.html	OK	1/1
 /html/semantics/forms/the-button-element/button-submit-remove-children.html	TIMEOUT	0/1	passes
-/html/semantics/forms/the-button-element/button-submit-remove-jssubmit.html	TIMEOUT	0/1	passes
+/html/semantics/forms/the-button-element/button-submit-remove-jssubmit.html	OK	1/1
 /html/semantics/forms/the-button-element/button-type-enumerated-ascii-case-insensitive.html	OK	2/2
 /html/semantics/forms/the-button-element/button-type.html	OK	4/5
 	FAIL	a button in auto state with a select element parent should return button type
@@ -5342,8 +5659,7 @@
 /html/semantics/forms/the-input-element/checkable-active-space-key-being-disabled.html	OK	4/4
 /html/semantics/forms/the-input-element/checkable-active-space-key-prevented-default.html	OK	2/2
 /html/semantics/forms/the-input-element/checkable-active-space-key-untrusted-event.html	OK	2/2
-/html/semantics/forms/the-input-element/checkbox-click-events.html	OK	3/4
-	FAIL	a checkbox input emits click, input, change events in order after dispatching click event
+/html/semantics/forms/the-input-element/checkbox-click-events.html	OK	4/4
 /html/semantics/forms/the-input-element/checkbox-defaultIndeterminate.tentative.html	OK	3/21	passes
 	PASS	Assigning indeterminate=false, even without a state change, makes it dirty
 	PASS	Assigning indeterminate=true, even without a state change, makes it dirty
@@ -5493,7 +5809,7 @@
 /html/semantics/forms/the-input-element/input-stepdown-weekmonth.html	OK	2/2
 /html/semantics/forms/the-input-element/input-stepdown.html	OK	5/5
 /html/semantics/forms/the-input-element/input-stepup.html	OK	53/53
-/html/semantics/forms/the-input-element/input-submit-remove-jssubmit.html	TIMEOUT	0/1	passes
+/html/semantics/forms/the-input-element/input-submit-remove-jssubmit.html	OK	1/1
 /html/semantics/forms/the-input-element/input-type-button.html	OK	5/5
 /html/semantics/forms/the-input-element/input-type-change-submit.html	OK	20/20
 /html/semantics/forms/the-input-element/input-type-change-value.html	OK	0/2	passes
@@ -5548,8 +5864,7 @@
 /html/semantics/forms/the-input-element/password.html	OK	5/5
 /html/semantics/forms/the-input-element/pattern_attribute.html	OK	4/4
 /html/semantics/forms/the-input-element/pattern_attribute_v_flag.html	OK	3/3
-/html/semantics/forms/the-input-element/radio-click-events.html	OK	3/4
-	FAIL	radio input emits click, input, change events in order after dispatching click event
+/html/semantics/forms/the-input-element/radio-click-events.html	OK	4/4
 /html/semantics/forms/the-input-element/radio-disconnected-group-owner.html	OK	3/8	passes
 	PASS	Appending input radio input into a disconnect tree don't update the other radio inputs in the same radio group.
 	PASS	Disconnected radio buttons should be contained by their tree root.
@@ -6012,7 +6327,7 @@
 	NOTRUN	Setting open=true on an opened 'details' element should not fire a toggle event at the 'details' element
 /html/semantics/interactive-elements/the-dialog-element/abspos-dialog-layout.html	OK	10/10
 /html/semantics/interactive-elements/the-dialog-element/backdrop-receives-element-events.html	TIMEOUT	0/1	passes
-/html/semantics/interactive-elements/the-dialog-element/centering.html	TIMEOUT	0/23	passes
+/html/semantics/interactive-elements/the-dialog-element/centering.html	OK	0/23	passes
 /html/semantics/interactive-elements/the-dialog-element/child-sequential-focus.html	OK	1/5	passes
 	PASS	Autofocus takes precedence over keyboard-focusable requirement.
 /html/semantics/interactive-elements/the-dialog-element/closed-dialog-does-not-block-mouse-events.html	OK	1/1
@@ -6939,11 +7254,11 @@
 /html/semantics/scripting-1/the-script-element/execution-timing/non-external-no-import.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/fetch-src/alpha/base.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/fetch-src/empty-set-while-connected.html	TIMEOUT	0/2	passes
-/html/semantics/scripting-1/the-script-element/fetch-src/empty-with-base.html	ERROR	0/1	passes
+/html/semantics/scripting-1/the-script-element/fetch-src/empty-with-base.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/fetch-src/empty.html	OK	0/1	passes
 /html/semantics/scripting-1/the-script-element/fetch-src/failure.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/fetch-src/whitespace-with-base-module.html	OK	0/1	passes
-/html/semantics/scripting-1/the-script-element/fetch-src/whitespace-with-base.html	OK	0/1	passes
+/html/semantics/scripting-1/the-script-element/fetch-src/whitespace-with-base-module.html	OK	1/1
+/html/semantics/scripting-1/the-script-element/fetch-src/whitespace-with-base.html	OK	1/1
 /html/semantics/scripting-1/the-script-element/historical.html	OK	6/6
 /html/semantics/scripting-1/the-script-element/import-attributes/dynamic-import-with-attributes-argument.any.html	OK	2/3
 	FAIL	Dynamic import with an unsupported type attribute should fail
@@ -7303,7 +7618,7 @@
 /html/semantics/scripting-1/the-template-element/template-for/template-for-namespace.html	OK	0/17	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-navigateerror-dynamic-markup-insertion.html	OK	0/9	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-nested-patch.html	OK	0/3	passes
-/html/semantics/scripting-1/the-template-element/template-for/template-for-only-html-001.html	TIMEOUT	0/1	passes
+/html/semantics/scripting-1/the-template-element/template-for/template-for-only-html-001.html	OK	0/1	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-pagehide-dynamic-markup-insertion.html	OK	0/8	passes
 /html/semantics/scripting-1/the-template-element/template-for/template-for-parsing-only.html	OK	4/4
 /html/semantics/scripting-1/the-template-element/template-for/template-for-prepend-element.html	OK	0/1	passes
@@ -7609,7 +7924,12 @@
 	FAIL	scroll command is case-insensitive: PAGE-UP
 	FAIL	scroll command is case-insensitive: PaGe-Up
 	FAIL	scroll command is case-insensitive: page-up
-/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	CRASH	0/1
+/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	ERROR	5/12	passes
+	PASS	invoking video with pause action and preventDefault is a no-op
+	PASS	invoking video with pause action is a no-op
+	PASS	invoking video with play action and preventDefault is a no-op
+	PASS	invoking video with play-pause action and preventDefault is a no-op
+	PASS	invoking video with toggle-muted action and preventDefault is a no-op
 /html/semantics/the-button-element/command-and-commandfor/source-attribute-retargeting.html	OK	1/3	passes
 	PASS	CommandEvent.source should not be set to null after dispatch without ShadowDOM.
 /html/semantics/the-button-element/command-and-commandfor/toggleevent-source-attribute-retargeting.html	OK	1/3	passes
@@ -7623,15 +7943,10 @@
 /html/syntax/charset/meta-http-equiv-no-quotes.html	OK	1/1
 /html/syntax/charset/meta-http-equiv-single-quotes.html	OK	1/1
 /html/syntax/charset/with-inheritance.html	OK	0/22	passes
-/html/syntax/charset/without-inheritance.html	OK	8/22	passes
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/after-bogus-after-1kb.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/after-head-after-1kb-crlf.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/after-head-after-1kb.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/document-write.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/in-comment.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/in-noscript-after-template-after-1kb.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/in-svg-in-cdata.html
-	PASS	Check http://127.0.0.1:49782/html/syntax/charset/in-template-after-1kb.html
+/html/syntax/charset/without-inheritance.html	OK	3/22	passes
+	PASS	Check http://127.0.0.1:64603/html/syntax/charset/after-bogus-after-1kb.html
+	PASS	Check http://127.0.0.1:64603/html/syntax/charset/after-head-after-1kb-crlf.html
+	PASS	Check http://127.0.0.1:64603/html/syntax/charset/after-head-after-1kb.html
 /html/syntax/charset/xhr.html	OK	0/22	passes
 /html/syntax/parsing-html-fragments/fragment-parse-form-in-template-001.html	OK	1/1
 /html/syntax/parsing-html-fragments/fragment-parse-form-in-template-002.html	OK	0/1	passes
@@ -8072,7 +8387,7 @@
 /html/webappapis/dynamic-markup-insertion/document-write/049.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/document-write/050.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/document-write/051.html	OK	0/1	passes
-/html/webappapis/dynamic-markup-insertion/document-write/contentType.window.html	TIMEOUT	1/4	passes
+/html/webappapis/dynamic-markup-insertion/document-write/contentType.window.html	OK	1/4	passes
 	PASS	document.write(): HTML document
 /html/webappapis/dynamic-markup-insertion/document-write/document.write-02.html	OK	1/3	passes
 	PASS	Calling document.write with null and undefined

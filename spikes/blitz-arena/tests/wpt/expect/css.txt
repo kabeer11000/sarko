@@ -2,7 +2,7 @@
 /css/cssom-view/CaretPosition-001.html	OK	2/2
 /css/cssom-view/DOMRectList.html	OK	0/2	passes
 /css/cssom-view/Element-currentCSSZoom.html	OK	0/2	passes
-/css/cssom-view/GetBoundingRect.html	OK	0/1	passes
+/css/cssom-view/GetBoundingRect.html	OK	1/1
 /css/cssom-view/HTMLBody-ScrollArea_quirksmode.html	OK	3/10	passes
 	PASS	Ensure that body element is loaded.
 	PASS	Ensure that style.overflowY can be set properly.
@@ -12,9 +12,14 @@
 /css/cssom-view/MediaQueryList-addListener-removeListener.html	OK	1/8	passes
 	PASS	EventListener parameter is optional
 /css/cssom-view/MediaQueryList-change-event-matches-value.html	OK	0/1	passes
-/css/cssom-view/MediaQueryList-extends-EventTarget-interop.html	OK	0/8	passes
-/css/cssom-view/MediaQueryList-extends-EventTarget.html	OK	0/7	passes
-/css/cssom-view/MediaQueryListEvent.html	OK	0/6	passes
+/css/cssom-view/MediaQueryList-extends-EventTarget-interop.html	OK	1/8	passes
+	PASS	dispatchEvent triggers listener added with addListener
+/css/cssom-view/MediaQueryList-extends-EventTarget.html	OK	1/7	passes
+	PASS	dispatchEvent works as expected
+/css/cssom-view/MediaQueryListEvent.html	OK	3/6
+	FAIL	argument of addListener
+	FAIL	argument of onchange
+	FAIL	constructor of "change" event
 /css/cssom-view/Screen-pixelDepth-Screen-colorDepth001.html	OK	2/2
 /css/cssom-view/background-change-during-smooth-scroll.html	OK	1/1
 /css/cssom-view/checkVisibility.html	OK	5/21	passes
@@ -62,8 +67,8 @@
 	FAIL	scrollTo with 1 non-dictionary argument
 	FAIL	scrollTo with an invalid ScrollToOptions argument
 /css/cssom-view/element-scroll-promise-after-removal.html	TIMEOUT	0/5	passes
-/css/cssom-view/element-scroll-promise-interruption.html	TIMEOUT	0/14	passes
-/css/cssom-view/element-scroll-promises.html	TIMEOUT	0/24	passes
+/css/cssom-view/element-scroll-promise-interruption.html	OK	0/14	passes
+/css/cssom-view/element-scroll-promises.html	OK	0/24	passes
 /css/cssom-view/elementFromPoint-001.html	OK	1/1
 /css/cssom-view/elementFromPoint-002.html	OK	1/1
 /css/cssom-view/elementFromPoint-003.html	OK	1/1
@@ -87,15 +92,14 @@
 	FAIL	Hit test top left corner of box
 	FAIL	Hit test top right corner of box
 /css/cssom-view/elementFromPoint-visibility-hidden-resizer.html	OK	1/1
-/css/cssom-view/elementFromPoint.html	OK	5/11	passes
-	PASS	First element to get mouse events with pointer-events css
-	PASS	Negative co-ordinates
-	PASS	Return first element that is the target for hit testing
-	PASS	SVG element at x,y
-	PASS	co-ordinates larger than the viewport
-/css/cssom-view/elementFromPosition.html	OK	14/16
+/css/cssom-view/elementFromPoint.html	OK	6/11
+	FAIL	Fieldsets
+	FAIL	Image Maps
+	FAIL	No viewport available
+	FAIL	no hit target at x,y
+	FAIL	transformed element at x,y
+/css/cssom-view/elementFromPosition.html	OK	15/16
 	FAIL	Point (0, 0), return root element(HTML)
-	FAIL	document.elementFromPoint
 /css/cssom-view/elementScroll-002.html	OK	4/4
 /css/cssom-view/elementScroll.html	OK	8/8
 /css/cssom-view/elementsFromPoint-iframes.html	OK	0/2	passes
@@ -118,21 +122,23 @@
 	FAIL	No viewport available
 	FAIL	no hit target at x,y
 	FAIL	transformed element at x,y
-/css/cssom-view/focused-text-field-resize-does-not-scroll-viewport.html	TIMEOUT	0/2	passes
+/css/cssom-view/focused-text-field-resize-does-not-scroll-viewport.html	OK	1/2
+	FAIL	Changing the document direction while a text field is focused does not scroll the viewport to reveal it
 /css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	2/4
 	FAIL	assert_not_equals(rectRoot.height, 0, "root rect height should not be zero")
 	FAIL	assert_not_equals(rectRoot.width, 0, "root rect width should not be zero")
 /css/cssom-view/getBoundingClientRect-empty-inline-002.html	OK	2/4
 	FAIL	x
 	FAIL	y
-/css/cssom-view/getBoundingClientRect-empty-inline.html	TIMEOUT	0/1
+/css/cssom-view/getBoundingClientRect-empty-inline.html	OK	0/1	passes
 /css/cssom-view/getBoundingClientRect-newline.html	OK	0/1	passes
-/css/cssom-view/getBoundingClientRect-scroll.html	OK	5/6
-	FAIL	getBoundingClientRect for a scrolled display none box
-/css/cssom-view/getBoundingClientRect-shy.html	TIMEOUT	0/1
-/css/cssom-view/getBoundingClientRect-svg.html	TIMEOUT	0/1
-/css/cssom-view/getBoundingClientRect-zoom.html	OK	4/5
-	FAIL	getBoundingClientRect for elements with css zoom 4
+/css/cssom-view/getBoundingClientRect-scroll.html	OK	6/6
+/css/cssom-view/getBoundingClientRect-shy.html	OK	3/12	passes
+	PASS	Collapsed soft-hyphen in a span should be 0 width.
+	PASS	Range 0-5 should not include the hyphen.
+	PASS	Range 1-6 should not include the hyphen.
+/css/cssom-view/getBoundingClientRect-svg.html	OK	3/3
+/css/cssom-view/getBoundingClientRect-zoom.html	OK	5/5
 /css/cssom-view/getClientRects-br-htb-ltr.html	OK	0/1	passes
 /css/cssom-view/getClientRects-br-htb-rtl.html	OK	0/1	passes
 /css/cssom-view/getClientRects-br-vlr-ltr.html	OK	0/1	passes
@@ -142,194 +148,181 @@
 /css/cssom-view/getClientRects-inline-atomic-child.html	OK	0/3	passes
 /css/cssom-view/getClientRects-inline-inline-child.html	OK	1/1
 /css/cssom-view/getClientRects-inline-with-block-child.html	OK	0/1	passes
-/css/cssom-view/getClientRects-zoom.html	OK	4/5
-	FAIL	getBoundingClientRect for elements with css zoom 4
+/css/cssom-view/getClientRects-zoom.html	OK	5/5
 /css/cssom-view/historical.html	OK	2/2
 /css/cssom-view/htmlelement-offset-width-001.html	OK	1/1
-/css/cssom-view/idlharness.html	OK	175/417	passes
-	PASS	CSSPseudoElement includes GeometryUtils: member names are unique
-	PASS	CharacterData includes ChildNode: member names are unique
-	PASS	CharacterData includes NonDocumentTypeChildNode: member names are unique
-	PASS	Document includes DocumentOrShadowRoot: member names are unique
-	PASS	Document includes GeometryUtils: member names are unique
-	PASS	Document includes GlobalEventHandlers: member names are unique
-	PASS	Document includes NonElementParentNode: member names are unique
-	PASS	Document includes ParentNode: member names are unique
-	PASS	Document includes XPathEvaluatorBase: member names are unique
-	PASS	Document interface: document must inherit property "scrollingElement" with the proper type
-	PASS	Element includes ChildNode: member names are unique
-	PASS	Element includes GeometryUtils: member names are unique
-	PASS	Element includes NonDocumentTypeChildNode: member names are unique
-	PASS	Element includes ParentNode: member names are unique
-	PASS	Element includes Slottable: member names are unique
-	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling checkVisibility(optional CheckVisibilityOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scroll(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollBy(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollIntoView(optional (boolean or ScrollIntoViewOptions)) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(optional ScrollToOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElement("div") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElement("img") with too few arguments must throw TypeError
-	PASS	Element interface: calling scrollTo(unrestricted double, unrestricted double) on document.createElementNS("x", "y") with too few arguments must throw TypeError
-	PASS	Element interface: document.createElement("div") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "clientHeight" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "clientLeft" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "clientTop" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "clientWidth" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "getBoundingClientRect()" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "getClientRects()" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scroll(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollHeight" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollLeft" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollTop" with the proper type
-	PASS	Element interface: document.createElement("div") must inherit property "scrollWidth" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "clientHeight" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "clientLeft" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "clientTop" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "clientWidth" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "getBoundingClientRect()" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "getClientRects()" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scroll(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollHeight" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollLeft" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollTop" with the proper type
-	PASS	Element interface: document.createElement("img") must inherit property "scrollWidth" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "checkVisibility(optional CheckVisibilityOptions)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientHeight" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientLeft" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientTop" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "clientWidth" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "getBoundingClientRect()" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "getClientRects()" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scroll(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollHeight" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollIntoView(optional (boolean or ScrollIntoViewOptions))" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollLeft" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollTop" with the proper type
-	PASS	Element interface: document.createElementNS("x", "y") must inherit property "scrollWidth" with the proper type
-	PASS	HTMLElement includes ElementCSSInlineStyle: member names are unique
-	PASS	HTMLElement includes ElementContentEditable: member names are unique
-	PASS	HTMLElement includes GlobalEventHandlers: member names are unique
-	PASS	HTMLElement includes HTMLOrSVGOrMathMLElement: member names are unique
-	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetHeight" with the proper type
-	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetLeft" with the proper type
-	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetParent" with the proper type
-	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetTop" with the proper type
-	PASS	HTMLElement interface: document.createElement("div") must inherit property "offsetWidth" with the proper type
-	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetHeight" with the proper type
-	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetLeft" with the proper type
-	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetParent" with the proper type
-	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetTop" with the proper type
-	PASS	HTMLElement interface: document.createElement("img") must inherit property "offsetWidth" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "offsetX" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "offsetY" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "pageX" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "pageY" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "x" with the proper type
-	PASS	MouseEvent interface: new MouseEvent("foo") must inherit property "y" with the proper type
-	PASS	Partial interface Document: member names are unique
-	PASS	Partial interface Document: original interface defined
-	PASS	Partial interface Document[2]: member names are unique
-	PASS	Partial interface Document[3]: member names are unique
-	PASS	Partial interface Document[4]: member names are unique
-	PASS	Partial interface Element: member names are unique
-	PASS	Partial interface Element: original interface defined
-	PASS	Partial interface Element[2]: member names are unique
-	PASS	Partial interface Element[3]: member names are unique
-	PASS	Partial interface Element[4]: member names are unique
-	PASS	Partial interface HTMLElement: member names are unique
-	PASS	Partial interface HTMLElement: original interface defined
-	PASS	Partial interface HTMLImageElement: member names are unique
-	PASS	Partial interface HTMLImageElement: original interface defined
-	PASS	Partial interface HTMLImageElement[2]: member names are unique
-	PASS	Partial interface MouseEvent: member names are unique
-	PASS	Partial interface MouseEvent: original interface defined
-	PASS	Partial interface MouseEvent[2]: member names are unique
-	PASS	Partial interface Range: member names are unique
-	PASS	Partial interface Range: original interface defined
-	PASS	Partial interface Range[2]: member names are unique
-	PASS	Partial interface UIEvent: member names are unique
-	PASS	Partial interface UIEvent[2]: member names are unique
-	PASS	Partial interface Window: member names are unique
-	PASS	Partial interface Window: original interface defined
-	PASS	Partial interface Window[2]: member names are unique
-	PASS	Partial interface Window[3]: member names are unique
-	PASS	Range interface: new Range() must inherit property "getBoundingClientRect()" with the proper type
-	PASS	Range interface: new Range() must inherit property "getClientRects()" with the proper type
-	PASS	Text includes GeometryUtils: member names are unique
-	PASS	Text includes Slottable: member names are unique
-	PASS	Window includes AnimationFrameProvider: member names are unique
-	PASS	Window includes GlobalEventHandlers: member names are unique
-	PASS	Window includes WindowEventHandlers: member names are unique
-	PASS	Window includes WindowLocalStorage: member names are unique
-	PASS	Window includes WindowOrWorkerGlobalScope: member names are unique
-	PASS	Window includes WindowSessionStorage: member names are unique
-	PASS	Window interface: calling scroll(optional ScrollToOptions) on window with too few arguments must throw TypeError
-	PASS	Window interface: calling scroll(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
-	PASS	Window interface: calling scrollBy(optional ScrollToOptions) on window with too few arguments must throw TypeError
-	PASS	Window interface: calling scrollBy(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
-	PASS	Window interface: calling scrollTo(optional ScrollToOptions) on window with too few arguments must throw TypeError
-	PASS	Window interface: calling scrollTo(unrestricted double, unrestricted double) on window with too few arguments must throw TypeError
-	PASS	Window interface: window must inherit property "devicePixelRatio" with the proper type
-	PASS	Window interface: window must inherit property "innerHeight" with the proper type
-	PASS	Window interface: window must inherit property "innerWidth" with the proper type
-	PASS	Window interface: window must inherit property "matchMedia(CSSOMString)" with the proper type
-	PASS	Window interface: window must inherit property "outerHeight" with the proper type
-	PASS	Window interface: window must inherit property "outerWidth" with the proper type
-	PASS	Window interface: window must inherit property "pageXOffset" with the proper type
-	PASS	Window interface: window must inherit property "pageYOffset" with the proper type
-	PASS	Window interface: window must inherit property "screen" with the proper type
-	PASS	Window interface: window must inherit property "scroll(optional ScrollToOptions)" with the proper type
-	PASS	Window interface: window must inherit property "scroll(unrestricted double, unrestricted double)" with the proper type
-	PASS	Window interface: window must inherit property "scrollBy(optional ScrollToOptions)" with the proper type
-	PASS	Window interface: window must inherit property "scrollBy(unrestricted double, unrestricted double)" with the proper type
-	PASS	Window interface: window must inherit property "scrollTo(optional ScrollToOptions)" with the proper type
-	PASS	Window interface: window must inherit property "scrollTo(unrestricted double, unrestricted double)" with the proper type
-	PASS	Window interface: window must inherit property "scrollX" with the proper type
-	PASS	Window interface: window must inherit property "scrollY" with the proper type
-	PASS	idl_test setup
-	PASS	idl_test validation
+/css/cssom-view/idlharness.html	OK	253/416
+	FAIL	CSSPseudoElement interface: operation convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	CSSPseudoElement interface: operation convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	CSSPseudoElement interface: operation convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	CSSPseudoElement interface: operation getBoxQuads(optional BoxQuadOptions)
+	FAIL	CaretPosition interface: attribute offset
+	FAIL	CaretPosition interface: attribute offsetNode
+	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "getClientRect()" with the proper type
+	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offset" with the proper type
+	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offsetNode" with the proper type
+	FAIL	CaretPosition interface: operation getClientRect()
+	FAIL	Document interface: attribute scrollingElement
+	FAIL	Document interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document with too few arguments must throw TypeError
+	FAIL	Document interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document with too few arguments must throw TypeError
+	FAIL	Document interface: calling convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions) on document with too few arguments must throw TypeError
+	FAIL	Document interface: calling getBoxQuads(optional BoxQuadOptions) on document with too few arguments must throw TypeError
+	FAIL	Document interface: document must inherit property "convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Document interface: document must inherit property "convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Document interface: document must inherit property "convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Document interface: document must inherit property "getBoxQuads(optional BoxQuadOptions)" with the proper type
+	FAIL	Document interface: operation caretPositionFromPoint(double, double, optional CaretPositionFromPointOptions)
+	FAIL	Document interface: operation convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Document interface: operation convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Document interface: operation convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Document interface: operation elementFromPoint(double, double)
+	FAIL	Document interface: operation elementsFromPoint(double, double)
+	FAIL	Document interface: operation getBoxQuads(optional BoxQuadOptions)
+	FAIL	Element interface: attribute clientHeight
+	FAIL	Element interface: attribute clientLeft
+	FAIL	Element interface: attribute clientTop
+	FAIL	Element interface: attribute clientWidth
+	FAIL	Element interface: attribute currentCSSZoom
+	FAIL	Element interface: attribute scrollHeight
+	FAIL	Element interface: attribute scrollLeft
+	FAIL	Element interface: attribute scrollTop
+	FAIL	Element interface: attribute scrollWidth
+	FAIL	Element interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("div") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("img") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("div") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("img") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("div") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions) on document.createElement("img") with too few arguments must throw TypeError
+	FAIL	Element interface: calling convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	FAIL	Element interface: calling getBoxQuads(optional BoxQuadOptions) on document.createElement("div") with too few arguments must throw TypeError
+	FAIL	Element interface: calling getBoxQuads(optional BoxQuadOptions) on document.createElement("img") with too few arguments must throw TypeError
+	FAIL	Element interface: calling getBoxQuads(optional BoxQuadOptions) on document.createElementNS("x", "y") with too few arguments must throw TypeError
+	FAIL	Element interface: document.createElement("div") must inherit property "convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("div") must inherit property "convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("div") must inherit property "convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("div") must inherit property "currentCSSZoom" with the proper type
+	FAIL	Element interface: document.createElement("div") must inherit property "getBoxQuads(optional BoxQuadOptions)" with the proper type
+	FAIL	Element interface: document.createElement("img") must inherit property "convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("img") must inherit property "convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("img") must inherit property "convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElement("img") must inherit property "currentCSSZoom" with the proper type
+	FAIL	Element interface: document.createElement("img") must inherit property "getBoxQuads(optional BoxQuadOptions)" with the proper type
+	FAIL	Element interface: document.createElementNS("x", "y") must inherit property "convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElementNS("x", "y") must inherit property "convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElementNS("x", "y") must inherit property "convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Element interface: document.createElementNS("x", "y") must inherit property "currentCSSZoom" with the proper type
+	FAIL	Element interface: document.createElementNS("x", "y") must inherit property "getBoxQuads(optional BoxQuadOptions)" with the proper type
+	FAIL	Element interface: operation checkVisibility(optional CheckVisibilityOptions)
+	FAIL	Element interface: operation convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Element interface: operation convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Element interface: operation convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Element interface: operation getBoundingClientRect()
+	FAIL	Element interface: operation getBoxQuads(optional BoxQuadOptions)
+	FAIL	Element interface: operation getClientRects()
+	FAIL	Element interface: operation scroll(optional ScrollToOptions)
+	FAIL	Element interface: operation scroll(unrestricted double, unrestricted double)
+	FAIL	Element interface: operation scrollBy(optional ScrollToOptions)
+	FAIL	Element interface: operation scrollBy(unrestricted double, unrestricted double)
+	FAIL	Element interface: operation scrollIntoView(optional (boolean or ScrollIntoViewOptions))
+	FAIL	Element interface: operation scrollTo(optional ScrollToOptions)
+	FAIL	Element interface: operation scrollTo(unrestricted double, unrestricted double)
+	FAIL	HTMLElement interface: attribute offsetHeight
+	FAIL	HTMLElement interface: attribute offsetLeft
+	FAIL	HTMLElement interface: attribute offsetParent
+	FAIL	HTMLElement interface: attribute offsetTop
+	FAIL	HTMLElement interface: attribute offsetWidth
+	FAIL	HTMLElement interface: attribute scrollParent
+	FAIL	HTMLElement interface: document.createElement("div") must inherit property "scrollParent" with the proper type
+	FAIL	HTMLElement interface: document.createElement("img") must inherit property "scrollParent" with the proper type
+	FAIL	HTMLImageElement interface: attribute x
+	FAIL	HTMLImageElement interface: attribute y
+	FAIL	HTMLImageElement interface: document.createElement("img") must inherit property "x" with the proper type
+	FAIL	HTMLImageElement interface: document.createElement("img") must inherit property "y" with the proper type
+	FAIL	MediaQueryList interface: attribute onchange
+	FAIL	MediaQueryList interface: calling addListener(EventListener?) on matchMedia("all") with too few arguments must throw TypeError
+	FAIL	MediaQueryList interface: calling removeListener(EventListener?) on matchMedia("all") with too few arguments must throw TypeError
+	FAIL	MediaQueryList interface: operation addListener(EventListener?)
+	FAIL	MediaQueryList interface: operation removeListener(EventListener?)
+	FAIL	MediaQueryListEvent interface: attribute matches
+	FAIL	MediaQueryListEvent interface: attribute media
+	FAIL	MediaQueryListEvent interface: new MediaQueryListEvent("change") must inherit property "matches" with the proper type
+	FAIL	MediaQueryListEvent interface: new MediaQueryListEvent("change") must inherit property "media" with the proper type
+	FAIL	MouseEvent interface: attribute offsetX
+	FAIL	MouseEvent interface: attribute offsetY
+	FAIL	MouseEvent interface: attribute pageX
+	FAIL	MouseEvent interface: attribute pageY
+	FAIL	MouseEvent interface: attribute x
+	FAIL	MouseEvent interface: attribute y
+	FAIL	Range interface: operation getBoundingClientRect()
+	FAIL	Range interface: operation getClientRects()
+	FAIL	Screen interface: attribute availHeight
+	FAIL	Screen interface: attribute availWidth
+	FAIL	Screen interface: attribute colorDepth
+	FAIL	Screen interface: attribute height
+	FAIL	Screen interface: attribute pixelDepth
+	FAIL	Screen interface: attribute width
+	FAIL	Screen interface: existence and properties of interface prototype object
+	FAIL	Stringification of document.caretPositionFromPoint(5, 5)
+	FAIL	Text interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document.createTextNode("x") with too few arguments must throw TypeError
+	FAIL	Text interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document.createTextNode("x") with too few arguments must throw TypeError
+	FAIL	Text interface: calling convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions) on document.createTextNode("x") with too few arguments must throw TypeError
+	FAIL	Text interface: calling getBoxQuads(optional BoxQuadOptions) on document.createTextNode("x") with too few arguments must throw TypeError
+	FAIL	Text interface: document.createTextNode("x") must inherit property "convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Text interface: document.createTextNode("x") must inherit property "convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Text interface: document.createTextNode("x") must inherit property "convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)" with the proper type
+	FAIL	Text interface: document.createTextNode("x") must inherit property "getBoxQuads(optional BoxQuadOptions)" with the proper type
+	FAIL	Text interface: operation convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Text interface: operation convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Text interface: operation convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)
+	FAIL	Text interface: operation getBoxQuads(optional BoxQuadOptions)
+	FAIL	VisualViewport interface: attribute height
+	FAIL	VisualViewport interface: attribute offsetLeft
+	FAIL	VisualViewport interface: attribute offsetTop
+	FAIL	VisualViewport interface: attribute onresize
+	FAIL	VisualViewport interface: attribute onscroll
+	FAIL	VisualViewport interface: attribute onscrollend
+	FAIL	VisualViewport interface: attribute pageLeft
+	FAIL	VisualViewport interface: attribute pageTop
+	FAIL	VisualViewport interface: attribute scale
+	FAIL	VisualViewport interface: attribute width
+	FAIL	VisualViewport interface: existence and properties of interface object
+	FAIL	VisualViewport interface: existence and properties of interface prototype object
+	FAIL	Window interface: attribute devicePixelRatio
+	FAIL	Window interface: attribute innerHeight
+	FAIL	Window interface: attribute innerWidth
+	FAIL	Window interface: attribute outerHeight
+	FAIL	Window interface: attribute outerWidth
+	FAIL	Window interface: attribute pageXOffset
+	FAIL	Window interface: attribute pageYOffset
+	FAIL	Window interface: attribute screen
+	FAIL	Window interface: attribute screenLeft
+	FAIL	Window interface: attribute screenTop
+	FAIL	Window interface: attribute screenX
+	FAIL	Window interface: attribute screenY
+	FAIL	Window interface: attribute scrollX
+	FAIL	Window interface: attribute scrollY
+	FAIL	Window interface: attribute visualViewport
+	FAIL	Window interface: operation matchMedia(CSSOMString)
+	FAIL	Window interface: operation moveBy(long, long)
+	FAIL	Window interface: operation moveTo(long, long)
+	FAIL	Window interface: operation resizeBy(long, long)
+	FAIL	Window interface: operation resizeTo(long, long)
+	FAIL	Window interface: operation scroll(optional ScrollToOptions)
+	FAIL	Window interface: operation scroll(unrestricted double, unrestricted double)
+	FAIL	Window interface: operation scrollBy(optional ScrollToOptions)
+	FAIL	Window interface: operation scrollBy(unrestricted double, unrestricted double)
+	FAIL	Window interface: operation scrollTo(optional ScrollToOptions)
+	FAIL	Window interface: operation scrollTo(unrestricted double, unrestricted double)
 /css/cssom-view/image-x-y-zoom.html	OK	0/2	passes
 /css/cssom-view/inheritance.html	OK	2/2
-/css/cssom-view/interrupt-hidden-smooth-scroll.html	TIMEOUT	0/2	passes
+/css/cssom-view/interrupt-hidden-smooth-scroll.html	TIMEOUT	1/2
+	TIMEOUT	scrollTop should be updated after a mid-scroll scrollTop change
 /css/cssom-view/matchMedia-display-none-iframe.html	TIMEOUT	0/1
-/css/cssom-view/matchMedia.html	OK	2/10	passes
-	PASS	iframe.matchMedia("(max-height: 50px)") matches
-	PASS	window.matchMedia is a function
-/css/cssom-view/mouseEvent-offsetXY-svg.html	TIMEOUT	0/2	passes
+/css/cssom-view/matchMedia.html	OK	9/10
+	FAIL	iframe.matchMedia("(width: 200px)") matches
+/css/cssom-view/mouseEvent-offsetXY-svg.html	ERROR	0/2	passes
 /css/cssom-view/mouseEvent.html	OK	2/3
 	FAIL	MouseEvent's offsetX/offsetY attributes should be the same value as its pageX/pageY attributes.
 /css/cssom-view/negativeMargins.html	OK	1/2
@@ -344,7 +337,7 @@
 /css/cssom-view/offsetParent_element_test.html	OK	0/2	passes
 /css/cssom-view/offsetTop-offsetLeft-nested-offsetParents.html	OK	0/1	passes
 /css/cssom-view/offsetTop-offsetLeft-with-zoom.html	OK	0/2	passes
-/css/cssom-view/offsetTopLeft-border-box.html	TIMEOUT	0/1
+/css/cssom-view/offsetTopLeft-border-box.html	OK	28/28
 /css/cssom-view/offsetTopLeft-empty-inline-offset.html	OK	0/6	passes
 /css/cssom-view/offsetTopLeft-empty-inline.html	OK	0/3	passes
 /css/cssom-view/offsetTopLeft-inline-offsetParent.html	OK	0/37	passes
@@ -356,33 +349,80 @@
 /css/cssom-view/parsing/scroll-behavior-computed.html	OK	2/2
 /css/cssom-view/parsing/scroll-behavior-invalid.html	OK	3/3
 /css/cssom-view/parsing/scroll-behavior-valid.html	OK	2/2
-/css/cssom-view/position-sticky-root-scroller-with-scroll-behavior.html	OK	0/1	passes
+/css/cssom-view/position-sticky-root-scroller-with-scroll-behavior.html	OK	1/1
 /css/cssom-view/pt-to-px-width.html	OK	1/1
-/css/cssom-view/range-bounding-client-rect-rtl-ligature-split.html	OK	0/1	passes
+/css/cssom-view/range-bounding-client-rect-rtl-ligature-split.html	OK	1/1
 /css/cssom-view/range-bounding-client-rect-with-display-contents.html	OK	0/1	passes
 /css/cssom-view/range-bounding-client-rect-with-nested-text.html	OK	0/1	passes
 /css/cssom-view/range-bounding-client-rect-with-shadow-dom.html	OK	3/4
 	FAIL	ranges entirely inside a shadow tree return client rects
 /css/cssom-view/range-client-rects-surrogate-indexing.html	OK	0/1	passes
-/css/cssom-view/resize-event-on-initial-layout-001.html	TIMEOUT	0/1	passes
-/css/cssom-view/resize-event-on-initial-layout-002.html	TIMEOUT	0/1	passes
+/css/cssom-view/resize-event-on-initial-layout-001.html	OK	1/1
+/css/cssom-view/resize-event-on-initial-layout-002.html	OK	1/1
 /css/cssom-view/resizeTo-negative.html	OK	0/1	passes
 /css/cssom-view/screen-detached-frame.html	OK	1/1
-/css/cssom-view/screenLeftTop.html	OK	0/2	passes
-/css/cssom-view/scroll-back-to-initial-position.html	TIMEOUT	1/2
-	TIMEOUT	Element should scroll back to initial position with auto behavior
-/css/cssom-view/scroll-behavior-default-css.html	TIMEOUT	0/3	passes
-/css/cssom-view/scroll-behavior-element.html	TIMEOUT	0/39	passes
-/css/cssom-view/scroll-behavior-main-frame-root.html	TIMEOUT	1/40	passes
-	PASS	Page loaded
-/css/cssom-view/scroll-behavior-main-frame-window.html	TIMEOUT	1/28	passes
-	PASS	Page loaded
-/css/cssom-view/scroll-behavior-scrollintoview-nested.html	TIMEOUT	0/2	passes
+/css/cssom-view/screenLeftTop.html	OK	2/2
+/css/cssom-view/scroll-back-to-initial-position.html	OK	2/2
+/css/cssom-view/scroll-behavior-default-css.html	OK	2/3
+	FAIL	Smooth scrolling of an element with default scroll-behavior
+/css/cssom-view/scroll-behavior-element.html	OK	21/39
+	FAIL	Element with auto scroll-behavior ; scroll() with smooth behavior
+	FAIL	Element with auto scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Element with auto scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Element with auto scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Element with smooth scroll-behavior ; scroll() with auto behavior
+	FAIL	Element with smooth scroll-behavior ; scroll() with default behavior
+	FAIL	Element with smooth scroll-behavior ; scroll() with smooth behavior
+	FAIL	Element with smooth scroll-behavior ; scrollBy() with auto behavior
+	FAIL	Element with smooth scroll-behavior ; scrollBy() with default behavior
+	FAIL	Element with smooth scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Element with smooth scroll-behavior ; scrollIntoView() with auto behavior
+	FAIL	Element with smooth scroll-behavior ; scrollIntoView() with default behavior
+	FAIL	Element with smooth scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Element with smooth scroll-behavior ; scrollTo() with auto behavior
+	FAIL	Element with smooth scroll-behavior ; scrollTo() with default behavior
+	FAIL	Element with smooth scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Set scrollLeft to element with smooth scroll-behavior
+	FAIL	Set scrollTop to element with smooth scroll-behavior
+/css/cssom-view/scroll-behavior-main-frame-root.html	OK	22/40
+	FAIL	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollIntoView() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollIntoView() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Set scrollLeft to frame with smooth scroll-behavior
+	FAIL	Set scrollTop to frame with smooth scroll-behavior
+/css/cssom-view/scroll-behavior-main-frame-window.html	OK	16/28
+	FAIL	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
+/css/cssom-view/scroll-behavior-scrollintoview-nested.html	OK	1/2
+	FAIL	scrollIntoView with nested elements with different scroll-behavior
 /css/cssom-view/scroll-behavior-smooth-after-hiding-iframe.html	TIMEOUT	0/1	passes
-/css/cssom-view/scroll-behavior-smooth-navigation.html	TIMEOUT	2/3
-	TIMEOUT	Make sure the page is ready for animation.
-/css/cssom-view/scroll-behavior-smooth-positions.html	TIMEOUT	0/23	passes
-/css/cssom-view/scroll-behavior-smooth.html	TIMEOUT	0/3	passes
+/css/cssom-view/scroll-behavior-smooth-navigation.html	OK	3/3
+/css/cssom-view/scroll-behavior-smooth-positions.html	OK	23/23
+/css/cssom-view/scroll-behavior-smooth.html	OK	1/3	passes
+	PASS	BODY element scroll-behavior should not propagate to viewport
 /css/cssom-view/scroll-behavior-subframe-root.html	TIMEOUT	0/1	passes
 /css/cssom-view/scroll-behavior-subframe-window.html	TIMEOUT	0/1	passes
 /css/cssom-view/scroll-clamp-after-transform-shrinks-overflow.html	OK	0/1	passes
@@ -390,32 +430,36 @@
 /css/cssom-view/scroll-offsets-fractional-zoom.html	OK	72/72
 /css/cssom-view/scroll-overflow-clip-quirks-001.html	OK	0/1	passes
 /css/cssom-view/scroll-overflow-clip-quirks-002.html	OK	0/1	passes
-/css/cssom-view/scroll-position-root-child-ib-split-insertion.html	TIMEOUT	0/1	passes
+/css/cssom-view/scroll-position-root-child-ib-split-insertion.html	OK	1/1
 /css/cssom-view/scroll-target-into-view-fragment-in-same-origin-subframe.html	TIMEOUT	0/3	passes
 /css/cssom-view/scroll-width-with-over-constrained-block-in-inline.html	OK	1/2
 	FAIL	A block level box on a line still adds an end margin that is actually used
 /css/cssom-view/scroll-zoom.html	OK	1/3	passes
 	PASS	scroll properties for elements with css zoom
-/css/cssom-view/scrollIntoView-align-scrollport-covering-child.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-container.html	OK	0/5	passes
+/css/cssom-view/scrollIntoView-align-scrollport-covering-child.html	OK	1/1
+/css/cssom-view/scrollIntoView-container.html	OK	4/5
+	FAIL	scrollIntoView({container: 'nearest'}) only scrolls nearest scroll container
 /css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-fixed.html	OK	1/4	passes
 	PASS	[Box A] scrollIntoView from unscrollable position:fixed
-/css/cssom-view/scrollIntoView-horizontal-partially-visible.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-horizontal-tb-writing-mode-and-rtl-direction.html	OK	0/9	passes
-/css/cssom-view/scrollIntoView-horizontal-tb-writing-mode.html	OK	0/9	passes
+/css/cssom-view/scrollIntoView-horizontal-partially-visible.html	OK	1/1
+/css/cssom-view/scrollIntoView-horizontal-tb-writing-mode-and-rtl-direction.html	OK	3/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
+	PASS	scrollIntoView({"block":"end","inline":"center"})
+	PASS	scrollIntoView({"block":"start","inline":"center"})
+/css/cssom-view/scrollIntoView-horizontal-tb-writing-mode.html	OK	9/9
 /css/cssom-view/scrollIntoView-iframes.html	TIMEOUT	0/4	passes
-/css/cssom-view/scrollIntoView-inline-image.html	OK	0/1	passes
+/css/cssom-view/scrollIntoView-inline-image.html	OK	1/1
 /css/cssom-view/scrollIntoView-multiple-nested.html	TIMEOUT	0/4	passes
 /css/cssom-view/scrollIntoView-multiple.html	TIMEOUT	0/4	passes
-/css/cssom-view/scrollIntoView-nearest-oversized-element.html	OK	0/1	passes
+/css/cssom-view/scrollIntoView-nearest-oversized-element.html	OK	1/1
 /css/cssom-view/scrollIntoView-nearest-visible-element.html	OK	1/1
-/css/cssom-view/scrollIntoView-root-overflow-clip.html	OK	0/2	passes
+/css/cssom-view/scrollIntoView-root-overflow-clip.html	OK	2/2
 /css/cssom-view/scrollIntoView-scrollMargin.html	OK	0/3	passes
 /css/cssom-view/scrollIntoView-scrollPadding.html	OK	0/3	passes
-/css/cssom-view/scrollIntoView-scrolling-box-with-large-border.html	OK	0/1	passes
+/css/cssom-view/scrollIntoView-scrolling-box-with-large-border.html	OK	1/1
 /css/cssom-view/scrollIntoView-scrolling-container.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-shadow.html	OK	0/1	passes
+/css/cssom-view/scrollIntoView-shadow.html	OK	1/1
 /css/cssom-view/scrollIntoView-sideways-lr-writing-mode-and-rtl-direction.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-sideways-lr-writing-mode.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-sideways-rl-writing-mode-and-rtl-direction.html	OK	0/9	passes
@@ -428,9 +472,12 @@
 	FAIL	scrollIntoView on an SVG container element, translated
 	FAIL	scrollIntoView on an SVG container element, use
 /css/cssom-view/scrollIntoView-svg-shape.html	OK	0/3	passes
-/css/cssom-view/scrollIntoView-then-scrollBy.html	TIMEOUT	0/1	passes
+/css/cssom-view/scrollIntoView-then-scrollBy.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-vertical-lr-writing-mode-and-rtl-direction.html	OK	0/9	passes
-/css/cssom-view/scrollIntoView-vertical-lr-writing-mode.html	OK	0/9	passes
+/css/cssom-view/scrollIntoView-vertical-lr-writing-mode.html	OK	3/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
+	PASS	scrollIntoView({"block":"end","inline":"end"})
+	PASS	scrollIntoView({"block":"start","inline":"start"})
 /css/cssom-view/scrollIntoView-vertical-rl-writing-mode.html	OK	0/9	passes
 /css/cssom-view/scrollLeft-of-scroller-with-wider-scrollbar.html	OK	1/1
 /css/cssom-view/scrollLeftTop.html	OK	3/6
@@ -450,12 +497,12 @@
 /css/cssom-view/scrollWidthHeight-overflow-visible-margin-collapsing.html	OK	140/140
 /css/cssom-view/scrollWidthHeight-overflow-visible-negative-margins.html	OK	50/50
 /css/cssom-view/scrollWidthHeight-subpixel-position.tentative.html	OK	36/36
-/css/cssom-view/scrolling-no-browsing-context.html	OK	0/1	passes
-/css/cssom-view/scrolling-quirks-vs-nonquirks.html	TIMEOUT	0/2	passes
-/css/cssom-view/scrollingElement.html	TIMEOUT	0/8	passes
-/css/cssom-view/scrollintoview-containingblock-chain.html	OK	0/1	passes
+/css/cssom-view/scrolling-no-browsing-context.html	OK	1/1
+/css/cssom-view/scrolling-quirks-vs-nonquirks.html	ERROR	0/2	passes
+/css/cssom-view/scrollingElement.html	OK	0/8	passes
+/css/cssom-view/scrollintoview-containingblock-chain.html	OK	1/1
 /css/cssom-view/scrollintoview-zero-height-item.html	OK	0/1	passes
-/css/cssom-view/scrollintoview.html	OK	0/40	passes
+/css/cssom-view/scrollintoview.html	OK	40/40
 /css/cssom-view/smooth-scroll-in-load-event.html	OK	0/1	passes
 /css/cssom-view/smooth-scroll-nonstop.html	TIMEOUT	1/2
 	TIMEOUT	noop scrollIntoView doesn't interrupt ongoing smooth scroll.
@@ -467,20 +514,25 @@
 	FAIL	clientLeft and clientTop don't round 44.9
 /css/cssom-view/table-border-collapse-client-width-height.html	OK	1/1
 /css/cssom-view/table-border-separate-client-width-height.html	OK	1/1
-/css/cssom-view/table-client-props.html	OK	4/15	passes
+/css/cssom-view/table-client-props.html	OK	6/15	passes
 	PASS	Basic table
 	PASS	Overall test to make sure there are no exceptions
+	PASS	Table and narrower caption
+	PASS	Table and wider caption
 	PASS	Table with padding
 	PASS	Table with padding and content-box sizing
-/css/cssom-view/table-offset-props.html	OK	5/13	passes
+/css/cssom-view/table-offset-props.html	OK	7/13
+	FAIL	Basic caption
+	FAIL	Bottom caption
+	FAIL	Caption with border
+	FAIL	Caption with margin
+	FAIL	Caption with padding
+	FAIL	Table with collapsed border
+/css/cssom-view/table-scroll-props.html	OK	6/13	passes
 	PASS	Basic table
 	PASS	Overall test to make sure there are no exceptions
-	PASS	Table with padding
-	PASS	Table with padding and content-box sizing
-	PASS	Table with separated border
-/css/cssom-view/table-scroll-props.html	OK	4/13	passes
-	PASS	Basic table
-	PASS	Overall test to make sure there are no exceptions
+	PASS	Table and narrower caption
+	PASS	Table and wider caption
 	PASS	Table with padding
 	PASS	Table with padding and content-box sizing
 /css/cssom-view/table-with-border-client-width-height.html	OK	0/1	passes
@@ -494,27 +546,35 @@
 /css/cssom-view/window-screen-height.html	OK	3/3
 /css/cssom-view/window-screen-width-immutable.html	OK	1/1
 /css/cssom-view/window-screen-width.html	OK	3/3
-/css/cssom-view/window-scroll-arguments.html	ERROR	6/12
-	FAIL	 with 1 non-dictionary argument
-	FAIL	 with an invalid ScrollToOptions argument
-/css/cssom-view/window-scroll-promise-interruption.html	TIMEOUT	0/4	passes
-/css/cssom-view/window-scroll-promises.html	TIMEOUT	0/18	passes
+/css/cssom-view/window-scroll-arguments.html	OK	6/12
+	FAIL	scroll with 1 non-dictionary argument
+	FAIL	scroll with an invalid ScrollToOptions argument
+	FAIL	scrollBy with 1 non-dictionary argument
+	FAIL	scrollBy with an invalid ScrollToOptions argument
+	FAIL	scrollTo with 1 non-dictionary argument
+	FAIL	scrollTo with an invalid ScrollToOptions argument
+/css/cssom-view/window-scroll-promise-interruption.html	OK	0/4	passes
+/css/cssom-view/window-scroll-promises.html	OK	0/18	passes
 /css/cssom/CSS-escape-numeric-id.html	OK	2/2
 /css/cssom/CSS-namespace-object-class-string.html	OK	0/4	passes
 /css/cssom/CSS-supports.html	OK	11/11
 /css/cssom/CSSConditionRule-conditionText.html	OK	1/1
 /css/cssom/CSSContainerRule.tentative.html	OK	0/2	passes
-/css/cssom/CSSCounterStyleRule.html	OK	0/1	passes
+/css/cssom/CSSCounterStyleRule.html	OK	1/1
 /css/cssom/CSSFontFaceRule.html	OK	1/1
 /css/cssom/CSSFontFeatureValuesRule.html	OK	0/8	passes
 /css/cssom/CSSGroupingRule-cssRules.html	OK	1/1
 /css/cssom/CSSGroupingRule-insertRule-computed.html	OK	1/1
 /css/cssom/CSSGroupingRule-insertRule.html	OK	7/7
 /css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html	OK	0/1	passes
-/css/cssom/CSSImportRule-layer-false-positive.html	TIMEOUT	0/11	passes
-/css/cssom/CSSImportRule-layer-media.html	TIMEOUT	0/6	passes
+/css/cssom/CSSImportRule-layer-false-positive.html	OK	2/11	passes
+	PASS	@import with bare top-level layer should still set empty layerName
+	PASS	@import with top-level layer() should still set layerName
+/css/cssom/CSSImportRule-layer-media.html	OK	2/6	passes
+	PASS	@import with layer alone (no media query)
+	PASS	@import with layer() alone (no media query)
 /css/cssom/CSSImportRule-media-identity.html	OK	0/1	passes
-/css/cssom/CSSImportRule-styleSheet-insertRule-computed.html	TIMEOUT	0/2	passes
+/css/cssom/CSSImportRule-styleSheet-insertRule-computed.html	OK	0/2	passes
 /css/cssom/CSSKeyframeRule-keyText-edge-cases.html	OK	7/14
 	FAIL	setter accepts and normalizes .5%
 	FAIL	setter accepts and normalizes 100.0%
@@ -540,9 +600,8 @@
 /css/cssom/CSSKeyframesRule.html	OK	1/3	passes
 	PASS	cssText serialization of <string> names
 /css/cssom/CSSNamespaceRule.html	OK	1/1
-/css/cssom/CSSRule-type.html	OK	8/14
+/css/cssom/CSSRule-type.html	OK	9/14
 	FAIL	CSSContainerRule.type is 0 (no constant defined)
-	FAIL	CSSCounterStyleRule.type is COUNTER_STYLE_RULE (11)
 	FAIL	CSSLayerBlockRule.type is 0 (no constant defined)
 	FAIL	CSSLayerStatementRule.type is 0 (no constant defined)
 	FAIL	CSSPageRule.type is PAGE_RULE (6)
@@ -553,34 +612,39 @@
 /css/cssom/CSSStyleDeclaration-iterator.html	OK	1/1
 /css/cssom/CSSStyleRule-selectorText-setter.html	OK	7/7
 /css/cssom/CSSStyleRule-set-selectorText-namespace.html	OK	5/5
-/css/cssom/CSSStyleRule-set-selectorText.html	OK	78/82
+/css/cssom/CSSStyleRule-set-selectorText.html	OK	80/82
 	FAIL	CSSStyleRule: selectorText value: |::first-line| isMatch: false
 	FAIL	CSSStyleRule: selectorText value: |:first-line| isMatch: false
-	FAIL	CSSStyleRule: selectorText value: |:lang(zh)| isMatch: true
-	FAIL	CSSStyleRule: selectorText value: |:lang(zh-CN)| isMatch: true
 /css/cssom/CSSStyleRule.html	OK	10/10
 /css/cssom/CSSStyleSheet-constructable-baseURL.html	OK	0/3	passes
 /css/cssom/CSSStyleSheet-constructable-cssRules.html	OK	0/1	passes
 /css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html	OK	1/1
 /css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html	OK	0/4	passes
 /css/cssom/CSSStyleSheet-constructable-duplicate.html	OK	4/4
-/css/cssom/CSSStyleSheet-constructable-invalidation.html	OK	0/3	passes
+/css/cssom/CSSStyleSheet-constructable-invalidation.html	OK	3/3
 /css/cssom/CSSStyleSheet-constructable-replace-cssRules.html	OK	0/2	passes
 /css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html	OK	0/3	passes
-/css/cssom/CSSStyleSheet-constructable-replace-thenable.html	OK	0/1	passes
-/css/cssom/CSSStyleSheet-constructable-replaceSync-detached.html	OK	0/5	passes
-/css/cssom/CSSStyleSheet-constructable.html	TIMEOUT	7/32	passes
+/css/cssom/CSSStyleSheet-constructable-replace-thenable.html	OK	1/1
+/css/cssom/CSSStyleSheet-constructable-replaceSync-detached.html	OK	5/5
+/css/cssom/CSSStyleSheet-constructable.html	TIMEOUT	12/32	passes
 	PASS	Attaching a shadow root that already has adopted stylesheets work
+	PASS	CSSStyleSheet.replaceSync correctly updates the style of its adopters synchronously
+	PASS	CSSStyleSheet.replaceSync replaces stylesheet text synchronously
+	PASS	Changes to constructed stylesheets through CSSOM is reflected
 	PASS	Cloning a shadow host will not clone shadow root, and also adoptedStyleSheets
+	PASS	Constructed stylesheet can be used and modified in multiple TreeScopes
 	PASS	Constructing a sheet with the default base URL uses the constructor document's base URL for CSS rules
 	PASS	Forcing a style update after adding an adopted stylesheet on a disconnected shadow root should not crash.
 	PASS	Modifying an adopted stylesheet on a disconnected shadow root should not crash.
+	PASS	Re-attaching shadow host and updating attributes work
 	PASS	document.adoptedStyleSheets should initially have length 0.
 	PASS	title can be set in the CSSStyleSheet constructor
 /css/cssom/CSSStyleSheet-insertRule-computed.html	OK	1/1
 /css/cssom/CSSStyleSheet-modify-after-removal.html	OK	2/2
 /css/cssom/CSSStyleSheet-replace-detach-old-rules.html	OK	0/4	passes
-/css/cssom/CSSStyleSheet-replace-parse-errors.html	OK	0/8	passes
+/css/cssom/CSSStyleSheet-replace-parse-errors.html	OK	2/8	passes
+	PASS	replace() with empty string clears existing rules
+	PASS	replaceSync() with empty string clears existing rules
 /css/cssom/CSSStyleSheet-template-adoption.html	OK	0/3	passes
 /css/cssom/CSSStyleSheet.html	OK	17/17
 /css/cssom/HTMLLinkElement-disabled-001.html	TIMEOUT	0/2	passes
@@ -597,8 +661,7 @@
 	PASS	Initial media from stylesheet is normalized
 /css/cssom/MediaList.html	OK	0/1	passes
 /css/cssom/MutationObserver-style.html	OK	2/2
-/css/cssom/StyleSheet-properties.html	OK	23/35
-	FAIL	<link>: href is the resolved URL of the stylesheet
+/css/cssom/StyleSheet-properties.html	OK	24/35
 	FAIL	@import: imported sheet cssRules is a CSSRuleList with rules
 	FAIL	@import: imported sheet disabled is false initially
 	FAIL	@import: imported sheet href is the resolved URL
@@ -616,8 +679,7 @@
 /css/cssom/StyleSheetList-constructable.html	OK	0/1	passes
 /css/cssom/StyleSheetList.html	OK	1/1
 /css/cssom/adoptedstylesheets-cascade-order.html	OK	13/13
-/css/cssom/adoptedstylesheets-modify-array-and-sheet.html	OK	2/3
-	FAIL	Modify the color declaration. Should now be green.
+/css/cssom/adoptedstylesheets-modify-array-and-sheet.html	OK	3/3
 /css/cssom/adoptedstylesheets-observablearray-removal.html	OK	8/12
 	FAIL	Document: setting length to 0 removes the adopted styles
 	FAIL	Document: shrinking length removes the truncated styles
@@ -629,20 +691,24 @@
 /css/cssom/at-namespace.html	OK	1/1
 /css/cssom/base-uri.html	OK	0/3	passes
 /css/cssom/border-shorthand-serialization.html	OK	3/3
-/css/cssom/caretPositionFromPoint-audioVideo.html	OK	0/2	passes
+/css/cssom/caretPositionFromPoint-audioVideo.html	OK	1/2
+	FAIL	document.caretPositionFromPoint() should return a CaretPosition over audio elements
 /css/cssom/caretPositionFromPoint-in-flex-container.html	OK	0/3	passes
 /css/cssom/caretPositionFromPoint-svg-text-scaled.html	OK	0/2	passes
 /css/cssom/caretPositionFromPoint-textarea.html	OK	0/4	passes
-/css/cssom/caretPositionFromPoint-with-transformation.html	OK	0/1	passes
+/css/cssom/caretPositionFromPoint-with-transformation.html	OK	1/1
 /css/cssom/caretPositionFromPoint.html	OK	1/7	passes
 	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
 /css/cssom/caretRangeFromPoint-replace-document.tentative.html	OK	0/1	passes
 /css/cssom/caretRangeFromPoint-textarea-transform.tentative.html	OK	0/2	passes
-/css/cssom/caretRangeFromPoint.tentative.html	OK	0/8	passes
+/css/cssom/caretRangeFromPoint.tentative.html	OK	3/8	passes
+	PASS	document.caretRangeFromPoint() on a shadow should return a Range pointing at the same node as caretPositionFromPoint
+	PASS	document.caretRangeFromPoint() should return a Range at the specified location
+	PASS	document.caretRangeFromPoint() should return null if given coordinates outside of the viewport
 /css/cssom/computed-style-001.html	OK	4/4
 /css/cssom/computed-style-002.html	OK	0/1	passes
-/css/cssom/computed-style-003.html	TIMEOUT	0/1
-/css/cssom/computed-style-004.html	TIMEOUT	0/1
+/css/cssom/computed-style-003.html	OK	0/1	passes
+/css/cssom/computed-style-004.html	OK	0/2	passes
 /css/cssom/computed-style-005.html	OK	4/4
 /css/cssom/computed-style-set-property.html	OK	5/5
 /css/cssom/css-rule-selector-text.html	OK	2/2
@@ -654,13 +720,12 @@
 	FAIL	style.innerHTML modification
 /css/cssom/cssimportrule-parent.html	OK	0/1	passes
 /css/cssom/cssimportrule-sheet-identity.html	OK	0/1	passes
-/css/cssom/cssimportrule.html	OK	6/12
+/css/cssom/cssimportrule.html	OK	7/12
 	FAIL	CSSImportRule : MediaList mediaText attribute should be updated due to [PutForwards]
 	FAIL	CSSImportRule.styleSheet is null for a false supports condition
 	FAIL	CSSStyleDeclaration cssText attribute should be updated due to [PutForwards]
 	FAIL	StyleSheet : MediaList mediaText attribute should be updated due to [PutForwards]
 	FAIL	Values of CSSImportRule attributes
-	FAIL	Values of CSSRule attributes
 /css/cssom/cssom-cssText-serialize.html	OK	1/1
 /css/cssom/cssom-cssstyledeclaration-set.html	OK	1/1
 /css/cssom/cssom-fontfacerule-constructors.html	OK	1/2
@@ -671,14 +736,8 @@
 /css/cssom/cssom-ruleTypeAndOrder.html	OK	6/7
 	FAIL	Type of #s-6 is expected to be page rule
 /css/cssom/cssom-setProperty-shorthand.html	OK	76/76
-/css/cssom/cssstyledeclaration-all-shorthand.html	OK	21/27
-	FAIL	getPropertyValue('all') returns css-wide keyword when 'all' overrides prior property via insertRule
-	FAIL	getPropertyValue('all') returns css-wide keyword when 'all' overrides shorthand 'margin' via insertRule
-	FAIL	getPropertyValue('all') returns empty string when property overridden after 'all' via insertRule
-	FAIL	getPropertyValue('all') returns empty string when single property overridden after 'all' via insertRule
-	FAIL	getPropertyValue('all') returns empty string with shorthand 'margin' via insertRule
-	FAIL	getPropertyValue('all') returns later 'all' value when it overrides earlier 'all' and properties via insertRule
-/css/cssom/cssstyledeclaration-cssfontrule.tentative.html	OK	0/1	passes
+/css/cssom/cssstyledeclaration-all-shorthand.html	OK	27/27
+/css/cssom/cssstyledeclaration-cssfontrule.tentative.html	OK	1/1
 /css/cssom/cssstyledeclaration-csstext-all-shorthand.html	OK	6/6
 /css/cssom/cssstyledeclaration-csstext-final-delimiter.html	OK	3/3
 /css/cssom/cssstyledeclaration-csstext-important.html	OK	1/1
@@ -692,7 +751,7 @@
 /css/cssom/cssstyledeclaration-mutationrecord-004.html	OK	1/1
 /css/cssom/cssstyledeclaration-mutationrecord-005.html	OK	1/1
 /css/cssom/cssstyledeclaration-nested.html	OK	1/1
-/css/cssom/cssstyledeclaration-properties.html	OK	0/1	passes
+/css/cssom/cssstyledeclaration-properties.html	OK	1/1
 /css/cssom/cssstyledeclaration-registered-custom-properties.html	OK	0/2	passes
 /css/cssom/cssstyledeclaration-removeProperty-all.html	OK	2/2
 /css/cssom/cssstyledeclaration-setter-attr.html	OK	2/2
@@ -772,7 +831,7 @@
 	FAIL	bottom
 	FAIL	top
 /css/cssom/getComputedStyle-insets-relpos-inline-002.html	OK	0/4	passes
-/css/cssom/getComputedStyle-insets-relpos-inline.html	TIMEOUT	0/1
+/css/cssom/getComputedStyle-insets-relpos-inline.html	OK	0/4	passes
 /css/cssom/getComputedStyle-insets-static.html	OK	216/216
 /css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	OK	180/252
 	FAIL	horizontal-tb ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
@@ -927,8 +986,7 @@
 /css/cssom/getComputedStyle-logical-enumeration.html	OK	1/1
 /css/cssom/getComputedStyle-margins-roundtrip.html	OK	4/4
 /css/cssom/getComputedStyle-math-function-percentage.html	OK	12/12
-/css/cssom/getComputedStyle-mutations.html	OK	8/9
-	FAIL	Replacing an attribute updates the computed style
+/css/cssom/getComputedStyle-mutations.html	OK	9/9
 /css/cssom/getComputedStyle-pointerEvents.html	OK	3/3
 /css/cssom/getComputedStyle-property-order.html	OK	1/1
 /css/cssom/getComputedStyle-pseudo-checkmark.html	OK	2/3
@@ -975,16 +1033,8 @@
 /css/cssom/getComputedStyle-visibility-unset.html	OK	2/2
 /css/cssom/getComputedStyle-width-scroll.tentative.html	OK	1/1
 /css/cssom/grouping-rule-no-nested-declarations.html	OK	5/5
-/css/cssom/historical.html	OK	13/20
-	FAIL	Historical Document member: enableStyleSheetsForSet
-	FAIL	Historical Document member: lastStyleSheetSet
-	FAIL	Historical Document member: preferredStyleSheetSet
-	FAIL	Historical Document member: preferredStylesheetSet
-	FAIL	Historical Document member: selectedStyleSheetSet
-	FAIL	Historical Document member: selectedStylesheetSet
-	FAIL	Historical Document member: styleSheetSets
-/css/cssom/idlharness.html	OK	252/497
-	FAIL	CSS namespace: property descriptor
+/css/cssom/historical.html	OK	20/20
+/css/cssom/idlharness.html	OK	266/497
 	FAIL	CSSGroupingRule interface: attribute cssRules
 	FAIL	CSSGroupingRule interface: calling deleteRule(unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
 	FAIL	CSSGroupingRule interface: calling insertRule(CSSOMString, optional unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
@@ -1146,20 +1196,13 @@
 	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "parentRule" with the proper type
 	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "removeProperty(CSSOMString)" with the proper type
 	FAIL	CSSStyleDeclaration interface: sheet.cssRules[4].style must inherit property "setProperty(CSSOMString, CSSOMString, optional CSSOMString)" with the proper type
-	FAIL	CSSStyleProperties interface object length
-	FAIL	CSSStyleProperties interface object name
 	FAIL	CSSStyleProperties interface: attribute cssFloat
 	FAIL	CSSStyleProperties interface: existence and properties of interface object
 	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object
-	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object's "constructor" property
-	FAIL	CSSStyleProperties interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	CSSStyleProperties interface: sheet.cssRules[2].cssRules[0].style must inherit property "cssFloat" with the proper type
 	FAIL	CSSStyleProperties interface: sheet.cssRules[4].style must inherit property "cssFloat" with the proper type
-	FAIL	CSSStyleProperties must be primary interface of getComputedStyle(svg_element)
 	FAIL	CSSStyleProperties must be primary interface of sheet.cssRules[2].cssRules[0].style
 	FAIL	CSSStyleProperties must be primary interface of sheet.cssRules[4].style
-	FAIL	CSSStyleProperties must be primary interface of style_element.style
-	FAIL	CSSStyleProperties must be primary interface of svg_element.style
 	FAIL	CSSStyleRule interface: attribute selectorText
 	FAIL	CSSStyleRule interface: attribute style
 	FAIL	CSSStyleRule interface: existence and properties of interface object
@@ -1180,7 +1223,6 @@
 	FAIL	CSSStyleSheet interface: operation replaceSync(USVString)
 	FAIL	Document interface: attribute adoptedStyleSheets
 	FAIL	Document interface: attribute styleSheets
-	FAIL	Document interface: document must inherit property "styleSheets" with the proper type
 	FAIL	Document interface: new Document() must inherit property "adoptedStyleSheets" with the proper type
 	FAIL	Document interface: new Document() must inherit property "styleSheets" with the proper type
 	FAIL	HTMLElement interface: attribute style
@@ -1205,16 +1247,12 @@
 	FAIL	SVGStyleElement interface: attribute sheet
 	FAIL	ShadowRoot interface: attribute adoptedStyleSheets
 	FAIL	ShadowRoot interface: attribute styleSheets
-	FAIL	Stringification of document.styleSheets
-	FAIL	Stringification of getComputedStyle(svg_element)
 	FAIL	Stringification of sheet.cssRules[2]
 	FAIL	Stringification of sheet.cssRules[2].cssRules[0]
 	FAIL	Stringification of sheet.cssRules[2].cssRules[0].style
 	FAIL	Stringification of sheet.cssRules[2].style
 	FAIL	Stringification of sheet.cssRules[4]
 	FAIL	Stringification of sheet.cssRules[4].style
-	FAIL	Stringification of style_element.style
-	FAIL	Stringification of svg_element.style
 	FAIL	StyleSheet interface object name
 	FAIL	StyleSheet interface: attribute disabled
 	FAIL	StyleSheet interface: attribute href
@@ -1228,7 +1266,6 @@
 	FAIL	StyleSheetList interface: calling item(unsigned long) on document.styleSheets with too few arguments must throw TypeError
 	FAIL	StyleSheetList interface: existence and properties of interface object
 	FAIL	StyleSheetList interface: operation item(unsigned long)
-	FAIL	Window interface: operation getComputedStyle(Element, optional CSSOMString?)
 /css/cssom/import-namespace-invalid-prelude.html	OK	8/8
 /css/cssom/inline-style-001.html	OK	5/5
 /css/cssom/insertRule-across-context.html	OK	0/2	passes
@@ -1248,7 +1285,9 @@
 /css/cssom/medialist-interfaces-002.html	OK	1/3	passes
 	PASS	deleteMedium_removes_correct_medium
 /css/cssom/medialist-interfaces-004.html	OK	2/2
-/css/cssom/medialist-mutation-after-owner-gc.html	TIMEOUT	0/9	passes
+/css/cssom/medialist-mutation-after-owner-gc.html	OK	2/9	passes
+	PASS	CSSImportRule media: deleteMedium() after owner GC
+	PASS	CSSStyleSheet media: deleteMedium() after owner GC
 /css/cssom/mediaquery-sort-dedup.html	OK	2/2
 /css/cssom/nested-import-namespace-invalid.html	OK	3/4
 	FAIL	@import inside @media is dropped but subsequent rules survive
@@ -1302,7 +1341,7 @@
 /css/cssom/shadow-dom-style-sheet.html	OK	2/3
 	FAIL	insertRule() and deleteRule() work on a pre-populated shadow root stylesheet
 /css/cssom/shorthand-serialization.html	OK	7/7
-/css/cssom/shorthand-values.html	OK	19/20
+/css/cssom/shorthand-values.html	OK	20/21
 	FAIL	The serialization of outline-width: 2px; outline-style: dotted; outline-color: blue; should be canonical.
 /css/cssom/style-attr-stray-braces.tentative.html	OK	10/16
 	FAIL	cssText setter: z-index: 1; }color: red
@@ -1322,8 +1361,7 @@
 /css/cssom/style-border-shorthand-var.html	OK	1/1
 /css/cssom/style-color-values.html	OK	6/6
 /css/cssom/style-color.html	OK	4/4
-/css/cssom/style-cssText-mutations.html	OK	3/4
-	FAIL	rule cssText reflects property, priority, shorthand, and declaration replacements
+/css/cssom/style-cssText-mutations.html	OK	4/4
 /css/cssom/style-element-inline-important.html	OK	1/1
 /css/cssom/style-element-insertion-removal-computed.html	OK	2/2
 /css/cssom/style-font-shorthand.html	OK	1/1
@@ -1334,8 +1372,7 @@
 /css/cssom/style-set-property.html	OK	19/21
 	FAIL	set Symbol for div.style[property]
 	FAIL	set toString() returning whitespace for div.style.setProperty custom property
-/css/cssom/style-sheet-interfaces-001.html	OK	4/7
-	FAIL	CSSStyleSheet_properties
+/css/cssom/style-sheet-interfaces-001.html	OK	5/7
 	FAIL	StyleSheet_property_values
 	FAIL	disabled attribute getter/setter
 /css/cssom/style-sheet-interfaces-002.html	OK	2/2
