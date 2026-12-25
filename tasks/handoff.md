@@ -13,6 +13,7 @@
   process per profile). Passes on E: and C:.
 - Inline SVG animation (24 animated SVGs, CSS + SMIL) holds 60 fps; owner report not reproduced,
   needs the failing page.
+- The jsrevive flake under SARKO_TEST_DLL_UPDATE=1 (~40%, 12-24) passed 10/10 today.
 - Backlog agent merged (2fa902c5): native fetch cancel, gate memory compared at the same phase (the
   "memory growth" was a phase mismatch, not a leak), XPath/time.com notes. Gates on the merge:
   cargo test -p sarko 40/0, selftest, jstest 111, jsrevive, interaction 45. Not pushed/released.
