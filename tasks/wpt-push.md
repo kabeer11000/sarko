@@ -131,3 +131,38 @@ Measured with one exe + SARKO_BOOT_JS_DIR (C:/sarko-build/night/run.sh), 8 jobs.
   itself (mutation-observer.window.html), open() on created documents.
 - caretPositionFromPoint / caretRangeFromPoint / CaretPosition (op 1107, webstd::caret_from_point:
   Blitz's find_text_position mapped through editing::caret::to_dom): tests using them 253 -> 266.
+
+## 2026-12-25: JS-only round for an alpha (branch wpt-js-release, uncommitted)
+Exe C:/sarko-build/lead/release (copy) + SARKO_BOOT_JS_DIR, 12 jobs, 2588 files (dom, xhr, fetch,
+FileAPI, webstorage, webidl, uievents, html/semantics/forms, custom-elements, webmessaging,
+html/webappapis, url, streams): 32318 -> 32672 subtests passed.
+| area | before | after |
+|---|---:|---:|
+| FileAPI | 491/890 | 585/890 |
+| html (forms, webappapis) | 5179/8251 | 5349/8268 |
+| dom | 8816/14125 | 8875/14119 |
+| fetch | 1069/1766 | 1082/1766 |
+| webmessaging | 136/220 | 147/220 |
+| custom-elements, xhr, url, streams | 14788 | 14795 |
+| uievents, webidl, webstorage | unchanged | |
+- fetch(): abort in flight rejects / errors the body; Request.signal never null; reading a
+  Request body no longer rejects because its signal aborted.
+- Blob.stream() is a real byte stream; Blob/File argument handling; FileReader events, handler
+  attributes, EventTarget, InvalidStateError.
+- Listener exceptions reach window error (reportError, ErrorEvent); dispatch errors are
+  DOMExceptions; default-passive wheel/touch on window/document/html/body; passive detection
+  with a null listener; classList assignment.
+- postMessage targetOrigin compared by origin (a URL with a path was dropped); structuredClone
+  transfer detaches.
+- Forms: date/time min/max; pattern with the v flag and only on text-like types; validity
+  states computed for disabled/readonly controls.
+Known differences: focus-event-document-move, namespaced-attribute-mutations,
+focus-dynamic-type-change, event-handler-object-environment-instantiation now report harness
+ERROR (their listener exceptions were swallowed before; no subtest lost).
+uncompiled_event_handler_with_scripting_disabled loses 1 (inline handlers run in DOMParser
+documents, previously hidden). Element-insertAdjacentElement CRASHes in parallel dom/ runs with
+the unchanged JS too.
+Needs Rust: (1) uncaught script errors are only logged (js_sm/mod.rs report()), window.onerror
+and error trackers never see them: hand the exception to globalThis.reportError with a
+recursion guard; (2) a native fetch cancel op (aborted requests still download).
+Gates with the edited JS: --jstest, --jsrevive, --forms, --interaction pass; --selftest not run.

@@ -80,16 +80,21 @@
   // Listener records per target key (node id, 'window', or any EventTarget object):
   // {fn, capture, once, passive}. Phases follow the DOM spec: capture (window down to the
   // target's parent), target (capture listeners, then the rest), bubble.
-  function flags(o) { return typeof o === 'boolean' || o == null ? { capture: !!o } : { capture: !!o.capture, once: !!o.once, passive: !!o.passive, signal: o.signal }; }
+  function flags(o) { return typeof o === 'boolean' || o == null ? { capture: !!o } : { capture: !!o.capture, once: !!o.once, passive: o.passive === undefined ? undefined : !!o.passive, signal: o.signal }; }
+  const SCROLL_EVENTS = new Set(['touchstart', 'touchmove', 'wheel', 'mousewheel']);
   function addListener(key, type, fn, opts) {
-    if (typeof fn !== 'function' && !(fn && typeof fn === 'object')) return;
+    // Options are read even for a null listener (the usual passive-support detection).
     const f = flags(opts);
+    if (typeof fn !== 'function' && !(fn && typeof fn === 'object')) return;
     if (f.signal && f.signal.aborted) return;
     const m = lmap(key, true);
     let l = m.get(type);
     if (!l) m.set(type, (l = []));
     if (l.some((x) => x.fn === fn && x.capture === f.capture)) return;
-    l.push({ fn, capture: f.capture, once: !!f.once, passive: !!f.passive, removed: false });
+    // DOM "default passive value": scroll-blocking events on the window, document, <html> and
+    // <body> are passive unless the listener says otherwise.
+    const passive = f.passive ?? (SCROLL_EVENTS.has(type) && (key === 'window' || key === 0 || (typeof key === 'number' && (key === document.documentElement?.__sarko_id || key === document.body?.__sarko_id))));
+    l.push({ fn, capture: f.capture, once: !!f.once, passive, removed: false });
     if (f.signal) f.signal.addEventListener('abort', () => removeListener(key, type, fn, f.capture));
   }
   function removeListener(key, type, fn, opts) {
@@ -99,7 +104,10 @@
     const i = l.findIndex((x) => x.fn === fn && x.capture === capture);
     if (i >= 0) { l[i].removed = true; l.splice(i, 1); }
   }
-  const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+  // Uncaught listener exceptions go to reportError (platform.js, so window.onerror sees them).
+  const report = (e) => (globalThis.reportError ? globalThis.reportError(e) : console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')));
+  // DOM dispatchEvent(): an event in flight, or from createEvent() without init*Event.
+  const checkDispatch = (ev) => { if (ev.__dispatching || ev.__uninit) throw new DOMException('The event is already being dispatched or is not initialized.', 'InvalidStateError'); };
   // An event handler's return value: false cancels; window.onerror gets the error's parts and
   // cancels with true.
   function runHandler(target, ev, h) {
@@ -255,7 +263,7 @@
   // Retargeting writes through UI events' readonly accessors (webstd/events.js).
   const setRelated = (ev, v) => { const f = ev[Symbol.for('sarko.ev')]; if (f && 'relatedTarget' in f) f.relatedTarget = v; else ev.relatedTarget = v; };
   function dispatch(target, ev) {
-    if (ev.__dispatching) throw new Error('InvalidStateError: the event is already being dispatched');
+    checkDispatch(ev);
     ev.__dispatching = true;
     ev.target = target;
     ev.__stop = ev.__stopNow = false;
@@ -302,7 +310,7 @@
   }
   // Dispatch to a target outside the tree (window, XHR, AbortSignal, MessagePort, ...).
   function dispatchFlat(key, target, ev) {
-    if (ev.__dispatching) throw new Error('InvalidStateError: the event is already being dispatched');
+    checkDispatch(ev);
     ev.__dispatching = true;
     ev.target = target;
     ev.__stop = ev.__stopNow = false;
@@ -450,6 +458,7 @@
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
     // [SameObject]
     get classList() { let l = classLists.get(this); if (!l) classLists.set(this, (l = new ClassList(this))); return l; }
+    set classList(v) { this.setAttribute('class', String(v)); }
     // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset: the same DOMStringMap each
     // time, its names the camel-cased data-* attributes (get, set, delete, in, Object.keys).
     get dataset() {

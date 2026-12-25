@@ -1283,10 +1283,21 @@
   globalThis.getSelection = document.getSelection = () => ({ rangeCount: 0, isCollapsed: true, type: 'None', anchorNode: null, focusNode: null, getRangeAt: () => new Range(), removeAllRanges() {}, addRange() {}, collapse() {}, toString: () => '', containsNode: () => false });
   globalThis.Selection = globalThis.Selection || function Selection() {};
 
-  globalThis.reportError = globalThis.reportError || ((e) => {
-    console.error(e);
-    try { const ev = new Event('error'); ev.error = e; ev.message = String(e && e.message || e); dispatchEvent(ev); } catch (x) {}
-  });
+  // HTML "report an exception": a cancelable ErrorEvent at the window (window.onerror, error
+  // trackers); the console gets it unless a handler cancels.
+  let reporting = false;
+  globalThis.reportError = globalThis.reportError || function reportError(e) {
+    if (!arguments.length) throw new TypeError("Failed to execute 'reportError': 1 argument required, but only 0 present.");
+    const log = () => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+    // A throwing error listener is only logged.
+    if (reporting) return log();
+    reporting = true;
+    try {
+      const ev = new ErrorEvent('error', { message: 'Uncaught ' + String(e), filename: String((e && e.fileName) || location.href), lineno: (e && e.lineNumber) || 0, colno: (e && e.columnNumber) || 0, error: e, cancelable: true });
+      ev.isTrusted = true;
+      if (dispatchEvent(ev)) log();
+    } catch (x) { log(); } finally { reporting = false; }
+  };
 
   // Reflected attributes, on the interfaces that have them (a generic Element-level
   // reflection would shadow component properties/methods such as Polymer's async()).

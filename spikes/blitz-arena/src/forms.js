@@ -396,9 +396,16 @@ function willValidate(el) {
   return true;
 }
 const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+// valueMissing needs a mutable control.
+const mutable = (el) => !isDisabled(el) && !el.hasAttribute('readonly');
+// date/time values compare as strings once every number in them has one width.
+const TIMES = { date: /^\d{4,}-\d\d-\d\d$/, month: /^\d{4,}-\d\d$/, week: /^\d{4,}-W\d\d$/, time: /^\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/, 'datetime-local': /^\d{4,}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/ };
+const timeKey = (s) => s.replace(' ', 'T').replace(/^\d+/, (y) => y.padStart(8, '0'));
 function validity(el) {
   const v = { valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: !!el.__custom, valid: true };
-  if (willValidate(el)) {
+  // The states apply to barred (disabled, readonly) controls too; barring only affects
+  // willValidate, checkValidity and validationMessage.
+  if (['input', 'select', 'textarea'].includes(el.localName) && !['hidden', 'reset', 'button', 'submit', 'image'].includes(el.localName === 'input' ? typeOf(el) : '')) {
     const t = typeOf(el);
     const val = el.value;
     const req = el.hasAttribute('required');
@@ -429,8 +436,22 @@ function validity(el) {
             if (!isNaN(step) && step > 0) { const q = (n - (isNaN(min) ? 0 : min)) / step; v.stepMismatch = Math.abs(q - Math.round(q)) > 1e-7; }
           }
         }
+        if (TIMES[t]) {
+          const bound = (k) => { const b = attr(el, k); return b !== null && TIMES[t].test(b) ? timeKey(b) : null; };
+          const n = timeKey(val), min = bound('min'), max = bound('max');
+          // A time range may wrap past midnight (min > max): outside is between the two.
+          if (t === 'time' && min !== null && max !== null && min > max) v.rangeUnderflow = v.rangeOverflow = n < min && n > max;
+          else { v.rangeUnderflow = min !== null && n < min; v.rangeOverflow = max !== null && n > max; }
+        }
         const pat = attr(el, 'pattern');
-        if (pat !== null && el.localName === 'input') { try { v.patternMismatch = !new RegExp('^(?:' + pat + ')$', 'u').test(val); } catch (e) {} }
+        if (pat !== null && el.localName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(t)) {
+          // Compiled alone first: "a)(b" must not become valid inside the anchors.
+          try {
+            new RegExp(pat, 'v');
+            const re = new RegExp('^(?:' + pat + ')$', 'v');
+            v.patternMismatch = (t === 'email' && el.multiple ? val.split(',') : [val]).some((s) => !re.test(s));
+          } catch (e) {}
+        }
         // https://html.spec.whatwg.org/#setting-minimum-input-length-requirements: only a
         // value the user edited (op 1193) suffers from being too long / too short.
         const maxL = parseInt(attr(el, 'maxlength'), 10), minL = parseInt(attr(el, 'minlength'), 10);
@@ -440,12 +461,13 @@ function validity(el) {
         v.tooShort = edited && !isNaN(minL) && val.length < minL && val.length > 0;
       }
     }
-    v.valid = !Object.keys(v).some((k) => k !== 'valid' && v[k]);
   }
+  if (!mutable(el)) v.valueMissing = false;
+  v.valid = !Object.keys(v).some((k) => k !== 'valid' && v[k]);
   return v;
 }
 function message(el, v) {
-  if (v.valid) return '';
+  if (v.valid || !willValidate(el)) return '';
   if (v.customError) return el.__custom;
   if (v.valueMissing) return typeOf(el) === 'checkbox' ? 'Please check this box if you want to proceed.' : typeOf(el) === 'radio' ? 'Please select one of these options.' : el.localName === 'select' ? 'Please select an item in the list.' : 'Please fill out this field.';
   if (v.typeMismatch) return typeOf(el) === 'email' ? "Please include an '@' in the email address." : 'Please enter a URL.';

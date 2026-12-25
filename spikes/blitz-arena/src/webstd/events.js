@@ -57,8 +57,9 @@
         case 'Boolean': case 'Number': case 'String': case 'BigInt': return keep(Object(v.valueOf()));
         case 'Date': return keep(new Date(v.getTime()));
         case 'RegExp': return keep(new RegExp(v.source, v.flags));
-        case 'ArrayBuffer': return keep(transfer.has(v) ? v : v.slice(0));
-        case 'DataView': out = keep(new DataView(cl(v.buffer), v.byteOffset, v.byteLength)); return out;
+        // A transferred buffer moves: the sender's is detached (read a view's bounds first).
+        case 'ArrayBuffer': return keep(transfer.has(v) ? v.transfer() : v.slice(0));
+        case 'DataView': { const o = v.byteOffset, n = v.byteLength; return keep(new DataView(cl(v.buffer), o, n)); }
         case 'Map': out = keep(new Map()); for (const [a, b] of v) out.set(cl(a), cl(b)); return out;
         case 'Set': out = keep(new Set()); for (const a of v) out.add(cl(a)); return out;
         case 'Error': {
@@ -71,7 +72,7 @@
         case 'Array': out = keep(new Array(v.length)); break;
         case 'Object': out = keep({}); break;
         default:
-          if (ArrayBuffer.isView(v)) return keep(new v.constructor(cl(v.buffer), v.byteOffset, v.length));
+          if (ArrayBuffer.isView(v)) { const o = v.byteOffset, n = v.length; return keep(new v.constructor(cl(v.buffer), o, n)); }
           if (v instanceof DOMException) return keep(new DOMException(v.message, v.name));
           if (globalThis.Blob && v instanceof globalThis.Blob) return keep(v);
           if (v.__sarko_id !== undefined || tag === 'Promise' || tag === 'WeakMap' || tag === 'WeakSet') fail(tag);
@@ -81,7 +82,10 @@
       return out;
     }
     if (arguments.length === 0) throw new TypeError("Failed to execute 'structuredClone': 1 argument required, but only 0 present.");
-    return cl(value);
+    const out = cl(value);
+    // Transferred buffers the value does not reach are detached too.
+    for (const b of transfer) if (b instanceof ArrayBuffer && !seen.has(b)) b.transfer();
+    return out;
   }
 
   class AbortSignal extends EventTarget {
@@ -168,8 +172,14 @@
     }
   }
   function postMessage(data, opts, transfer) {
-    const target = typeof opts === 'string' ? opts : (opts && opts.targetOrigin) || '/';
-    if (target !== '*' && target !== '/' && target.replace(/\/$/, '') !== location.origin) return;
+    if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
+    const target = String(typeof opts === 'string' ? opts : (opts && opts.targetOrigin !== undefined ? opts.targetOrigin : '/'));
+    if (target !== '*' && target !== '/') {
+      // Any URL names its origin ("https://site.example/path" matches site.example).
+      let origin;
+      try { origin = new URL(target).origin; } catch (e) { throw new DOMException("Invalid target origin '" + target + "' in a call to 'postMessage'.", 'SyntaxError'); }
+      if (origin !== location.origin) return;
+    }
     const list = Array.isArray(transfer) ? transfer : (opts && opts.transfer) || [];
     const ev = new MessageEvent('message', { data: structuredClone(data, { transfer: list }), origin: location.origin, source: globalThis, ports: list.filter((x) => x instanceof MessagePort) });
     ev.isTrusted = true;
@@ -194,7 +204,7 @@
 (function () {
   // UI event interfaces, legacy init*Event and document.createEvent.
   const E = globalThis.Event.prototype;
-  E.initEvent = function (type, bubbles, cancelable) { if (this.__dispatching) return; this.type = String(type); this.bubbles = !!bubbles; this.cancelable = !!cancelable; this.defaultPrevented = false; this.__stop = this.__stopNow = false; };
+  E.initEvent = function (type, bubbles, cancelable) { if (this.__dispatching) return; this.__uninit = false; this.type = String(type); this.bubbles = !!bubbles; this.cancelable = !!cancelable; this.defaultPrevented = false; this.__stop = this.__stopNow = false; };
   globalThis.CustomEvent.prototype.initCustomEvent = function (type, bubbles, cancelable, detail) { this.initEvent(type, bubbles, cancelable); this.detail = detail === undefined ? null : detail; };
   // UI event interfaces with their init-dictionary defaults (UI Events, HTML).
   const mods = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };

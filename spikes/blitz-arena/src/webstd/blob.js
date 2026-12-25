@@ -21,14 +21,28 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; };
 const unlatin1 = (s) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255; return b; };
 
+// File API "type": anything outside U+0020..U+007E gives the empty string, else ASCII lowercase.
+const mimeType = (t) => { t = t === undefined ? '' : String(t); return /[^\x20-\x7e]/.test(t) ? '' : t.toLowerCase(); };
+const nativeEol = W.navigator && String(W.navigator.platform).startsWith('Win') ? '\r\n' : '\n';
 class Blob {
   constructor(parts, opts) {
+    const object = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
+    const iter = object(parts) ? parts[Symbol.iterator] : undefined;
+    if (parts !== undefined && typeof iter !== 'function') throw new TypeError("Failed to construct 'Blob': The provided value cannot be converted to a sequence.");
+    if (opts !== undefined && opts !== null && !object(opts)) throw new TypeError("Failed to construct 'Blob': The provided value is not of type 'BlobPropertyBag'.");
+    // WebIDL order: the sequence is converted while it is iterated, then the options are read.
+    const seq = [];
+    if (parts !== undefined) for (const p of { [Symbol.iterator]: () => iter.call(parts) }) seq.push(p instanceof Blob || p instanceof ArrayBuffer || ArrayBuffer.isView(p) ? p : String(p));
+    let endings = opts ? opts.endings : undefined;
+    endings = endings === undefined ? 'transparent' : String(endings);
+    if (endings !== 'transparent' && endings !== 'native') throw new TypeError("Failed to construct 'Blob': The provided value '" + endings + "' is not a valid enum value of type EndingType.");
+    const type = mimeType(opts ? opts.type : undefined);
     const chunks = [];
-    for (const p of parts || []) {
+    for (const p of seq) {
       if (p instanceof Blob) chunks.push(p._b);
       else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
       else if (ArrayBuffer.isView(p)) chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
-      else chunks.push(enc.encode(String(p)));
+      else chunks.push(enc.encode(endings === 'native' ? p.replace(/\r\n|\r|\n/g, nativeEol) : p));
     }
     let n = 0;
     for (const c of chunks) n += c.length;
@@ -36,28 +50,35 @@ class Blob {
     let o = 0;
     for (const c of chunks) { b.set(c, o); o += c.length; }
     Object.defineProperty(this, '_b', { value: b });
-    this.type = opts && opts.type ? String(opts.type).toLowerCase() : '';
+    this.type = type;
   }
   get size() { return this._b.length; }
   // web.js / clone.js read Blob payloads as text through _t.
   get _t() { return dec.decode(this._b); }
   slice(start, end, type) {
     const n = this._b.length;
-    const norm = (v, d) => (v === undefined ? d : v < 0 ? Math.max(n + v, 0) : Math.min(v, n));
-    return new Blob([this._b.subarray(norm(start, 0), Math.max(norm(start, 0), norm(end, n)))], { type: type || '' });
+    const norm = (v, d) => { if (v === undefined) return d; v = Math.trunc(Number(v)) || 0; return v < 0 ? Math.max(n + v, 0) : Math.min(v, n); };
+    return new Blob([this._b.subarray(norm(start, 0), Math.max(norm(start, 0), norm(end, n)))], { type });
   }
   text() { return Promise.resolve(dec.decode(this._b)); }
   arrayBuffer() { return Promise.resolve(this._b.slice().buffer); }
   bytes() { return Promise.resolve(this._b.slice()); }
   stream() {
-    let done = false;
     const b = this._b;
-    return { getReader: () => ({ read: () => Promise.resolve(done ? { done: true, value: undefined } : ((done = true), { done: false, value: b.slice() })), releaseLock() {}, cancel() { done = true; return Promise.resolve(); } }) };
+    // A real byte stream (pipeThrough, BYOB readers, new Response(stream)); the copy is made on read.
+    let done = false;
+    return new W.ReadableStream({ type: 'bytes', pull(c) {
+      if (!done && b.length) c.enqueue(b.slice());
+      done = true;
+      c.close();
+      if (c.byobRequest) c.byobRequest.respond(0);
+    } });
   }
   get [Symbol.toStringTag]() { return 'Blob'; }
 }
 class File extends Blob {
   constructor(parts, name, opts) {
+    if (arguments.length < 2) throw new TypeError("Failed to construct 'File': 2 arguments required.");
     super(parts, opts);
     this.name = String(name);
     this.lastModified = opts && opts.lastModified !== undefined ? Number(opts.lastModified) : Date.now();
@@ -75,37 +96,59 @@ class FileList {
 // Minimal event target with on<type> properties (FileReader).
 class Emitter {
   constructor() { Object.defineProperty(this, '_l', { value: Object.create(null) }); }
-  addEventListener(t, f) { if (f) (this._l[t] = this._l[t] || []).push(f); }
-  removeEventListener(t, f) { const l = this._l[t]; if (l) this._l[t] = l.filter((x) => x !== f); }
+  addEventListener(t, f, o) {
+    if (!f) return;
+    const l = this._l[t] || (this._l[t] = []);
+    if (l.some((x) => x.f === f)) return;
+    l.push({ f, once: !!(o && o.once) });
+    if (o && o.signal) o.signal.addEventListener('abort', () => this.removeEventListener(t, f));
+  }
+  removeEventListener(t, f) { const l = this._l[t]; if (l) this._l[t] = l.filter((x) => x.f !== f); }
   dispatchEvent(ev) {
     try { Object.defineProperty(ev, 'target', { value: this, configurable: true }); Object.defineProperty(ev, 'currentTarget', { value: this, configurable: true }); } catch (e) {}
     const call = (f) => { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { report(e); } };
     if (typeof this['on' + ev.type] === 'function') call(this['on' + ev.type]);
-    for (const f of (this._l[ev.type] || []).slice()) call(f);
+    for (const x of (this._l[ev.type] || []).slice()) { if (x.once) this.removeEventListener(ev.type, x.f); call(x.f); }
     return !ev.defaultPrevented;
   }
 }
 
+Object.setPrototypeOf(Emitter.prototype, W.EventTarget.prototype);
+const invalidState = () => new W.DOMException("Failed to read: the object is already busy reading Blobs.", 'InvalidStateError');
 class FileReader extends Emitter {
-  constructor() { super(); this.readyState = 0; this.result = null; this.error = null; this._gen = 0; }
+  constructor() {
+    super();
+    this.readyState = 0; this.result = null; this.error = null; this._gen = 0;
+    this.onloadstart = this.onprogress = this.onload = this.onabort = this.onerror = this.onloadend = null;
+  }
   _read(blob, how, label) {
     if (!(blob instanceof Blob)) throw new TypeError("FileReader: parameter 1 is not of type 'Blob'");
+    if (this.readyState === 1) throw invalidState();
     const gen = ++this._gen;
     this.readyState = 1;
     this.result = null;
+    this.error = null;
     const total = blob.size;
+    const fire = (type, loaded) => { if (gen === this._gen) this.dispatchEvent(new ProgressEvent(type, { lengthComputable: true, loaded, total })); };
     setTimeout(() => {
       if (gen !== this._gen) return;
+      fire('loadstart', 0);
+      if (total) fire('progress', total);
+      if (gen !== this._gen) return;
       const b = blob._b;
-      this.dispatchEvent(new ProgressEvent('loadstart', { loaded: 0, total }));
-      if (how === 'text') this.result = new TextDecoder(label).decode(b);
-      else if (how === 'buffer') this.result = b.slice().buffer;
+      this.readyState = 2;
+      if (how === 'text') {
+        // "package data": the label, else the type's charset, else UTF-8.
+        const m = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(blob.type);
+        let d;
+        for (const l of [label, m && m[1]]) if (l && !d) try { d = new TextDecoder(l); } catch (e) { /* unknown label */ }
+        this.result = (d || new TextDecoder()).decode(b);
+      } else if (how === 'buffer') this.result = b.slice().buffer;
       else if (how === 'url') this.result = 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + btoa(latin1(b));
       else this.result = latin1(b);
-      this.readyState = 2;
-      this.dispatchEvent(new ProgressEvent('progress', { loaded: total, total }));
-      this.dispatchEvent(new ProgressEvent('load', { loaded: total, total }));
-      this.dispatchEvent(new ProgressEvent('loadend', { loaded: total, total }));
+      fire('load', total);
+      // Not after a load handler started another read.
+      if (this.readyState !== 1) fire('loadend', total);
     }, 0);
   }
   readAsText(b, label) { this._read(b, 'text', label); }
@@ -113,12 +156,12 @@ class FileReader extends Emitter {
   readAsDataURL(b) { this._read(b, 'url'); }
   readAsBinaryString(b) { this._read(b, 'binary'); }
   abort() {
-    if (this.readyState !== 1) return;
-    this._gen++;
-    this.readyState = 2;
     this.result = null;
+    if (this.readyState !== 1) return;
+    const gen = ++this._gen;
+    this.readyState = 2;
     this.dispatchEvent(new ProgressEvent('abort', {}));
-    this.dispatchEvent(new ProgressEvent('loadend', {}));
+    if (gen === this._gen) this.dispatchEvent(new ProgressEvent('loadend', {}));
   }
 }
 FileReader.EMPTY = 0; FileReader.LOADING = 1; FileReader.DONE = 2;

@@ -34,6 +34,8 @@
     push(u8) { this.chunks.push(u8); this.wake(); }
     end(err) { this.done = true; this.error = err || null; this.wake(); }
     wake() { const w = this.wait; this.wait = []; w.forEach((f) => f()); }
+    // fetch() aborted: the body stream errors with the signal's reason (a no-op once it closed).
+    abort(reason) { if (this.controller) try { this.controller.error(reason); } catch (e) { /* closed */ } this.end(reason); }
     // Resolves on the next chunk or the end (stream readers wait for either).
     changed() { return this.done ? Promise.resolve() : new Promise((r) => this.wait.push(r)); }
     // Resolves once the body is complete. (It used to resolve on the first chunk too, so
@@ -65,7 +67,7 @@
         if (src.done) { if (src.error) c.error(new TypeError('network error')); else { c.close(); if (c.byobRequest) c.byobRequest.respond(0); } return; }
         return S.then(src.changed(), () => pull(c));
       };
-      return S.slots.get(new S.ReadableStream({ type: 'bytes', pull }));
+      return S.slots.get(new S.ReadableStream({ type: 'bytes', start(c) { src.controller = c; }, pull }));
     }
   }
 
@@ -104,15 +106,12 @@
     else S.readAllBytes(S.AcquireReadableStreamDefaultReader(s), ok, (e) => S.rejectPromise(p, e));
     return p;
   }
-  // The body members of Response and Request. body(o) gives the stream record (brand check);
-  // aborted(o) a rejection reason when the request's signal is aborted.
-  function bodyMixin(C, body, aborted) {
+  // The body members of Response and Request. body(o) gives the stream record (brand check).
+  function bodyMixin(C, body) {
     const ct = (o) => o.headers.get('content-type') || '';
     const consume = (o, convert) => {
       let s;
       try { s = body(o); } catch (e) { return S.rejectedWith(e); }
-      const reason = aborted && aborted(o);
-      if (reason !== undefined) return S.rejectedWith(reason);
       return consumeBody(s, convert);
     };
     const m = {
@@ -266,7 +265,7 @@
     if (b._t !== undefined) return b._t;
     return String(b);
   }
-  function startFetch(url, method, body, headers, cache, initiator) {
+  function startFetch(url, method, body, headers, cache, initiator, signal) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
     const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
@@ -280,7 +279,14 @@
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
     // Resource Timing record (webstd/perf.js).
     const rt = hooks.rt ? hooks.rt(String(url), initiator || 'fetch') : null;
-    return new Promise((resolve, reject) => pending.set(id, { resolve, reject, url: String(url), src: null, rt }));
+    return new Promise((resolve, reject) => {
+      const p = { resolve, reject, url: String(url), src: null, rt };
+      pending.set(id, p);
+      if (!signal) return;
+      // Fetch "abort fetch": reject, or error the response body; later network events find no id.
+      // ponytail: no native cancel op, so the request itself still runs to the end.
+      signal.addEventListener('abort', () => { pending.delete(id); if (p.src) p.src.abort(signal.reason); else reject(signal.reason); });
+    });
   }
 
   globalThis.__sarko_fetch_head = (id, payload) => {
@@ -318,7 +324,7 @@
     try { r = new Request(input, init); } catch (e) { return Promise.reject(e); }
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    const send = (body) => startFetch(q.url, q.method, body, q.headers, q.cache).then(
+    const send = (body) => q.signal && q.signal.aborted ? Promise.reject(q.signal.reason) : startFetch(q.url, q.method, body, q.headers, q.cache, undefined, q.signal).then(
       (res) => {
         const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: 'basic' }, INTERNAL);
         const list = res.headers.length ? res.headers : res.ct ? [['content-type', res.ct]] : [];
@@ -350,6 +356,7 @@
         if (parsed.username || parsed.password) throw new TypeError("Failed to construct 'Request': Request cannot be constructed from a URL that includes credentials");
         url = parsed.href;
       }
+      if (init.signal != null && !(init.signal instanceof AbortSignal)) throw new TypeError("Failed to construct 'Request': member signal is not of type AbortSignal.");
       if (init.window !== undefined && init.window !== null) throw new TypeError("Failed to construct 'Request': 'window' can only be null");
       if (init.mode === 'navigate') throw new TypeError("Failed to construct 'Request': Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'");
       if (init.referrer !== undefined && String(init.referrer) !== '') {
@@ -407,19 +414,18 @@
       const q = slot(this);
       if (unusable(q.stream)) throw new TypeError("Failed to execute 'clone' on 'Request': Request body is already used");
       const r = Object.create(Request.prototype);
-      const c = Object.assign({}, q, { headers: copyHeaders(q.headers) });
+      const c = Object.assign({}, q, { headers: copyHeaders(q.headers), own: undefined, signal: q.own || q.signal });
       if (q.stream) [q.stream, c.stream] = S.ReadableStreamTee(q.stream, true);
       reqSlots.set(r, c);
       return r;
     }
   };
-  bodyMixin(globalThis.Request, (o) => slot(o).stream, (o) => {
-    const q = slot(o);
-    if (q.signal && q.signal.aborted) return q.signal.reason !== undefined ? q.signal.reason : new DOMException('The operation was aborted.', 'AbortError');
-  });
-  for (const k of ['url', 'method', 'headers', 'signal', 'credentials', 'mode', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive']) {
+  bodyMixin(globalThis.Request, (o) => slot(o).stream);
+  for (const k of ['url', 'method', 'headers', 'credentials', 'mode', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive']) {
     Object.defineProperty(globalThis.Request.prototype, k, { get() { return slot(this)[k]; }, configurable: true, enumerable: true });
   }
+  // Request.signal is never null: a signal of its own that follows init's (made on first use).
+  Object.defineProperty(globalThis.Request.prototype, 'signal', { get() { const q = slot(this); return q.own || (q.own = AbortSignal.any(q.signal ? [q.signal] : [])); }, configurable: true, enumerable: true });
   Object.defineProperty(globalThis.Request.prototype, 'destination', { get() { slot(this); return ''; }, configurable: true, enumerable: true });
   for (const [k, v] of [['isReloadNavigation', false], ['isHistoryNavigation', false], ['duplex', 'half']]) {
     Object.defineProperty(globalThis.Request.prototype, k, { get() { slot(this); return v; }, configurable: true, enumerable: true });
