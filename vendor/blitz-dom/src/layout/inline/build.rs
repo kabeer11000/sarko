@@ -326,7 +326,10 @@ pub(crate) fn build_inline_layout_into(
             TextOverflowSide::String(text) => Some(text.as_ref()),
         }
     }));
-    text_layout.block_ellipsis_marker = marker(style.filter(|style| line_clamp(style).is_some()).and_then(|style| {
+    // The clamp may be an ancestor's (layout/clamp.rs)
+    let clamping = std::iter::successors(Some(root_node), |node| node.parent.map(|id| &nodes[id]))
+        .find_map(|node| node.primary_styles().filter(|style| line_clamp(style).is_some()));
+    text_layout.block_ellipsis_marker = marker(clamping.as_deref().and_then(|style| {
         use style::values::generics::box_::BlockEllipsis;
         match &style.get_box().line_clamp.block_ellipsis {
             BlockEllipsis::NoEllipsis => None,

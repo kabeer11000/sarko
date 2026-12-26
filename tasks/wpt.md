@@ -1,5 +1,24 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## line-clamp over block children, empty list item markers (2026-12-26, not committed)
+
+css/ + html/ reftests: 13821 -> 13959 of 18965, no real regressions (clip-path and
+background-color animations and content-visibility-006 vary between runs; the last passes alone).
+
+- `line-clamp` / `-webkit-line-clamp` now clamps at lines inside child blocks
+  (vendor/blitz-dom/src/layout/clamp.rs): lay out, count the line boxes, cut the block with the
+  last kept line, flag what follows out of layout and paint, lay out again. Flags live until the
+  container's layout cache is invalidated or its width changes. The block ellipsis now rewraps
+  the last kept line to make room (not beside floats).
+- An outside marker of a list item without text sat a pixel high (CSS2/lists applies-to).
+- Own check: sarko-layout/clamp.html (mutations equal fresh layout); 5/5.
+- Not done: `line-clamp: auto` with the clamp point between boxes or in margins/padding (~30),
+  floats beside the clamp point, `continue: discard` on multicol, a second layout pass is the
+  cost on pages with a clamped block that has block children.
+
+`--selftest`, `--jstest`, `--interaction`, `--forms`, `--anim`, `--jsrevive` pass. Not run:
+`bench`, `--media`, `--process`, `sarko-host`, `cargo test`, testharness suites.
+
 ## Grid lanes direction, ready-made counter styles, directionality (2026-12-26, not committed)
 
 css/ + html/ reftests: 13535 -> 13822 of 18965 (+289, -2; baselines updated).

@@ -327,8 +327,10 @@ impl BaseDocument {
             // block, which lists it in tree order (`Node::stacks_below_containing_block`).
             let owned_here = |doc: &Self, child_id: NodeId| -> bool {
                 let child = &doc.nodes[child_id];
-                child.oof_containing_block().is_none_or(|cb| cb == node_id)
-                    || child.stacks_below_containing_block()
+                // sarko patch: boxes after a line-clamp point are not painted (clamp.rs)
+                !child.flags.contains(crate::node::NodeFlags::CLAMP_HIDDEN)
+                    && (child.oof_containing_block().is_none_or(|cb| cb == node_id)
+                        || child.stacks_below_containing_block())
             };
             // Boxes hoisted to this node from further down the tree, keyed by
             // the index of the layout child they descend from: they are visited

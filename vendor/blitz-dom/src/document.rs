@@ -288,6 +288,9 @@ pub struct BaseDocument {
     /// sarko patch: the device scale of the last `round_layout`; 0 before the first. A layout
     /// pass that laid out nothing at the same scale skips rounding (see `resolve_layout`).
     pub(crate) sarko_rounded_k: f32,
+    /// sarko patch: applied `line-clamp` points and the containers to find them for (layout/clamp.rs)
+    pub(crate) sarko_clamps: Vec<crate::layout::clamp::Clamp>,
+    pub(crate) sarko_clamp_seen: Vec<NodeId>,
     /// sarko patch: sticky boxes and the offsets added to their layout (layout/sticky.rs).
     pub(crate) sarko_positioned: crate::layout::sticky::PositionedState,
     /// The time the document was created, on the embedder's clock
@@ -659,6 +662,8 @@ impl BaseDocument {
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
             sarko_rounded_k: 0.0,
+            sarko_clamps: Vec::new(),
+            sarko_clamp_seen: Vec::new(),
             sarko_positioned: Default::default(),
             time_origin: config.time_origin,
             frame_time: config.time_origin,

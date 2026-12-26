@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>line-clamp over block children: relayout after mutations equals a fresh layout</title>
+<style>
+.c { line-clamp: 2; width: 200px; font: 16px/20px monospace; background: #cfc; margin-bottom: 4px; }
+</style>
+<div class="c" id="a"><div>one</div><div id="gone">two</div><div id="back">three</div></div>
+<div class="c" id="b"><div id="grow">one</div><div>two</div></div>
+<div class="c" id="d" style="line-clamp: 1"><div>one</div><div>two</div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+document.body.offsetHeight;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  $('gone').remove();
+  $('grow').append(document.createElement('br'), 'more');
+  $('d').style.lineClamp = 'none';
+  document.documentElement.className = '';
+}));
+</script>

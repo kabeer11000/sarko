@@ -75,6 +75,8 @@ bitflags! {
         /// starts with a block) or end edge (it ends with one)
         const SPLIT_START_EDGE = 0b01000000;
         const SPLIT_END_EDGE = 0b10000000;
+        /// sarko patch: after a `line-clamp` point, so out of layout and paint (layout/clamp.rs)
+        const CLAMP_HIDDEN = 0b1_00000000;
     }
 }
 
@@ -1339,6 +1341,9 @@ impl Node {
             });
 
         let mut flags = stylo_taffy::StyleFlags::empty();
+        if self.flags.contains(NodeFlags::CLAMP_HIDDEN) {
+            flags |= stylo_taffy::StyleFlags::CLAMPED;
+        }
         if let Some(el) = self.data.downcast_element() {
             if crate::layout::replaced::is_replaced_element(&el.name.local) {
                 flags |= stylo_taffy::StyleFlags::IS_REPLACED;

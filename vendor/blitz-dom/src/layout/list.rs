@@ -29,6 +29,7 @@ fn list_item_layout(doc: &mut BaseDocument, child_id: NodeId, marker: Marker) ->
     let list_style_type = styles.get_list_style_type();
     let list_style_position = styles.clone_list_style_position();
 
+    let mut strut_baseline = 0.0;
     let position = match list_style_position {
         ListStylePosition::Inside => ListItemLayoutPosition::Inside,
         ListStylePosition::Outside => {
@@ -38,11 +39,19 @@ fn list_item_layout(doc: &mut BaseDocument, child_id: NodeId, marker: Marker) ->
             // "1. " away and an outside marker ends flush against the item text.
             parley_style.white_space_collapse = parley::WhiteSpaceCollapse::Preserve;
 
+            let mut font_ctx = doc.font_ctx.lock().unwrap();
+            let runs = doc.layout_ctx.style_run_builder(&mut font_ctx, doc.viewport.scale(), true);
+            let mut strut = InlineBuilder::new(runs, &mut doc.inline_scratch, parley_style.clone(), CaseTransform::NONE, String::new());
+            strut.push_generated_text(child_id, "x");
+            let mut strut_layout = parley::Layout::<crate::node::TextBrush>::new();
+            strut.build_into(&mut strut_layout);
+            strut_layout.break_all_lines(None);
+            strut_baseline = strut_layout.lines().next().map_or(0.0, |line| line.metrics().baseline);
+
             if let Some(font_family) = font_for_bullet_style(list_style_type) {
                 parley_style.font_family = font_family;
             }
 
-            let mut font_ctx = doc.font_ctx.lock().unwrap();
             let runs = doc
                 .layout_ctx
                 .style_run_builder(&mut font_ctx, doc.viewport.scale(), true);
@@ -74,6 +83,7 @@ fn list_item_layout(doc: &mut BaseDocument, child_id: NodeId, marker: Marker) ->
         marker,
         position,
         content_box_subpixel_offset: taffy::Point::ZERO,
+        strut_baseline,
     }
 }
 

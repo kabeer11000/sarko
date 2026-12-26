@@ -819,6 +819,8 @@ impl LayoutPassState<'_> {
         // Out-of-flow candidates bubbled up from this container and its in-flow subtree.
         // These are laid out by the out-of-flow positioning pass (`compute_oof_layout`).
         let mut oof_candidates = OofCandidates::new();
+        #[cfg_attr(not(feature = "floats"), allow(unused_mut))]
+        let mut had_float = false;
 
         // The bottoms of the last two line boxes (indexed by line index % 2), including any
         // space skipped to move them down past floats. Only the last counted line is read, which
@@ -907,6 +909,7 @@ impl LayoutPassState<'_> {
                         continue;
                     }
                     YieldData::FloatedBox(box_break_data) => {
+                        had_float = true;
                         let state = breaker.state_mut();
                         let node_id = NodeId::from_u64(box_break_data.id);
 
@@ -1026,7 +1029,15 @@ impl LayoutPassState<'_> {
             .primary_styles()
             .filter(|_| !is_form_control)
             .and_then(|style| super::build::line_clamp(&style));
-        if has_inline_content && let Some((max_lines, auto)) = clamp {
+        if has_inline_content && let Some(forced) = inline_layout.forced_clamp {
+            // The clamp point of an ancestor (layout/clamp.rs): the ellipsis shows even when all
+            // lines of this block are kept, as content follows it
+            let keep = forced.clamp(1, trailing_empty_line.unwrap_or(line_count).max(1));
+            if let Some(last_kept) = inline_layout.layout.get(keep - 1) {
+                height = last_kept.metrics().block_max_coord;
+                inline_layout.clamped_lines = Some(keep);
+            }
+        } else if has_inline_content && let Some((max_lines, auto)) = clamp {
             let counted_lines = trailing_empty_line.unwrap_or(line_count);
             let mut keep = max_lines.unwrap_or(usize::MAX).min(counted_lines);
             let block_limit = inputs.known_dimensions.height.or(node_size.height).or(node_max_size.height);
@@ -1044,6 +1055,34 @@ impl LayoutPassState<'_> {
             {
                 height = last_kept.metrics().block_max_coord;
                 inline_layout.clamped_lines = Some(keep);
+            }
+        }
+
+        // The block ellipsis takes its room from the last kept line, which wraps earlier for it
+        // ponytail: not beside floats (re-breaking would have to place them again)
+        if let Some(keep) = inline_layout.clamped_lines
+            && let Some(marker) = inline_layout.block_ellipsis_marker.as_deref().map(|m| m.full_width())
+            && inline_layout.layout.get(keep - 1).is_some_and(|line| {
+                let line = line.metrics();
+                line.advance - line.hanging_advance + marker > max_advance + 0.01
+            })
+            && !had_float
+        {
+            let mut breaker = inline_layout.layout.break_lines();
+            breaker.state_mut().set_layout_max_advance(max_advance);
+            let width = |index: usize| if index + 1 == keep { max_advance - marker } else { max_advance };
+            breaker.state_mut().set_line_max_advance(width(0));
+            let mut index = 0;
+            while let Some(yield_data) = breaker.break_next() {
+                if matches!(yield_data, parley::YieldData::LineBreak(_)) {
+                    index += 1;
+                    breaker.state_mut().set_line_x(0.0);
+                    breaker.state_mut().set_line_max_advance(width(index));
+                }
+            }
+            breaker.finish();
+            if let Some(last_kept) = inline_layout.layout.get(keep - 1) {
+                height = last_kept.metrics().block_max_coord;
             }
         }
 

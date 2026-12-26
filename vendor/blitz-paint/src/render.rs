@@ -1511,6 +1511,7 @@ impl ElementCx<'_, '_> {
             marker,
             position: ListItemLayoutPosition::Outside(layout),
             content_box_subpixel_offset,
+            strut_baseline,
         }) = self.list_item
         {
             // Right align and pad the bullet when rendering outside
@@ -1538,7 +1539,7 @@ impl ElementCx<'_, '_> {
                     / layout.scale()
                     + text_layout.block_offset
             } else {
-                0.0
+                layout.lines().next().map_or(0.0, |line| (strut_baseline - line.metrics().baseline) / layout.scale())
             };
 
             let pos = Point {

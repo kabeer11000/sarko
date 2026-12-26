@@ -25,6 +25,7 @@ use taffy::{
 };
 
 pub(crate) mod construct;
+pub(crate) mod clamp; // sarko patch
 pub(crate) mod containment; // sarko patch
 pub(crate) mod counter_style; // sarko patch
 pub(crate) mod counters; // sarko patch
@@ -725,6 +726,19 @@ impl LayoutPassState<'_> {
                     return self.compute_multicol_layout(dom_node_id(node_id), inputs);
                 }
 
+                // sarko patch: line-clamp over block children (clamp.rs)
+                if !node.flags.is_inline_root()
+                    && matches!(node.taffy_display(), Display::Block | Display::FlowRoot)
+                    // as in inline layout, a fieldset is left unclamped
+                    && !node.data.is_element_with_tag_name(&local_name!("fieldset"))
+                    && node.primary_styles().is_some_and(|s| inline::line_clamp(&s).is_some())
+                {
+                    let id = node.id;
+                    if !self.doc.sarko_clamp_seen.contains(&id) {
+                        self.doc.sarko_clamp_seen.push(id);
+                    }
+                }
+                let node = self.node_from_id(node_id);
                 if node.flags.is_inline_root() {
                     return self.compute_inline_layout(dom_node_id(node_id), inputs, block_ctx);
                 }

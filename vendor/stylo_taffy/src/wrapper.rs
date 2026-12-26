@@ -43,6 +43,8 @@ bitflags! {
         // sizes apply to its line fragments only (painted and spaced there), not to that box.
         /// An inline box containing block-level boxes
         const IS_SPLIT_INLINE = 1 << 6;
+        /// sarko patch: a box after a `line-clamp` point: it generates no box
+        const CLAMPED = 1 << 7;
     }
 }
 
@@ -187,6 +189,9 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn box_generation_mode(&self) -> taffy::BoxGenerationMode {
+        if self.flags.contains(StyleFlags::CLAMPED) {
+            return taffy::BoxGenerationMode::None;
+        }
         convert::box_generation_mode(self.style.get_box().display)
     }
 

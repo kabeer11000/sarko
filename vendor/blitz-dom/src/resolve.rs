@@ -596,6 +596,8 @@ impl BaseDocument {
         // println!("\n\nRESOLVE LAYOUT\n===========\n");
 
         let rounded_k = self.sarko_rounded_k;
+        // sarko patch: line-clamp points are found after layout (layout/clamp.rs)
+        self.sarko_drop_clamps(Self::sarko_clamp_is_dirty);
         let mut state = LayoutPassState::new(self);
         #[cfg(feature = "writing-mode")]
         let available_space = {
@@ -607,6 +609,14 @@ impl BaseDocument {
             }
         };
         taffy::compute_root_layout(&mut state, root_element_id, available_space);
+        // sarko patch: line-clamp (layout/clamp.rs); bounded in case a clamp changes its own width
+        for _ in 0..3 {
+            let resized = state.sarko_drop_clamps(BaseDocument::sarko_clamp_is_resized);
+            if !resized && !state.sarko_apply_clamps() {
+                break;
+            }
+            taffy::compute_root_layout(&mut state, root_element_id, available_space);
+        }
         #[cfg(feature = "writing-mode")]
         state.physicalise_and_round_layout(root_element_id);
         #[cfg(not(feature = "writing-mode"))]
