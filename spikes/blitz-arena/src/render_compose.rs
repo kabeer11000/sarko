@@ -15,8 +15,11 @@
 
 use crate::render_fx::{Chain, GpuFx};
 use crate::render_guard::{FrameGuard, Part};
+use crate::render::video::Out;
 use crate::render_layers::{Body, Draw, Item, LayerFrame};
-use vello::peniko::Color;
+use std::sync::Arc;
+use vello::kurbo::Rect;
+use vello::peniko::{Color, ImageFormat};
 use vello::wgpu;
 
 const WGSL: &str = r#"
@@ -92,6 +95,22 @@ pub(crate) struct Compositor {
     plan: Option<Plan>,
     /// Per item of the last frame: ring offset, ring height, scrolled with the page.
     offsets: Vec<(u32, u32, bool)>,
+    /// What the last frame's items are and whether their textures are held, and its size.
+    parts: Vec<(Body, bool)>,
+    size: (u32, u32),
+    /// The frames of its video items.
+    videos: Vec<Video>,
+}
+
+/// A video item's frame on the GPU.
+struct Video {
+    item: usize,
+    out: Arc<Out>,
+    /// Where it goes at the painted scroll, device px in the content region.
+    rect: Rect,
+    serial: u64,
+    tex: Option<wgpu::Texture>,
+    generation: u64,
 }
 
 const STRIDE: u64 = 256;
@@ -145,7 +164,7 @@ impl Compositor {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, offsets: Vec::new() }
+        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, offsets: Vec::new(), parts: Vec::new(), size: (0, 0), videos: Vec::new() }
     }
 
     /// Bring the item textures up to date and composite them; the result is the texture `lf.image`
@@ -206,29 +225,96 @@ impl Compositor {
             parts.push((body, ok));
         }
         self.held.truncate(parts.len());
-        // 2. The plan: rebuilt only when the structure changes (item textures, backdrop regions
-        //    in the viewport, filter chains, size).
-        let key = self.plan_key(&parts, (w, h));
-        if self.plan.as_ref().is_none_or(|p| p.key != key) {
-            if let Some(old) = self.plan.take() {
-                old.release(fx);
+        let mut old = std::mem::take(&mut self.videos);
+        for (item, (body, ok)) in parts.iter().enumerate() {
+            let Body::Video { out, rect } = body else { continue };
+            if !ok {
+                continue;
             }
-            let plan = self.build(key, &parts, (w, h), fx, device, queue);
-            self.plan = Some(plan);
+            let mut v = match old.iter().position(|v| Arc::ptr_eq(&v.out, out)) {
+                Some(i) => old.swap_remove(i),
+                None => Video { item, out: out.clone(), rect: *rect, serial: 0, tex: None, generation: 0 },
+            };
+            (v.item, v.rect) = (item, *rect);
+            self.videos.push(v);
         }
+        old.iter().for_each(|v| v.out.set_live(false));
+        (self.parts, self.size) = (parts, (w, h));
         self.record(dy, fx, guard, device, queue)
+    }
+
+    /// Whether new video frames may be drawn without the engine: the render side tells the
+    /// players, whose page then needs no repaint for them.
+    pub(crate) fn set_live(&self, on: bool) {
+        crate::render::video::none_live();
+        self.videos.iter().for_each(|v| v.out.set_live(on));
+    }
+
+    /// A video has a frame the composite does not show yet.
+    pub(crate) fn stale(&self) -> bool {
+        self.videos.iter().any(|v| v.out.serial() != v.serial)
+    }
+
+    /// Put each video's latest frame in its texture.
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        for v in &mut self.videos {
+            let Some((serial, frame, late_ms)) = v.out.latest() else { continue };
+            if serial == v.serial {
+                continue;
+            }
+            let t0 = std::time::Instant::now();
+            let size = wgpu::Extent3d { width: frame.width, height: frame.height, depth_or_array_layers: 1 };
+            if v.tex.as_ref().is_none_or(|t| t.size() != size) {
+                self.generation += 1;
+                v.generation = self.generation;
+                v.tex = Some(device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("sarko video"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: if frame.format == ImageFormat::Bgra8 { wgpu::TextureFormat::Bgra8Unorm } else { wgpu::TextureFormat::Rgba8Unorm },
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                }));
+            }
+            let Some(tex) = &v.tex else { continue };
+            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(frame.width * 4), rows_per_image: None };
+            queue.write_texture(tex.as_image_copy(), frame.data.data(), layout, size);
+            let skipped = if v.serial == 0 { 0 } else { serial.saturating_sub(v.serial + 1) };
+            v.serial = serial;
+            crate::framelog::video(late_ms, skipped, t0.elapsed());
+        }
     }
 
     /// Composite the last frame's items, scrolled content `dy` device px further down the band
     /// than painted (the caller keeps it inside the band): the ring offsets, which move with
     /// the scroll, then every pass in one encoder.
-    pub(crate) fn record(&mut self, dy: i64, fx: &GpuFx, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
+    pub(crate) fn record(&mut self, dy: i64, fx: &mut GpuFx, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
+        self.upload(device, queue);
+        // The plan: rebuilt only when the structure changes (item textures, backdrop regions
+        // in the viewport, filter chains, video frame sizes, size).
+        let key = self.plan_key(&self.parts, self.size);
+        if self.plan.as_ref().is_none_or(|p| p.key != key) {
+            if let Some(old) = self.plan.take() {
+                old.release(fx);
+            }
+            let plan = self.build(key, &self.parts, self.size, fx, device, queue);
+            self.plan = Some(plan);
+        }
         let plan = self.plan.as_ref()?;
         let (w, h) = (plan.acc[0].width(), plan.acc[0].height());
         let mut bytes = vec![0u8; plan.slots as usize * STRIDE as usize];
         for s in &plan.steps {
-            if let Step::Compose { slot, item, region, k, first, .. } = s {
+            if let Step::Compose { slot, item, region, k, first, video, .. } = s {
                 let (off, rows, band) = self.offsets[*item];
+                let (region, k) = match video.and_then(|i| self.videos.get(i)) {
+                    Some(Video { rect, tex: Some(tex), .. }) => {
+                        let y = rect.y0 - if band { dy as f64 } else { 0.0 };
+                        ([rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32)
+                    }
+                    _ => (*region, *k),
+                };
                 let off = if band { (off as i64 + dy).rem_euclid(rows.max(1) as i64) } else { off as i64 } as i32;
                 let p = &mut bytes[(*slot * STRIDE) as usize..][..32];
                 for (j, v) in [0, off, region[0], region[1]].into_iter().enumerate() {
@@ -283,6 +369,9 @@ impl Compositor {
             if let Some(held) = self.held.get(i) {
                 hs.write_u64(held.generation);
             }
+            if let Some(v) = self.videos.iter().find(|v| v.item == i) {
+                hs.write_u64(v.generation);
+            }
             if let Body::Backdrop { k, ops, .. } = body {
                 let (region, bw, bh) = viewport_region(body, (w, h)).unwrap_or_default();
                 hs.write_i32(region[0]);
@@ -312,14 +401,21 @@ impl Compositor {
             match body {
                 Body::Run => {
                     let bind = self.bind(device, &params, slots, held, &acc[a], &acc[1 - a], held);
-                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty() });
+                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty(), video: None });
                 }
                 Body::Backdrop { k, ops, .. } => {
                     let Some((region, bw, bh)) = viewport_region(body, (w, h)) else { continue };
                     let chain = fx.chain(device, queue, &acc[a], Some((region, *k)), bw, bh, ops, true);
                     let bind = self.bind(device, &params, slots, &chain.out, &acc[a], &acc[1 - a], held);
                     steps.push(Step::Chain(chain));
-                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false });
+                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false, video: None });
+                }
+                // The backdrop pass with the video frame as B.
+                Body::Video { .. } => {
+                    let Some(i) = self.videos.iter().position(|v| v.item == item) else { continue };
+                    let Some(tex) = &self.videos[i].tex else { continue };
+                    let bind = self.bind(device, &params, slots, tex, &acc[a], &acc[1 - a], held);
+                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region: [0, 0], k: 1.0, first: false, video: Some(i) });
                 }
             }
             slots += 1;
@@ -374,6 +470,8 @@ enum Step {
         k: f32,
         /// The first pass: the accumulator starts transparent.
         first: bool,
+        /// Index into `Compositor::videos`: its region and scale are the frame's.
+        video: Option<usize>,
     },
 }
 

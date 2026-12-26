@@ -28,6 +28,9 @@ use vello::wgpu;
 
 #[path = "render/press_mark.rs"]
 mod press_mark;
+#[path = "render/redraw.rs"]
+mod redraw;
+use redraw::Scrollable;
 
 /// One painted frame for the render side.
 #[derive(Default)]
@@ -206,38 +209,6 @@ pub(crate) struct GpuRender {
     blank: bool,
 }
 
-/// The shown frame's page, as far as scrolling it alone goes.
-struct Scrollable {
-    page: offthread::Page,
-    /// The page region in the window, the window, the band's height, the painted rows' offset
-    /// in it.
-    rect: render_list::Rect,
-    size: (u32, u32),
-    band: u32,
-    shift: i64,
-    /// Solid layers over the page (the scrollbar thumb).
-    fills: Vec<(render_list::Rect, u32)>,
-    /// The offset now shown, device px.
-    dy: i64,
-}
-
-impl Scrollable {
-    /// Device px to move the painted page by for `pending` CSS px more scroll: kept inside the
-    /// painted band and the page's scroll range.
-    fn offset(&self, pending: f64) -> i64 {
-        let p = &self.page;
-        let room = self.band as i64 - self.rect.3 as i64 - self.shift;
-        let css = pending.clamp((-p.scroll).min(0.0), (p.max - p.scroll).max(0.0));
-        (((p.scroll + css) * p.k).round() as i64 - (p.scroll * p.k).round() as i64).clamp(-self.shift, room.max(0))
-    }
-
-    fn hint(&self) -> offthread::Hint {
-        let (x, y, w, h) = (self.rect.0 as f32, self.rect.1 as f32, self.rect.2 as f32, self.rect.3 as f32);
-        let dy = self.dy as f32;
-        offthread::Hint { rect: [x, y, x + w, y + h], blockers: self.page.blockers.iter().map(|b| [b[0] + x, b[1] + y - dy, b[2] + x, b[3] + y - dy]).collect() }
-    }
-}
-
 impl GpuRender {
     pub(crate) fn new(device: wgpu::Device, queue: wgpu::Queue, target: Target, vello: vello::Renderer, w: u32, h: u32) -> GpuRender {
         let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| GpuFx::new(&device));
@@ -251,6 +222,7 @@ impl GpuRender {
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
         self.shown = shown_view(&self.device, w, h);
+        self.compose.set_live(false);
         self.marked = None;
         self.blank = true;
         self.repaint = true; // the new `shown` is blank until a frame passes the guard
@@ -363,28 +335,28 @@ impl GpuRender {
         // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
         // now, if it may move alone.
         self.scrollable = None;
-        let scrollable = f.scroll.take().filter(|_| self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none() && !f.list.overlay).zip(f.layers.as_ref()).and_then(|(page, lf)| {
+        let alone = self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none() && !f.list.overlay;
+        let scroll = f.scroll.take();
+        let scrollable = f.layers.as_ref().filter(|_| alone).and_then(|lf| {
             let rect = f.list.layers.iter().find(|l| matches!(l.content, render_list::Content::Page))?.rect;
-            if lf.items.iter().any(|i| matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3 {
-                return None;
-            }
+            let fixed = lf.items.iter().any(|i| matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3;
+            let page = scroll.filter(|_| !fixed);
             let fills = f.list.layers.iter().filter_map(|l| match l.content {
                 render_list::Content::Solid(rgb) if render_list::intersects(l.rect, rect) => Some((l.rect, rgb)),
                 _ => None,
             }).collect();
             Some(Scrollable { page, rect, size: (w, h), band: lf.band, shift: lf.shift, fills, dy: 0 })
         });
-        let scrollable = match scrollable {
-            Some(mut s) => {
+        let scrollable = scrollable.map(|mut s| {
+            if s.page.is_some() {
                 self.step();
-                s.dy = s.offset(self.smooth - s.page.acked);
-                Some(s)
+                s.dy = s.offset(self.smooth);
             }
-            None => {
-                self.smooth = offthread::target();
-                None
-            }
-        };
+            s
+        });
+        if scrollable.as_ref().is_none_or(|s| s.page.is_none()) {
+            self.smooth = offthread::target();
+        }
         let dy = scrollable.as_ref().map_or(0, |s| s.dy);
         // Window targets only: bench and screenshots (offscreen) time and read every frame.
         let key = (self.skip_on && self.list_on && !f.list.overlay && f.partial.is_none() && f.anim.is_none() && !jobs && dy == 0 && !marked && !matches!(self.target, Target::Offscreen { .. }))
@@ -393,7 +365,7 @@ impl GpuRender {
         if self.held.same_frame(key) {
             self.scrollable = scrollable;
             if self.threaded {
-                offthread::set_hint(self.scrollable.as_ref().map(Scrollable::hint));
+                offthread::set_hint(self.scrollable.as_ref().and_then(Scrollable::hint));
             }
             f.layers = None;
             f.jobs.clear();
@@ -418,6 +390,8 @@ impl GpuRender {
             (image, tex)
         });
         f.times.compose = ms(t);
+        // New video frames may skip the engine while this composite is what is shown.
+        self.compose.set_live(page.is_some() && scrollable.is_some());
         let t = std::time::Instant::now();
         let mut anim = f.anim.take();
         let mut anim_rendered = Ok(());
@@ -505,7 +479,7 @@ impl GpuRender {
         };
         self.scrollable = scrollable;
         if self.threaded {
-            offthread::set_hint(self.scrollable.as_ref().map(Scrollable::hint));
+            offthread::set_hint(self.scrollable.as_ref().and_then(Scrollable::hint));
         }
         self.split = f.list.split().unwrap_or(self.split);
         f.list.clear();
@@ -667,50 +641,6 @@ impl GpuRender {
             Target::Offscreen { .. } => {}
         }
     }
-
-    /// One more step of the smooth scroll towards what the wheel asked for.
-    fn step(&mut self) {
-        let left = offthread::target() - self.smooth;
-        self.smooth += if left.abs() < 4.0 { left } else { (left / 3.0).round() };
-    }
-
-    /// The wheel is ahead of what is shown.
-    fn scrolling(&self) -> bool {
-        self.scrollable.is_some() && self.smooth != offthread::target()
-    }
-
-    /// Redraw the shown page further scrolled, without a new frame from the engine: the layers
-    /// composite at another offset, over the page region. Present paces it.
-    fn scroll_tick(&mut self) {
-        let Some(mut s) = self.scrollable.take() else { return };
-        self.step();
-        self.unmark();
-        let dy = s.offset(self.smooth - s.page.acked);
-        if dy != s.dy
-            && let Some(page) = self.fx.as_ref().and_then(|fx| self.compose.record(dy, fx, &mut self.guard, &self.device, &self.queue))
-        {
-            s.dy = dy;
-            self.held.moved();
-            let view = page.create_view(&Default::default());
-            let mut ops = vec![crate::render_guard::Op::Over(s.rect, &view)];
-            ops.extend(s.fills.iter().map(|&(r, rgb)| crate::render_guard::Op::Fill(r, rgb, &view)));
-            let mut enc = self.device.create_command_encoder(&Default::default());
-            self.guard.finish(&self.device, &self.queue, &mut enc, &self.shown, s.size, &ops);
-            self.queue.submit([enc.finish()]);
-            self.guard.submitted();
-            drop(ops);
-            if let Target::Layers { tree, .. } = &mut self.target {
-                tree.damage(&[s.rect]);
-            }
-            offthread::set_hint(Some(s.hint()));
-            self.mark();
-            self.show(&mut RenderTimes::default(), s.size);
-            offthread::redrawn();
-        } else {
-            self.mark();
-        }
-        self.scrollable = Some(s);
-    }
 }
 
 enum Msg {
@@ -780,7 +710,7 @@ impl RenderThread {
                         // Present paces the steps; a new frame or resize goes first.
                         rx.try_recv().map_err(|e| match e {
                             mpsc::TryRecvError::Empty => {
-                                r.scroll_tick();
+                                r.redraw();
                                 mpsc::RecvTimeoutError::Timeout
                             }
                             mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
@@ -796,6 +726,7 @@ impl RenderThread {
                         Ok(Msg::Wake) => {
                             held_back = std::iter::from_fn(|| rx.try_recv().ok()).find(|m| !matches!(m, Msg::Wake));
                             r.press_tick();
+                            r.redraw();
                         }
                         Ok(Msg::Frame(mut f)) => {
                             let _ = took.send(());
@@ -804,7 +735,12 @@ impl RenderThread {
                         }
                         Ok(Msg::Resize(w, h)) => r.resize(w, h),
                         Ok(Msg::Trim) => r.trim(),
-                        Err(mpsc::RecvTimeoutError::Timeout) => r.press_tick(),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            r.press_tick();
+                            if !r.scrolling() {
+                                r.redraw();
+                            }
+                        }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                     if r.take_repaint() {

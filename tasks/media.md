@@ -75,3 +75,42 @@ response bodies (`response.body.getReader()`) which YouTube's SABR/UMP loader us
 - playbackRate != 1 mutes audio (no time-stretch). No EME/DRM. WebM not accepted by MSE.
 - Zero-copy D3D11 -> wgpu texture sharing: frames are read back to system memory (BGRA).
 - Media elements inserted via innerHTML after load are discovered only when JS touches them.
+
+## Video drawn by the render thread (2026-12-26)
+
+Laptop report: YouTube lags and drifts. Cause: a new frame reached the screen only through the
+page thread (media.js poll, then a page repaint), so video froze during every script while audio
+ran on. Fix (`src/render/video.rs`): the video is its own retained-layer item in paint order (a
+coverage mask, as backdrops are), the compositor samples the player's latest frame, and the render
+thread redraws it on the player's wake. Overlays and controls stay above it. While the composite
+holds the video the page is not repainted for new frames (only 4 times a second for the progress
+bar). Late frames are replaced, never queued. The orphan timeout is 15 s (was 6), above the
+script watchdog.
+
+Measured (GTX 1070, 1080p30 H.264 file in a 960x540 element, release):
+
+| | before | after |
+|---|---|---|
+| frames/s, 300 ms script block every 400 ms | 10 (gap p95 326 ms) | 30 (p95 47 ms) |
+| frames/s inside one 5 s script | 0 | 30 |
+| frame lag behind the audio clock at composite | the block length | p50 4 ms, p95 11 ms |
+
+Per frame: DXVA decode (video decode engine 5% H.264, 3% VP9); convert + scale + readback on the
+player thread 1.3 ms H.264, 2.1 ms VP9 at 960x540 (4.4 ms at full 1080p, 2026-12-13 number);
+upload to wgpu 1.0 ms on the render thread; composite GPU time about 3-4 ms (whole page region).
+AV1 has no DXVA decoder on this GPU (or on UHD 10th gen) and stays unoffered; the player's "hw"
+flag only says the transform accepted the D3D11 device.
+
+Check: `node scripts/gate/video-blocked.mjs <browser.exe>` (file and MSE; not in check.sh yet),
+and "GPU video layer matches the CPU frame" in `--selftest --media`.
+
+Not covered:
+- CPU renderer (software adapter, GPU not yet open or disabled) and `SARKO_PROCESS=1`: as before
+  (about 9 frames/s under the 300 ms blocks).
+- Video under opacity, blend, mask, filter or rotation, and frames with a popup over the page
+  (link status bubble, menus) or a composited animation: page-thread path.
+- Zero copy: readback and upload remain. Needs the video processor's output as a shared NT handle
+  opened in wgpu's D3D12 device (wgpu-hal), a shared fence, and both devices on one adapter.
+- Composite dispatches over the whole page region per video frame; restrict to the video rect if
+  Intel UHD shows it.
+- Not run on Intel UHD or live YouTube. `bench --quick` not run.

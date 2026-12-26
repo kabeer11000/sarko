@@ -38,6 +38,7 @@ use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 pub(crate) mod dcomp;
 mod device;
 pub(crate) mod anim_layer;
+pub mod video;
 pub(crate) mod scroll;
 #[cfg(test)]
 mod scroll_check;
@@ -643,7 +644,9 @@ impl Renderer {
         let (x, y, w, h) = self.device(region);
         let scale = doc.viewport().scale_f64();
         let Backend::Gpu(g) = &mut self.backend else { return false };
-        if w == 0 || h == 0 || !g.painted.is_empty() {
+        // ponytail: a partial repaint drops the video from the render thread's composite until
+        // the next whole frame, so pages playing video repaint whole.
+        if w == 0 || h == 0 || !g.painted.is_empty() || video::any_live() {
             return false;
         }
         // Device px relative to the region, a pixel of margin, inside the region.

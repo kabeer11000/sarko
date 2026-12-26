@@ -57,6 +57,8 @@ struct Entry {
     feeds: Vec<Arc<Feed>>,
     /// Frame serial at the last state poll (a new frame marks the page for repaint).
     seen: u64,
+    /// Frame size and quarter second the page last repainted for.
+    drawn: (u32, u32, u64),
 }
 
 /// Every live player. Only touched with no arena active (entries live on the system heap).
@@ -120,7 +122,7 @@ fn add(p: *mut Root, node: u64, src: Src) -> Ret {
     let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
     let h = arena::outside(|| {
         let h = new_handle();
-        PLAYERS.lock().unwrap().push(Entry { handle: h, slot, node, player: Player::spawn(src), feeds: Vec::new(), seen: 0 });
+        PLAYERS.lock().unwrap().push(Entry { handle: h, slot, node, player: Player::spawn(src), feeds: Vec::new(), seen: 0, drawn: (0, 0, 0) });
         h
     });
     Ret::Num(h)
@@ -151,8 +153,15 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let st = with(h, |e| {
                 let mut s = e.player.shared.lock().unwrap();
                 s.last_poll = Some(Instant::now());
-                let fresh = s.serial != e.seen;
+                let mut fresh = s.serial != e.seen;
                 e.seen = s.serial;
+                // The render thread shows new frames itself (render/video.rs): the page repaints
+                // only for what is its own, the geometry and the controls' progress bar.
+                let drawn = (s.w, s.h, (s.pos * 4.0) as u64);
+                if fresh {
+                    fresh = !e.player.out.live() || e.drawn != drawn;
+                    e.drawn = drawn;
+                }
                 let v = [s.ready as f64, s.pos, s.duration, s.playing as u8 as f64, s.ended as u8 as f64, s.error as f64, s.w as f64, s.h as f64, s.seeking as u8 as f64, s.serial as f64, s.next_due];
                 (v, fresh)
             });
@@ -338,8 +347,12 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
     let mut item = PLAYERS.lock().unwrap().iter().find(|e| e.slot == slot && e.node == n).map(|e| {
         let mut s = e.player.shared.lock().unwrap();
         s.want = want;
-        (s.frame.clone(), (s.playing, s.pos, s.duration))
+        ((s.frame.clone(), (s.playing, s.pos, s.duration)), e.player.out.clone())
     });
+    let (mut item, out) = match item.take() {
+        Some((i, out)) => (Some(i), Some(out)),
+        None => (None, None),
+    };
     if let Some(p) = POSTERS.lock().unwrap().iter().find(|p| p.slot == slot && p.node == n) {
         let img = p.img.lock().unwrap().clone();
         match &mut item {
@@ -357,7 +370,13 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
         let (iw, ih) = (img.width as f64, img.height as f64);
         let (sx, sy) = fit(node, w, h, iw, ih);
         let t = Affine::translate(((w - iw * sx) / 2.0, (h - ih * sy) / 2.0)) * Affine::scale_non_uniform(sx, sy);
-        scene.draw_image(ImageBrushRef { image: &img, sampler: Default::default() }, t);
+        match out.and_then(|o| crate::render::video::offer(&o, &img)) {
+            Some(stand_in) => {
+                let sampler = vello::peniko::ImageSampler { quality: vello::peniko::ImageQuality::Low, ..Default::default() };
+                scene.draw_image(ImageBrushRef { image: &stand_in, sampler }, t * Affine::scale_non_uniform(iw, ih));
+            }
+            None => scene.draw_image(ImageBrushRef { image: &img, sampler: Default::default() }, t),
+        }
     }
     if node.attr(local_name!("controls")).is_some() {
         controls(&mut scene, 0.0, h - BAR, w, playing, if dur > 0.0 { pos / dur } else { 0.0 });

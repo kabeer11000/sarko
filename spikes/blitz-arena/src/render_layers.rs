@@ -20,6 +20,7 @@
 //! A run boundary inside a layer that a split would change (opacity, blend or mask already
 //! holding content) cannot be composited apart: the frame falls back to the single-scene path.
 
+use crate::render::video::{self, Out};
 use crate::render::{scroll, Mirror};
 use crate::render_fx::FxJob;
 use crate::render_mirror::replay_outside;
@@ -63,6 +64,9 @@ pub(crate) enum Body {
     /// A backdrop: `region` (item space, device px) of the composite so far at 1/`k` (`w` x
     /// `h`), filtered with `ops`, mixed in through the item's texture (the coverage mask).
     Backdrop { region: Rect, w: u32, h: u32, k: f64, ops: Vec<FilterOp> },
+    /// A video frame (render/video.rs) drawn at `rect` (item space, device px) through the
+    /// item's texture (the coverage mask).
+    Video { out: Arc<Out>, rect: Rect },
 }
 
 pub(crate) struct Item {
@@ -210,6 +214,8 @@ impl blitz_paint::GpuFilters for Record<'_> {
 enum Rec {
     Run(Space, Vec<RenderCommand>),
     Backdrop(Space, Vec<RenderCommand>, Marker),
+    /// Coverage, source and frame rectangle (band space).
+    Video(Space, Vec<RenderCommand>, Arc<Out>, Rect),
 }
 
 /// Records the paint and cuts it into items at the posted markers.
@@ -431,6 +437,33 @@ impl PaintScene for LayerPainter<'_> {
     }
     fn fill<'a>(&mut self, style: Fill, transform: Affine, brush: impl Into<PaintRef<'a>>, brush_transform: Option<Affine>, shape: &impl Shape, aa: AntiAliasing) {
         self.markers();
+        let brush: PaintRef<'a> = brush.into();
+        if let anyrender::Paint::Image(image) = &brush
+            && let Some((out, frame)) = video::take(image.image.data.id())
+        {
+            self.capture = None;
+            let [a, b, c, d, _, _] = transform.as_coeffs();
+            // Under an opacity, blend or mask group, or turned: the frame is drawn in place (the
+            // page then repaints for every video frame).
+            if b != 0.0 || c != 0.0 || a <= 0.0 || d <= 0.0 || self.open.iter().any(|(_, group)| *group) {
+                let to_stand_in = Affine::scale_non_uniform(1.0 / frame.width as f64, 1.0 / frame.height as f64);
+                let real = ImageBrush { image: &frame, sampler: image.sampler };
+                self.drawn();
+                self.rec.fill(style, transform, anyrender::Paint::Image(real), Some(to_stand_in), shape, aa);
+                self.tee(false, false);
+                return;
+            }
+            self.cut();
+            let mut cov: Vec<RenderCommand> = self.open.iter().map(|(c, _)| c.clone()).collect();
+            let mut rec = Recording::new();
+            rec.fill(style, transform, Color::WHITE, None, shape, aa);
+            for _ in &self.open {
+                rec.pop_layer();
+            }
+            cov.append(&mut rec.commands);
+            self.items.push(Rec::Video(self.space(), cov, out, transform.transform_rect_bbox(shape.bounding_box())));
+            return;
+        }
         if let Some(b) = self.capture.take() {
             // The backdrop's fill: its coverage, inside the open layers, in white.
             let mut cov = Recording::new();
@@ -579,7 +612,7 @@ pub(crate) fn paint(
 
     let shared = RefCell::new(Shared::default());
     let t_rec = std::time::Instant::now();
-    let recs = {
+    let (recs, lost_video) = video::capture(|| {
         let mut lp = LayerPainter::new(&shared);
         let mut rec = Record { shared: &shared, mirror };
         {
@@ -588,7 +621,7 @@ pub(crate) fn paint(
             blitz_paint::with_gpu_filters(&mut rec, || blitz_paint::paint_scene_scrolled(&mut p, doc, scale, w, band_h, 0, 0, fx, Some(origin), h));
         }
         lp.finish()
-    };
+    });
     let rec_ms = t_rec.elapsed().as_secs_f64() * 1e3;
     let mut sh = shared.into_inner();
     // Every filter job recorded goes to the render side, whatever becomes of this frame:
@@ -597,7 +630,7 @@ pub(crate) fn paint(
     // "unbound placeholder" of tasks/render-quality.md: the single-scene repaint after a
     // fallback hit the cache entries of the abandoned layer paint).
     keeps.append(&mut sh.keeps);
-    if sh.fallback {
+    if sh.fallback || lost_video {
         state.reset();
         jobs.append(&mut sh.jobs);
         return None;
@@ -621,6 +654,7 @@ pub(crate) fn paint(
             // The composite works in viewport space.
             Rec::Backdrop(space, cmds, Marker::Backdrop { region, w, h, k, ops }) => (space, cmds, Body::Backdrop { region: region + Vec2::new(0.0, -shift as f64), w, h, k, ops }),
             Rec::Backdrop(..) => continue,
+            Rec::Video(space, cmds, out, rect) => (space, cmds, Body::Video { out, rect: rect + Vec2::new(0.0, -shift as f64) }),
         };
         // The item's height, the document row at its top, and where its commands (recorded in
         // band space) go in it.

@@ -12,6 +12,7 @@
 //! `Shared` (state the JS API reports, plus the latest frame for the renderer).
 
 use super::mse::Feed;
+use crate::render::video::Out;
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
@@ -31,7 +32,8 @@ use windows::Win32::System::Variant::VT_I8;
 pub const HAVE_METADATA: u8 = 1;
 pub const HAVE_ENOUGH_DATA: u8 = 4;
 /// The thread stops by itself when nobody asked for its state for this long (page gone).
-const ORPHAN: Duration = Duration::from_secs(6);
+/// Longer than the script watchdog: a blocked page does not poll, and its video plays on.
+const ORPHAN: Duration = Duration::from_secs(15);
 /// Unwanted this long, a player is suspended: out of view, or paused in view (a resume costs a
 /// reopen, so a paused video the user is looking at waits longer).
 const SUSPEND_HIDDEN: Duration = Duration::from_secs(3);
@@ -98,6 +100,8 @@ fn trace(msg: std::fmt::Arguments) {
 pub struct Player {
     tx: Sender<Cmd>,
     pub shared: Arc<Mutex<Shared>>,
+    /// Frames for the render thread.
+    pub out: Arc<Out>,
 }
 
 impl Player {
@@ -106,6 +110,8 @@ impl Player {
         let (tx, rx) = channel();
         let shared = Arc::new(Mutex::new(Shared { last_poll: Some(Instant::now()), duration: f64::NAN, ..Default::default() }));
         let sh = shared.clone();
+        let out = Arc::new(Out::default());
+        let o = out.clone();
         std::thread::Builder::new()
             .name("sarko-media".into())
             .spawn(move || {
@@ -114,7 +120,7 @@ impl Player {
                     sh.lock().unwrap().error = 4;
                     return;
                 }
-                let mut d = Decoder::new(sh, rx);
+                let mut d = Decoder::new(sh, rx, o);
                 if let Src::Url(u) = src {
                     d.open_url(&u);
                     d.url = Some(u);
@@ -124,7 +130,7 @@ impl Player {
                 let _ = unsafe { MFShutdown() };
             })
             .expect("spawn media thread");
-        Player { tx, shared }
+        Player { tx, shared, out }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -161,6 +167,7 @@ struct Audio {
 
 struct Decoder {
     sh: Arc<Mutex<Shared>>,
+    frames: Arc<Out>,
     /// SourceBuffers waiting for their init segment before a media source can be made.
     pending: Vec<(bool, Arc<Feed>)>,
     rx: Receiver<Cmd>,
@@ -203,8 +210,8 @@ struct Decoder {
 }
 
 impl Decoder {
-    fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>) -> Decoder {
-        Decoder { sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
+    fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>, frames: Arc<Out>) -> Decoder {
+        Decoder { frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -698,8 +705,8 @@ impl Decoder {
             }
         }
         let hidden = self.sh.lock().unwrap().hidden;
-        if let Some((_, s)) = show.filter(|_| !hidden) {
-            self.publish(&s);
+        if let Some((pts, s)) = show.filter(|_| !hidden) {
+            self.publish(&s, clock - pts);
         }
         let mut sh = self.sh.lock().unwrap();
         sh.dropped += dropped;
@@ -767,14 +774,14 @@ impl Decoder {
         while let Some((pts, s)) = self.video.as_mut().and_then(read) {
             let dur = unsafe { s.GetSampleDuration() }.unwrap_or(0) as f64 / 1e7;
             if pts + dur.max(0.001) > t {
-                self.publish(&s);
+                self.publish(&s, 0.0);
                 break;
             }
         }
     }
 
     /// Copy a decoded frame into a BGRA image for the renderer.
-    fn publish(&mut self, s: &IMFSample) {
+    fn publish(&mut self, s: &IMFSample, late: f64) {
         let t0 = Instant::now();
         // The image's own size: MSE hardware frames are scaled to the element (not the video size).
         let px = match self.video.as_mut().map(|t| &mut t.kind) {
@@ -806,6 +813,7 @@ impl Decoder {
             px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         }
         let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
+        self.frames.publish(img.clone(), late);
         let mut sh = self.sh.lock().unwrap();
         sh.frame = Some(img);
         sh.ready = HAVE_ENOUGH_DATA; // a frame to show (MSE: may come after open)

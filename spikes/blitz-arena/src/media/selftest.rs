@@ -191,6 +191,25 @@ pub fn run(app: &mut App, child: bool) -> bool {
         let (r8, g8, b8) = ((bar >> 16) & 255, (bar >> 8) & 255, bar & 255);
         // Translucent black over any frame colour stays below ~105 per channel.
         c.check("native controls painted", r8 < 110 && g8 < 110 && b8 < 110, format!("bar px {bar:06x}"));
+        // The GPU page composites the frame as its own layer (render/video.rs): the same pixels
+        // as the CPU raster, with the controls over them.
+        let cpu = std::mem::replace(&mut app.renderer, Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, app.w as u32, app.h as u32)));
+        if app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu")) {
+            let mut gpu = vec![0u32; app.w * app.h];
+            app.content_dirty = true;
+            app.render_content(&mut gpu);
+            if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+                gpu.copy_from_slice(&px[..app.h * app.w]);
+            }
+            let near = |a: u32, b: u32| [16, 8, 0].iter().all(|&k| ((a >> k) & 255).abs_diff((b >> k) & 255) < 40);
+            let at = |fx: f64, fy: f64| (r[1] + r[3] * fy) as usize * app.w + CHROME_H * app.w + (r[0] + r[2] * fx) as usize;
+            let points = [(0.1, 0.1), (0.5, 0.3), (0.9, 0.5), (0.3, 0.7), (0.2, 0.97)];
+            let same = points.iter().filter(|p| near(gpu[at(p.0, p.1)], buf[at(p.0, p.1)])).count();
+            c.check("GPU video layer matches the CPU frame", same >= 4, format!("{same}/5 points; centre {:06x} vs {:06x}", gpu[at(0.5, 0.3)], buf[at(0.5, 0.3)]));
+        } else {
+            println!("  (GPU video layer skipped: no GPU)");
+        }
+        app.renderer = cpu;
     }
     eval(app, 0, "(v.pause(), v.currentTime = 2.5, 1)");
     let seeked = wait(app, 0, "!v.seeking && __ev.includes('seeked')", 5);

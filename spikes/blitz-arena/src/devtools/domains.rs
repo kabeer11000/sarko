@@ -402,7 +402,7 @@ impl Devtools {
                 json!({
                     "now": fl::now_us(), "presents": fl::presents(since),
                     "longTasks": fl::long_tasks(since).iter().map(|&(end, ms)| json!([end, ms])).collect::<Vec<_>>(),
-                    "scriptsKilled": fl::scripts_killed(), "privateBytes": private, "workingSet": ws, "cpuMs": crate::common::process_cpu_ms(),
+                    "scriptsKilled": fl::scripts_killed(), "video": fl::videos(since).iter().map(|&(at, lag)| json!([at, lag])).collect::<Vec<_>>(), "videoSkipped": fl::video_totals().0, "videoUploadUs": fl::video_totals().1, "privateBytes": private, "workingSet": ws, "cpuMs": crate::common::process_cpu_ms(),
                     "renderer": app.renderer.as_ref().map(|r| r.backend()), "scale": app.renderer.as_ref().map(|r| r.scale()),
                     "firstPaintMs": t.and_then(|t| t.first_paint_ms), "commitMs": t.map(|t| t.commit_ms),
                 })

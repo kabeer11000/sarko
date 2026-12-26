@@ -45,6 +45,29 @@ static PRESENTS: Ring = Ring::new();
 /// Long turns packed as (end ms since epoch << 22) | duration ms (capped at 4M ms).
 static LONG: Ring = Ring::new();
 static KILLED: AtomicU64 = AtomicU64::new(0);
+/// Video frames the render thread took: (ms since epoch << 22) | lag behind the media clock,
+/// tenths of a ms (capped).
+static VIDEO: Ring = Ring::new();
+static VIDEO_SKIPPED: AtomicU64 = AtomicU64::new(0);
+static VIDEO_UPLOAD_US: AtomicU64 = AtomicU64::new(0);
+
+/// A video frame went into the composite `late_ms` after its time on the media clock;
+/// `skipped` frames before it were never drawn (render/video.rs).
+pub fn video(late_ms: f64, skipped: u64, upload: Duration) {
+    VIDEO.push((now_us() / 1000) << 22 | ((late_ms.max(0.0) * 10.0) as u64).min((1 << 22) - 1));
+    VIDEO_SKIPPED.fetch_add(skipped, Relaxed);
+    VIDEO_UPLOAD_US.fetch_add(upload.as_micros() as u64, Relaxed);
+}
+
+/// Video frames since `since_us`: (time us, lag ms).
+pub fn videos(since_us: u64) -> Vec<(u64, f64)> {
+    VIDEO.since(since_us / 1000, |v| v >> 22).into_iter().map(|v| ((v >> 22) * 1000, (v & ((1 << 22) - 1)) as f64 / 10.0)).collect()
+}
+
+/// (frames replaced before they were drawn, total upload time us), since start.
+pub fn video_totals() -> (u64, u64) {
+    (VIDEO_SKIPPED.load(Relaxed), VIDEO_UPLOAD_US.load(Relaxed))
+}
 
 pub fn now_us() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u64)
