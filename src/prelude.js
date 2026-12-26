@@ -780,7 +780,7 @@
   // hooks: one object shared by every copy of this handle, for boot scripts that plug into each
   // other (webstd/perf.js: frameTime, rt, renderSteps).
   const hooks = {};
-  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, addListener, removeListener, task, report, hooks, ClassList };
+  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, listens: (key) => { const m = lmap(key, false); return !!m && Array.from(m.values()).some((l) => l.length > 0); }, addListener, removeListener, task, report, hooks, ClassList };
   // Entry points called from Rust.
   // Script execution nests (DOM-inserted scripts run inside a running one): -2 restores the
   // previous currentScript, any other id saves it and sets the node (-1: null, shadow trees).

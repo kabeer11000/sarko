@@ -12,6 +12,9 @@
   // Workers' EventTarget runs no plain on<type> properties: there the handlers are IDL
   // attributes (web/worker_events.js onAttr) and trusted events go through wev.fire.
   const wev = globalThis.__sarko_wev;
+  const { listens } = wev || globalThis.__sarko_dom;
+  // XHR send(): any upload listener makes a cross-origin request a preflighted one.
+  const uploadWatched = (u) => listens(u) || ['loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend'].some((t) => typeof u['on' + t] === 'function');
   const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
   const token = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
   const forbiddenHeader = /^(accept-charset|accept-encoding|access-control-request-headers|access-control-request-method|connection|content-length|cookie|cookie2|date|dnt|expect|host|keep-alive|origin|referer|set-cookie|te|trailer|transfer-encoding|upgrade|via|proxy-.*|sec-.*)$/i;
@@ -94,8 +97,7 @@
     set withCredentials(v) {
       const s = S(this);
       if (s.state > OPENED || s.sent) throw new DOMException("Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.", 'InvalidStateError');
-      // ponytail: stored only; fetches take no credentials mode yet (cookies follow the native
-      // cookie policy). Instagram asserts `'withCredentials' in xhr` (Minified invariant #5150).
+      // Instagram asserts `'withCredentials' in xhr` (Minified invariant #5150).
       s.cred = !!v;
     }
     get responseType() { return S(this).type; }
@@ -193,8 +195,9 @@
       s.sent = true; s.uploadDone = body === null; s.start = Date.now();
       s.uploadListening = !s.uploadDone;
       const g = ++s.gen;
+      const how = `cors ${s.cred ? 'include' : 'same-origin'} follow ${s.async && body !== null && uploadWatched(s.upload) ? 1 : 0}`;
       if (!s.async) {
-        const r = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest', undefined, true);
+        const r = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest', undefined, how, true);
         s.sent = false; s.uploadDone = true;
         s.state = DONE;
         if (!r) throw new DOMException(`Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${s.reqUrl}'.`, 'NetworkError');
@@ -208,7 +211,7 @@
       if (!s.uploadDone) emit(s.upload, 'loadstart', progress(0, 0));
       if (s.gen !== g) return; // a loadstart listener aborted or reopened
       arm(this, s);
-      const req = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest');
+      const req = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest', undefined, how);
       s.cancel = req.cancel;
       req.then((r) => {
         if (s.gen !== g) return;

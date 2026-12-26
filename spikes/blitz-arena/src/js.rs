@@ -75,7 +75,8 @@ pub enum Ret {
     Global(*mut Context),
     /// Run (source, file name) as a classic script in the calling realm (importScripts): its
     /// top-level declarations become globals, its exception reaches the caller.
-    Script(String, String),
+    /// (source, file, true: another origin's, whose exceptions are not the caller's to read)
+    Script(String, String, bool),
     Throw(String),
 }
 

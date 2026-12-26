@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>CORS</title><script src="/reader.js"></script><body><script>
+const R = (window.__R = { done: false, failures: [] }), port = location.port, me = location.origin;
+const note = (realm, bad) => R.failures.push(...bad.map((b) => realm + ': ' + b)), ran = (R.ran = []);
+// Generous: in a quiet headless tab every fetch of a frame can wait for the 1 s idle tick.
+const limit = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(['timed out']), 60000))]);
+const frame = (sandbox, origin, src = '/frame.html') => limit(new Promise((done) => {
+  const f = document.createElement('iframe');
+  if (sandbox) f.setAttribute('sandbox', sandbox);
+  const on = (e) => { if (e.source !== f.contentWindow) return; if (e.data === 'ready') return f.contentWindow.postMessage([origin, port], '*'); removeEventListener('message', on); f.remove(); done(e.data); };
+  addEventListener('message', on);
+  f.src = src;
+  document.body.append(f);
+}));
+const worker = (w, origin) => limit(new Promise((done) => { w.onmessage = (e) => done(e.data); w.onerror = (e) => done(['error event ' + e.message]); w.postMessage([origin, port]); }));
+(async () => {
+  const bank = 'http://bank.test:' + port, api = 'http://api.bank.test:' + port;
+  const step = async (name, p) => { note(name, await p); ran.push(name); };
+  // What the bank's own page left in the HTTP cache (own.html).
+  const plain = (u, init) => fetch(bank + u, init).then((r) => r.text(), (e) => e.name);
+  for (const u of ['/cached/header?allow=*', '/etag?allow=*']) { const got = await plain(u); if (got !== '- cookie=-') note('cache', [`${u}: ${got}`]); }
+  ran.push('cache');
+  // A header lost to a cross-origin redirect stays lost when a stale answer is refreshed.
+  const swr = '/swr/' + Math.random(), hop = '/go?to=' + encodeURIComponent(bank + swr + '?allow=*&pre');
+  for (let i = 0; i < 2; i++) await fetch(hop, { headers: { authorization: 'mine' } }).then((r) => r.text());
+  await new Promise((r) => setTimeout(r, 500));
+  const asked = (await (await fetch(bank + '/seen')).json()).filter((s) => s.includes(swr));
+  if (asked.length < 2 || asked.some((s) => s !== 'GET ' + swr)) note('refresh', asked.length ? asked : ['nothing asked']);
+  ran.push('refresh');
+  await step('page', readAll(me, port));
+  await step('frame', frame('', me));
+  await step('sandboxed frame', frame('allow-scripts', 'null'));
+  await step('worker', worker(new Worker('/reader.js'), me));
+  const text = await (await fetch('/reader.js')).text();
+  await step('blob: worker', worker(new Worker(URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))), me));
+  await step('data: worker', worker(new Worker('data:text/javascript,' + encodeURIComponent(text)), 'null'));
+  const framed = await frame('', '', bank + '/bank.html');
+  if (framed !== 'secret cookie=- origin=-') note('bank in a frame', [JSON.stringify(framed)]);
+  ran.push('bank in a frame');
+  // sendBeacon: a form's type goes at once, JSON asks first.
+  const id = Math.random();
+  navigator.sendBeacon(bank + '/plain/' + id, 'x');
+  navigator.sendBeacon(bank + '/json/' + id, new Blob(['{}'], { type: 'application/json' }));
+  await new Promise((r) => setTimeout(r, 1000));
+  const seen = (await (await fetch(bank + '/seen')).json()).filter((s) => s.endsWith(id)).sort().join();
+  if (seen !== `OPTIONS /json/${id},POST /plain/${id}`) note('beacon', [seen]);
+  ran.push('beacon');
+  R.done = true;
+})().catch((e) => { note('page', ['threw ' + e]); R.done = true; });
+</script>

@@ -21,7 +21,7 @@
 mod origin;
 pub mod selftest;
 
-pub(crate) use origin::{origin_str, storage_key};
+pub(crate) use origin::{client, origin_str, storage_key};
 use origin::same_origin;
 
 use crate::engine::{App, Root};
@@ -694,12 +694,14 @@ pub fn has_blob_fetch(p: *mut Root) -> bool {
     r.frame.id != 0 && r.js.fetches.iter().any(|x| !x.issued && x.url.starts_with("blob:"))
 }
 
+type Headers = Vec<(String, String)>;
+
 /// Per tick, for one frame (inside the tab arena): start it, run timers, fire
 /// its load event, collect network work. Returns (scripts, fetches) to start.
 /// Any JS run here (this frame's or, through the load event, its parent's) may remove or
 /// navigate this frame: its Root then stays readable until `reap`, but it is dead, so the
 /// frame is looked up again after each step and its leftover work is dropped.
-fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f64) -> (Vec<(usize, String)>, Vec<(u32, String, String, Vec<u8>, Vec<(String, String)>, String)>) {
+fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f64) -> (Vec<(usize, String, Headers)>, Vec<(u32, String, String, Vec<u8>, Headers)>) {
     let none = || (Vec::new(), Vec::new());
     let Some(f) = find(top, id) else { return none() };
     let alive = || find(top, id) == Some(f);
@@ -758,16 +760,16 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
     if !alive() {
         return none();
     }
-    let url = root(f).doc.url().to_string();
+    let scripts: Vec<(usize, String, Headers)> = scripts.into_iter().map(|(k, u)| (k, u, jsdom::script_headers(f, k))).collect();
     let mut fetches = Vec::new();
     // Frame fetches arrive whole (not streamed): nothing to stop.
     root(f).js.cancels.clear();
     // An object URL asked for by the answers above waits for the next step, not the network.
     for x in root(f).js.fetches.iter_mut().filter(|x| !x.issued && !x.url.starts_with("blob:")) {
         x.issued = true;
-        fetches.push((x.id, x.url.clone(), x.method.clone(), x.body.clone(), x.headers.clone(), url.clone()));
+        fetches.push((x.id, x.url.clone(), x.method.clone(), x.body.clone(), x.headers.clone()));
     }
-    let out = arena::outside(|| (scripts.iter().map(|(k, u)| (*k, u.clone())).collect(), fetches.iter().map(|(i, u, m, b, h, r)| (*i, u.clone(), m.clone(), b.clone(), h.clone(), r.clone())).collect()));
+    let out = arena::outside(|| (scripts.clone(), fetches.clone()));
     drop((scripts, fetches)); // arena strings dropped inside
     out
 }
@@ -806,20 +808,17 @@ pub fn tick(app: &mut App) {
             dirty_active = true;
         }
         for (fid, scripts, fetches) in work {
-            for (k, url) in scripts {
+            for (k, url, headers) in scripts {
                 let id = app.next_req;
                 app.next_req += 1;
                 REQS.lock().unwrap().push((id, tab, fid, Want::Script(k)));
-                app.fetcher.start_kind(tab, id, url, "script");
+                app.fetcher.start_kind_with(tab, id, url, "GET".into(), None, headers, "script");
             }
-            for (xid, url, method, body, extra, referer) in fetches {
+            for (xid, url, method, body, headers) in fetches {
                 let id = app.next_req;
                 app.next_req += 1;
                 REQS.lock().unwrap().push((id, tab, fid, Want::Fetch(xid)));
-                let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
                 let body = (method != "GET" && method != "HEAD").then_some(body);
-                let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
-                headers.extend(extra.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
                 app.fetcher.start_kind_with(tab, id, url, method, body, headers, "xhr");
             }
         }

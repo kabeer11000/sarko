@@ -501,7 +501,7 @@ section 9 (wptserve, testdriver, reftests).
 | Sandbox Linux (seccomp-bpf, user/pid/net namespaces, landlock) | done (tasks/sandbox.md) | P0 (with Linux) | probe on Linux |
 | Site isolation (process per site; cross-origin iframes out of process) | missing | P1 (site per process), P2 (OOPIF) | html/browsers/origin, own `--iframes` |
 | Same-origin enforcement in JS (storage, cookies, frames: done for frames) | partial | P0 | html/browsers/origin (+rt) |
-| CORS for fetch/XHR, CORB/ORB | missing | P0 | fetch/api/cors, cors, fetch/orb (+rt) |
+| CORS for fetch/XHR (done, tasks/networking.md), CORB/ORB (missing) | partial | P0 | fetch/api/cors, cors, fetch/orb (+rt) |
 | CSP (script-src, nonces, hashes, frame-ancestors), X-Frame-Options | missing | P1 | content-security-policy (+rt), x-frame-options |
 | Mixed content blocking/upgrading | missing | P1 | mixed-content (+rt) |
 | HSTS (preload list + header), certificate errors UI, revocation | missing | P1 | own net tests |

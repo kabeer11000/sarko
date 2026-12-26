@@ -266,12 +266,15 @@
   }
   // A response head as the engine writes it (jsdom.rs fetch_head).
   const parseHead = (payload, url) => {
+    // "sarko-response: <type>[ redirected]" comes from src/net/cors.rs, not from the server.
+    let type = 'basic', redirected = false;
     const a = payload.indexOf('\n'), b = payload.indexOf('\n', a + 1), c = payload.indexOf('\n', b + 1), headers = [];
-    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i > 0) headers.push([line.slice(0, i), line.slice(i + 2)]); }
-    return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || url, headers };
+    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i <= 0) continue; const n = line.slice(0, i), v = line.slice(i + 2); if (n === 'sarko-response') [type, redirected] = [v.split(' ')[0], v.endsWith(' redirected')]; else headers.push([n, v]); }
+    return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || (type === 'opaque' ? '' : url), headers, type, redirected };
   };
+  // `how`: "<mode> <credentials> <redirect> <1 = always preflight>"; enforced in src/net/cors.rs.
   // `sync` (a synchronous XHR): the whole response at once, { ...head, body }, or null.
-  function startFetch(url, method, body, headers, cache, initiator, signal, sync = false) {
+  function startFetch(url, method, body, headers, cache, initiator, signal, how, sync = false) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
     const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
@@ -281,12 +284,12 @@
     // Fetch cache mode for the HTTP cache (src/net/cache.rs MODE_HEADER; never sent).
     if (cache && cache !== 'default') hs += 'sarko-cache-mode:' + cache + '\n';
     if (sync) {
-      const all = native(348, String(url), method || 'GET', enc[0], hs, enc[1]); // web/worker.rs fetchSync
+      const all = native(348, String(url), method || 'GET', enc[0], hs, enc[1], how); // web/worker.rs fetchSync
       if (!all) return null;
       const n = all.indexOf(0);
       return { ...parseHead(new TextDecoder().decode(all.subarray(0, n)), String(url)), body: all.slice(n + 1) };
     }
-    const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
+    const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1], how);
     // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
     // Resource Timing record (webstd/perf.js).
@@ -335,9 +338,11 @@
     try { r = new Request(input, init); } catch (e) { return Promise.reject(e); }
     const q = reqSlots.get(r);
     if (q.signal && q.signal.aborted) return Promise.reject(q.signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
-    const send = (body) => q.signal && q.signal.aborted ? Promise.reject(q.signal.reason) : startFetch(q.url, q.method, body, q.headers, q.cache, undefined, q.signal).then(
+    const send = (body) => q.signal && q.signal.aborted ? Promise.reject(q.signal.reason) : startFetch(q.url, q.method, body, q.headers, q.cache, undefined, q.signal, `${q.mode} ${q.credentials} ${q.redirect} ${q.stream && q.body == null ? 1 : 0}`).then(
       (res) => {
-        const r = new Response(res.src, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: 'basic' }, INTERNAL);
+        // Filtered responses with status 0 (opaque, opaque-redirect) have a null body.
+        const r = new Response(res.status ? res.src : null, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: res.type }, INTERNAL);
+        rslot(r).redirected = res.redirected;
         const list = res.headers.length ? res.headers : res.ct ? [['content-type', res.ct]] : [];
         for (const [n, v] of list) if (!/^set-cookie2?$/i.test(n)) HI.appendRaw(r.headers, n, v);
         HI.guard(r.headers, 'immutable');
@@ -446,5 +451,5 @@
   // XMLHttpRequest: webstd/xhr.js (loaded next) takes these.
   Object.defineProperty(globalThis, '__sarko_xhr_deps', { value: { startFetch, decodeAs, charsetOf }, configurable: true });
   // sendBeacon: Navigator only (WorkerNavigator has none).
-  if (globalThis.document) globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ startFetch(url, 'POST', bodyText(data), undefined, undefined, 'beacon').catch(() => {}); return true; };
+  if (globalThis.document) globalThis.navigator.sendBeacon = function (url, data) { new URL(url, (globalThis.document && document.baseURI) || globalThis.location.href); /* TypeError when it does not parse */ /* Beacon 3.1: no-cors when a form could send it */ const plain = /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)?\s*(;|$)/i.test(bodyType(data) || ''); startFetch(url, 'POST', data, undefined, undefined, 'beacon', undefined, (plain ? 'no-cors' : 'cors') + ' include follow 0').catch(() => {}); return true; };
 })();

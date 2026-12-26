@@ -7,7 +7,7 @@ use url::Url;
 
 /// The document or worker behind `origin` as a request's initiator. An opaque origin ("null")
 /// gives a URL that is same-origin and same-site with nothing.
-fn initiator(origin: &str) -> Url {
+pub(super) fn initiator(origin: &str) -> Url {
     Url::parse(origin).unwrap_or_else(|_| Url::parse("null:").expect("a constant URL"))
 }
 
@@ -33,7 +33,7 @@ pub fn open_stream(url: &str, headers: &[(String, String)], origin: &str, creden
     let from = initiator(origin);
     let same = from.origin() == parsed.origin();
     let with_cookies = same || credentials;
-    let req = Request { url: &parsed, method: "GET", kind: if with_cookies { "xhr" } else { "xhr-anonymous" }, initiator: Some(&from), headers };
+    let req = Request { url: &parsed, method: "GET", kind: if with_cookies { "xhr" } else { "xhr-anonymous" }, initiator: Some(&from), headers, cors: None };
     let resp = send(&req, None, None)?;
     let header = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok());
     if with_cookies {
@@ -50,7 +50,7 @@ pub fn open_stream(url: &str, headers: &[(String, String)], origin: &str, creden
 
 fn socket_context(url: &Url, origin: &str) -> cookies::Context {
     let from = initiator(origin);
-    Request { url, method: "GET", kind: "xhr", initiator: Some(&from), headers: &[] }.cookie_context()
+    Request { url, method: "GET", kind: "xhr", initiator: Some(&from), headers: &[], cors: None }.cookie_context()
 }
 
 /// The Cookie header of a WebSocket handshake to `url` (its http(s) form) from `origin`: from

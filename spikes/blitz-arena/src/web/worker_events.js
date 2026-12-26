@@ -176,5 +176,5 @@
   const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, AbortSignal, AbortController, WorkerGlobalScope, [name]: Scope };
   for (const [name, C] of Object.entries(classes)) { tag(C, name); expose(name, C); }
   Object.setPrototypeOf(g, Scope.prototype);
-  Object.defineProperty(g, '__sarko_wev', { value: { trust: (ev) => trusted.add(ev), fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, onReport: (f) => { report = f; } }, configurable: true });
+  Object.defineProperty(g, '__sarko_wev', { value: { trust: (ev) => trusted.add(ev), fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, listens: (t) => { const m = lists.get(t); return !!m && Array.from(m.values()).some((l) => l.length > 0); }, onReport: (f) => { report = f; } }, configurable: true });
 })(globalThis);

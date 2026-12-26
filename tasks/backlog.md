@@ -159,7 +159,9 @@ Measured with the bench + corpus, not by feel:
 - [wip] P0 Bot walls: Google/NYT/NPR block us (TLS + header fingerprint). Investigate
   browser-like TLS fingerprint (rustls config / BoringSSL), header order, client hints;
   never spoof another browser's identity beyond a generic Chromium-compatible UA
-- [todo] P1 Referrer policy, CORS for fetch/XHR, mixed content, HSTS, certificate errors UI
+- [done] P0 CORS for fetch/XHR/modules/importScripts (tasks/networking.md "CORS", which lists what is open)
+- [todo] P0 Canvas origin-clean flag: a page can read the pixels of any image it can show (same section)
+- [todo] P1 Referrer policy, mixed content, HSTS, certificate errors UI
 - [todo] P1 Downloads (embedder-controls agent covers the API) and Content-Disposition
 - [todo] P2 Proxy auto-config, DNS-over-HTTPS
 

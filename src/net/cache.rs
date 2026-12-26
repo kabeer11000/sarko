@@ -80,6 +80,41 @@ impl Mode {
     }
 }
 
+/// Private entry of a `sent` list (and of a stored entry's `vary`): how the request identified
+/// the user.
+const CREDENTIALS: &str = "sarko-credentials";
+
+/// The `CREDENTIALS` entry of a request with header list `sent`: "none" if it goes without
+/// credentials by its mode, "cookie" if it has some, "any" if there are none to send; then a space
+/// and `bound`, the origin whose code set headers of its own (`Cors::bound`).
+pub(super) fn credentials(sent: &[(String, String)], allowed: bool, bound: Option<&str>) -> (String, String) {
+    let v = if !allowed { "none" } else if header(sent, "cookie").is_some() { "cookie" } else { "any" };
+    (CREDENTIALS.into(), bound.map_or_else(|| v.into(), |o| format!("{v} {o}")))
+}
+
+/// How the request that stored `e` identified the user: (cookies, the origin it is bound to).
+/// An entry that does not say was stored before this was kept.
+fn identity(vary: &[(String, String)]) -> (String, Option<String>) {
+    let v = header(vary, CREDENTIALS).unwrap_or_else(|| "cookie".into());
+    match v.split_once(' ') {
+        Some((c, o)) => (c.into(), Some(o.into())),
+        None => (v, None),
+    }
+}
+
+/// Whether `e` may answer `sent` as far as the user goes. A request without credentials must not
+/// read what the server said to the logged-in user (a response with "allow-origin: *" would leak
+/// it), nor the other way round. Headers a page set (an API token) may identify the user too: what
+/// was answered to those is only for that origin's requests with headers of their own.
+fn same_user(e: &Entry, sent: &[(String, String)]) -> bool {
+    let (stored, bound) = identity(&e.vary);
+    if header(sent, CREDENTIALS).is_none() {
+        return bound.is_none();
+    }
+    let (asks, by) = identity(sent);
+    !matches!((stored.as_str(), asks.as_str()), ("cookie", "none") | ("none", "cookie")) && (bound.is_none() || bound == by)
+}
+
 /// Remove `MODE_HEADER` from `headers`, adjust the mode for the request's own headers and add
 /// the headers Fetch prescribes for it. Conditional headers set by the page make "default"
 /// "no-store" (Fetch); a page's Cache-Control / Pragma act as RFC 9111 5.2.1 request
@@ -426,12 +461,13 @@ pub(super) enum Before {
 }
 
 /// Cache lookup for a GET of `url` sent with header list `sent` (as `send` builds it, for
-/// Vary). `caller` / `kind`: the original request, re-sent for stale-while-revalidate.
-pub(super) fn before(url: &str, sent: &[(String, String)], mode: Mode, caller: &[(String, String)], kind: &str) -> Before {
+/// Vary). `caller` / `kind`: the original request, re-sent for stale-while-revalidate; None after
+/// a redirect, which may have cost it headers: a stale entry is then revalidated first.
+pub(super) fn before(url: &str, sent: &[(String, String)], mode: Mode, caller: Option<&[(String, String)]>, kind: &str) -> Before {
     if matches!(mode, Mode::NoStore | Mode::Reload) {
         return Before::Miss;
     }
-    let stored = lookup(url).filter(|e| e.vary.iter().all(|(n, v)| header(sent, n).unwrap_or_default() == *v));
+    let stored = lookup(url).filter(|e| same_user(e, sent) && e.vary.iter().filter(|(n, _)| n != CREDENTIALS).all(|(n, v)| header(sent, n).unwrap_or_default() == *v));
     let Some(e) = stored else {
         return if mode == Mode::OnlyIfCached { Before::Fail("only-if-cached: not in the cache".into()) } else { Before::Miss };
     };
@@ -439,7 +475,7 @@ pub(super) fn before(url: &str, sent: &[(String, String)], mode: Mode, caller: &
     let hit = match mode {
         Mode::ForceCache | Mode::OnlyIfCached => true,
         Mode::Default if e.fresh_until > now => true,
-        Mode::Default if e.swr_until > now => {
+        Mode::Default if e.swr_until > now && let Some(caller) = caller => {
             revalidate_in_background(url, caller, kind);
             true
         }
@@ -486,7 +522,15 @@ pub(super) fn revalidated(e: &Entry, h: &dyn Headers, sent: &[(String, String)])
             self.0.get(name).or_else(|| header(self.1, name))
         }
     }
-    store(&e.url, sent, &Merged(h, &e.headers), &e.content_type, &headers, &e.body);
+    // The body is still the one the stored request got: a 304 to a request without the user's
+    // cookies (or the page's headers) does not make it anyone's.
+    let mut sent = sent.to_vec();
+    let (stored, bound) = identity(&e.vary);
+    if stored == "cookie" || bound.is_some() {
+        sent.retain(|(k, _)| k != CREDENTIALS);
+        sent.push((CREDENTIALS.into(), bound.map_or_else(|| stored.clone(), |o| format!("{stored} {o}"))));
+    }
+    store(&e.url, &sent, &Merged(h, &e.headers), &e.content_type, &headers, &e.body);
     e.response()
 }
 
@@ -508,7 +552,7 @@ fn store(url: &str, sent: &[(String, String)], h: &dyn Headers, content_type: &s
         return;
     }
     let vary_names = h.get("vary").unwrap_or_default();
-    let vary = vary_names.split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).map(|n| {
+    let vary = vary_names.split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty() && n != CREDENTIALS).chain([CREDENTIALS.to_string()]).map(|n| {
         let v = header(sent, &n).unwrap_or_default();
         (n, v)
     });

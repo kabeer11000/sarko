@@ -20,6 +20,8 @@ use std::time::Duration;
 mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
+#[path = "net/cors.rs"]
+pub mod cors;
 #[path = "net/stream.rs"]
 mod stream;
 #[path = "net/wake.rs"]
@@ -344,6 +346,9 @@ type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;
 fn fetch_hooked(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, sink: Sink) -> Result<Response, String> {
     let t0 = std::time::Instant::now();
     let res = fetch_inner(url, method, body, headers, kind, hook, sink);
+    if let Err(e) = &res && e.starts_with("CORS:") {
+        log::warn!(target: "net", "{e}"); // origins only; SARKO_NET_LOG=1 names the URL
+    }
     let mut trace = TRACE.lock().unwrap_or_else(|e| e.into_inner());
     let stderr = std::env::var_os("SARKO_NET_LOG").is_some();
     if trace.is_some() || stderr {
@@ -368,6 +373,12 @@ fn referer(headers: &[(String, String)]) -> Option<&str> {
 }
 
 fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, hook: Hook, mut sink: Sink) -> Result<Response, String> {
+    let mut base: Vec<(String, String)> = headers.to_vec();
+    // Page code's requests (cors.rs). Fail closed: one that does not say whose it is gets nothing.
+    let mut cors = cors::Cors::take(&mut base);
+    if kind == "xhr" && cors.is_none() {
+        return Err("a page request without its client".into());
+    }
     let ok = |body: Vec<u8>, ct: &str| Ok(Response { url: url.to_string(), status: 200, content_type: ct.into(), body, headers: vec![("content-type".to_string(), ct.to_string())] });
     if url == "about:blank" {
         return ok(Vec::new(), "text/html");
@@ -385,6 +396,9 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
                 return std::fs::read(file).map_err(|e| format!("{file}: {e}")).and_then(|b| ok(b, ct));
             }
         }
+    }
+    if cors.as_ref().is_some_and(|c| !(url.starts_with("http:") || url.starts_with("https:") || url.starts_with("data:") || (c.local() && url.starts_with("file:")))) {
+        return Err("page code may not fetch this scheme".into());
     }
     if url == "about:home" || url == "about:sarko" {
         return ok(HOME.as_bytes().to_vec(), "text/html");
@@ -413,28 +427,56 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err(format!("unsupported URL scheme: {url}"));
     }
-    let initiator = referer(headers).and_then(|r| url::Url::parse(r).ok());
+    let initiator = match &cors {
+        Some(c) => Some(c.initiator()),
+        None => referer(headers).and_then(|r| url::Url::parse(r).ok()),
+    };
     // Redirects are followed here (not by reqwest) so cookies set on every hop are stored.
     let mut url = url.to_string();
-    let mut method = method.to_ascii_uppercase();
+    // Page code's methods are normalized already (webstd/fetch.js) and case-sensitive.
+    let mut method = if cors.is_some() { method.to_string() } else { method.to_ascii_uppercase() };
     let mut body = body;
     let mut hops = 0;
     // HTTP authentication: preemptive Basic for origins that accepted it, one retry per hop
     // when a 401 names a realm we hold credentials for.
     let mut auth_tried = false;
-    let mut base: Vec<(String, String)> = headers.to_vec();
-    let mode = cache::take_mode(&mut base);
+    let mut mode = cache::take_mode(&mut base);
+    if mode == cache::Mode::OnlyIfCached && cors.as_ref().is_some_and(|c| c.mode() != "same-origin") {
+        return Err("only-if-cached outside same-origin mode".into()); // Fetch; webstd/fetch.js throws first
+    }
     loop {
+        let parsed = url::Url::parse(&url).map_err(|e| format!("bad URL {url}: {e}"))?;
+        let preflight = match &mut cors {
+            Some(c) => c.admit(&parsed, &method)?,
+            None => false,
+        };
+        let credentials = cors.as_ref().is_none_or(|c| c.credentials());
         let mut hdrs = base.clone();
-        if let Some(a) = auth::preemptive(&url) {
+        if let Some(a) = auth::preemptive(&url).filter(|_| credentials) {
             hdrs.push(("authorization".into(), a));
         }
-        let parsed = url::Url::parse(&url).map_err(|e| format!("bad URL {url}: {e}"))?;
-        let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers: &hdrs };
+        let req = Request { url: &parsed, method: &method, kind, initiator: initiator.as_ref(), headers: &hdrs, cors: cors.as_ref() };
+        if let Some(c) = cors.as_ref().filter(|_| preflight) {
+            c.preflight(&req)?;
+        }
         // GETs go through the HTTP cache (cache.rs), selected by the header list as sent.
-        let sent = req.cacheable().then(|| req.header_list(None));
-        let cached = match sent.as_ref().map(|l| cache::before(&url, l, mode, headers, kind)) {
-            Some(cache::Before::Hit(r)) => return Ok(r),
+        let bound = cors.as_ref().and_then(|c| c.bound());
+        // An opaque origin is no one's name: what its own headers got is not kept.
+        let mut sent = (req.cacheable() && bound != Some("null")).then(|| {
+            let mut l = req.header_list(None);
+            l.push(cache::credentials(&l, credentials, bound));
+            l
+        });
+        let cached = match sent.as_ref().map(|l| cache::before(&url, l, mode, (hops == 0).then_some(headers), kind)) {
+            Some(cache::Before::Hit(r)) => match readable(cors.as_ref(), kind, r) {
+                Ok(r) => return Ok(r),
+                Err(_) if mode != cache::Mode::OnlyIfCached => {
+                    // Stored for another origin by a server that forgot `Vary: Origin`: ask it.
+                    mode = cache::Mode::Reload;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            },
             Some(cache::Before::Fail(e)) => return Err(e),
             Some(cache::Before::Validate(e)) => Some(e),
             _ => None,
@@ -442,17 +484,28 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         let mut resp = send(&req, body.clone(), cached.as_deref())?;
         let status = resp.status().as_u16();
         let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
-        if kind != "suggest" {
+        if kind != "suggest" && credentials {
             cookies::store(&parsed, &set, req.cookie_context());
         }
         if let (304, Some(e), Some(sent)) = (status, &cached, &sent) {
-            return Ok(cache::revalidated(e, resp.headers(), sent));
+            match readable(cors.as_ref(), kind, cache::revalidated(e, resp.headers(), sent)) {
+                Err(_) if mode != cache::Mode::Reload => {
+                    mode = cache::Mode::Reload;
+                    continue;
+                }
+                r => return r,
+            }
         }
-        if status == 401 {
+        if let Some(c) = cors.as_ref().filter(|c| !c.allows(resp.headers())) {
+            return Err(c.refused(&parsed, "no matching access-control-allow-origin / -credentials"));
+        }
+        // Fetch: another origin's 401 is the page's to handle, not an authentication prompt.
+        if status == 401 && credentials && cors.as_ref().is_none_or(|c| c.tainting != cors::Tainting::Cors) {
             let challenge = resp.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).map(String::from);
             if let Some(c) = challenge {
                 if let Some(a) = (!auth_tried).then(|| auth::answer(&url, &method, &c)).flatten() {
                     auth_tried = true;
+                    sent = None; // `sent` does not say it is authenticated: not stored
                     let mut retry = base.clone();
                     retry.push(("authorization".into(), a));
                     let again = Request { headers: &retry, ..req };
@@ -473,14 +526,31 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         let location = resp.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);
         if let (true, Some(loc)) = ((300..400).contains(&status) && status != 304, location) {
             hops += 1;
-            if hops > 10 {
-                return Err("too many redirects".into());
+            if hops > 20 {
+                return Err("too many redirects".into()); // Fetch's limit
             }
-            url = parsed.join(&loc).map_err(|e| format!("bad redirect {loc}: {e}"))?.to_string();
-            if status == 303 || ((status == 301 || status == 302) && method == "POST") {
+            let mut to = parsed.join(&loc).map_err(|e| format!("bad redirect {loc}: {e}"))?;
+            if to.fragment().is_none() {
+                to.set_fragment(parsed.fragment());
+            }
+            if let Some(c) = &mut cors {
+                let here = initiator.as_ref().map_or(0, |i| cors::distance(i, &parsed));
+                if !c.redirect(&parsed, &to, here)? {
+                    return Ok(c.opaque_redirect(url));
+                }
+                if parsed.origin() != to.origin() {
+                    base.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
+                }
+            }
+            url = to.to_string();
+            if (status == 303 && method != "HEAD" && method != "GET") || ((status == 301 || status == 302) && method == "POST") {
                 method = "GET".into();
                 body = None;
-                base.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+                let of_body = ["content-type", "content-encoding", "content-language", "content-location"];
+                base.retain(|(k, _)| !of_body.iter().any(|n| k.eq_ignore_ascii_case(n)));
+                if let Some(c) = &mut cors {
+                    c.dropped(&of_body);
+                }
             }
             continue;
         }
@@ -495,6 +565,13 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
                 return Err(DOWNLOADED.into());
             }
         }
+        // What page code sees of it. An opaque answer has its head at once and no body; the bytes
+        // are still read, for the cache.
+        let hidden = cors.as_ref().is_some_and(|c| kind == "xhr" && c.tainting == cors::Tainting::Opaque);
+        let shown = cors.as_ref().map(|c| c.exposed(&resp_headers));
+        if hidden && let (Some(s), Some(h)) = (sink.as_mut(), &shown) {
+            s("", 0, "", h, &[]);
+        }
         let mut bytes = Vec::new();
         let mut chunk = vec![0u8; 64 << 10];
         loop {
@@ -507,7 +584,9 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             }
             bytes.extend_from_slice(&chunk[..n]);
             if let Some(s) = sink.as_mut() {
-                if !s(&url, status, &content_type, &resp_headers, &chunk[..n]) {
+                let h = shown.as_ref().unwrap_or(&resp_headers);
+                let go = if hidden { s("", 0, "", h, &[]) } else { s(&url, status, &content_type, h, &chunk[..n]) };
+                if !go {
                     // Dropping `resp` with an unread body closes the connection.
                     return Err("aborted".into());
                 }
@@ -518,8 +597,24 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
             None if !matches!(method.as_str(), "GET" | "HEAD") && status < 400 => cache::invalidate(&url),
             _ => {}
         }
-        return Ok(Response { url, status, content_type, body: bytes, headers: resp_headers });
+        if hidden {
+            return Ok(Response { url: String::new(), status: 0, content_type: String::new(), body: Vec::new(), headers: shown.unwrap_or_default() });
+        }
+        return Ok(Response { url, status, content_type, body: bytes, headers: shown.unwrap_or(resp_headers) });
     }
+}
+
+/// A response from the cache as the client may see it; Err: it may not.
+fn readable(cors: Option<&cors::Cors>, kind: &str, mut r: Response) -> Result<Response, String> {
+    let Some(c) = cors else { return Ok(r) };
+    if !c.allows(&r.headers) {
+        return Err("CORS: stored without a matching access-control-allow-origin".into());
+    }
+    r.headers = c.exposed(&r.headers);
+    if kind == "xhr" && c.tainting == cors::Tainting::Opaque {
+        r = Response { url: String::new(), status: 0, content_type: String::new(), body: Vec::new(), headers: r.headers };
+    }
+    Ok(r)
 }
 
 impl cache::Headers for reqwest::header::HeaderMap {
@@ -539,6 +634,8 @@ struct Request<'a> {
     initiator: Option<&'a url::Url>,
     /// Caller headers: they replace the defaults of the same name.
     headers: &'a [(String, String)],
+    /// Requests of page code: the CORS state of this hop.
+    cors: Option<&'a cors::Cors>,
 }
 
 impl Request<'_> {
@@ -562,7 +659,7 @@ impl Request<'_> {
     }
 
     fn cookie_context(&self) -> cookies::Context {
-        cookies::Context { cross_site: !self.same_site(), top_nav: self.navigation() && self.method == "GET" }
+        cookies::Context { cross_site: !self.same_site() || self.cors.is_some_and(|c| c.embedded()), top_nav: self.navigation() && self.method == "GET" }
     }
 
     /// Fetch Metadata (sec-fetch-*), Accept and Origin as Chromium sends them for this type.
@@ -573,12 +670,13 @@ impl Request<'_> {
             "image" => ("image", "no-cors", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"),
             "script" => ("script", "no-cors", "*/*"),
             "font" => ("font", "cors", "*/*"),
-            "module" => ("script", "cors", "*/*"), // a worker's imports (web/worker.rs)
             "xhr" | "xhr-anonymous" => ("empty", "cors", "*/*"),
             _ => ("empty", "no-cors", "*/*"),
         };
+        let mode = self.cors.map_or(mode, |c| c.mode());
         let site = match self.initiator {
             None => "none",
+            Some(i) if let Some(c) = self.cors => c.site(cors::distance(i, self.url)),
             Some(_) if self.same_origin() => "same-origin",
             Some(_) if self.same_site() => "same-site",
             Some(_) => "cross-site",
@@ -597,7 +695,9 @@ impl Request<'_> {
         h.push(("user-agent", ua));
         h.push(("accept", accept.into()));
         let cross_origin_cors = mode == "cors" && !self.same_origin();
-        if let Some(i) = self.initiator.filter(|_| cross_origin_cors || !matches!(self.method, "GET" | "HEAD")) {
+        if let Some(c) = self.cors {
+            h.extend(c.origin_header(self.url, self.method).map(|o| ("origin", o)));
+        } else if let Some(i) = self.initiator.filter(|_| cross_origin_cors || !matches!(self.method, "GET" | "HEAD")) {
             h.push(("origin", i.origin().ascii_serialization()));
         }
         h.push(("sec-fetch-site", site.into()));
@@ -617,7 +717,7 @@ impl Request<'_> {
         let priority = match self.kind {
             "document" | "download" => Some("u=0, i"),
             "stylesheet" | "font" => Some("u=0"),
-            "script" | "module" => Some("u=1"),
+            "script" => Some("u=1"),
             "xhr" | "xhr-anonymous" => Some("u=1, i"),
             "image" => Some("u=2, i"),
             _ => None,
@@ -642,7 +742,9 @@ impl Request<'_> {
         // Referrer policy strict-origin-when-cross-origin (the browser default): the full URL
         // same-origin, only the origin cross-origin, nothing on an https -> http downgrade.
         // ponytail: pages' own Referrer-Policy (header, meta, attribute) is not applied.
-        if let Some(i) = self.initiator.filter(|_| !self.same_origin()) {
+        // A sandboxed document has an opaque origin and still a URL to refer to.
+        let page = self.cors.and_then(|_| referer(self.headers)).and_then(|r| url::Url::parse(r).ok());
+        if let Some(i) = page.as_ref().or(self.initiator).filter(|i| i.origin() != self.url.origin()) {
             let downgrade = i.scheme() == "https" && self.url.scheme() != "https";
             list.retain(|(k, _)| k != "referer" || !downgrade);
             if let Some(r) = list.iter_mut().find(|(k, _)| k == "referer") {
@@ -650,8 +752,8 @@ impl Request<'_> {
             }
         }
         // "suggest": the browser's search suggestions carry no cookies (only the typed text);
-        // "xhr-anonymous": a request without credentials (stream.rs); "module": to its own origin only.
-        let bare = matches!(self.kind, "suggest" | "xhr-anonymous") || (self.kind == "module" && !self.same_origin());
+        // "xhr-anonymous": a request without credentials (stream.rs).
+        let bare = matches!(self.kind, "suggest" | "xhr-anonymous") || self.cors.is_some_and(|c| !c.credentials());
         if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| !bare) {
             list.push(("cookie".into(), c));
         }
@@ -698,29 +800,29 @@ fn request_headers() {
     let page = url::Url::parse("https://www.example.com/a").unwrap();
     let names = |r: &Request| r.header_list(None).into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>();
     let target = url::Url::parse("https://www.example.com/").unwrap();
-    let nav = Request { url: &target, method: "GET", kind: "document", initiator: None, headers: &[] };
+    let nav = Request { url: &target, method: "GET", kind: "document", initiator: None, headers: &[], cors: None };
     let h = names(&nav);
     let keys: Vec<&str> = h.iter().map(|s| s.split('=').next().unwrap()).collect();
     assert_eq!(keys, ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "upgrade-insecure-requests", "user-agent", "accept", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "accept-encoding", "accept-language", "priority"]);
     assert!(h.contains(&"sec-fetch-site=none".to_string()));
     let cdn = url::Url::parse("https://cdn.other.net/f.woff2").unwrap();
     let extra = [("Referer".to_string(), page.to_string()), ("accept".to_string(), "font/woff2".to_string())];
-    let font = Request { url: &cdn, method: "GET", kind: "font", initiator: Some(&page), headers: &extra };
+    let font = Request { url: &cdn, method: "GET", kind: "font", initiator: Some(&page), headers: &extra, cors: None };
     let h = names(&font);
     assert!(h.contains(&"sec-fetch-site=cross-site".to_string()) && h.contains(&"sec-fetch-mode=cors".to_string()));
     assert!(h.contains(&"origin=https://www.example.com".to_string()) && h.contains(&"accept=font/woff2".to_string()));
     assert!(!h.iter().any(|s| s.starts_with("upgrade-insecure-requests")));
     assert!(h.contains(&"referer=https://www.example.com/".to_string()), "cross-origin referer is the origin: {h:?}");
     let same = [("referer".to_string(), page.to_string())];
-    let r = Request { url: &target, method: "GET", kind: "document", initiator: Some(&page), headers: &same };
+    let r = Request { url: &target, method: "GET", kind: "document", initiator: Some(&page), headers: &same, cors: None };
     let h = names(&r);
     assert!(h.contains(&"referer=https://www.example.com/a".to_string()) && h.contains(&"sec-fetch-site=same-origin".to_string()));
     assert!(!h.iter().any(|s| s.starts_with("sec-fetch-user")));
     let img = url::Url::parse("https://img.example.com/x.png").unwrap();
-    let r = Request { url: &img, method: "GET", kind: "image", initiator: Some(&page), headers: &[] };
+    let r = Request { url: &img, method: "GET", kind: "image", initiator: Some(&page), headers: &[], cors: None };
     assert!(names(&r).contains(&"sec-fetch-site=same-site".to_string()) && r.cacheable());
     let plain = url::Url::parse("http://www.example.com/").unwrap();
-    let r = Request { url: &plain, method: "GET", kind: "document", initiator: None, headers: &[] };
+    let r = Request { url: &plain, method: "GET", kind: "document", initiator: None, headers: &[], cors: None };
     assert!(!names(&r).iter().any(|s| s.starts_with("sec-ch-ua")));
 }
 
@@ -754,7 +856,7 @@ fn streaming_and_binary_bodies() {
     let url = format!("http://127.0.0.1:{port}/bin");
     let all: Vec<u8> = first.iter().chain(&second).copied().collect();
     let f = Fetcher::new();
-    f.start_kind(1, 1, url.clone(), "xhr");
+    f.start_kind(1, 1, url.clone(), "other");
     let t0 = std::time::Instant::now();
     let done = loop {
         if let Some(d) = f.poll().pop() {
@@ -765,7 +867,7 @@ fn streaming_and_binary_bodies() {
     };
     assert_eq!(done.2.expect("fetch").body, all);
 
-    f.start_streaming(1, 2, url, "GET".into(), None, Vec::new(), "xhr");
+    f.start_streaming(1, 2, url, "GET".into(), None, Vec::new(), "other");
     let (mut got, mut head, mut chunks_before_release) = (Vec::new(), false, 0);
     loop {
         for (_, req, part) in f.poll_parts() {
@@ -813,7 +915,7 @@ fn cancel_stops_the_download() {
         let _ = closed_tx.send(());
     });
     let f = Fetcher::new();
-    f.start_streaming(1, 1, url, "GET".into(), None, Vec::new(), "xhr");
+    f.start_streaming(1, 1, url, "GET".into(), None, Vec::new(), "other");
     let t0 = std::time::Instant::now();
     while !f.poll_parts().iter().any(|(_, _, p)| matches!(p, Part::Data(_))) {
         assert!(t0.elapsed() < Duration::from_secs(10), "no data");

@@ -254,8 +254,8 @@ WPT set: `webmessaging/,workers/,eventsource/,html/infrastructure/safe-passing,h
   ServiceWorker, workers on threads (a worker that spins blocks its page).
 - BroadcastChannel does not reach tabs in other processes (SARKO_PROCESS=1); a SharedWorker is not
   shared between tabs. Both need the browser process.
-- fetch(), XHR and importScripts apply no CORS check in any realm (older than this work), so an opaque
-  worker can still read its document's origin over the network. A page cannot import() a blob: URL.
+- A page cannot import() a blob: URL. (CORS for fetch(), XHR, modules and importScripts: done
+  2026-12-27, tasks/networking.md "CORS".)
 - A port pair across realms that is never closed is never collected while its realms live.
 - Sync XHR and importScripts bypass the embedder's request hooks. A redirected module is named by
   the URL requested, not the final one.

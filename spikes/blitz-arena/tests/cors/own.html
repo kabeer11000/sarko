@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><script>
+// bank.test itself: what it could always do still works, and the user is logged in here.
+const R = (window.__R = { done: false, failures: [], ran: ['own'] }), api = 'http://api.bank.test:' + location.port;
+const is = (name, got, want) => { if (got !== want) R.failures.push(`${name}: got ${got}, want ${want}`); };
+const text = (u, init) => fetch(u, init).then((r) => r.text(), (e) => e.name);
+(async () => {
+  await fetch('/login'); await fetch(api + '/login', { credentials: 'include', mode: 'no-cors' });
+  is('own', await text('/secret'), 'secret cookie=sid=lax; strict=1 origin=-');
+  is('own POST', await text('/secret', { method: 'POST' }), `secret cookie=sid=lax; strict=1 origin=${location.origin}`);
+  is('own omit', await text('/secret', { credentials: 'omit' }), 'secret cookie=- origin=-');
+  is('own header', await fetch('/secret').then((r) => r.headers.get('x-secret') + ' ' + r.type), 'token basic');
+  is('own PUT', await text('/secret', { method: 'PUT', headers: { 'x-custom': 1 } }), `secret cookie=sid=lax; strict=1 origin=${location.origin}`);
+  // Same site, another origin: cookies when asked for and allowed.
+  is('api', await text(api + '/secret'), 'TypeError');
+  is('api public', await text(api + '/secret?allow=*'), `secret cookie=- origin=${location.origin}`);
+  is('api credentials', await text(api + '/secret?allow=origin&cred', { credentials: 'include' }), `secret cookie=sid=lax; strict=1 origin=${location.origin}`);
+  // For index.html, which asks for the same URLs: stored with a header that names the user, and
+  // with cookies, then found unchanged by a request that had none.
+  await text('/cached/header?allow=*', { credentials: 'omit', headers: { 'x-custom': 'token' } });
+  is('own cached', await text('/cached/header?allow=*', { credentials: 'omit', headers: { 'x-custom': 'token' } }), 'token cookie=-');
+  is('own etag', await text('/etag?allow=*'), '- cookie=sid=lax; strict=1');
+  await fetch('/logout');
+  await text('/etag?allow=*');
+  await fetch('/login');
+  is('own only-if-cached', await text('/cached/header?allow=*', { cache: 'only-if-cached', mode: 'same-origin', credentials: 'omit', headers: { 'x-custom': 'token' } }), 'token cookie=-');
+  R.done = true;
+})().catch((e) => { R.failures.push('threw ' + e); R.done = true; });
+</script>

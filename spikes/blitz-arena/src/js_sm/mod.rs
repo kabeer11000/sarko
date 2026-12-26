@@ -512,8 +512,12 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                     rval.set(v.get());
                 }
             }
-            Ret::Script(src, file) => {
+            Ret::Script(src, file, muted) => {
                 if !stencil::run(cx, &src, &file) {
+                    if muted && mozjs::jsapi::JS_IsExceptionPending(cx) {
+                        mozjs::jsapi::JS_ClearPendingException(cx);
+                        throw(cx, "sarko:muted"); // web/worker.js importScripts
+                    }
                     return false;
                 }
                 args.rval().set(UndefinedValue());

@@ -23,7 +23,7 @@ pub mod store;
 mod wire;
 mod worker;
 pub(crate) use messaging::{send, Realm};
-pub(crate) use worker::{calling as calling_worker, ctx_of as worker_ctx, js_string, own as worker_own};
+pub(crate) use worker::{calling as calling_worker, calling_client, same_blob, ctx_of as worker_ctx, js_string, own as worker_own};
 
 use crate::arena;
 use crate::engine::{App, Root};

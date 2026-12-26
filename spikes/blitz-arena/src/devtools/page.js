@@ -269,7 +269,8 @@
   }
   const inlineStyle = (el) => (el.style ? cssStyle(el.style) : { cssProperties: [], shorthandEntries: [] });
   // The text of a page resource (Sources), from the HTTP cache when it can.
-  const load = (url) => fetch(url, { cache: 'force-cache', credentials: 'include' }).then((r) => r.text());
+  // ponytail: the page's own fetch, so another origin's resource only if CORS lets the page read it.
+  const load = (url) => fetch(url, { cache: 'force-cache' }).then((r) => r.text());
   function resources(frame) {
     const seen = new Map();
     const add = (url, type, mimeType) => { if (url && /^(https?|file):/.test(url) && !seen.has(url)) seen.set(url, { url, type, mimeType }); };

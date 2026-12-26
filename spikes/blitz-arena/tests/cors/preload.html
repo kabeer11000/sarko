@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>preloads are not modules</title>
+<!-- /r* redirects to bank.test/secret. A preload may follow that; the module at the same URL is a
+     CORS request, and what the preload got must not reach its importers. /r2 has the preload
+     scanner's own request, if it made one. -->
+<link rel="preload" as="font" href="/r1">
+<script type="module" src="/r1"></script><script type="module" src="/r2"></script>
+<script>
+const R = (window.__R = { done: false, failures: [], ran: ['preload'] });
+const read = (u) => import(u, { with: { type: 'text' } }).then((m) => 'read ' + m.default, (e) => e.name);
+onload = async () => {
+  for (const u of ['/r1', '/r2']) { const got = await read(u); if (got !== 'TypeError') R.failures.push(`${u}: ${got}`); }
+  if ((await read('/own.txt')) !== 'read own') R.failures.push('a text module of its own');
+  R.done = true;
+};
+</script>

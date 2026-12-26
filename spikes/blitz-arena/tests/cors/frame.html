@@ -1,0 +1,2 @@
+<!doctype html><script src="/reader.js"></script>
+<script>onmessage = (e) => { const [origin, port] = e.data; readAll(origin, port).then((bad) => parent.postMessage(bad, '*'), (x) => parent.postMessage(['threw ' + x], '*')); }; parent.postMessage('ready', '*');</script>

@@ -49,7 +49,8 @@ pub struct JsFetch {
     pub url: String,
     pub method: String,
     pub body: Vec<u8>,
-    /// Request headers set by the page (content-type, accept, x-csrf-token, ...).
+    /// Request headers: the page's (content-type, accept, ...), whose request it is, the referer
+    /// (net::cors::request_headers).
     pub headers: Vec<(String, String)>,
     pub issued: bool,
     /// 0: the page; else the dedicated worker (web/worker.rs) whose context gets the response.
@@ -509,6 +510,17 @@ pub fn pending_script_urls(p: *mut Root) -> Vec<(usize, String)> {
     out
 }
 
+/// The request headers of script `index` of `p`'s list: a classic one may come from anywhere, a
+/// module (which can be JSON or text, handed to its importer) only from where CORS allows.
+pub fn script_headers(p: *mut Root, index: usize) -> Vec<(String, String)> {
+    let module = is_module(p, index);
+    // ponytail: `crossorigin` is read on module scripts only, and not passed on to their imports.
+    let with = |n: u64| root(p).doc.get_node(NodeId::from_u64(n)).and_then(|n| n.element_data()).and_then(|e| e.attr(local_name!("crossorigin"))).is_some_and(|v| v.eq_ignore_ascii_case("use-credentials"));
+    let include = !module || root(p).js.scripts.get(index).is_some_and(|s| s.node != 0 && with(s.node));
+    let how = format!("{} {}", if module { "cors" } else { "no-cors" }, if include { "include" } else { "same-origin" });
+    crate::net::cors::request_headers(&crate::frames::client(p).asking(&how), &crate::web::page_url(p), Vec::new())
+}
+
 /// Start <script> elements inserted by page JS (subtree of `id`, if connected): inline
 /// classic scripts run now, the rest are queued.
 fn start_inserted_scripts(p: *mut Root, id: NodeId) {
@@ -920,7 +932,8 @@ pub fn click(p: *mut Root, node: NodeId) -> bool {
 /// fetch()/XHR from page JS (op 40) or a worker (web/worker.rs): queued for the engine, which
 /// streams the response back through `fetch_head` / `fetch_chunk` / `fetch_end`. `a`: url
 /// (already resolved by the caller), method, body, "name: value" header lines, 1 = the body is
-/// a binary string (one char per byte).
+/// a binary string (one char per byte), "<mode> <credentials> <redirect> <preflight>"
+/// (net::cors::Client::asking). The origin is the calling realm's; JS has no say in it.
 pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> u32 {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
@@ -932,8 +945,12 @@ pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> 
         crate::arena::outside(|| log::info!(target: "net", "{line}"));
     }
     let body = body_bytes(arg(2), arg(4));
-    let headers = header_lines(arg(3).str());
-    r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false, worker });
+    let client = crate::web::calling_client(p);
+    // Another origin's object URL is not found.
+    let url = if url.starts_with("blob:") && !crate::web::same_blob(&client, &url) { "blob:".into() } else { url };
+    let headers = crate::net::cors::request_headers(&client.asking(arg(5).str()), &crate::web::page_url(p), header_lines(arg(3).str()));
+    let method = if arg(1).str().is_empty() { "GET".into() } else { arg(1).string() };
+    r.js.fetches.push(JsFetch { id, url, method, body, headers, issued: false, worker });
     id
 }
 
@@ -945,14 +962,6 @@ pub(crate) fn header_lines(s: &str) -> Vec<(String, String)> {
 /// A request body: text, or bytes as a binary string.
 pub(crate) fn body_bytes(body: &Arg, binary: &Arg) -> Vec<u8> {
     if binary.int() != 0 { body.str().chars().map(|c| c as u32 as u8).collect() } else { body.string().into_bytes() }
-}
-
-/// The headers a page request goes out with: those the page set, except hop-by-hop ones (left to
-/// the client), and the referer.
-pub(crate) fn request_headers(referer: String, set: Vec<(String, String)>) -> Vec<(String, String)> {
-    let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
-    headers.extend(set.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
-    headers
 }
 
 /// The page gave up on request `id` (abort(), XHR open()/timeout, body cancel()).

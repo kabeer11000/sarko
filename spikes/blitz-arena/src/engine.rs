@@ -578,10 +578,14 @@ impl App {
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
         arena.enter(|| crate::embed::hooks::document_created(tab_id, p));
         let wanted = if js { arena.enter(|| crate::jsdom::collect_scripts(p)) } else { Vec::new() };
-        let urls: Vec<(usize, String)> = wanted.into_iter().map(|(k, u)| (k, outside_copy(&u))).collect();
-        for (k, url) in urls {
-            // A streamed body's scanner may have requested it already (stream.rs).
-            match self.tabs[i].load.adopt(&url, crate::loading::Kind::Other) {
+        let headers = arena.enter(|| wanted.iter().map(|&(k, _)| crate::jsdom::script_headers(p, k)).collect::<Vec<_>>());
+        let urls: Vec<(usize, String, Vec<(String, String)>)> = wanted.iter().zip(&headers).map(|((k, u), h)| (*k, outside_copy(u), arena::outside(|| h.clone()))).collect();
+        arena.enter(|| drop((wanted, headers)));
+        for (k, url, headers) in urls {
+            // A streamed body's scanner may have requested it already (stream.rs). Never a module:
+            // it is a CORS request, and a preload is not (a redirect may have led it to another origin).
+            let adopted = if crate::jsdom::is_module(p, k) { crate::loading::Adopt::No } else { self.tabs[i].load.adopt(&url, crate::loading::Kind::Other) };
+            match adopted {
                 crate::loading::Adopt::Flight(req) => {
                     self.tabs[i].pending = self.tabs[i].pending.saturating_sub(1); // counted as a script now
                     self.script_reqs.insert(req, (tab_id, k, crate::jsdom::now_ms()));
@@ -596,7 +600,7 @@ impl App {
             let id = self.next_req;
             self.next_req += 1;
             self.script_reqs.insert(id, (tab_id, k, crate::jsdom::now_ms()));
-            self.fetcher.start_kind(tab_id, id, url, "script"); // resource type for embedder request hooks
+            self.fetcher.start_kind_with(tab_id, id, url, "GET".into(), None, headers, "script"); // resource type for embedder request hooks
         }
         // Forms/navigation hook (src/forms): history entry, opener, meta refresh, before page scripts.
         arena.enter(|| crate::forms::document_created(p, tab_id, self.tabs[i].hist, self.tabs[i].history.len()));
@@ -964,7 +968,7 @@ impl App {
             cancels.extend(r.js.cancels.drain(..).map(|fid| (t.id, fid)));
             for f in r.js.fetches.iter_mut().filter(|f| !f.issued) {
                 f.issued = true;
-                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), arena::outside(|| (f.body.clone(), f.headers.clone())), outside_copy(t.url())));
+                starts.push((t.id, f.id, outside_copy(&f.url), outside_copy(&f.method), arena::outside(|| (f.body.clone(), f.headers.clone()))));
             }
         }
         // Scripts and module sources discovered after load (inserted <script>, import graph).
@@ -973,19 +977,21 @@ impl App {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
             let p = r as *mut Root;
             for (k, url) in a.enter(|| crate::jsdom::pending_script_urls(p)) {
-                script_starts.push((t.id, k, outside_copy(&url)));
+                let headers = a.enter(|| crate::jsdom::script_headers(p, k));
+                script_starts.push((t.id, k, outside_copy(&url), arena::outside(|| headers.clone())));
+                a.enter(|| drop(headers));
             }
         }
-        for (tab, k, url) in script_starts {
+        for (tab, k, url, headers) in script_starts {
             let id = self.next_req;
             self.next_req += 1;
             self.script_reqs.insert(id, (tab, k, crate::jsdom::now_ms()));
-            self.fetcher.start_kind(tab, id, url, "script"); // resource type for embedder request hooks
+            self.fetcher.start_kind_with(tab, id, url, "GET".into(), None, headers, "script"); // resource type for embedder request hooks
         }
         for (tab, fid) in cancels {
             self.cancel_fetch(tab, fid);
         }
-        for (tab, fid, url, method, (body, extra), referer) in starts {
+        for (tab, fid, url, method, (body, headers)) in starts {
             if url.starts_with("blob:") {
                 // fetch() / XHR of an object URL: answered from the page's own bytes.
                 if let Some(t) = self.tabs.iter().find(|t| t.id == tab) {
@@ -999,9 +1005,7 @@ impl App {
             let id = self.next_req;
             self.next_req += 1;
             self.js_fetch_reqs.insert(id, (tab, fid));
-            let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
             let body = (method != "GET" && method != "HEAD").then_some(body);
-            let headers = crate::jsdom::request_headers(referer, extra);
             // Streamed: page code sees body bytes as they arrive (Response.body, media segments).
             self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }

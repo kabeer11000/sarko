@@ -86,9 +86,9 @@ pub struct Fetch {
     id: u32,
     worker: u32,
     url: String,
-    /// The worker's origin ("null": opaque): what an import may be read by.
-    origin: String,
     import: bool,
+    /// The request's headers (net::cors: whose it is, what it may read).
+    headers: Vec<(String, String)>,
 }
 
 impl Fetch {
@@ -98,13 +98,11 @@ impl Fetch {
 }
 
 fn start(key: Key, f: &Fetch) {
-    let (id, import) = (f.id, f.import);
+    let id = f.id;
     arena::outside(|| {
-        let (url, origin) = (f.url.as_str().to_owned(), f.origin.as_str().to_owned());
+        let (url, headers) = (f.url.as_str().to_owned(), f.headers.clone());
         std::thread::spawn(move || {
-            let msg = match crate::net::fetch_kind(&url, "GET", None, &[("referer".into(), format!("{origin}/"))], if import { "module" } else { "script" }) {
-                // An import may be another origin's, if that says so (a CORS request).
-                Ok(r) if import && !readable(&origin, &url, &r) => format!("0\n\n\nno access-control-allow-origin for {origin}"),
+            let msg = match crate::net::fetch_kind(&url, "GET", None, &headers, "script") {
                 Ok(r) => format!("{}\n{}\n{}\n{}", r.status, r.url, r.content_type.replace('\n', " "), String::from_utf8_lossy(&r.body)),
                 Err(e) => format!("0\n\n\n{e}"),
             };
@@ -113,11 +111,27 @@ fn start(key: Key, f: &Fetch) {
     });
 }
 
-/// Whether a realm of `origin` may read `r`, the answer to a CORS request for `url`.
-fn readable(origin: &str, url: &str, r: &crate::net::Response) -> bool {
-    let same = |u: &str| url::Url::parse(u).is_ok_and(|u| !u.scheme().starts_with("http") || u.origin().ascii_serialization() == origin);
-    let allow = r.headers.iter().find(|(k, _)| k == "access-control-allow-origin").map(|(_, v)| v.as_str());
-    (same(url) && same(&r.url)) || crate::net::cors_allows(origin, false, allow, None)
+/// The headers a worker's script (`import`: a module it imports, which may be another origin's
+/// if that says so) is fetched with; `options`: WorkerOptions as in `Worker`.
+fn script_headers(host: *mut Root, opaque: bool, options: i32, import: bool) -> Vec<(String, String)> {
+    // Classic worker scripts are same-origin whatever the credentials option says.
+    let credentials = ["same-origin", "omit", "include"][if options & 1 != 0 { (options >> 1 & 3).min(2) as usize } else { 0 }];
+    let c = client(host, opaque).asking(&format!("{} {credentials}", if import { "cors" } else { "same-origin" }));
+    crate::net::cors::request_headers(&c, &super::page_url(host), Vec::new())
+}
+
+/// The network client of a realm of document `p`; `opaque`: a worker with an opaque origin.
+fn client(p: *mut Root, opaque: bool) -> crate::net::cors::Client {
+    let mut c = crate::frames::client(p);
+    if opaque {
+        c.origin = "null".into();
+    }
+    c
+}
+
+/// The calling realm's.
+pub(crate) fn calling_client(p: *mut Root) -> crate::net::cors::Client {
+    client(p, opaque(p))
 }
 
 fn boot(p: *mut Root, w: usize, code: &str, mime: &str) {
@@ -222,8 +236,8 @@ fn load(p: *mut Root, id: u32, base: &str, url: &str) {
         arena::outside(|| drop(blob)); // made on the system heap
         return;
     }
-    let origin = if w.opaque { "null".into() } else { crate::frames::origin_str(w.host as *mut Root) };
-    let f = Fetch { id: super::next_id(), worker: id, url: url.to_string(), origin, import: true };
+    let headers = script_headers(w.host as *mut Root, w.opaque, w.options, true);
+    let f = Fetch { id: super::next_id(), worker: id, url: url.to_string(), headers, import: true };
     let s = state(p);
     start(s.key(), &f);
     s.fetches.push(f);
@@ -329,6 +343,12 @@ fn may_run(p: *mut Root, url: &str, opaque: bool) -> bool {
         "file" => super::page_url(p).starts_with("file:"),
         _ => u.origin().ascii_serialization() == crate::frames::origin_str(p),
     }
+}
+
+/// Whether `client` may read object URL `url`: only its own origin's (it is in the URL).
+pub(crate) fn same_blob(client: &crate::net::cors::Client, url: &str) -> bool {
+    let own = if client.origin == "file://" { "null" } else { &client.origin };
+    url::Url::parse(url).is_ok_and(|u| u.origin().ascii_serialization() == own)
 }
 
 /// The id of the worker whose code is running, 0 for a document's own code.
@@ -531,7 +551,7 @@ fn spawn(p: *mut Root, url: String, a: &[Arg], shared: Option<Shared>) -> u32 {
     let code = if !allowed { None } else if arg(1).is_none() { super::blob(p, &url).map(|(_, b)| String::from_utf8_lossy(&b).into_owned()) } else { Some(arg(1).string()) };
     let s = state(p);
     if code.is_none() {
-        let f = Fetch { id: super::next_id(), worker: id, url: url.clone(), origin: origin(p), import: false };
+        let f = Fetch { id: super::next_id(), worker: id, url: url.clone(), headers: script_headers(p, maker, arg(4).int() as i32, false), import: false };
         if allowed {
             start(s.key(), &f);
         } else {
@@ -630,16 +650,25 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             // A site's worker reads no local files (its creator could not either).
             if url.starts_with("file:") && !base.starts_with("file:") {
-                return Ret::Str(format!("{url} is not allowed"));
+                return Ret::Str(format!("The script at '{url}' failed to load."));
             }
+            // Any origin's script may run (mode "no-cors"), but it says nothing of itself: what it
+            // throws is another origin's data ("muted errors").
+            let headers = crate::net::cors::request_headers(&calling_client(p).asking("no-cors same-origin"), &base, Vec::new());
             let res = match super::blob(p, &url) {
-                Some((_, b)) => Ok((200, String::new(), arena::outside(|| String::from_utf8_lossy(&b).into_owned()))),
-                None => arena::outside(|| crate::net::fetch_kind(&url, "GET", None, &[("referer".into(), base.as_str().to_owned())], "script").map(|r| (r.status, r.content_type, String::from_utf8_lossy(&r.body).into_owned()))),
+                Some((_, b)) => Ok((200, String::new(), arena::outside(|| String::from_utf8_lossy(&b).into_owned()), false)),
+                None => arena::outside(|| crate::net::fetch_kind(&url, "GET", None, &headers.clone(), "script").map(|r| (r.status, r.content_type, String::from_utf8_lossy(&r.body).into_owned(), crate::net::cors::is_opaque(&r.headers)))),
             };
             match res {
-                Ok((s, ct, code)) if s < 400 && (!url.starts_with("http") || modules::is_js(&ct)) => Ret::Script(code.as_str().to_owned(), url),
-                Ok((s, ct, _)) => Ret::Str(format!("{url} failed to load (HTTP {s}, type {ct:?})")),
-                Err(e) => Ret::Str(format!("{url} failed to load ({e})")),
+                Ok((s, ct, code, muted)) if s < 400 && (!url.starts_with("http") || modules::is_js(&ct)) => Ret::Script(code.as_str().to_owned(), url, muted),
+                // Nor why it did not load: only the log says that.
+                r => {
+                    arena::outside(|| match &r {
+                        Ok((s, ct, ..)) => log::warn!(target: "net", "importScripts: HTTP {s}, type {ct:?}"),
+                        Err(e) => log::warn!(target: "net", "importScripts: {}", e.replace(url.as_str(), "(url)")),
+                    });
+                    Ret::Str(format!("The script at '{url}' failed to load."))
+                }
             }
         }
         345 => {
@@ -675,19 +704,16 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // null: network error.
             // ponytail: the embedder's request hooks do not see it, as with importScripts.
             let url = arg(0).string();
-            if url.starts_with("file:") && !super::page_url(p).starts_with("file:") {
-                return Ret::Null;
-            }
-            if let Some((ct, body)) = super::blob(p, &url) {
+            let client = calling_client(p);
+            if let Some((ct, body)) = super::blob(p, &url).filter(|_| same_blob(&client, &url)) {
                 return Ret::Bytes([format!("200\n{ct}\n{url}\ncontent-type: {ct}\0").as_bytes(), &body].concat());
             }
-            let method = arg(1).str().to_ascii_uppercase();
-            let referer = super::page_url(p);
-            let (set, body) = (crate::jsdom::header_lines(arg(3).str()), crate::jsdom::body_bytes(arg(2), arg(4)));
+            let method = arg(1).string();
+            let headers = crate::net::cors::request_headers(&client.asking(arg(5).str()), &super::page_url(p), crate::jsdom::header_lines(arg(3).str()));
+            let body = crate::jsdom::body_bytes(arg(2), arg(4));
             let r = arena::outside(|| {
                 // Copies on the system heap: the request may outlive this call in the client.
-                let set = set.iter().map(|(k, v)| (k.as_str().to_owned(), v.as_str().to_owned())).collect();
-                let headers = crate::jsdom::request_headers(referer.as_str().to_owned(), set);
+                let headers = headers.clone();
                 let body = (method != "GET" && method != "HEAD").then(|| body.as_slice().to_vec());
                 crate::net::fetch_kind(&url, &method, body, &headers, "xhr")
             });

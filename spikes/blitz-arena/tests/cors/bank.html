@@ -1,0 +1,4 @@
+<!doctype html><script>
+// bank.test in a frame of evil.test: same-origin with its server, but its cookies are third-party.
+fetch('/secret').then((r) => r.text()).then((t) => parent.postMessage(t, '*'));
+</script>

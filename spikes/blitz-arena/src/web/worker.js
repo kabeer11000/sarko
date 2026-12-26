@@ -42,7 +42,9 @@ own('importScripts', function importScripts(...urls) {
   if (N(OP.workerImport, WID, '') === null) throw new TypeError("Failed to execute 'importScripts': Module scripts don't support importScripts().");
   const all = urls.map((u) => { try { return new URL(String(u), HREF).href; } catch (e) { throw new DOMException("Failed to execute 'importScripts': The URL '" + u + "' is invalid.", 'SyntaxError'); } });
   for (const u of all) {
-    const failed = N(OP.workerImport, WID, u); // undefined: it ran
+    let failed; // undefined: it ran
+    // What another origin's script throws stays its own (worker.rs, "muted errors").
+    try { failed = N(OP.workerImport, WID, u); } catch (e) { if (!(e instanceof Error) || e.message !== 'sarko:muted') throw e; failed = "The script at '" + u + "' failed to load."; }
     if (failed) throw new DOMException("Failed to execute 'importScripts': " + failed, 'NetworkError');
   }
 });

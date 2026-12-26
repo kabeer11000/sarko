@@ -143,7 +143,7 @@ which reqwest itself accepts).
 - Google: JS environment for the enablejs script (section 5).
 - Ars, Amazon, Reddit: JS challenges; nothing further to gain from the network layer.
 - HTTP/3 (QUIC): not needed by any site here; reqwest has it behind a feature (quinn).
-- Public-suffix list for SameSite/cookie domains; page Referrer-Policy; CORS enforcement.
+- Public-suffix list for SameSite/cookie domains; page Referrer-Policy. CORS: own section below.
 - Fetcher still spawns one thread per request (the connection pool is shared).
 - socket.rs WebSocket TLS could share `tls_config` (ALPN http/1.1).
 - Binary and streaming fetch bodies for YouTube's MediaSource (new P0 from the media stream).
@@ -191,3 +191,82 @@ need a valid proof-of-origin token produced by BotGuard (JS attestation) in the 
 Next step (JS engine / web-APIs streams, not network): make BotGuard's attestation run
 (same root cause as Google Search's enablejs gate in section 5), then re-probe with
 `SARKO_LOG_FETCH=1` and look for UMP parts 20/21 (media header / media) and appends.
+
+## CORS (2026-12-27)
+
+Before: fetch(), XMLHttpRequest and importScripts had no CORS check in any realm, so any site
+could read the user's logged-in data elsewhere (and an http page could `fetch('file:///C:/...')`).
+
+**Where it is enforced.** `src/net/cors.rs`, called by `fetch_inner` on every hop; nothing in JS
+decides. When page code asks (op 40, op 348, module and importScripts loads) Rust takes the origin
+from the calling realm (`frames::client`, `web::calling_client`: a sandboxed frame, a data: worker
+and what it makes are "null") and `cors::request_headers` puts it, the mode, credentials, redirect
+mode and the names of the unsafe headers into one private request header, `sarko-client`. A header rather
+than a new argument because it crosses the broker's pipe (`SARKO_PROCESS=1`) and survives
+hibernation with the queued request. The page's own headers are filtered in Rust too (forbidden names,
+`sarko-*`), since webstd/fetch.js can be fooled by a patched `Headers.prototype`. A request of kind
+"xhr" without a client is refused.
+
+- Fetch "main fetch": same-origin / cors / no-cors, response tainting, CORS check on every hop
+  (redirects too), redirect-tainted origin ("null"), Origin on CORS and non-GET requests.
+- Credentials: `same-origin` (default), `include`, `omit`, XHR `withCredentials`; cookies are
+  neither sent nor stored without them, nor is HTTP authentication. SameSite context: a frame
+  below another site is third-party, whatever it asks.
+- Preflight for unsafe methods and headers, a stream as the body, XHR upload listeners; its cache
+  (per origin, URL and credentials; 5 s default, 2 h at most) is process memory.
+- What the page gets: `sarko-response: <type>[ redirected]` in front of the exposed headers
+  (Access-Control-Expose-Headers), an opaque response with nothing in it (the body still goes to the
+  HTTP cache), opaque-redirect for `redirect: 'manual'`.
+- HTTP cache: an entry remembers whether its request carried cookies (`sarko-credentials` in its
+  Vary list). A request without credentials never gets an answer made for the logged-in user (with
+  `allow-origin: *` that would be the same leak), nor the other way round. An entry stored for
+  another origin by a server that forgot `Vary: Origin` is asked for again instead of failing.
+  An answer to a request with headers the page set (an API token) is labelled with that origin and
+  serves only its requests that set some too; an opaque origin's is not stored, nor is an answer to a
+  password (the 401 retry). A 304 keeps the label of what was stored. After a redirect a stale entry
+  is revalidated before it is used, not in the background (that would start from the original headers).
+  `only-if-cached` outside same-origin mode is refused in Rust.
+- importScripts: any origin's JavaScript runs, without the user's cookies there, and what it throws
+  is a NetworkError ("muted errors"); one message for every failure (status and type go to the log). Page modules and their imports (JSON and text modules are
+  readable) are CORS requests; they never adopt a preload (a preload is no CORS request and may have followed a redirect elsewhere),
+  and the scanner leaves module scripts alone.
+- `<script>` requests now have an initiator: before, a cross-site script was fetched with the
+  user's Lax and Strict cookies and `Sec-Fetch-Site: none`.
+- sendBeacon: credentials, no-cors for what a form could send, else a preflight. Blob bodies are
+  sent as they are (they went out as "[object Blob]").
+- A refusal is logged (`net`, origins only); `SARKO_NET_LOG=1` names the URL.
+
+**Open** (what can still be read or sent across origins)
+- P0 Canvas: no origin-clean flag. `drawImage` / `texImage2D` / `createImageBitmap` of any image the
+  page can show, then `getImageData` / `toDataURL` / `readPixels`. Images are fetched no-cors with the
+  user's None cookies, so what leaks is images. Needs: `crossorigin` images as CORS requests, the
+  tainting kept per decoded image, a flag per canvas and WebGL texture.
+- `document.cookie` in a frame below another site shows its first-party cookies; EventSource and
+  WebSocket there send Lax ones (`stream.rs` knows no `embedded`).
+- Errors of cross-origin classic `<script>`s reach `window.onerror` unmuted; `crossorigin` on them is
+  ignored, `integrity` too. Resource Timing shows sizes and times without Timing-Allow-Origin.
+- @font-face files need no allow-origin (nothing reads them back). No ORB, CSP, mixed content.
+- `Referrer-Policy`, `referrer` and `referrerPolicy` of fetch() are not applied.
+- An embedder's request hook that answers itself (`Verdict::Respond`) is trusted: no check.
+- Devtools' Sources shows another origin's file only if CORS lets the page read it.
+- `SARKO_PROCESS=1`: the broker believes the origin and kind the content process writes. JS cannot
+  forge them, a compromised content process can; the broker would have to know each tab's origins.
+- Too strict: several `Accept` (or other safelisted) entries are joined before the 128-byte limit
+  is applied, so together over 128 bytes they cause a preflight (Fetch counts them one by one).
+- Not CORS, found by its test: in a quiet headless tab each follow-up fetch() of a frame takes about 1 s
+  (it waits for the idle tick), before this change too.
+- The preflight cache is not cleared by a network error and not partitioned by top-level site.
+
+**Tests.** `cargo test -p sarko net::` (local servers: checks, preflights, redirects, cache);
+`spikes/blitz-arena/tests/cors/run.sh <browser.exe>`: bank.test, api.bank.test and evil.test on one
+node server; page, frame, sandboxed frame, worker, blob: and data: workers, beacon.
+WPT with its Python handlers runs on Windows without the VM: sparse checkout of `UPSTREAM` (fetch xhr
+cors common resources tools docs interfaces) in E:/Software/ref/wpt-work/wpt, our two report
+scripts copied over, `python wpt.py serve --no-h2 --config <{"check_subdomains": false, "server_host":
+"127.0.0.1"}>`, `SARKO_HOST_RULES` for the web-platform.test names, `SARKO_EXTRA_CA=tools/certs/cacert.pem`,
+`SARKO_WPT_SERVER=http://web-platform.test:8000`, `SARKO_WPT_MANIFEST=<absolute path of a list>`.
+
+WPT with the Python handlers (749 files), subtests passing before -> after: all 4548 -> 5646 of 7135.
+2 newly failing (the joined `Accept` above). Static runner (fetch, xhr, cors, eventsource, workers):
+2268 -> 2268 of 3322 (hardly any of it is cross-origin; the 6 that changed are xhr worker timeout
+tests the old build fails too when they run alone).

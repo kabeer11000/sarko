@@ -52,23 +52,23 @@ fn store_lookup_modes_vary() {
         if from_disk {
             hot().clear();
         }
-        let Before::Hit(r) = before(url, &sent, Mode::Default, &[], "script") else { panic!("fresh entry is a hit") };
+        let Before::Hit(r) = before(url, &sent, Mode::Default, None, "script") else { panic!("fresh entry is a hit") };
         assert_eq!(r.body, b"let a = 1;\n\nlet b;");
         assert!(r.headers.iter().any(|(k, v)| k == "x-test" && v == "1") && !r.headers.iter().any(|(k, _)| k == "set-cookie"));
     }
-    assert!(matches!(before(url, &sent, Mode::NoCache, &[], "script"), Before::Validate(_)));
-    assert!(matches!(before(url, &sent, Mode::Reload, &[], "script"), Before::Miss));
-    assert!(matches!(before(url, &sent, Mode::NoStore, &[], "script"), Before::Miss));
-    assert!(matches!(before("https://example.com/none", &sent, Mode::OnlyIfCached, &[], "script"), Before::Fail(_)));
+    assert!(matches!(before(url, &sent, Mode::NoCache, None, "script"), Before::Validate(_)));
+    assert!(matches!(before(url, &sent, Mode::Reload, None, "script"), Before::Miss));
+    assert!(matches!(before(url, &sent, Mode::NoStore, None, "script"), Before::Miss));
+    assert!(matches!(before("https://example.com/none", &sent, Mode::OnlyIfCached, None, "script"), Before::Fail(_)));
 
     // Stale with a validator: revalidate; a 304 refreshes it.
     let stale = list(&[("cache-control", "no-cache"), ("etag", "\"v2\"")]);
     after(url, &sent, Mode::Default, &stale, "text/javascript", &stale, b"x");
-    let Before::Validate(e) = before(url, &sent, Mode::Default, &[], "script") else { panic!("stale entry revalidates") };
-    assert!(matches!(before(url, &sent, Mode::ForceCache, &[], "script"), Before::Hit(_)));
+    let Before::Validate(e) = before(url, &sent, Mode::Default, None, "script") else { panic!("stale entry revalidates") };
+    assert!(matches!(before(url, &sent, Mode::ForceCache, None, "script"), Before::Hit(_)));
     let r = revalidated(&e, &list(&[("cache-control", "max-age=60")]), &sent);
     assert_eq!(r.body, b"x");
-    assert!(matches!(before(url, &sent, Mode::Default, &[], "script"), Before::Hit(_)));
+    assert!(matches!(before(url, &sent, Mode::Default, None, "script"), Before::Hit(_)));
 
     // no-store mode does not store; nothing cacheable is not stored.
     after("https://example.com/ns", &sent, Mode::NoStore, &resp, "text/plain", &resp, b"x");
@@ -80,8 +80,8 @@ fn store_lookup_modes_vary() {
     let vary = list(&[("cache-control", "max-age=60"), ("vary", "Accept-Language")]);
     let en = list(&[("accept-language", "en")]);
     after("https://example.com/v", &en, Mode::Default, &vary, "text/html", &vary, b"en");
-    assert!(matches!(before("https://example.com/v", &en, Mode::Default, &[], "document"), Before::Hit(_)));
-    assert!(matches!(before("https://example.com/v", &list(&[("accept-language", "de")]), Mode::Default, &[], "document"), Before::Miss));
+    assert!(matches!(before("https://example.com/v", &en, Mode::Default, None, "document"), Before::Hit(_)));
+    assert!(matches!(before("https://example.com/v", &list(&[("accept-language", "de")]), Mode::Default, None, "document"), Before::Miss));
 
     invalidate(url);
     assert!(lookup(url).is_none());

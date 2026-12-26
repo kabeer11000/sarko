@@ -199,7 +199,7 @@ impl crate::net::Interceptor for Tap {
         if own_request(&req.url) {
             return v;
         }
-        let headers: serde_json::Map<String, serde_json::Value> = req.headers.iter().map(|(k, v)| (k.clone(), v.clone().into())).collect();
+        let headers: serde_json::Map<String, serde_json::Value> = req.headers.iter().filter(|(k, _)| !crate::net::cors::private(k)).map(|(k, v)| (k.clone(), v.clone().into())).collect();
         let t = now_s();
         net_event(
             req.tab,
@@ -236,7 +236,7 @@ impl crate::net::Interceptor for Tap {
             Ok(r) => {
                 // Repeated headers (Set-Cookie) joined with newlines, as Chromium reports them.
                 let mut headers = serde_json::Map::new();
-                for (k, v) in &r.headers {
+                for (k, v) in r.headers.iter().filter(|(k, _)| !crate::net::cors::private(k)) {
                     match headers.get_mut(k) {
                         Some(serde_json::Value::String(s)) => {
                             s.push('\n');

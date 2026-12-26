@@ -511,11 +511,11 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> (Vec<(String, Kind)>, Optio
             }
             "<script" => {
                 let ty = get("type").unwrap_or("").to_ascii_lowercase();
-                let module = ty == "module";
-                if !(module || ty.is_empty() || ty.contains("javascript")) || get("nomodule").is_some() || get("src").is_none() {
+                // Not modules: those are CORS requests, which a preload is not (engine.rs).
+                if !(ty.is_empty() || ty.contains("javascript")) || get("nomodule").is_some() || get("src").is_none() {
                     continue;
                 }
-                if !module && get("async").is_none() && get("defer").is_none() {
+                if get("async").is_none() && get("defer").is_none() {
                     blocking.get_or_insert(at);
                 }
                 (Kind::Other, get("src"))
@@ -619,7 +619,7 @@ fn preload_scan_unclosed_raw_text() {
 fn preload_scan_scripts_images() {
     let base = url::Url::parse("https://a.test/dir/page").unwrap();
     let html = r#"<head><script async src=a.js></script><script type="application/ld+json" src=no.json></script>
-<script defer src=d.js></script><script src=block.js></script></head><body><img src=i.png><img src=l.png loading=lazy>
+<script type=module src=m.js></script><script defer src=d.js></script><script src=block.js></script></head><body><img src=i.png><img src=l.png loading=lazy>
 <img srcset="x 2x" src=s.png><picture><img src=p.png></picture><scripted src=no.js>"#;
     let (got, blocking) = scan_preloads(html, &base);
     let want = [("a.js", Kind::Other), ("d.js", Kind::Other), ("block.js", Kind::Other), ("i.png", Kind::Image)];
