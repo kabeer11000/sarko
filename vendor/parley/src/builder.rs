@@ -606,15 +606,18 @@ fn build_into_layout<B: Brush>(
             "in-flow inline boxes must each have a U+FFFC of their own, but more than one is at \
              index {index}",
         );
-        // sarko patch: the edges of a CSS inline box follow the text's rules (see below)
+        // sarko patch: the edges of a CSS inline box follow the text's rules (see below). An atomic
+        // inline allows a break on both sides, except next to a joiner or glue character (css-text-3
+        // section 5.1; NBSP is the web-compatible exception), where the text's rules apply.
+        let glues = |c| matches!(c, '\u{2007}' | '\u{200D}' | '\u{2011}' | '\u{202F}' | '\u{2060}' | '\u{FEFF}');
         let atomic = (inline_box.inline_box.kind == InlineBoxKind::Atomic).then_some(true);
         lcx.inline_objects.push(InlineObject {
             text_byte_start: index,
 
             // TODO: We may want to follow CSS atomic inline's break behavior more closely.
             // See <https://www.w3.org/TR/css-text-4/#atomic-compat-wrap>.
-            break_before: atomic,
-            break_after: atomic,
+            break_before: atomic.filter(|_| !text[..index].chars().next_back().is_some_and(glues)),
+            break_after: atomic.filter(|_| !text[index + '\u{FFFC}'.len_utf8()..].chars().next().is_some_and(glues)),
         });
 
         // The box's parent is the span its U+FFFC character is in.

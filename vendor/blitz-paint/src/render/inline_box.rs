@@ -185,8 +185,10 @@ impl ElementCx<'_, '_> {
                         continue;
                     }
                     let Some(node) = doc.get_node(node_id) else { continue };
-                    let (margin, _, _, _) = node.inline_box_insets(cb_width);
-                    if !fragment.has_content && fragment.left.is_none() {
+                    let (margin, border, padding, _) = node.inline_box_insets(cb_width);
+                    // A box with nothing on its left has no left edge: the edge is its right one
+                    let has_left = margin.left != 0.0 || border.left != 0.0 || padding.left != 0.0;
+                    if !fragment.has_content && fragment.left.is_none() && has_left {
                         fragment.left = Some(x0 + margin.left * scale);
                     } else {
                         fragment.right = Some(x1 - margin.right * scale);

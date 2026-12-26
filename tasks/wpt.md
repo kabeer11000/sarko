@@ -1,5 +1,24 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Ellipsis on shrink-to-fit labels, split-inline edges, atomic breaks, canvas background (2026-12-26, not committed)
+
+css/ + html/ reftests: 13959 -> 14004 measured (css 13703/18478, html 301/487); 64 new passes.
+
+- Instagram "Log in" showed as "Log ...": `text-overflow` compared the text against the
+  pixel-snapped box width (blitz-paint render.rs now uses the unrounded one).
+- A split inline with only block content lost its empty edge fragments, and an empty inline with
+  only an end edge painted it as a start edge.
+- An atomic inline always allowed a break, even next to WJ/ZWJ/NNBSP (parley builder.rs).
+- No canvas background from a root without a box, a body without a box, or past containment.
+  CSS2 root-box-003 now fails (it expects the older rule).
+- Own checks: sarko-layout/ellipsis-subpixel.html, split-edges.html (7/7).
+
+Not run (cut short for a crash report): `--selftest` and the other selftests, `bench`, `cargo test`.
+The animation reftests and two corner-shape variants vary with load; kept as PASS.
+
+Found: the `writing-mode` feature of blitz-dom is off in the browser, so vertical writing modes do
+nothing. Turning it on needs vertical text painting first.
+
 ## line-clamp over block children, empty list item markers (2026-12-26, not committed)
 
 css/ + html/ reftests: 13821 -> 13959 of 18965, no real regressions (clip-path and

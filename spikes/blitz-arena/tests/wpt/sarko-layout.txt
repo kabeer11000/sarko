@@ -5,3 +5,5 @@
 /sarko-layout/table-calc.html		{"refs":[["/sarko-layout/table-calc-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/dir-lanes.html		{"refs":[["/sarko-layout/dir-lanes-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/clamp.html		{"refs":[["/sarko-layout/clamp-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/ellipsis-subpixel.html		{"refs":[["/sarko-layout/ellipsis-subpixel-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/split-edges.html		{"refs":[["/sarko-layout/split-edges-ref.html","=="]],"fuzzy":[]}

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>text-overflow: a shrink-to-fit box at a fractional position does not ellipse its own text</title>
+<style>
+.b { width: fit-content; font: 500 15px/19px sans-serif; }
+.b span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+<div class="b" style="margin-left:0.0px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.1px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.2px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.3px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.4px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.5px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.6px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.7px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.8px"><span>Log in</span></div>
+<div class="b" style="margin-left:0.9px"><span>Log in</span></div>

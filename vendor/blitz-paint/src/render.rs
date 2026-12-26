@@ -185,18 +185,21 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
         let layer_manager = LayerManager::default();
         let root_element_id = dom.try_root_element().map(|el| el.id);
-        let canvas_background_node_id = dom.try_root_element().and_then(|root| {
+        // sarko patch: a root without a box propagates no background to the canvas
+        let canvas_background_node_id = dom.try_root_element().filter(|root| root.primary_styles().is_none_or(|s| !s.clone_display().is_none())).and_then(|root| {
             let styles = root.primary_styles();
             let color = styles
                 .as_ref()
                 .map_or(&GenericColor::TRANSPARENT_BLACK, |s| {
                     s.get_background_color()
                 });
-            if *color == GenericColor::TRANSPARENT_BLACK {
+            // sarko patch: a body does not propagate past containment (css-contain-2 section 2)
+            let contained = |s: &style::properties::ComputedValues| !s.get_box().slow_clone_contain().is_empty();
+            if *color == GenericColor::TRANSPARENT_BLACK && !styles.as_deref().is_some_and(|s| contained(s)) {
                 root.children.iter().find_map(|id| {
                     dom.get_node(*id)
                         .filter(|node| node.data.is_element_with_tag_name(&local_name!("body")))
-                        .filter(|node| node.primary_styles().is_some_and(|s| !s.clone_display().is_none())) // sarko patch: a display:none body has no canvas background
+                        .filter(|node| node.primary_styles().is_some_and(|s| !s.clone_display().is_none() && !s.clone_display().is_contents() && !contained(&s))) // sarko patch: a body without a box has no canvas background
                         .map(|body| body.id)
                 })
             } else {
@@ -1316,11 +1319,21 @@ impl ElementCx<'_, '_> {
             || (self.context.dom.get_focussed_node_id() == Some(self.node.id)
                 && self.node.attr(local_name!("contenteditable")).is_some_and(|v| !v.eq_ignore_ascii_case("false")));
         let clips = !matches!(container.get_box().overflow_x, Overflow::Visible);
+        let layout = self.node.unrounded_layout();
         Some(crate::text::LineMarkers {
             text_overflow: text_overflow.filter(|_| clips && !editing),
             block_ellipsis,
-            // The end of the scrollport: scrolling reveals the clipped content
-            edge: (self.frame.content_box().width() + self.node.scroll_offset().x * self.scale) as f32,
+            // The end of the scrollport: scrolling reveals the clipped content. The width is the
+            // unrounded one the lines were broken in: snapping the box to pixels can narrow it by
+            // up to a pixel, which is not an overflow (a shrink-to-fit button label).
+            edge: (((layout.size.width
+                - layout.border.left
+                - layout.border.right
+                - layout.padding.left
+                - layout.padding.right
+                - layout.scrollbar_size.width) as f64
+                + self.node.scroll_offset().x)
+                * self.scale) as f32,
             color: container.get_inherited_text().color.as_srgb_color(),
         })
     }

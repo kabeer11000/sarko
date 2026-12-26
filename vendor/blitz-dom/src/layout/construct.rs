@@ -721,6 +721,8 @@ fn collect_layout_children_with_wrap(
             if classification.all_block
                 & !classification.has_contents
                 & !classification.has_table_part
+                // sarko patch: a split inline may need empty edge fragments (below)
+                & !doc.nodes[container_node_id].is_split_inline()
             {
                 return push_non_whitespace_children_and_pseudos(
                     &mut out.children,

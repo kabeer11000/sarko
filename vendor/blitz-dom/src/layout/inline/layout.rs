@@ -459,6 +459,9 @@ impl LayoutPassState<'_> {
             && aspect_ratio.is_none()
             && inline_layout.text.is_empty()
             && inline_layout.boxes.is_empty()
+            // sarko patch: inline box edges are not in `boxes`; an empty fragment of a split
+            // inline with a margin, border or padding still has a line (CSS2 section 9.4.2)
+            && inline_layout.layout.inline_boxes().len() == 0
         {
             // Put layout back
             self.nodes[node_id]
