@@ -33,10 +33,80 @@ impl Area {
     }
 }
 
+/// How long a write lock lasts without a sign of its holder (`idbRev`, every transaction step).
+/// A closed tab or a terminated worker never unlocks. Losing it is safe: the holder checks
+/// before it saves, and aborts.
+const LEASE: Duration = Duration::from_secs(3);
+/// How long a waiting realm keeps its turn between two tries (idb.js retries every few ms).
+const TURN: Duration = Duration::from_millis(100);
+
+/// One IndexedDB database as the realms of all tabs share it. Each realm (page, frame, worker)
+/// holds a copy of the database; `rev` tells it when its copy is stale, and the write lock lets
+/// one realm at a time change it. `token`s are random per realm.
+struct Db {
+    /// Changes with every save. Starts at the clock (microseconds): a copy revived from another
+    /// process's life never matches by accident.
+    rev: u64,
+    holder: Option<(String, Instant)>,
+    waiter: Option<(String, Instant)>,
+}
+
+impl Db {
+    fn new() -> Db {
+        Db { rev: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64), holder: None, waiter: None }
+    }
+
+    /// Take the write lock for `token` (again, if it holds it). A realm that waited goes first,
+    /// also before further transactions of the holder.
+    fn lock(&mut self, token: &str, now: Instant) -> bool {
+        self.holder.take_if(|(_, seen)| now - *seen > LEASE);
+        self.waiter.take_if(|(t, seen)| t == token || now - *seen > TURN);
+        if self.waiter.is_some() {
+            return false;
+        }
+        if self.holder.as_ref().is_some_and(|(t, _)| t != token) {
+            self.waiter = Some((token.to_string(), now));
+            return false;
+        }
+        self.holder = Some((token.to_string(), now));
+        true
+    }
+
+    /// The lock is still `token`'s; its lease starts again.
+    fn holds(&mut self, token: &str, now: Instant) -> bool {
+        match &mut self.holder {
+            Some((t, seen)) if t == token => {
+                *seen = now;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A write lock one of a tab's realms holds (WebState.locks, in the tab arena).
+pub(super) struct Held {
+    name: String,
+    token: String,
+    /// The realm, as in web::Owner.
+    pub host: usize,
+    pub worker: u32,
+    /// Wall-clock ms of the last sign of life; the lease ends LEASE later, as in `Db`.
+    seen: f64,
+}
+
+impl Held {
+    pub fn live(&self) -> bool {
+        crate::jsdom::now_ms() - self.seen < LEASE.as_millis() as f64
+    }
+}
+
 struct Profile {
     dir: PathBuf,
     /// (origin, "ls" | "idb") -> area
     areas: HashMap<(String, &'static str), Area>,
+    /// (origin, database name) -> its revision and write lock.
+    dbs: HashMap<(String, String), Db>,
     cookies: String,
     flushed: Instant,
 }
@@ -116,7 +186,7 @@ pub fn frame(dir: &Path) {
                 let cookies = load_cookies(dir);
                 // The HTTP cache lives beside the cookies (network threads use it, never pages).
                 net::set_cache_dir(Some(dir.join("http-cache")));
-                *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), cookies, flushed: Instant::now() });
+                *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), dbs: HashMap::new(), cookies, flushed: Instant::now() });
             }
             Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(),
             _ => {}
@@ -143,13 +213,20 @@ pub fn origin_of(url: &str) -> String {
     }
 }
 
-fn with_area<R>(origin: &str, kind: &'static str, f: impl FnOnce(&mut Area) -> R) -> R {
+fn with_profile<R>(f: impl FnOnce(&mut Profile) -> R) -> R {
     arena::outside(|| {
         let mut g = PROFILE.lock().unwrap_or_else(|e| e.into_inner());
         // Engines without a frame() call (unit tests) get a profile in the data folder.
-        let p = g.get_or_insert_with(|| Profile { dir: crate::engine::data_dir(), areas: HashMap::new(), cookies: String::new(), flushed: Instant::now() });
-        f(p.area(origin, kind))
+        f(g.get_or_insert_with(|| Profile { dir: crate::engine::data_dir(), areas: HashMap::new(), dbs: HashMap::new(), cookies: String::new(), flushed: Instant::now() }))
     })
+}
+
+fn with_area<R>(origin: &str, kind: &'static str, f: impl FnOnce(&mut Area) -> R) -> R {
+    with_profile(|p| f(p.area(origin, kind)))
+}
+
+fn with_db<R>(origin: &str, name: &str, f: impl FnOnce(&mut Db) -> R) -> R {
+    with_profile(|p| f(p.dbs.entry((origin.to_string(), name.to_string())).or_insert_with(Db::new)))
 }
 
 pub fn set(a: &mut Area, k: &str, v: Option<&str>, quota: usize) -> bool {
@@ -209,7 +286,7 @@ pub fn is_remote() -> bool {
 /// Ops whose result the page needs; the others (remove, clear, cookie and IndexedDB writes)
 /// go to the broker without waiting: one pipe handled in order, so a later read sees them.
 pub fn replies(op: i32) -> bool {
-    matches!(op, 300 | 301 | 304 | 305 | 307 | 309)
+    matches!(op, 300 | 301 | 304 | 305 | 307 | 309 | 311 | 312)
 }
 
 /// Bytes the origin of `url` stores (localStorage and IndexedDB keys and values), for
@@ -262,6 +339,15 @@ pub fn serve(op: i32, url: &str, a: &str, b: &str) -> Result<Option<String>, Str
         308 => {
             let v = (!b.is_empty()).then_some(b);
             with_area(&origin, "idb", |m| set(m, a, v, usize::MAX));
+            with_db(&origin, a, |d| d.rev += 1); // idb.js counts along: the lock is its realm's
+            None
+        }
+        // Write lock of database `a` for realm token `b`: its revision, or null (ask again).
+        311 => with_db(&origin, a, |d| d.lock(b, Instant::now()).then(|| d.rev.to_string())),
+        // Revision of database `a`; with a token, null once that realm lost the lock.
+        312 => with_db(&origin, a, |d| (b.is_empty() || d.holds(b, Instant::now())).then(|| d.rev.to_string())),
+        313 => {
+            with_db(&origin, a, |d| d.holder.take_if(|(t, _)| t == b));
             None
         }
         309 => Some(with_area(&origin, "idb", |m| m.map.keys().cloned().collect::<Vec<_>>().join("\u{1}"))),
@@ -269,21 +355,69 @@ pub fn serve(op: i32, url: &str, a: &str, b: &str) -> Result<Option<String>, Str
     })
 }
 
+/// Unlock what realms that ended (`gone`) still held.
+pub(super) fn release(p: *mut Root, gone: impl Fn(&Held) -> bool) {
+    let held = std::mem::take(&mut super::state(p).locks);
+    let (dead, kept): (Vec<Held>, Vec<Held>) = held.into_iter().partition(|l| gone(l));
+    super::state(p).locks = kept;
+    for l in dead {
+        let _ = call(313, &page_url(l.host as *mut Root), &l.name, &l.token);
+    }
+}
+
+fn call(op: i32, url: &str, a: &str, b: &str) -> Result<Option<String>, String> {
+    match REMOTE.get() {
+        Some(r) => arena::outside(|| r(op, url, a, b, replies(op))),
+        None => serve(op, url, a, b),
+    }
+}
+
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
+    if super::worker::opaque(p) {
+        return Ret::Throw("SecurityError: storage is not available to a data: worker".into()); // idb.js throws first
+    }
     let url = page_url(p);
     let (a0, a1) = (arg(0).str(), arg(1).str());
-    let res = match REMOTE.get() {
-        Some(r) => arena::outside(|| r(op, &url, a0, a1, replies(op))),
-        None => serve(op, &url, a0, a1),
-    };
+    let res = call(op, &url, a0, a1);
+    // What this tab holds: `web::writing`, `release`.
+    if (311..=313).contains(&op) {
+        let held = &mut super::state(p).locks;
+        match (op, &res) {
+            (311 | 312, Ok(Some(_))) if !a1.is_empty() => {
+                let seen = crate::jsdom::now_ms();
+                match held.iter_mut().find(|l| l.name == a0 && l.token == a1) {
+                    Some(l) => l.seen = seen,
+                    None => held.push(Held { name: a0.to_string(), token: a1.to_string(), host: p as usize, worker: super::worker::calling(p), seen }),
+                }
+            }
+            (312, Ok(None)) | (313, _) => held.retain(|l| !(l.name == a0 && l.token == a1)),
+            _ => {}
+        }
+    }
     match res {
         Ok(Some(s)) => Ret::Str(s),
-        Ok(None) if matches!(op, 300 | 307) => Ret::Null,
+        Ok(None) if matches!(op, 300 | 307 | 311 | 312) => Ret::Null,
         Ok(None) => Ret::Undef,
         Err(e) => Ret::Throw(e),
     }
+}
+
+#[test]
+fn idb_write_lock() {
+    let mut d = Db::new();
+    let t = Instant::now();
+    assert!(d.lock("a", t) && d.lock("a", t));
+    assert!(!d.lock("b", t)); // b waits: a's next transaction must let it go first
+    assert!(!d.lock("a", t) && d.holds("a", t));
+    d.holder = None;
+    assert!(!d.lock("a", t) && d.lock("b", t));
+    // A holder that vanished loses the lock after the lease, and notices.
+    let later = t + LEASE + Duration::from_millis(1);
+    assert!(d.lock("a", later) && !d.holds("b", later));
+    // A waiter that vanished does not keep its turn.
+    assert!(!d.lock("b", later) && d.lock("a", later + TURN * 2));
 }
 
 #[test]

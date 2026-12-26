@@ -1,0 +1,47 @@
+<!doctype html><title>worker probe</title><script src="tests.js"></script><script>
+const R = window.__R = {};
+const T = (p, ms = 3000) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+const med = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+const one = (w) => new Promise((ok, no) => { w.onmessage = (e) => ok(e.data); w.onerror = (e) => { e.preventDefault && e.preventDefault(); no(new Error('error event: ' + e.message)); }; });
+const errEv = (w) => new Promise((ok) => { w.onerror = (e) => { e.preventDefault && e.preventDefault(); ok(e); }; });
+const M = {
+  async echo_clone() { const w = new Worker('misc.js'); w.postMessage({ c: 'echo', v: new Map([[1, new Set([2])]]) }); const r = await one(w); w.terminate(); return r.get(1).has(2); },
+  async rtt_ms() { const w = new Worker('misc.js'); const a = []; for (let i = 0; i < 20; i++) { const t = performance.now(); const n = one(w); w.postMessage({ c: 'echo', v: 1 }); await n; a.push(performance.now() - t); } w.terminate(); return 'median ' + med(a.slice(3)).toFixed(1); },
+  async transfer_detaches_sender() { const w = new Worker('misc.js'); const b = new ArrayBuffer(16); w.postMessage({ c: 'buf', v: b }, [b]); const n = await one(w); w.terminate(); return (n === 16 && b.byteLength === 0) || `worker got ${n}, sender still has ${b.byteLength}`; },
+  async transfer_detaches_in_worker() { const w = new Worker('misc.js'); const got = []; const p = new Promise((ok) => { w.onmessage = (e) => { got.push(e.data); if (got.length === 2) ok(); }; }); w.postMessage({ c: 'back' }); await p; w.terminate(); return got[1] === 'after 0' || got[1]; },
+  async transfer_4MB_ms() { const w = new Worker('misc.js'); await (w.postMessage({ c: 'echo', v: 1 }), one(w)); const b = new ArrayBuffer(4 << 20); const t = performance.now(); w.postMessage({ c: 'buf', v: b }, [b]); const sent = performance.now() - t; await one(w); const all = performance.now() - t; w.terminate(); return `median post ${sent.toFixed(1)} total ${all.toFixed(1)}`; },
+  async error_event_fields() { const w = new Worker('misc.js'); w.postMessage({ c: 'throw' }); const e = await errEv(w); w.terminate(); return (e instanceof ErrorEvent && /boom/.test(e.message) && !/\n/.test(e.message) && /misc\.js$/.test(e.filename) && e.lineno > 0 && e.error === null) || JSON.stringify({ t: String(e), m: e.message, f: e.filename, l: e.lineno, err: String(e.error) }); },
+  async unhandled_error_reaches_window() { const w = new Worker('misc.js'); const p = new Promise((ok) => { window.addEventListener('error', (e) => { e.preventDefault(); ok(/boom/.test(e.message)); }, { once: true }); }); w.postMessage({ c: 'throw' }); const r = await p; w.terminate(); return r; },
+  async script_404_error() { const w = new Worker('nope.js'); const e = await errEv(w); return (e.type === 'error' && !(e instanceof ErrorEvent)) || 'ErrorEvent: ' + e.message; },
+  async syntax_error() { const w = new Worker('bad.js'); const e = await errEv(w); return (/SyntaxError|expected/.test(e.message)) || JSON.stringify(e.message); },
+  async cross_origin_security_error() { try { new Worker('http://localhost:1/x.js'); } catch (e) { return e.name === 'SecurityError' || e.name; } return 'no exception'; },
+  async terminate_busy_loop() { const w = new Worker('misc.js'); const n = one(w); w.postMessage({ c: 'busy' }); await n; w.terminate(); const t = performance.now(); await new Promise((r) => setTimeout(r, 50)); return performance.now() - t < 500; },
+  async page_runs_while_worker_spins() { const w = new Worker('misc.js'); await (w.postMessage({ c: 'echo', v: 1 }), one(w)); let max = 0, last = performance.now(); const iv = setInterval(() => { const t = performance.now(); max = Math.max(max, t - last); last = t; }, 10); w.postMessage({ c: 'spin', ms: 1000 }); await one(w); max = Math.max(max, performance.now() - last); clearInterval(iv); w.terminate(); return max < 100 || 'page blocked ' + max.toFixed(0) + ' ms'; },
+  async close_drops_later() { const w = new Worker('misc.js'); const got = []; w.onmessage = (e) => got.push(e.data); w.postMessage({ c: 'close' }); await new Promise((r) => setTimeout(r, 400)); return got.join() === 'a,b' || 'got ' + got.join(); },
+  async port_to_worker() { const w = new Worker('misc.js'), c = new MessageChannel(); w.postMessage({ c: 'port' }, [c.port2]); const n = new Promise((r) => { c.port1.onmessage = (e) => r(e.data); }); c.port1.postMessage('x'); const r = await n; w.terminate(); return r === 'via x' || r; },
+  async worker_to_worker_port() { const a = new Worker('misc.js'), b = new Worker('misc.js'), c = new MessageChannel(); a.postMessage({ c: 'port' }, [c.port1]); b.postMessage({ c: 'portfirst' }, [c.port2]); await new Promise((r) => setTimeout(r, 300)); a.terminate(); b.terminate(); return true; },
+  async sab() { const w = new Worker('misc.js'); w.postMessage({ c: 'sab', v: new SharedArrayBuffer(4) }); const r = await one(w); w.terminate(); return r; },
+  async offscreen_canvas() { const w = new Worker('misc.js'); w.postMessage({ c: 'oc' }); const r = await one(w); w.terminate(); return r; },
+  async shared_same_instance() { const a = new SharedWorker('shared.js', 'nm'), b = new SharedWorker('shared.js', 'nm'); const q = (s) => { const n = new Promise((ok) => { s.port.onmessage = (e) => ok(e.data); }); s.port.postMessage('count'); return n; }; const x = await q(a), y = await q(b); return (y.n >= 2 && x.me !== y.me && y.name === 'nm') || JSON.stringify([x, y]); },
+  async shared_port_type() { const s = new SharedWorker('shared.js'); return s.port instanceof MessagePort; },
+  async service_worker() { return 'serviceWorker' in navigator ? typeof navigator.serviceWorker.register : 'absent'; },
+};
+(async () => {
+  __HOST = location.host;
+  const ack = new BroadcastChannel('probe'); ack.onmessage = (e) => { if (e.data && e.data.hi) ack.postMessage('ack ' + e.data.hi); };
+  await new Promise((ok) => { const r = indexedDB.open('from-page', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => { const t = r.result.transaction('s', 'readwrite'); t.objectStore('s').put('page-value', 'k'); t.oncomplete = () => { r.result.close(); ok(); }; }; });
+  const abs = location.origin + '/probe/';
+  const only = new URLSearchParams(location.search).get('only');
+  const kinds = {
+    page: () => __runProbe('page'),
+    dedicated: () => { const w = new Worker('dedicated.js'); w.postMessage('dedicated'); return one(w); },
+    blob: () => { const w = new Worker(URL.createObjectURL(new Blob([`self.__HOST='${location.host}';importScripts('${abs}dedicated.js'.replace('dedicated','tests'));onmessage=async e=>postMessage(await __runProbe(e.data))`]))); w.postMessage('blob'); return one(w); },
+    module: () => { const w = new Worker('module.mjs', { type: 'module' }); w.postMessage('module'); return one(w); },
+    shared: () => { const w = new SharedWorker('shared.js', 'probe'); const p = new Promise((ok, no) => { w.port.onmessage = (e) => ok(e.data); w.onerror = (e) => no(new Error('error event ' + e.message)); }); w.port.postMessage('shared'); return p; },
+  };
+  R.misc = {};
+  for (const k in M) { if (only) break; try { const r = await T(M[k](), 4000); R.misc[k] = r === true ? 'ok' : typeof r === 'string' && r.startsWith('median') ? r : 'FAIL ' + r; } catch (e) { R.misc[k] = 'FAIL ' + e.name + ': ' + e.message; } }
+  for (const k in kinds) { if (only && only !== k) continue; try { R[k] = await T(kinds[k](), k === 'shared' || k === 'module' ? 70000 : 70000); } catch (e) { R[k] = 'FAIL ' + e.name + ': ' + e.message; } }
+  R.done = true;
+})();
+</script>

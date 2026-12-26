@@ -1,0 +1,3 @@
+<script>
+const w = new Worker('xo-worker.js'); w.onmessage = (e) => parent.postMessage(e.data, '*'); w.onerror = (e) => parent.postMessage({ err: e.message }, '*');
+</script>

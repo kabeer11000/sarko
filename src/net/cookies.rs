@@ -185,18 +185,6 @@ pub(super) fn header(url: &url::Url, cx: Context) -> Option<String> {
     (!hits.is_empty()).then(|| hits.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; "))
 }
 
-/// The Cookie header value the jar would send to `url` (for hand-made same-site requests).
-pub fn cookie_header_for(url: &str) -> Option<String> {
-    url::Url::parse(url).ok().and_then(|u| header(&u, Context::default()))
-}
-
-/// Store Set-Cookie header values received from `url` outside a fetch.
-pub fn store_set_cookies(url: &str, lines: &[String]) {
-    if let Ok(u) = url::Url::parse(url) {
-        store(&u, lines, Context::default());
-    }
-}
-
 /// The cookies that apply to `url` (every cookie with None).
 pub fn cookies(url: Option<&str>) -> Vec<Cookie> {
     let jar = jar();

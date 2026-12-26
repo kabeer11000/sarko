@@ -492,6 +492,11 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                     rval.set(v.get());
                 }
             }
+            Ret::Script(src, file) => {
+                if !stencil::run(cx, &src, &file) {
+                    return false;
+                }
+            }
             Ret::Throw(s) => {
                 throw(cx, &s);
                 return false;
@@ -877,16 +882,7 @@ impl SpiderMonkey {
 
     pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
         with_cx(ctx, |cx, c| unsafe {
-            // Boot and page scripts: decoded from the stencil cache when present (stencil.rs).
-            let ok = match stencil::eval(cx, src, file) {
-                Some(ok) => ok,
-                None => {
-                    let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
-                    let mut source = transform_str_to_source_text(src);
-                    rooted!(in(cx) let mut rval = UndefinedValue());
-                    mozjs::jsapi::Evaluate2(cx, opts.ptr, &mut source, rval.handle_mut().into())
-                }
-            };
+            let ok = stencil::run(cx, src, file);
             if !ok {
                 report(cx, c.host);
             }

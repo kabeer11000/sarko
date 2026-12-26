@@ -2,7 +2,7 @@
 // CustomEvent, MessageEvent, ErrorEvent, AbortController/AbortSignal, DOMException, and the
 // global's prototype chain DedicatedWorkerGlobalScope -> WorkerGlobalScope -> EventTarget.
 // Evaluated in each worker context before web/worker.js, which takes the UA-side helper
-// (__sarko_wev: fire a trusted event, define on<event> attributes, route listener errors)
+// (__sarko_wev: trust or fire an event, define on<event> attributes, route listener errors)
 // and deletes it.
 // Plain JS on purpose: no natives, a worker has no tree (no capture/bubble path beyond the
 // target).
@@ -173,5 +173,5 @@
   const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, AbortSignal, AbortController, WorkerGlobalScope, DedicatedWorkerGlobalScope };
   for (const [name, C] of Object.entries(classes)) { tag(C, name); expose(name, C); }
   Object.setPrototypeOf(g, DedicatedWorkerGlobalScope.prototype);
-  Object.defineProperty(g, '__sarko_wev', { value: { fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, onReport: (f) => { report = f; } }, configurable: true });
+  Object.defineProperty(g, '__sarko_wev', { value: { trust: (ev) => trusted.add(ev), fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, onReport: (f) => { report = f; } }, configurable: true });
 })(globalThis);

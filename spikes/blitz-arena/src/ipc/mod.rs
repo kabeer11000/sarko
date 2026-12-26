@@ -109,7 +109,7 @@ pub enum Msg {
     DragOp { op: u8 },
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
-    /// A broker service (`op`): page storage (300-309, web/store.rs `serve`) for the page at
+    /// A broker service (`op`): page storage (300-309, 311-319, web/store.rs `serve`) for the page at
     /// `url`, clipboard, file picks (`op::*`). `reply`: answer with `CallDone`, else fire and
     /// forget (calls of one process are handled in order, so a later read sees the write).
     Call { id: u32, op: u16, url: String, a: String, b: String, reply: bool },
@@ -125,7 +125,7 @@ pub enum Msg {
     Unknown { tag: u8 },
 }
 
-/// `Call` ops besides page storage (300-309): what a sandboxed content process needs the
+/// `Call` ops besides page storage (300-319): what a sandboxed content process needs the
 /// broker for (tasks/process2.md).
 pub mod op {
     /// Write `a` to the OS clipboard.

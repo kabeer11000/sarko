@@ -293,7 +293,7 @@ impl Served {
                 let _ = send(&mut *tx, &Msg::CallDone { id, res: Ok(Some(store::ls_snapshot(url).into_bytes())) });
                 return;
             }
-            300..=309 => {
+            300..=309 | 311..=319 => {
                 let res = store::serve(op as i32, url, a, b).map(|v| v.map(String::into_bytes));
                 cookies_changed();
                 if matches!(op, 301..=303) && res.is_ok() {

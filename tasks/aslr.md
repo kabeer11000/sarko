@@ -321,3 +321,8 @@ system-library pointers (still forbidden).
 Remaining after review (2026-12-26): a 4 GB line is accepted only when a function covers it for 64
 bytes, so u32 values of 64 or more beside stale padding can still be moved at the ~1% of bases whose
 line is inside code. Clearing the padding, or recording pointer offsets at hibernate, would close it.
+
+Seen 2026-12-26: the simulated DLL update fails about 1 run in 8: one stale word (inside a freed NT
+heap block) points into a system DLL's writable section, so it counts as lost and the revive is refused.
+The tab reloads; nothing crashes. check.sh retries that step. Recording pointer offsets at hibernate
+would remove it.

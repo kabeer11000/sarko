@@ -204,7 +204,7 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     match body {
         Some(b) => {
             let (status, headers) = pipes(root, &path, line.split_whitespace().nth(1).unwrap_or(""));
-            let mut v = format!("HTTP/1.1 {status} X\r\n");
+            let mut v = format!("HTTP/1.1 {status} {}\r\n", if status == 200 { "OK" } else { "X" });
             if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
                 v.push_str(&format!("content-type: {}\r\n", content_type(&path)));
             }

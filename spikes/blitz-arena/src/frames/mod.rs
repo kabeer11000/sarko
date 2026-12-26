@@ -18,7 +18,11 @@
 //! Native ops 700..=799 (`OPS`, handed to frames.js as `OP`). Hooks in shared files are one
 //! line each, marked "iframes".
 
+mod origin;
 pub mod selftest;
+
+pub(crate) use origin::origin_str;
+use origin::same_origin;
 
 use crate::engine::{App, Root};
 use crate::js::{self, Arg, Ret};
@@ -153,6 +157,7 @@ impl Drop for Grave {
         // after this, go to its own graveyard (released with it) instead of the real top's
         // graveyard, which may be the Vec being dropped right now.
         self.0.frame.parent = 0;
+        crate::web::realm_gone(&mut *self.0); // its sockets, streams and workers
         // Teardown: the realm loses its host (later native calls throw) and is released.
         if self.0.js.ctx != 0 {
             js::free_realm(self.0.js.ctx as *mut js::Context);
@@ -391,31 +396,6 @@ fn kid<'a>(c: *mut Root) -> Option<&'a mut Kid> {
     }
     let node = l.node;
     root(l.parent as *mut Root).frame.kids.iter_mut().find(|k| k.node == node)
-}
-
-/// Origin key for same-origin checks: sandboxed frames without allow-same-origin get a
-/// unique opaque origin; about:blank/srcdoc documents carry their parent's URL already.
-fn origin_key(p: *mut Root) -> String {
-    let r = root(p);
-    if r.frame.sandbox & SAME_ORIGIN == 0 {
-        return format!("opaque:{}", r.frame.id);
-    }
-    let u = r.doc.url();
-    match u.scheme() {
-        "http" | "https" => u.origin().ascii_serialization(),
-        "file" => "file://".into(),
-        _ => format!("opaque:{}", r.frame.id),
-    }
-}
-
-/// The origin as pages see it (MessageEvent.origin, location.origin).
-fn origin_str(p: *mut Root) -> String {
-    let k = origin_key(p);
-    if k.starts_with("opaque:") || k == "file://" { "null".into() } else { k }
-}
-
-fn same_origin(a: *mut Root, b: *mut Root) -> bool {
-    origin_key(a) == origin_key(b)
 }
 
 fn jstr(s: &str) -> String {
@@ -770,6 +750,13 @@ pub fn on_revive(top: *mut Root, hidden: bool) {
     }
 }
 
+/// Messages wait for document `p`, or a frame's fetch of an object URL started by the answer to
+/// another one (engine.rs `next_js_due`).
+pub fn has_mail(p: *mut Root) -> bool {
+    let r = root(p);
+    !r.frame.inbox.is_empty() || (r.frame.id != 0 && r.js.fetches.iter().any(|x| !x.issued && x.url.starts_with("blob:")))
+}
+
 /// Deliver posted messages queued for document `p`.
 fn deliver(p: *mut Root) {
     if root(p).frame.inbox.is_empty() {
@@ -844,11 +831,22 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
         root(top).js.repaint = true;
     }
     scripts.extend(jsdom::pending_script_urls(f));
+    // Object URLs are answered here, from the tab's own bytes (also for the frame's workers).
+    let blobs: Vec<(u32, String)> = root(f).js.fetches.iter_mut().filter(|x| !x.issued && x.url.starts_with("blob:")).map(|x| (x.id, { x.issued = true; x.url.clone() })).collect();
+    for (id, url) in blobs {
+        if alive() {
+            crate::web::fetch_blob(f, id, &url);
+        }
+    }
+    if !alive() {
+        return none();
+    }
     let url = root(f).doc.url().to_string();
     let mut fetches = Vec::new();
     // Frame fetches arrive whole (not streamed): nothing to stop.
     root(f).js.cancels.clear();
-    for x in root(f).js.fetches.iter_mut().filter(|x| !x.issued) {
+    // An object URL asked for by the answers above waits for the next step, not the network.
+    for x in root(f).js.fetches.iter_mut().filter(|x| !x.issued && !x.url.starts_with("blob:")) {
         x.issued = true;
         fetches.push((x.id, x.url.clone(), x.method.clone(), x.body.clone(), x.headers.clone(), url.clone()));
     }

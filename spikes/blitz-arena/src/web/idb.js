@@ -1,7 +1,11 @@
-// IndexedDB (lazily evaluated by web.js as the body of function (N, OP, C, Emitter, mkEvent)).
+// IndexedDB (lazily evaluated by web.js as the body of function (N, OP, C, Emitter,
+// mkEvent, OPAQUE)).
 // Each database is held in memory as plain JS data and written back whole (C.ser) through
 // op idbSave when a readwrite/versionchange transaction commits; idbLoad reads it on open.
 // The profile store (src/web/store.rs) keeps one JSON file per origin.
+// Every realm (page, frame, worker, other tabs) has its own copy, `rev` its revision in the
+// store: a transaction starts by reloading a stale copy, and a write transaction first takes
+// the database's write lock for this realm (idbLock), so no realm saves over another's changes.
 // ponytail: whole-database writes per commit and linear scans: fine for idb-keyval /
 // localforage-sized data; a real B-tree store if a site keeps megabytes here.
 const err = (name, msg) => (typeof DOMException === 'function' ? new DOMException(msg || name, name) : Object.assign(new Error(msg || name), { name }));
@@ -102,16 +106,48 @@ function toKeyPath(p) {
   return v;
 }
 // ---- storage model: db = { name, version, stores: { name: { keyPath, autoIncrement, next, indexes: {name: {keyPath, unique, multiEntry}}, recs: [[key, value]] } } }
-const open = new Map(); // name -> model (shared by connections of this page)
-function load(name) {
+// name -> model, shared by the connections of this realm. `writers`: its active write
+// transactions; `gen`: how many times this realm lost the lock under such transactions: one of an
+// older generation neither saves nor restores its snapshot.
+const open = new Map();
+const me = crypto.randomUUID(); // this realm, as the lock's holder
+function read(name) {
+  const s = N(OP.idbLoad, name);
+  return !s ? { version: 0, stores: {} } : s[0] === 'I' ? fromFile(JSON.parse(s.slice(1))) : C.de(s);
+}
+// The model of database `name`, reloaded if another realm saved it. Never while this realm
+// writes: then it holds the lock and the model is ahead of the store.
+function load(name, rev = Number(N(OP.idbRev, name, ''))) {
   let m = open.get(name);
-  if (!m) {
-    const s = N(OP.idbLoad, name);
-    m = !s ? { name, version: 0, stores: {} } : s[0] === 'I' ? fromFile(JSON.parse(s.slice(1))) : C.de(s);
-    open.set(name, m);
-  }
+  if (!m) open.set(name, (m = { name, version: 0, stores: {}, rev: 0, writers: 0, gen: 0 }));
+  if (m.rev !== rev && !m.writers) { const { version, stores } = read(name); Object.assign(m, { version, stores, rev }); }
   return m;
 }
+// Run f(model) once this realm holds the write lock; f's transaction ends with unlock(m, gen).
+// failed(e): the database could not be read (the lock is free again).
+// ponytail: polled while another realm writes (a rare few ms); a queue with wake-ups if that
+// shows up in a profile.
+function locked(name, f, failed) {
+  let m;
+  try {
+    const rev = N(OP.idbLock, name, me);
+    if (rev === null) return void setTimeout(() => locked(name, f, failed), 2);
+    m = open.get(name);
+    // Our lease ran out under a transaction and another realm saved: taking the lock again must
+    // not make that transaction's copy look current.
+    if (m && m.writers && m.rev !== Number(rev)) { m.gen++; m.writers = 0; }
+    m = load(name, Number(rev));
+  } catch (e) {
+    if (!m || !m.writers) N(OP.idbUnlock, name, me);
+    return failed(unreadable(e));
+  }
+  m.writers++;
+  f(m);
+}
+function unlock(m, gen) { if (gen === m.gen && !--m.writers) N(OP.idbUnlock, m.name, me); }
+// Still ours to save? Also extends the lock's lease.
+const holding = (m, gen) => gen === m.gen && N(OP.idbRev, m.name, me) !== null;
+const unreadable = (e) => (e instanceof DOMException ? e : err('UnknownError', 'The database could not be read or written: ' + e));
 // File: 'I' + { name, version, stores: { name: { meta, recs: [[keyTree, valueTree]] } } }. Records
 // are immutable once stored (a put replaces the entry), so each entry's JSON is encoded once
 // and reused by every later save; a commit then costs string joins, not re-encoding the
@@ -122,6 +158,7 @@ const meta = (st) => ({ keyPath: st.keyPath, autoIncrement: st.autoIncrement, ne
 function save(m) {
   const stores = Object.entries(m.stores).map(([n, st]) => JSON.stringify(n) + ':{"meta":' + JSON.stringify(meta(st)) + ',"recs":[' + st.recs.map(fragment).join(',') + ']}');
   N(OP.idbSave, m.name, 'I{"name":' + JSON.stringify(m.name) + ',"version":' + JSON.stringify(m.version) + ',"stores":{' + stores.join(',') + '}}');
+  m.rev++; // as the store counts
 }
 function fromFile(o) {
   const stores = {};
@@ -169,7 +206,10 @@ class IDBRequest extends Emitter {
   get result() { if (this.readyState !== 'done') throw err('InvalidStateError', 'request not finished'); return this._result; }
   get error() { if (this.readyState !== 'done') throw err('InvalidStateError', 'request not finished'); return this._error; }
 }
-class IDBOpenDBRequest extends IDBRequest { constructor() { super(null, null); this.onupgradeneeded = this.onblocked = null; } }
+class IDBOpenDBRequest extends IDBRequest {
+  constructor() { super(null, null); this.onupgradeneeded = this.onblocked = null; }
+  _fail(e) { this._result = undefined; this._error = e; this.readyState = 'done'; this.dispatchEvent(mkEvent('error')); }
+}
 class IDBVersionChangeEvent {}
 
 class IDBTransaction extends Emitter {
@@ -177,8 +217,27 @@ class IDBTransaction extends Emitter {
     super();
     this.db = db; this.mode = mode; this._names = names; this._q = []; this._done = false; this._dirty = false; this.error = null;
     this.oncomplete = this.onerror = this.onabort = null;
-    this._snap = mode === 'readonly' ? null : snapshot(db._m.stores);
+    this._snap = null;
+    if (mode === 'versionchange') { this._begun = true; this._gen = db._m.gen; this._snap = snapshot(db._m.stores); } // open() holds the lock
     this._kick();
+  }
+  // Before the first request runs: the current data, for a writer under the lock.
+  _begin() {
+    if (this.mode === 'readonly') {
+      try { load(this.db._m.name); } catch (e) { this._q = []; this._abort(unreadable(e)); return false; }
+      return (this._begun = true);
+    }
+    if (!this._waiting) {
+      this._waiting = true;
+      locked(this.db._m.name, (m) => {
+        this._begun = true;
+        this._gen = m.gen;
+        if (this._done) return unlock(m, m.gen);
+        this._snap = snapshot(m.stores);
+        this._kick();
+      }, (e) => { this._q = []; this._abort(e); });
+    }
+    return this._begun;
   }
   get objectStoreNames() { return list(this._names); }
   get durability() { return 'default'; }
@@ -198,7 +257,8 @@ class IDBTransaction extends Emitter {
   _kick() { if (!this._sched) { this._sched = true; later(() => this._step()); } }
   _step() {
     this._sched = false;
-    if (this._done) return;
+    if (this._done || (!this._begun && !this._begin())) return;
+    if (this._snap && !holding(this.db._m, this._gen)) return this._lost();
     while (this._q.length) {
       const [r, run] = this._q.shift();
       try { r._result = run(); r.readyState = 'done'; r.dispatchEvent(mkEvent('success')); }
@@ -213,17 +273,31 @@ class IDBTransaction extends Emitter {
     // Requests queued by promise continuations of this task still get in: commit later.
     later(() => { if (!this._q.length && !this._done) this._commit(); else this._kick(); });
   }
+  // The lock's lease ran out (this realm stood still for seconds) and another realm may have
+  // written since: saving would undo that, so the transaction fails.
+  _lost() {
+    const m = this.db._m;
+    if (this._gen === m.gen) { m.gen++; m.writers = 0; m.rev = 0; } // every writer here lost it: read again
+    this._q = [];
+    this._abort(err('UnknownError', 'The database was taken over by another writer.'));
+  }
   _commit() {
+    if (this._snap && this._dirty && !holding(this.db._m, this._gen)) return this._lost();
+    if (this._dirty) { try { save(this.db._m); } catch (e) { return this._abort(unreadable(e)); } }
     this._done = true;
-    if (this._dirty) save(this.db._m);
+    if (this._snap) unlock(this.db._m, this._gen);
     this.dispatchEvent(mkEvent('complete'));
     if (this._after) this._after();
   }
   _abort(e) {
     if (this._done) return;
     this._done = true;
-    if (this._snap) this.db._m.stores = this._snap;
-    if (this.mode === 'versionchange') this.db._m.version = this._oldVersion || 0;
+    const m = this.db._m;
+    if (this._snap && this._gen === m.gen) { // else the model is another transaction's by now
+      m.stores = this._snap;
+      if (this.mode === 'versionchange') m.version = this._oldVersion || 0;
+    }
+    if (this.mode !== 'readonly' && this._begun) unlock(m, this._gen);
     this.error = e || err('AbortError', 'The transaction was aborted.');
     this.dispatchEvent(mkEvent('abort'));
     if (this._after) this._after(this.error);
@@ -247,11 +321,16 @@ class IDBObjectStore {
     if (s.keyPath !== null && s.keyPath !== undefined) {
       if (key !== undefined) throw err('DataError', 'key given for an in-line key store');
       key = extract(v, s.keyPath);
-      if (key === undefined && s.autoIncrement) { key = s.next++; inject(v, s.keyPath, key); }
-    } else if (key === undefined && s.autoIncrement) key = s.next++;
-    key = copyKey(valid(key));
-    if (s.autoIncrement && typeof key === 'number' && key >= s.next) s.next = Math.floor(key) + 1;
+    }
+    const generate = key === undefined && s.autoIncrement;
+    if (!generate) key = copyKey(valid(key));
+    // Runs once the transaction has its data: `_begin` may replace the store object, after it
+    // the store is this one even if another took its name (deleteObjectStore, createObjectStore).
+    const begun = this.transaction._begun && s;
     return () => {
+      const s = begun || this._s;
+      if (generate) { key = s.next++; if (s.keyPath !== null && s.keyPath !== undefined) inject(v, s.keyPath, key); }
+      else if (s.autoIncrement && typeof key === 'number' && key >= s.next) s.next = Math.floor(key) + 1;
       const i = find(s, key);
       const exists = i < s.recs.length && cmp(s.recs[i][0], key) === 0;
       if (exists && noOverwrite) throw err('ConstraintError', 'Key already exists in the object store.');
@@ -393,49 +472,55 @@ class IDBDatabase extends Emitter {
   close() { this._closed = true; }
 }
 
+const allowed = () => { if (OPAQUE) throw err('SecurityError', 'IndexedDB is not available in a context with an opaque origin.'); };
 class IDBFactory {
   open(name, version) {
+    allowed();
     name = String(name);
     if (version !== undefined && !(version >= 1)) throw new TypeError('version must be a positive integer');
     const req = new IDBOpenDBRequest();
-    later(() => {
-      const m = load(name);
+    const failed = (e) => req._fail(e);
+    const start = (m, writing) => {
       const old = m.version;
       const want = version === undefined ? Math.max(old, 1) : Math.floor(version);
-      if (want < old) { req._error = err('VersionError', `Requested version (${want}) is less than the existing version (${old}).`); req.readyState = 'done'; req.dispatchEvent(mkEvent('error')); return; }
+      if (want > old && !writing) return locked(name, (m) => start(m, true), failed);
+      if (writing && want <= old) unlock(m, m.gen); // another realm upgraded it meanwhile
+      if (want < old) return failed(err('VersionError', `Requested version (${want}) is less than the existing version (${old}).`));
       const db = new IDBDatabase(m);
       const ok = () => { req._result = db; req.readyState = 'done'; req.transaction = null; req.dispatchEvent(mkEvent('success')); };
       if (want === old) return ok();
-      m.version = want;
       const tx = new IDBTransaction(db, Object.keys(m.stores), 'versionchange');
+      m.version = want;
       tx._oldVersion = old;
       tx._dirty = true;
       db._vtx = tx;
       req.transaction = tx;
       tx._after = (e) => {
         db._vtx = null;
-        if (e) { req._result = undefined; req._error = err('AbortError', 'The upgrade transaction was aborted.'); req.readyState = 'done'; req.dispatchEvent(mkEvent('error')); }
+        if (e) failed(err('AbortError', 'The upgrade transaction was aborted.'));
         else later(ok);
       };
       req._result = db;
       req.readyState = 'done';
       req.dispatchEvent(mkEvent('upgradeneeded', { oldVersion: old, newVersion: want }));
-    });
+    };
+    later(() => { let m; try { m = load(name); } catch (e) { return failed(unreadable(e)); } start(m, false); });
     return req;
   }
   deleteDatabase(name) {
+    allowed();
     const req = new IDBOpenDBRequest();
-    later(() => {
-      const m = open.get(String(name));
-      const old = m ? m.version : 0;
-      open.delete(String(name));
-      N(OP.idbSave, String(name), '');
+    const failed = (e) => req._fail(e);
+    later(() => locked(String(name), (m) => {
+      const old = m.version;
+      try { N(OP.idbSave, m.name, ''); } catch (e) { return failed(unreadable(e)); } finally { unlock(m, m.gen); }
+      Object.assign(m, { version: 0, stores: {}, rev: m.rev + 1 });
       req._result = undefined; req.readyState = 'done';
       req.dispatchEvent(mkEvent('success', { oldVersion: old, newVersion: null }));
-    });
+    }, failed));
     return req;
   }
-  databases() { const s = N(OP.idbNames); return Promise.resolve((s ? s.split('\u0001') : []).map((name) => ({ name, version: load(name).version }))); }
+  async databases() { allowed(); const s = N(OP.idbNames); return (s ? s.split('\u0001') : []).map((name) => ({ name, version: load(name).version })); }
   cmp(a, b) { return cmp(a, b); }
 }
 

@@ -520,3 +520,13 @@ fn install_crash_reporter() {
     // Safety: installs a process-wide filter that only reads and prints.
     unsafe { SetUnhandledExceptionFilter(filter) };
 }
+
+impl super::SpiderMonkey {
+    /// The realm whose code is running (js::caller); null outside an engine entry.
+    pub fn caller(&self) -> *mut crate::js::Context {
+        let Some(t) = arena::current_slot().filter(|_| super::DEPTH.with(|d| d.get()) > 0).and_then(tab) else { return std::ptr::null_mut() };
+        // Safety: inside an engine entry (DEPTH) the slot's JSContext is live; a realm's private is
+        // its SmCtx (new_context).
+        unsafe { mozjs::jsapi::JS::GetRealmPrivate(mozjs::jsapi::JS::GetCurrentRealmOrNull(t.cx)) as *mut crate::js::Context }
+    }
+}

@@ -73,6 +73,9 @@ pub enum Ret {
     Bytes(Vec<u8>),
     /// The global object of another context of the same heap (iframes, same-origin access).
     Global(*mut Context),
+    /// Run (source, file name) as a classic script in the calling realm (importScripts): its
+    /// top-level declarations become globals, its exception reaches the caller.
+    Script(String, String),
     Throw(String),
 }
 
@@ -260,6 +263,12 @@ pub fn freeze(ctx: *mut Context) {
 /// shared between the two (same-origin access) and the heap is one GC heap.
 pub fn new_realm(parent: *mut Context, host: *mut c_void) -> *mut Context {
     Engine.new_realm(parent, host)
+}
+
+/// The context whose code is calling into the host now (the realm the native runs in, not the
+/// entry's context); null outside a native call.
+pub fn caller() -> *mut Context {
+    Engine.caller()
 }
 
 /// Detach a realm from its host (the frame's document is gone) and release it. Functions of

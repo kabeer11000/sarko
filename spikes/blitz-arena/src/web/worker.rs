@@ -1,27 +1,33 @@
 //! Web Workers as separate JS contexts (SpiderMonkey globals on the tab's runtime) in the
 //! same tab arena, run cooperatively on the main thread: messages are queued in the arena and delivered by `tick` (correctness over
-//! parallelism). A worker context's host pointer is the tab's Root, so its native calls
-//! reach the same dispatcher; worker.js tags its calls with the worker id.
+//! parallelism). A worker context's host pointer is the document that created the worker (a
+//! frame's, not the tab's): its native calls get that document's origin for storage, sockets
+//! and fetches, never the top page's. The worker ends with that document (web::realm_gone).
 //!
 //! fetch()/XHR in a worker are the page's (webstd/fetch.js over jsdom::queue_fetch): the
-//! engine streams responses into the worker's context.
+//! engine delivers responses into the worker's context.
 //!
 //! Hibernation: contexts, queues and timers are arena data. Worker script loads run on threads
 //! outside; they are re-issued after revive.
 
-use super::{post, state, to_owner};
+use super::{post, state, to_owner, Data, Key};
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{self, Arg, Ret};
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 
 pub struct Worker {
     id: u32,
     ctx: usize,
+    /// The creating document (`*mut Root`): the context's host.
+    host: usize,
     url: String,
     inbox: Vec<String>,
     /// (timer id, due ms, interval)
     timers: Vec<(u32, f64, Option<f64>)>,
+    /// It called close(): its current task finishes (and may still post), nothing else runs.
+    closing: bool,
     ended: bool,
     /// Script to boot on the next tick (blob: workers), never inside the creating call.
     code: Option<String>,
@@ -38,16 +44,16 @@ pub struct Fetch {
     url: String,
 }
 
-fn start(key: (usize, u64), f: &Fetch) {
+fn start(key: Key, f: &Fetch) {
     let (id, url) = (f.id, f.url.clone());
     arena::outside(move || {
         let url = url.as_str().to_owned();
         std::thread::spawn(move || {
             let msg = match crate::net::fetch_kind(&url, "GET", None, &[], "script") {
-                Ok(r) => format!("{}\n{}\n{}", r.status, r.content_type, String::from_utf8_lossy(&r.body)),
+                Ok(r) => format!("{}\n{}\n{}", r.status, r.url, String::from_utf8_lossy(&r.body)),
                 Err(e) => format!("0\n\n{e}"),
             };
-            post(key, id, "fetch", msg);
+            post(key, id, "fetch", Data::Text(msg));
         });
     });
 }
@@ -55,7 +61,7 @@ fn start(key: (usize, u64), f: &Fetch) {
 fn boot(p: *mut Root, w: usize, code: &str) {
     let s = state(p);
     let slot = arena::slot_of(p as usize).expect("roots live in arenas");
-    let ctx = js::new_context(slot, p as *mut c_void);
+    let ctx = js::new_context(slot, s.workers[w].host as *mut c_void);
     if ctx.is_null() {
         return;
     }
@@ -63,13 +69,14 @@ fn boot(p: *mut Root, w: usize, code: &str) {
     s.workers[w].ctx = ctx as usize;
     let ops: Vec<String> = super::OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C, WID, HREF, UA, NAME, SECURE) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {}, {}, {secure});\ndelete globalThis.__n;",
+        "(function (N, OP, C, WID, HREF, UA, NAME, SECURE, NET) {{\n{}\n}})(globalThis.__n, {{{}}}, (function () {{ {} }})(), {id}, {}, {}, {}, {secure}, function (N, OP, C, ENV) {{ {} }});\ndelete globalThis.__n;",
         boot_js!("web/worker.js"),
         ops.join(","),
         boot_js!("web/clone.js"),
         js_string(&url),
         js_string(&crate::net::user_agent()),
-        js_string(&name)
+        js_string(&name),
+        boot_js!("web/net.js")
     );
     // The page's fetch.js and perf.js take their native handles at boot: fetch() (op 40)
     // becomes this worker's op workerFetch. Each script deletes the handle it took.
@@ -126,8 +133,14 @@ pub(super) fn fetch_done(p: *mut Root, id: u32, data: &str) {
     let Some(wi) = s.workers.iter().position(|w| w.id == f.worker && !w.ended) else { return };
     let mut parts = data.splitn(3, '\n');
     let status: u16 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let body = parts.nth(1).unwrap_or("");
-    if (200..300).contains(&status) {
+    let (url, body) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    // Neither the URL nor a redirect may bring another origin's script into the creator's
+    // origin (the URL again: a load refused before hibernation is issued again after it).
+    let host = s.workers[wi].host as *mut Root;
+    if (200..300).contains(&status) && may_run(host, &f.url) && (url.is_empty() || may_run(host, url)) {
+        if !url.is_empty() {
+            s.workers[wi].url = url.to_string(); // the final URL (WorkerLocation)
+        }
         boot(p, wi, body);
     } else {
         s.workers[wi].ended = true;
@@ -141,41 +154,144 @@ pub(crate) fn ctx_of(p: *mut Root, id: u32) -> Option<*mut js::Context> {
     state(p).workers.iter().find(|w| w.id == id && !w.ended && w.ctx != 0).map(|w| w.ctx as *mut js::Context)
 }
 
+/// Whether document `p` may run `url` as a worker script: it must be same-origin (HTML "fetch
+/// a classic worker script", mode "same-origin"; a blob: URL has the origin that made it), a
+/// local file only for a local page.
+fn may_run(p: *mut Root, url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else { return false };
+    match u.scheme() {
+        "data" => true,
+        "file" => super::page_url(p).starts_with("file:"),
+        _ => u.origin().ascii_serialization() == crate::frames::origin_str(p),
+    }
+}
+
+/// The id of the worker whose code is running, 0 for a document's own code.
+pub(super) fn calling(p: *mut Root) -> u32 {
+    let ctx = js::caller() as usize;
+    super::peek(p).and_then(|s| s.workers.iter().find(|w| w.ctx != 0 && w.ctx == ctx)).map_or(0, |w| w.id)
+}
+
+/// Whether the running code is a data: worker's: its origin is opaque (HTML "set up a worker
+/// environment settings object"), so nothing of its creator's origin is its own.
+pub(super) fn opaque(p: *mut Root) -> bool {
+    let id = calling(p);
+    id != 0 && state(p).workers.iter().any(|w| w.id == id && w.url.starts_with("data:"))
+}
+
+/// End worker `id` (terminate(), its document is gone) and what it opened. Its realm is freed
+/// by the next `tick`: this may be called while its code is on the stack.
+pub(super) fn end(p: *mut Root, id: u32) {
+    let s = state(p);
+    let Some(w) = s.workers.iter_mut().find(|w| w.id == id && !w.ended) else { return };
+    w.ended = true;
+    w.inbox.clear();
+    w.timers.clear();
+    let ids: Vec<u32> = s.owners.iter().filter(|o| o.worker == id).map(|o| o.id).collect();
+    super::end_all(p, &ids);
+    super::store::release(p, |l| l.worker == id);
+}
+
+/// Free the realms of ended workers. No worker code is on the stack (in `tick`, freezing).
+pub(super) fn reap(p: *mut Root) {
+    let s = state(p);
+    for w in s.workers.iter().filter(|w| w.ended && w.ctx != 0) {
+        js::free_realm(w.ctx as *mut js::Context);
+    }
+    // Its last messages may still wait in `up`; they need the owner.
+    s.owners.retain(|o| !s.workers.iter().any(|w| w.ended && w.id == o.id && !s.up.iter().any(|u| u.0 == w.id)));
+    s.workers.retain(|w| !w.ended);
+}
+
+/// When a worker next has something to do: a message, its script to start, a timer.
+pub(super) fn next_due(p: *mut Root, now: f64) -> Option<f64> {
+    state(p)
+        .workers
+        .iter()
+        .filter_map(|w| {
+            let ready = w.ended || w.closing || w.code.is_some() || (w.ctx != 0 && !w.inbox.is_empty());
+            if ready { Some(now) } else { w.timers.iter().map(|t| t.1).reduce(f64::min) }
+        })
+        .reduce(f64::min)
+}
+
+/// How long one tick may keep passing messages between a page and its workers: a round trip
+/// then costs no trip through the event loop, and a chatty pair cannot hold up a frame.
+const TURN: Duration = Duration::from_millis(4);
+
 pub(super) fn tick(p: *mut Root) {
-    let now = crate::jsdom::now_ms();
-    let n = state(p).workers.len();
-    for i in 0..n {
-        let s = state(p);
-        if let Some(code) = s.workers[i].code.take() {
-            boot(p, i, &code);
+    // `up` can outlive its worker: messages posted right before close() or a hibernation.
+    if state(p).workers.is_empty() && state(p).up.is_empty() {
+        return;
+    }
+    let t0 = Instant::now();
+    loop {
+        reap(p);
+        run_due(p);
+        for (id, data) in std::mem::take(&mut state(p).up) {
+            match data.strip_prefix('\u{1}') {
+                Some(err) => to_owner(p, id, "worker:err", err),
+                None => to_owner(p, id, "worker:msg", &data),
+            }
         }
+        let now = crate::jsdom::now_ms();
+        if t0.elapsed() >= TURN || next_due(p, now).is_none_or(|at| at > now) {
+            return;
+        }
+    }
+}
+
+/// Boot new workers, deliver queued messages and due timers, one task each.
+fn run_due(p: *mut Root) {
+    let now = crate::jsdom::now_ms();
+    // One task of worker `i`; close() called in it ends the worker. False once it ended.
+    let task = |i: usize, f: &mut dyn FnMut(*mut js::Context)| {
+        let w = &state(p).workers[i];
+        if w.ended || w.ctx == 0 {
+            return false;
+        }
+        f(w.ctx as *mut js::Context);
+        let w = &state(p).workers[i];
+        if w.closing {
+            end(p, w.id);
+        }
+        !state(p).workers[i].ended
+    };
+    for i in 0..state(p).workers.len() {
         let w = &mut state(p).workers[i];
-        if w.ctx == 0 || w.ended {
+        if w.ended {
             continue;
         }
-        let ctx = w.ctx as *mut js::Context;
-        let inbox = std::mem::take(&mut w.inbox);
-        for m in inbox {
-            js::call(ctx, "__sarko_wmsg", 0.0, Some(&m));
+        if w.closing {
+            let id = w.id; // close() at the top level of a loaded script, or in a fetch callback
+            end(p, id);
+            continue;
         }
-        let due: Vec<u32> = state(p).workers[i].timers.iter().filter(|t| t.1 <= now).map(|t| t.0).collect();
-        for tid in due {
+        if let Some(code) = w.code.take() {
+            boot(p, i, &code);
+            task(i, &mut |_| {});
+        }
+        if state(p).workers[i].ctx == 0 {
+            continue; // its script is loading: messages wait
+        }
+        let inbox = std::mem::take(&mut state(p).workers[i].inbox);
+        if !inbox.into_iter().all(|m| task(i, &mut |ctx| _ = js::call(ctx, "__sarko_wmsg", 0.0, Some(&m)))) {
+            continue;
+        }
+        let mut due: Vec<(f64, u32)> = state(p).workers[i].timers.iter().filter(|t| t.1 <= now).map(|t| (t.1, t.0)).collect();
+        due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, tid) in due {
             let w = &mut state(p).workers[i];
             let Some(k) = w.timers.iter().position(|t| t.0 == tid) else { continue };
             match w.timers[k].2 {
-                Some(iv) => w.timers[k].1 = now + iv.max(1.0),
+                Some(iv) => w.timers[k].1 = now + iv,
                 None => {
                     w.timers.remove(k);
                 }
             }
-            js::call(ctx, "__sarko_wtimer", tid as f64, None);
-        }
-    }
-    let up = std::mem::take(&mut state(p).up);
-    for (id, data) in up {
-        match data.strip_prefix('\u{1}') {
-            Some(err) => to_owner(p, id, "worker:err", err),
-            None => to_owner(p, id, "worker:msg", &data),
+            if !task(i, &mut |ctx| _ = js::call(ctx, "__sarko_wtimer", tid as f64, None)) {
+                break;
+            }
         }
     }
 }
@@ -194,38 +310,52 @@ pub(super) fn revive(p: *mut Root) {
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
+    // A worker's own ops: only for the worker that is running.
+    if (343..=346).contains(&op) && arg(0).num() as u32 != calling(p) {
+        return Ret::Throw("not this worker's".into());
+    }
     match op {
         340 => {
-            // new Worker(url[, inline code for blob: URLs[, name[, creator is a secure context]]])
+            // new Worker(url[, inline code of a data: URL[, name[, creator is a secure context]]])
             let url = super::resolve(p, arg(0).str());
+            let allowed = may_run(p, &url);
             let s = state(p);
             let id = super::next_id();
-            let code = (!arg(1).is_none()).then(|| arg(1).string());
+            let code = if !allowed { None } else if arg(1).is_none() { super::blob(p, &url).map(|(_, b)| String::from_utf8_lossy(&b).into_owned()) } else { Some(arg(1).string()) };
             let inline = code.is_some();
-            s.workers.push(Worker { id, ctx: 0, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), ended: false, code, name: arg(2).string(), secure: arg(3).int() != 0 });
+            s.workers.push(Worker { id, ctx: 0, host: p as usize, url: url.clone(), inbox: Vec::new(), timers: Vec::new(), closing: false, ended: false, code, name: arg(2).string(), secure: arg(3).int() != 0 });
             super::own(p, id); // its messages go to this realm
             if !inline {
                 let f = Fetch { id: super::next_id(), worker: id, url };
-                start(s.key(), &f);
+                if allowed {
+                    start(s.key(), &f);
+                } else {
+                    // HTML "run a worker": a script that may not be fetched is an error event,
+                    // fired later, not an exception.
+                    post(s.key(), f.id, "fetch", arena::outside(|| Data::Text("0\n\ncross-origin script".into())));
+                }
                 s.fetches.push(f);
             }
             Ret::Num(id as f64)
         }
         341 => {
-            if let Some(w) = worker(p, arg(0).num() as u32) {
+            let id = arg(0).num() as u32;
+            if let Some(w) = worker(p, id).filter(|_| super::owns(p, id)) {
                 w.inbox.push(arg(1).string());
             }
             Ret::Undef
         }
         342 => {
-            if let Some(w) = worker(p, arg(0).num() as u32) {
-                // ponytail: the context stays allocated until the page navigates (no free API
-                // in the shim); it never runs again.
-                w.ended = true;
-                w.inbox.clear();
-                w.timers.clear();
+            // terminate() from its owner, or close() by the worker itself.
+            let id = arg(0).num() as u32;
+            if id != 0 && calling(p) == id {
+                if let Some(w) = worker(p, id) {
+                    w.closing = true;
+                }
+            } else if super::owns(p, id) {
+                end(p, id);
+                super::disown(p, id);
             }
-            super::disown(p, arg(0).num() as u32);
             Ret::Undef
         }
         343 => {
@@ -241,21 +371,34 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // importScripts: synchronous fetch, as in browsers (blocks this tab's tick).
             let Some(base) = worker(p, arg(0).num() as u32).map(|w| w.url.clone()) else { return Ret::Throw("worker ended".into()) };
             let url = url::Url::parse(&base).and_then(|b| b.join(arg(1).str())).map(|u| u.to_string()).unwrap_or_else(|_| arg(1).string());
-            let res = arena::outside(|| crate::net::fetch(&url).map(|r| (r.status, String::from_utf8_lossy(&r.body).into_owned())));
+            // A site's worker reads no local files (its creator could not either).
+            if url.starts_with("file:") && !base.starts_with("file:") {
+                return Ret::Throw(format!("NetworkError: importScripts {url}: not allowed"));
+            }
+            let res = match super::blob(p, &url) {
+                Some((_, b)) => Ok((200, arena::outside(|| String::from_utf8_lossy(&b).into_owned()))),
+                None => arena::outside(|| crate::net::fetch(&url).map(|r| (r.status, String::from_utf8_lossy(&r.body).into_owned()))),
+            };
             match res {
-                Ok((s, code)) if s < 400 => Ret::Str(code.as_str().to_owned()),
+                Ok((s, code)) if s < 400 => Ret::Script(code.as_str().to_owned(), url),
                 Ok((s, _)) => Ret::Throw(format!("NetworkError: importScripts {url}: HTTP {s}")),
                 Err(e) => Ret::Throw(format!("NetworkError: importScripts {url}: {e}")),
             }
         }
         345 => {
-            // (worker, timer id, ms, repeat) or ms < 0 to clear.
+            // (worker, timer id, ms, repeat), ms < 0 to clear; repeat 2: an interval's new minimum.
             if let Some(w) = worker(p, arg(0).num() as u32) {
                 let tid = arg(1).num() as u32;
+                if arg(3).int() == 2 {
+                    for iv in w.timers.iter_mut().filter(|t| t.0 == tid).filter_map(|t| t.2.as_mut()) {
+                        *iv = iv.max(arg(2).num());
+                    }
+                    return Ret::Undef;
+                }
                 w.timers.retain(|t| t.0 != tid);
                 let ms = arg(2).num();
                 if ms >= 0.0 {
-                    let iv = (arg(3).int() == 1).then_some(ms);
+                    let iv = (arg(3).int() == 1).then_some(ms.max(1.0)); // the first run is due as a timeout's is
                     w.timers.push((tid, crate::jsdom::now_ms() + ms, iv));
                 }
             }

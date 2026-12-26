@@ -1,0 +1,4 @@
+<!doctype html><title>cost</title><script>
+const R = window.__R = { done: false };
+window.go = async (n) => { R.done = false; const t = performance.now(); window.ws = window.ws || []; const first = []; for (let i = 0; i < n; i++) { const w = new Worker(URL.createObjectURL(new Blob(['postMessage(1)']))); ws.push(w); const t1 = performance.now(); first.push(new Promise((r) => { w.onmessage = () => r(performance.now() - t1); })); } const a = await Promise.all(first); R.boot = a.map((x) => +x.toFixed(0)); R.total = +(performance.now() - t).toFixed(0); R.done = true; };
+</script>

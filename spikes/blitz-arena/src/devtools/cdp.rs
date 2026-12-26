@@ -179,6 +179,7 @@ impl Devtools {
     /// JS timer is due (no polling: idle costs no CPU), else turn the engine at ~200 Hz.
     pub fn run_headless(&mut self, app: &mut App) {
         let mut buf = vec![0u32; app.w * app.h];
+        app.fetcher.set_waker(Some(std::sync::Arc::new(super::wake)));
         while !self.quit {
             // Lifecycle events still to send count as work (the load event follows the commit).
             let working = (0..app.tabs.len()).any(|i| busy(app, i))

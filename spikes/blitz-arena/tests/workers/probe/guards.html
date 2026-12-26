@@ -1,0 +1,70 @@
+<!doctype html><title>guards</title><script>
+// What a realm must not be able to do, and connections that must end. Every answer starts "ok".
+const R = window.__R = {}, W = 'ws://127.0.0.1:8123', wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const Q = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const ended = (t) => new Promise((r) => { t.oncomplete = () => r('committed'); t.onabort = () => r('aborted'); });
+const say = (good, x) => (good ? 'ok ' : 'FAIL ') + x;
+const tests = {
+  async socket_of_another_realm() {
+    const ws = new WebSocket(W + '/echo'), got = []; ws.onmessage = (e) => got.push(e.data); let closed = 0; ws.onclose = () => { closed = 1; };
+    await new Promise((r) => { ws.onopen = r; });
+    const f = document.createElement('iframe'); document.documentElement.append(f); await wait(100);
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => { WebSocket.prototype.send.call({ readyState: 1, _id: e.data }, "worker"); WebSocket.prototype.close.call({ readyState: 1, _id: e.data }); postMessage(1); }'])));
+    w.postMessage(ws._id); await new Promise((r) => { w.onmessage = r; });
+    f.contentWindow.eval(`WebSocket.prototype.send.call({ readyState: 1, _id: ${ws._id} }, 'frame'); WebSocket.prototype.close.call({ readyState: 1, _id: ${ws._id} });`);
+    await wait(200); ws.send('mine'); await wait(200);
+    return say(got.join() === 'mine' && !closed, 'echoed: ' + got + (closed ? ', closed' : ''));
+  },
+  async subprotocol_header_injection() {
+    const join = Array.prototype.join; let how = 'opened';
+    Array.prototype.join = () => 'x\r\nOrigin: https://evil.test';
+    try { new WebSocket(W + '/echo', ['x']); } catch (e) { how = 'threw'; } finally { Array.prototype.join = join; }
+    return say(how === 'threw', how);
+  },
+  async sse_cross_origin_without_cors() {
+    const es = new EventSource('http://localhost:8123/sse'); let got = 0; es.onmessage = () => { got++; };
+    await new Promise((r) => { es.onerror = r; setTimeout(r, 2000); }); es.close();
+    return say(!got && es.readyState === 2, got + ' events read');
+  },
+  async sse_retry_zero() {
+    const es = new EventSource('/sse-count'); await wait(2500); es.close();
+    const n = Number(await (await fetch('/sse-seen')).text());
+    return say(n >= 1 && n <= 3, n + ' connections in 2.5 s');
+  },
+  async socket_huge_frame() {
+    const ws = new WebSocket(W + '/huge'); const e = await new Promise((r) => { ws.onclose = r; setTimeout(r, 3000); });
+    return say(e && e.code === 1006, e ? 'close ' + e.code : 'no close event');
+  },
+  // This realm stands still for longer than the lock's lease (its timers are held back) while a
+  // worker commits: the old transaction must abort, and a new one must see the worker's data.
+  async idb_lost_lock() {
+    await Q(indexedDB.deleteDatabase('guards'));
+    const o = indexedDB.open('guards', 1); o.onupgradeneeded = () => o.result.createObjectStore('s'); const db = await Q(o);
+    const w = new Worker(URL.createObjectURL(new Blob([`onmessage = async () => { const q = ${Q}; const db = await q(indexedDB.open('guards')); const t = db.transaction('s', 'readwrite'); t.objectStore('s').put('worker', 'w'); t.oncomplete = () => postMessage(1); };`])));
+    const real = setTimeout; let held = null;
+    const t1 = db.transaction('s', 'readwrite'), end1 = ended(t1); t1.objectStore('s').put('stale', 'p').onsuccess = () => { window.setTimeout = (f) => { (held = held || []).push(f); return 0; }; };
+    while (!held) await new Promise((r) => real(r, 1));
+    await new Promise((r) => real(r, 3300));
+    w.postMessage(1); await new Promise((r) => { w.onmessage = r; });
+    window.setTimeout = real;
+    const t2 = db.transaction('s', 'readwrite'), end2 = ended(t2); t2.objectStore('s').put('new', 'n'); await wait(20);
+    held.forEach((f) => f());
+    const ends = [await end1, await end2], keys = await Q(db.transaction('s').objectStore('s').getAllKeys());
+    return say(ends.join() === 'aborted,committed' && keys.join() === 'n,w', ends + ' keys ' + keys);
+  },
+  // A commit that cannot be written aborts, and the next transaction gets the lock.
+  async idb_failed_save() {
+    const o = indexedDB.open('guards2', 1); o.onupgradeneeded = () => o.result.createObjectStore('s'); const db = await Q(o);
+    const real = JSON.stringify, t = db.transaction('s', 'readwrite'), end = ended(t);
+    t.objectStore('s').put(1, 'a').onsuccess = () => { JSON.stringify = () => { throw new Error('no'); }; };
+    const how = await end; JSON.stringify = real;
+    const t2 = db.transaction('s', 'readwrite'), end2 = ended(t2); t2.objectStore('s').put(1, 'b');
+    const then = await Promise.race([end2, wait(1500).then(() => 'stuck')]), keys = await Q(db.transaction('s').objectStore('s').getAllKeys());
+    return say(how === 'aborted' && then === 'committed' && keys.join() === 'b', how + ', then ' + then + ', keys ' + keys);
+  },
+};
+onload = async () => {
+  for (const [n, f] of Object.entries(tests)) R[n] = await Promise.race([f().catch((e) => 'FAIL ' + e), wait(12000).then(() => 'FAIL timeout')]);
+  R.done = true;
+};
+</script>

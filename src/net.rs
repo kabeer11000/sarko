@@ -20,9 +20,15 @@ use std::time::Duration;
 mod cache;
 #[path = "net/cookies.rs"]
 mod cookies;
+#[path = "net/stream.rs"]
+mod stream;
+#[path = "net/wake.rs"]
+mod wake;
 
 pub use cache::{cache_dir, hot_bytes as cache_hot_bytes, set_cache_dir, set_tab_mode as set_tab_cache_mode, stats as cache_stats, Mode as CacheMode, Stats as CacheStats};
-pub use cookies::{cookie_generation, cookie_header_for, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, store_set_cookies, Cookie, SameSite};
+pub use stream::{open_stream, socket_cookies, store_socket_cookies};
+pub use wake::{has_waker, wake};
+pub use cookies::{cookie_generation, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, Cookie, SameSite};
 
 #[derive(Clone)]
 pub struct Response {
@@ -567,7 +573,7 @@ impl Request<'_> {
             "image" => ("image", "no-cors", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"),
             "script" => ("script", "no-cors", "*/*"),
             "font" => ("font", "cors", "*/*"),
-            "xhr" => ("empty", "cors", "*/*"),
+            "xhr" | "xhr-anonymous" => ("empty", "cors", "*/*"),
             _ => ("empty", "no-cors", "*/*"),
         };
         let site = match self.initiator {
@@ -611,7 +617,7 @@ impl Request<'_> {
             "document" | "download" => Some("u=0, i"),
             "stylesheet" | "font" => Some("u=0"),
             "script" => Some("u=1"),
-            "xhr" => Some("u=1, i"),
+            "xhr" | "xhr-anonymous" => Some("u=1, i"),
             "image" => Some("u=2, i"),
             _ => None,
         };
@@ -642,8 +648,9 @@ impl Request<'_> {
                 r.1 = format!("{}/", i.origin().ascii_serialization());
             }
         }
-        // "suggest": the browser's search suggestions carry no cookies (only the typed text).
-        if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| self.kind != "suggest") {
+        // "suggest": the browser's search suggestions carry no cookies (only the typed text);
+        // "xhr-anonymous": a request without credentials (stream.rs).
+        if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| !matches!(self.kind, "suggest" | "xhr-anonymous")) {
             list.push(("cookie".into(), c));
         }
         if let Some(e) = validators {
@@ -681,29 +688,6 @@ fn send(req: &Request, body: Option<Vec<u8>>, validators: Option<&cache::Entry>)
         }
         s
     })
-}
-
-// ---------------------------------------------------------------------------------------
-// Streaming requests and handshakes for long-lived connections (web stream:
-// EventSource, WebSocket in blitz-arena/src/web/socket.rs). Same client, proxy and cookie
-// jar as fetches; no interceptor (the embedder sees no request events for these).
-
-/// GET `url` and hand back (status, content type, body reader) without buffering the body.
-/// Redirects are not followed (an error status is returned); cookies are stored.
-/// ponytail: the client's 30 s timeout also ends streams; callers reconnect.
-pub fn open_stream(url: &str, headers: &[(String, String)]) -> Result<(u16, String, Box<dyn std::io::Read + Send>), String> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(format!("unsupported URL scheme: {url}"));
-    }
-    let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
-    let initiator = referer(headers).and_then(|r| url::Url::parse(r).ok());
-    let req = Request { url: &parsed, method: "GET", kind: "xhr", initiator: initiator.as_ref(), headers };
-    let resp = send(&req, None, None)?;
-    let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
-    cookies::store(&parsed, &set, req.cookie_context());
-    let status = resp.status().as_u16();
-    let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    Ok((status, ct, Box::new(resp)))
 }
 
 #[test]
@@ -871,11 +855,6 @@ impl Fetcher {
     /// client's timeout; an async client could interrupt it.
     pub fn cancel(&self, tab: u64, req: u32) {
         self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert((tab, req));
-    }
-
-    /// Install (or remove) the function called whenever a result is ready to `poll`.
-    pub fn set_waker(&mut self, w: Option<Arc<dyn Fn() + Send + Sync>>) {
-        self.waker = w;
     }
 
     /// Install (or remove) the embedder's request hook.

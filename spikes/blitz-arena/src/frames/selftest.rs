@@ -82,6 +82,33 @@ fn relations(app: &mut App, c: &mut Checks, when: &str) {
     c.check(&format!("{when}: a frame's worker answers with trusted messages"), got && m == r#"worker:[2,true,""]:true"#, m);
 }
 
+/// A frame that knows another realm's worker id gets nowhere with it.
+fn foreign_ids(app: &mut App, c: &mut Checks) {
+    eval(app, &format!("(__msgs = [], __got = [], __w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => postMessage(e.data)']))), __w.onmessage = (e) => __got.push(e.data), {B}.contentWindow.postMessage({{ hijack: __w._id }}, '*'), 1)"));
+    let tried = settle(app, 5, |app| eval(app, "__msgs.length") == "1");
+    eval(app, "(__w.postMessage('mine'), 1)");
+    settle(app, 5, |app| eval(app, "__got.length") != "0");
+    let got = eval(app, "__got.join()");
+    c.check("a frame can neither post to nor terminate the page's worker by its id", tried && got == "mine", got);
+}
+
+/// close() outside a message or timer (here: a fetch callback) ends the worker, its last message
+/// arrives, and the tab then has nothing due (it kept a core busy for good).
+fn self_close(app: &mut App, c: &mut Checks) {
+    eval(app, "(__w.terminate(), __got = [], __w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => fetch(e.data).then((r) => r.text()).then((t) => { postMessage(t); close(); })']))), __w.onmessage = (e) => __got.push(e.data), __w.postMessage(URL.createObjectURL(new Blob(['bye']))), 1)");
+    let got = settle(app, 5, |app| eval(app, "__got.join()") == "bye");
+    let idle = settle(app, 3, |app| app.next_js_due().is_none_or(|t| t > crate::jsdom::now_ms()));
+    c.check("a worker that closes itself in a fetch callback ends", got && idle, format!("message {got}, tab idle {idle}"));
+}
+
+/// A frame's fetch of an object URL from the answer to another one.
+fn blob_chain(app: &mut App, c: &mut Checks) {
+    eval(app, &format!("(__got = [], {S}.contentWindow.eval(\"{{ const u = (t) => URL.createObjectURL(new Blob([t])); fetch(u('a')).then((r) => r.text()).then((a) => fetch(u(a + 'b'))).then((r) => r.text()).then((t) => parent.__got.push(t), (e) => parent.__got.push(String(e))); }}\"), 1)"));
+    settle(app, 5, |app| eval(app, "__got.length") == "1");
+    let got = eval(app, "__got.join()");
+    c.check("a frame fetches one object URL after another", got == "ab", got);
+}
+
 /// After a cross-process revive: the channel entangled across realms before hibernating.
 fn old_channel(app: &mut App, c: &mut Checks) {
     eval(app, "(__pm = [], __ch.port1.postMessage('again'), 1)");
@@ -108,6 +135,9 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let up = settle(app, 10, |app| eval(app, &format!("{S}.contentWindow && {S}.contentWindow.name")) == "kid");
     c.check("fixture and frame scripts run", up, "");
     relations(app, &mut c, "live");
+    foreign_ids(app, &mut c);
+    self_close(app, &mut c);
+    blob_chain(app, &mut c);
 
     app.save_session();
     let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--iframes"]).output().unwrap();

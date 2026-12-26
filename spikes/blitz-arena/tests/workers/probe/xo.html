@@ -1,0 +1,8 @@
+<!doctype html><title>cross-origin worker</title><iframe id=f></iframe><script>
+// Top page and a cross-origin iframe (localhost vs 127.0.0.1): the frame's worker must see the
+// frame's storage and send the frame's origin, never the top page's.
+const R = window.__R = {};
+const put = () => new Promise((ok) => { const r = indexedDB.open('secret', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => { const t = r.result.transaction('s', 'readwrite'); t.objectStore('s').put('top', 'k'); t.oncomplete = ok; }; });
+onmessage = (e) => { Object.assign(R, e.data); R.origin = e.origin; R.done = true; };
+put().then(() => { f.src = 'http://localhost:' + location.port + '/probe/xo-frame.html'; });
+</script>

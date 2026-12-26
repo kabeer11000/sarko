@@ -1,0 +1,5 @@
+<!doctype html><title>wss</title><script>
+const R = window.__R = {};
+const go = (u) => new Promise((ok) => { const t = performance.now(), l = []; const say = (x) => l.push(x + '@' + (performance.now() - t).toFixed(0)); let w; try { w = new WebSocket(u); } catch (e) { return ok('throw ' + e); } w.binaryType = 'arraybuffer'; w.onopen = () => { say('open'); w.close(); }; w.onerror = () => say('error'); w.onclose = (e) => { say('close ' + e.code); ok(l.join(' ')); }; setTimeout(() => ok(l.join(' ') + ' TIMEOUT'), 25000); });
+(async () => { for (const u of ['wss://edge-chat.instagram.com/chat', 'wss://ws.postman-echo.com/raw']) R[u] = await go(u); R.done = true; })();
+</script>

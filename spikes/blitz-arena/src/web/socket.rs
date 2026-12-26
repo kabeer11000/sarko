@@ -1,106 +1,56 @@
 //! WebSocket (RFC 6455 client, text/binary, ping/pong, close codes) and EventSource.
 //!
-//! Each connection runs on its own thread outside any arena and posts events for its tab
-//! (mod.rs `post`); the page gets them on the main thread in `tick`. On hibernate every
+//! Connections run on threads outside any arena (a WebSocket has one for writes and one for
+//! reads, web/wire.rs) and post events for their tab (mod.rs `post`, which wakes the event
+//! loop); the page or worker that opened them gets them on the main thread in `tick`. On hibernate every
 //! socket is closed with 1001 and the page sees its close event before the snapshot (pages
 //! reconnect after revive); EventSource streams are stopped and reopened after revive.
 
-use super::{latin1, next_id, post, state, to_owner, unlatin1};
+use super::wire::{self, connect, Conn};
+use super::{next_id, post, state, to_owner, Data, Key};
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
-use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 enum Cmd {
     Text(String),
     Bin(Vec<u8>),
+    /// close(): the socket stays until the server answers (at most CLOSE_WAIT).
     Close(u16, String),
+    /// The page is gone or hibernating: close with 1001, wait for nothing.
+    Drop,
+    /// From the reader: answer a ping; the server closed (code, and a note for the log).
+    Pong(Vec<u8>),
+    Closed(u16, String),
+    /// The connection broke, or the reader gives up on it: then with the code to close with.
+    Broken(Option<u16>, String),
 }
 
-static SOCKETS: Mutex<Option<HashMap<u32, Sender<Cmd>>>> = Mutex::new(None);
-static STREAMS: Mutex<Option<HashMap<u32, Arc<AtomicBool>>>> = Mutex::new(None);
+/// "No status received" (RFC 6455 7.4.1): a close frame without a code, never sent as one.
+const NO_STATUS: u16 = 1005;
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
+/// Largest message taken from a server; a longer one fails the connection (1009).
+const MAX_MESSAGE: usize = 128 << 20;
+/// Shortest wait before an EventSource connects again, whatever the server's `retry:` says.
+const MIN_RETRY: Duration = Duration::from_secs(1);
+
+/// Open sockets and streams of every tab, with the tab life they belong to (`sweep`).
+static SOCKETS: Mutex<Option<HashMap<u32, (Key, Sender<Cmd>)>>> = Mutex::new(None);
+static STREAMS: Mutex<Option<HashMap<u32, (Key, Arc<AtomicBool>)>>> = Mutex::new(None);
 
 /// An open EventSource, kept in the arena so it can be reopened after revive.
 pub struct Stream {
     id: u32,
     url: String,
-}
-
-// ---------------------------------------------------------------------------------------
-// Transport
-
-enum Conn {
-    Plain(TcpStream),
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
-}
-
-impl Read for Conn {
-    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-        match self {
-            Conn::Plain(s) => s.read(b),
-            Conn::Tls(s) => s.read(b),
-        }
-    }
-}
-
-impl Write for Conn {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        match self {
-            Conn::Plain(s) => s.write(b),
-            Conn::Tls(s) => s.write(b),
-        }
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self {
-            Conn::Plain(s) => s.flush(),
-            Conn::Tls(s) => s.flush(),
-        }
-    }
-}
-
-fn tls_config() -> Arc<rustls::ClientConfig> {
-    static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    CFG.get_or_init(|| {
-        let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut cfg = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("ring supports the default TLS versions")
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-        Arc::new(cfg)
-    })
-    .clone()
-}
-
-fn connect(u: &url::Url) -> Result<Conn, String> {
-    let host = u.host_str().ok_or("no host")?.to_string();
-    let tls = matches!(u.scheme(), "wss" | "https");
-    let port = u.port().unwrap_or(if tls { 443 } else { 80 });
-    let tcp = TcpStream::connect((host.as_str(), port)).map_err(|e| e.to_string())?;
-    let _ = tcp.set_nodelay(true);
-    tcp.set_read_timeout(Some(Duration::from_secs(20))).map_err(|e| e.to_string())?;
-    if !tls {
-        return Ok(Conn::Plain(tcp));
-    }
-    let name = rustls::pki_types::ServerName::try_from(host).map_err(|e| e.to_string())?;
-    let conn = rustls::ClientConnection::new(tls_config(), name).map_err(|e| e.to_string())?;
-    Ok(Conn::Tls(Box::new(rustls::StreamOwned::new(conn, tcp))))
-}
-
-fn tcp(c: &Conn) -> &TcpStream {
-    match c {
-        Conn::Plain(s) => s,
-        Conn::Tls(s) => &s.sock,
-    }
+    /// The realm's origin and `withCredentials`, for CORS and cookies.
+    origin: String,
+    credentials: bool,
 }
 
 /// Cheap nonce source (handshake keys, frame masks): not security relevant for a client.
@@ -187,7 +137,7 @@ fn handshake(url: &str, protocols: &str, origin: &str, seed: &mut u64) -> Result
     if !protocols.is_empty() {
         req += &format!("Sec-WebSocket-Protocol: {protocols}\r\n");
     }
-    if let Some(ck) = crate::net::cookie_header_for(&http_url) {
+    if let Some(ck) = crate::net::socket_cookies(&http_url, origin) {
         req += &format!("Cookie: {ck}\r\n");
     }
     req += "\r\n";
@@ -228,7 +178,7 @@ fn handshake(url: &str, protocols: &str, origin: &str, seed: &mut u64) -> Result
             _ => {}
         }
     }
-    crate::net::store_set_cookies(&http_url, &cookies);
+    crate::net::store_socket_cookies(&http_url, origin, &cookies);
     if !accepted {
         return Err("bad Sec-WebSocket-Accept".into());
     }
@@ -253,106 +203,148 @@ fn frame(op: u8, payload: &[u8], seed: &mut u64) -> Vec<u8> {
     f
 }
 
-/// Parse one complete frame from the front of `buf`: (fin, opcode, payload, consumed).
+/// A frame's header: (payload length, header length without the mask). The length is the
+/// server's word, up to 2^64 - 1.
+fn frame_len(buf: &[u8]) -> Option<(u64, usize)> {
+    Some(match buf.get(1)? & 0x7f {
+        126 => (u16::from_be_bytes(buf.get(2..4)?.try_into().ok()?) as u64, 4),
+        127 => (u64::from_be_bytes(buf.get(2..10)?.try_into().ok()?), 10),
+        n => (n as u64, 2),
+    })
+}
+
+/// Parse one complete frame from the front of `buf`: (fin, opcode, payload, consumed). None if
+/// it is not all there yet, or longer than the caller lets through (`MAX_MESSAGE`).
 fn parse(buf: &[u8]) -> Option<(bool, u8, Vec<u8>, usize)> {
-    if buf.len() < 2 {
-        return None;
-    }
-    let (fin, op) = (buf[0] & 0x80 != 0, buf[0] & 0x0f);
-    let masked = buf[1] & 0x80 != 0;
-    let (mut len, mut i) = ((buf[1] & 0x7f) as usize, 2);
-    if len == 126 {
-        len = u16::from_be_bytes([*buf.get(2)?, *buf.get(3)?]) as usize;
-        i = 4;
-    } else if len == 127 {
-        len = u64::from_be_bytes(buf.get(2..10)?.try_into().ok()?) as usize;
-        i = 10;
-    }
-    let mask = if masked {
-        let m: [u8; 4] = buf.get(i..i + 4)?.try_into().ok()?;
+    let (len, mut i) = frame_len(buf)?;
+    let mask: Option<[u8; 4]> = if buf[1] & 0x80 != 0 {
         i += 4;
-        Some(m)
+        Some(buf.get(i - 4..i)?.try_into().ok()?)
     } else {
         None
     };
-    let data = buf.get(i..i + len)?;
+    let end = i.checked_add(usize::try_from(len).ok()?)?;
+    let data = buf.get(i..end)?;
     let payload = match mask {
         Some(m) => data.iter().enumerate().map(|(k, b)| b ^ m[k % 4]).collect(),
         None => data.to_vec(),
     };
-    Some((fin, op, payload, i + len))
+    Some((buf[0] & 0x80 != 0, buf[0] & 0x0f, payload, end))
+}
+
+/// Whether the frame at the front of `buf` makes a message of more than MAX_MESSAGE with the
+/// `have` bytes before it.
+fn too_long(buf: &[u8], have: usize) -> bool {
+    frame_len(buf).is_some_and(|(n, _)| n > (MAX_MESSAGE - have.min(MAX_MESSAGE)) as u64)
+}
+
+/// A subprotocol list as net.js sends it: tokens (RFC 7230) joined by ", ". Checked here too: page
+/// script can change what that code calls, and this text goes into the request's head.
+fn valid_protocols(list: &str) -> bool {
+    list.is_empty() || list.split(", ").all(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)))
 }
 
 fn close_payload(code: u16, reason: &str) -> Vec<u8> {
+    if code == NO_STATUS {
+        return Vec::new();
+    }
     let mut v = code.to_be_bytes().to_vec();
     v.extend_from_slice(reason.as_bytes());
     v
 }
 
-fn ws_thread(key: (usize, u64), id: u32, url: String, protocols: String, origin: String, rx: Receiver<Cmd>) {
+/// Who opened a socket and where to, for the log: failures here are the only trace a page's
+/// broken connection leaves. The host is quoted: telemetry signatures drop quoted text.
+struct Label {
+    host: String,
+    realm: String,
+}
+
+impl Label {
+    fn failed(&self, why: &str) {
+        log::warn!(target: "net", "websocket \"{}\" ({}) failed: {why}", self.host, self.realm);
+    }
+}
+
+/// A connection: this thread does the handshake, then every write and the logging;
+/// `ws_reader` reads and posts the one close event.
+fn ws_thread(key: Key, id: u32, url: String, protocols: String, origin: String, label: Label, tx: Sender<Cmd>, rx: Receiver<Cmd>) {
+    let t0 = Instant::now();
     let mut seed = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)) ^ (id as u64) << 32 | 1;
-    let closed = |code: u16, reason: &str, clean: bool| post(key, id, "ws:close", format!("{code}\n{reason}\n{}", clean as u8));
-    let (mut c, proto, mut buf) = match handshake(&url, &protocols, &origin, &mut seed) {
+    let opened = handshake(&url, &protocols, &origin, &mut seed).and_then(|(c, proto, rest)| Ok((c.split().map_err(|e| e.to_string())?, proto, rest)));
+    let ((rd, mut wr), proto, rest) = match opened {
         Ok(x) => x,
         Err(e) => {
-            post(key, id, "ws:error", e);
-            closed(1006, "", false);
+            label.failed(&format!("{e} ({} ms)", t0.elapsed().as_millis()));
+            post(key, id, "ws:error", Data::none());
+            post(key, id, "ws:close", Data::Text("1006\n0\n".into()));
             return;
         }
     };
-    post(key, id, "ws:open", proto);
-    // ponytail: one thread polls both directions (20 ms read timeout); a split TLS stream
-    // would avoid the polling while a socket is open.
-    let _ = tcp(&c).set_read_timeout(Some(Duration::from_millis(20)));
-    let mut tmp = vec![0u8; 16384];
-    let mut partial: Option<(u8, Vec<u8>)> = None;
+    log::info!(target: "net", "websocket \"{}\" ({}) open in {} ms", label.host, label.realm, t0.elapsed().as_millis());
+    post(key, id, "ws:open", Data::Text(proto));
+    std::thread::spawn(move || ws_reader(key, id, rd, rest, tx));
     let mut closing: Option<Instant> = None;
     loop {
-        loop {
-            match rx.try_recv() {
-                Ok(Cmd::Text(t)) => {
-                    let _ = c.write_all(&frame(1, t.as_bytes(), &mut seed));
-                }
-                Ok(Cmd::Bin(b)) => {
-                    let _ = c.write_all(&frame(2, &b, &mut seed));
-                }
-                Ok(Cmd::Close(code, reason)) if closing.is_none() => {
-                    let _ = c.write_all(&frame(8, &close_payload(code, &reason), &mut seed));
-                    closing = Some(Instant::now());
-                    if code == 1001 {
-                        // Hibernating: the page already saw its close event; just go.
-                        return;
+        // The reader holds a sender: `recv` fails only once it is gone.
+        let cmd = match closing {
+            None => rx.recv().ok(),
+            Some(t) => rx.recv_timeout(CLOSE_WAIT.saturating_sub(t.elapsed())).ok(),
+        };
+        let sent = match cmd {
+            Some(Cmd::Text(t)) if closing.is_none() => wr.write(&frame(1, t.as_bytes(), &mut seed)),
+            Some(Cmd::Bin(b)) if closing.is_none() => wr.write(&frame(2, &b, &mut seed)),
+            Some(Cmd::Pong(p)) => wr.write(&frame(10, &p, &mut seed)),
+            Some(Cmd::Close(code, reason)) if closing.is_none() => {
+                closing = Some(Instant::now());
+                wr.write(&frame(8, &close_payload(code, &reason), &mut seed))
+            }
+            // The server's close frame, already posted: answer it and go.
+            Some(Cmd::Closed(code, note)) => {
+                if closing.is_none() {
+                    let _ = wr.write(&frame(8, &close_payload(code, ""), &mut seed));
+                    if !matches!(code, 1000 | 1001 | NO_STATUS) {
+                        label.failed(&format!("the server closed it, code {code}, {note}"));
                     }
                 }
-                Ok(_) => {}
-                Err(TryRecvError::Empty) => break,
-                // The page dropped the socket: finish a close handshake in progress, else go.
-                Err(TryRecvError::Disconnected) if closing.is_some() => break,
-                Err(TryRecvError::Disconnected) => return,
+                break;
             }
-        }
-        let _ = c.flush();
-        if closing.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
-            closed(1006, "", false);
-            return;
-        }
-        match c.read(&mut tmp) {
-            Ok(0) => {
-                closed(1006, "", false);
-                return;
+            Some(Cmd::Broken(code, why)) => {
+                if let Some(c) = code {
+                    let _ = wr.write(&frame(8, &close_payload(c, ""), &mut seed));
+                }
+                if closing.is_none() {
+                    label.failed(&why);
+                }
+                break;
             }
-            Ok(n) => buf.extend_from_slice(&tmp[..n]),
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
-            Err(_) => {
-                closed(1006, "", false);
-                return;
+            Some(Cmd::Drop) => {
+                let _ = wr.write(&frame(8, &close_payload(1001, ""), &mut seed));
+                break;
             }
+            Some(_) => Ok(()),
+            None => break, // the reader is gone, or the server never answered our close
+        };
+        if let Err(e) = sent {
+            label.failed(&format!("write: {e}"));
+            break;
         }
+    }
+    wr.shutdown();
+}
+
+fn ws_reader(key: Key, id: u32, mut rd: wire::Reader, mut buf: Vec<u8>, tx: Sender<Cmd>) {
+    let t0 = Instant::now();
+    let mut partial: Option<(u8, Vec<u8>)> = None;
+    let mut frames = 0u32;
+    loop {
+        // Frames first: some may have arrived in the same packet as the handshake response.
         while let Some((fin, op, payload, used)) = parse(&buf) {
             buf.drain(..used);
+            frames += 1;
             match op {
                 0 | 1 | 2 => {
-                    let (kind, mut data) = match (op, partial.take()) {
+                    let (kind, data) = match (op, partial.take()) {
                         (0, Some((k, mut d))) => {
                             d.extend_from_slice(&payload);
                             (k, d)
@@ -361,39 +353,48 @@ fn ws_thread(key: (usize, u64), id: u32, url: String, protocols: String, origin:
                         _ => (op, payload),
                     };
                     if !fin {
-                        partial = Some((kind, std::mem::take(&mut data)));
-                        continue;
-                    }
-                    if kind == 1 {
-                        post(key, id, "ws:msg", String::from_utf8_lossy(&data).into_owned());
+                        partial = Some((kind, data));
+                    } else if kind == 1 {
+                        post(key, id, "ws:msg", Data::Text(String::from_utf8_lossy(&data).into_owned()));
                     } else {
-                        post(key, id, "ws:bin", latin1(&data));
+                        post(key, id, "ws:bin", Data::Bytes(data));
                     }
                 }
                 8 => {
-                    let code = if payload.len() >= 2 { u16::from_be_bytes([payload[0], payload[1]]) } else { 1005 };
+                    let code = if payload.len() >= 2 { u16::from_be_bytes([payload[0], payload[1]]) } else { NO_STATUS };
                     let reason = String::from_utf8_lossy(payload.get(2..).unwrap_or(&[])).into_owned();
-                    if closing.is_none() {
-                        let echo = if code == 1005 { Vec::new() } else { close_payload(code, "") };
-                        let _ = c.write_all(&frame(8, &echo, &mut seed));
-                        let _ = c.flush();
-                    }
-                    closed(code, &reason, true);
+                    // The reason is the server's text and may hold user data: only its length is logged.
+                    let _ = tx.send(Cmd::Closed(code, format!("reason of {} bytes, after {} s, {frames} frames", reason.len(), t0.elapsed().as_secs())));
+                    post(key, id, "ws:close", Data::Text(format!("{code}\n1\n{reason}")));
                     return;
                 }
                 9 => {
-                    let _ = c.write_all(&frame(10, &payload, &mut seed));
+                    let _ = tx.send(Cmd::Pong(payload));
                 }
                 _ => {}
             }
         }
+        if too_long(&buf, partial.as_ref().map_or(0, |p| p.1.len())) {
+            let _ = tx.send(Cmd::Broken(Some(1009), format!("message over {} MB (after {frames} frames)", MAX_MESSAGE >> 20)));
+            post(key, id, "ws:error", Data::none());
+            post(key, id, "ws:close", Data::Text("1006\n0\n".into()));
+            return;
+        }
+        let why = match rd.read(&mut buf) {
+            Ok(true) => continue,
+            Ok(false) => "connection ended without a close frame".to_string(),
+            Err(e) => e.to_string(),
+        };
+        let _ = tx.send(Cmd::Broken(None, format!("{why} (after {} s, {frames} frames)", t0.elapsed().as_secs())));
+        post(key, id, "ws:close", Data::Text("1006\n0\n".into()));
+        return;
     }
 }
 
 // ---------------------------------------------------------------------------------------
 // EventSource
 
-fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
+fn sse_thread(key: Key, id: u32, url: String, origin: String, credentials: bool, stop: Arc<AtomicBool>) {
     let mut last_id = String::new();
     let mut retry = Duration::from_secs(3);
     while !stop.load(Ordering::Relaxed) {
@@ -401,9 +402,9 @@ fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
         if !last_id.is_empty() {
             headers.push(("last-event-id".into(), last_id.clone()));
         }
-        match crate::net::open_stream(&url, &headers) {
+        match crate::net::open_stream(&url, &headers, &origin, credentials) {
             Ok((200, ct, body)) if ct.to_ascii_lowercase().starts_with("text/event-stream") => {
-                post(key, id, "sse:open", String::new());
+                post(key, id, "sse:open", Data::none());
                 let reader = std::io::BufReader::new(body);
                 let (mut data, mut event) = (String::new(), String::new());
                 for line in reader.lines() {
@@ -415,7 +416,7 @@ fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
                         if !data.is_empty() {
                             data.pop();
                             let ty = if event.is_empty() { "message" } else { event.as_str() };
-                            post(key, id, "sse:msg", format!("{ty}\n{last_id}\n{data}"));
+                            post(key, id, "sse:msg", Data::Text(format!("{ty}\n{last_id}\n{data}")));
                         }
                         data.clear();
                         event.clear();
@@ -437,19 +438,19 @@ fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
                         "id" if !value.contains('\0') => last_id = value.to_string(),
                         "retry" => {
                             if let Ok(ms) = value.parse::<u64>() {
-                                retry = Duration::from_millis(ms);
+                                retry = Duration::from_millis(ms).max(MIN_RETRY);
                             }
                         }
                         _ => {}
                     }
                 }
-                post(key, id, "sse:error", "reconnect".into());
+                post(key, id, "sse:error", Data::Text("reconnect".into()));
             }
             Ok(_) => {
-                post(key, id, "sse:error", "fatal".into());
+                post(key, id, "sse:error", Data::Text("fatal".into()));
                 return;
             }
-            Err(_) => post(key, id, "sse:error", "reconnect".into()),
+            Err(_) => post(key, id, "sse:error", Data::Text("reconnect".into())),
         }
         let t = Instant::now();
         while t.elapsed() < retry {
@@ -461,46 +462,74 @@ fn sse_thread(key: (usize, u64), id: u32, url: String, stop: Arc<AtomicBool>) {
     }
 }
 
-fn start_sse(key: (usize, u64), id: u32, url: &str) {
+fn start_sse(key: Key, st: &Stream) {
+    let (id, credentials) = (st.id, st.credentials);
     arena::outside(move || {
-        // The thread's copy is made here, on the system heap: it outlives the tab's arena.
-        let url = url.to_string();
+        // The thread's copies are made here, on the system heap: it outlives the tab's arena.
+        let (url, origin) = (st.url.as_str().to_owned(), st.origin.as_str().to_owned());
         let stop = Arc::new(AtomicBool::new(false));
         if let Ok(mut m) = STREAMS.lock() {
-            m.get_or_insert_with(HashMap::new).insert(id, stop.clone());
+            m.get_or_insert_with(HashMap::new).insert(id, (key, stop.clone()));
         }
-        std::thread::spawn(move || sse_thread(key, id, url, stop));
+        std::thread::spawn(move || sse_thread(key, id, url, origin, credentials, stop));
     });
 }
 
 fn stop_sse(id: u32) {
     arena::outside(|| {
-        if let Some(s) = STREAMS.lock().ok().and_then(|mut m| m.as_mut().and_then(|m| m.remove(&id))) {
+        if let Some((_, s)) = STREAMS.lock().ok().and_then(|mut m| m.as_mut().and_then(|m| m.remove(&id))) {
             s.store(true, Ordering::Relaxed);
         }
     });
 }
 
-fn send_cmd(id: u32, cmd: Cmd, forget: bool) -> bool {
+fn send_cmd(id: u32, cmd: Cmd) {
     arena::outside(|| {
-        let Ok(mut g) = SOCKETS.lock() else { return false };
-        let m = g.get_or_insert_with(HashMap::new);
-        let ok = m.get(&id).is_some_and(|tx| tx.send(cmd).is_ok());
-        if forget {
-            m.remove(&id);
+        if let Some((_, tx)) = SOCKETS.lock().ok().as_ref().and_then(|m| m.as_ref()).and_then(|m| m.get(&id)) {
+            let _ = tx.send(cmd);
         }
-        ok
-    })
+    });
+}
+
+/// Forget socket `id`, closing it if it is still open (`Cmd::Drop`).
+fn drop_socket(id: u32) {
+    arena::outside(|| {
+        if let Some((_, tx)) = SOCKETS.lock().ok().and_then(|mut m| m.as_mut().and_then(|m| m.remove(&id))) {
+            let _ = tx.send(Cmd::Drop);
+        }
+    });
+}
+
+/// The close event of socket `id` was delivered.
+pub(super) fn closed(p: *mut Root, id: u32) {
+    state(p).sockets.retain(|&s| s != id);
+    super::disown(p, id);
+    drop_socket(id);
+}
+
+/// Whatever `id` is (socket, stream), its realm is gone: end it, no event.
+pub(super) fn abandon(p: *mut Root, id: u32) {
+    let s = state(p);
+    s.sockets.retain(|&x| x != id);
+    s.streams.retain(|x| x.id != id);
+    drop_socket(id);
+    stop_sse(id);
+}
+
+/// End the sockets and streams of tab lives not in `live`: tabs closed or navigated away.
+pub(super) fn sweep(live: &[Key]) {
+    let dead = |m: Vec<(u32, Key)>| m.into_iter().filter(|(_, k)| !live.contains(k)).map(|(id, _)| id).collect::<Vec<_>>();
+    let sockets = SOCKETS.lock().ok().and_then(|m| m.as_ref().map(|m| m.iter().map(|(id, v)| (*id, v.0)).collect()));
+    let streams = STREAMS.lock().ok().and_then(|m| m.as_ref().map(|m| m.iter().map(|(id, v)| (*id, v.0)).collect()));
+    dead(sockets.unwrap_or_default()).into_iter().for_each(drop_socket);
+    dead(streams.unwrap_or_default()).into_iter().for_each(stop_sse);
 }
 
 pub(super) fn freeze(p: *mut Root) {
-    let s = state(p);
-    let ids = std::mem::take(&mut s.sockets);
-    for id in &ids {
-        send_cmd(*id, Cmd::Close(1001, String::new()), true);
-    }
-    for id in ids {
-        to_owner(p, id, "ws:close", "1001\n\n0");
+    for id in std::mem::take(&mut state(p).sockets) {
+        drop_socket(id);
+        to_owner(p, id, "ws:close", "1001\n0\n");
+        super::disown(p, id);
     }
     for st in &state(p).streams {
         stop_sse(st.id);
@@ -511,17 +540,37 @@ pub(super) fn revive(p: *mut Root) {
     let s = state(p);
     let key = s.key();
     for st in &s.streams {
-        start_sse(key, st.id, &st.url);
+        start_sse(key, st);
     }
+    // Opened while `freeze` delivered close events: their threads went with the old life.
+    for &id in &s.sockets {
+        post(key, id, "ws:error", Data::none());
+        post(key, id, "ws:close", arena::outside(|| Data::Text("1006\n0\n".into())));
+    }
+}
+
+/// The calling realm's origin: the creating document's also for a worker's connections (its host
+/// is that document), except in a data: worker.
+fn realm_origin(p: *mut Root) -> String {
+    if super::worker::opaque(p) { "null".into() } else { crate::frames::origin_str(p) }
 }
 
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
+    // Ids from script: only what this realm opened.
+    if matches!(op, 331 | 332 | 334) && !super::owns(p, arg(0).num() as u32) {
+        return Ret::Undef;
+    }
     match op {
         330 => {
+            if !valid_protocols(arg(1).str()) {
+                return Ret::Throw("SyntaxError: invalid subprotocol".into()); // net.js throws first
+            }
             let url = super::resolve(p, arg(0).str());
-            let origin = url::Url::parse(&super::page_url(p)).map(|u| u.origin().ascii_serialization()).unwrap_or_else(|_| "null".into());
+            let origin = realm_origin(p);
+            let realm = super::realm_name(p);
+            let label = arena::outside(|| Label { host: url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(), realm: realm.as_str().to_owned() });
             let s = state(p);
             let (key, id) = (s.key(), next_id());
             s.sockets.push(id);
@@ -530,39 +579,37 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             arena::outside(|| {
                 let (tx, rx) = channel();
                 if let Ok(mut m) = SOCKETS.lock() {
-                    m.get_or_insert_with(HashMap::new).insert(id, tx);
+                    m.get_or_insert_with(HashMap::new).insert(id, (key, tx.clone()));
                 }
                 // The thread outlives the tab's arena (hibernation, close): it gets system-heap
                 // copies. Arena strings moved into it were dropped after the unmap (crash).
                 let (url, protocols, origin) = (url.as_str().to_owned(), protocols.as_str().to_owned(), origin.as_str().to_owned());
-                std::thread::spawn(move || ws_thread(key, id, url, protocols, origin, rx));
+                std::thread::spawn(move || ws_thread(key, id, url, protocols, origin, label, tx, rx));
             });
             Ret::Num(id as f64)
         }
         331 => {
-            let id = arg(0).num() as u32;
-            let cmd = if arg(1).int() == 1 { Cmd::Bin(unlatin1(arg(2).str())) } else { Cmd::Text(arg(2).string()) };
-            let cmd = arena::outside(|| match cmd {
-                Cmd::Text(t) => Cmd::Text(t.as_str().to_owned()),
-                Cmd::Bin(b) => Cmd::Bin(b.as_slice().to_vec()),
-                c => c,
+            // Text, or bytes (ArrayBuffer, view).
+            let cmd = arena::outside(|| match arg(1) {
+                Arg::Bytes(b) => Cmd::Bin(b.as_slice().to_vec()),
+                a => Cmd::Text(a.str().to_owned()),
             });
-            Ret::Bool(send_cmd(id, cmd, false))
+            send_cmd(arg(0).num() as u32, cmd);
+            Ret::Undef
         }
         332 => {
-            let id = arg(0).num() as u32;
+            // The socket keeps its owner until its close event is delivered (`closed`).
             let reason = arena::outside(|| arg(2).str().to_owned());
-            state(p).sockets.retain(|&s| s != id);
-            super::disown(p, id);
-            send_cmd(id, Cmd::Close(arg(1).num() as u16, reason), true);
+            send_cmd(arg(0).num() as u32, Cmd::Close(arg(1).num() as u16, reason));
             Ret::Undef
         }
         333 => {
             let url = super::resolve(p, arg(0).str());
             let s = state(p);
             let (key, id) = (s.key(), next_id());
-            start_sse(key, id, &url);
-            s.streams.push(Stream { id, url });
+            let st = Stream { id, url, origin: realm_origin(p), credentials: arg(1).int() != 0 };
+            start_sse(key, &st);
+            s.streams.push(st);
             super::own(p, id);
             Ret::Num(id as f64)
         }
@@ -584,8 +631,7 @@ fn sse_thread_outlives_its_arena() {
     let arena = arena::Arena::create().expect("arena");
     let id = next_id();
     arena.enter(|| {
-        let url = String::from("http://127.0.0.1:9/events");
-        start_sse((0, 0), id, &url);
+        start_sse((0, 0), &Stream { id, url: "http://127.0.0.1:9/events".into(), origin: "null".into(), credentials: false });
     });
     std::thread::sleep(Duration::from_millis(100));
     drop(arena);
@@ -604,4 +650,19 @@ fn ws_frames_and_sha1() {
     let big = vec![9u8; 70000];
     assert_eq!(parse(&frame(2, &big, &mut seed)).unwrap().2, big);
     assert!(parse(&f[..3]).is_none());
+    // Lengths a hostile server can claim: nothing overflows, nothing is waited for.
+    for len in [u64::MAX, u64::MAX - 9, MAX_MESSAGE as u64 + 1] {
+        let mut h = vec![0x82, 127];
+        h.extend_from_slice(&len.to_be_bytes());
+        assert!(parse(&h).is_none() && too_long(&h, 0));
+    }
+    assert!(!too_long(&f, 0) && too_long(&f, MAX_MESSAGE - 4) && !too_long(&f, MAX_MESSAGE - 5));
+}
+
+#[test]
+fn subprotocols_cannot_add_headers() {
+    assert!(valid_protocols("") && valid_protocols("mqtt") && valid_protocols("v1.chat, a-b_c"));
+    for bad in ["a\r\nOrigin: https://x", "a b", "a,b", ", ", "a, ", "\u{e9}", "a\n"] {
+        assert!(!valid_protocols(bad), "{bad:?}");
+    }
 }

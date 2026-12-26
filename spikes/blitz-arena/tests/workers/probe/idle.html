@@ -1,0 +1,4 @@
+<!doctype html><title>idle</title><p>idle page: an open socket and a worker with nothing to do</p><script>
+const ws = new WebSocket('ws://127.0.0.1:8123/echo');
+const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => postMessage(e.data)']))); w.postMessage(1);
+</script>

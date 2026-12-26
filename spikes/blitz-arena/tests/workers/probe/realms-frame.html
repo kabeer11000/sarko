@@ -1,0 +1,9 @@
+<script>
+let d; const openDb = () => new Promise((ok) => { const r = indexedDB.open('co', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => ok(r.result); });
+const keys = () => new Promise((ok) => { const r = d.transaction('s').objectStore('s').getAllKeys(); r.onsuccess = () => ok(r.result); });
+onmessage = async (e) => { const say = (x) => parent.postMessage(String(x), '*');
+ if (e.data === 'idb') { d = await openDb(); const t = d.transaction('s', 'readwrite'); t.objectStore('s').put(1, 'frame1'); t.oncomplete = async () => say(await keys()); }
+ if (e.data === 'idbkeys') say(await keys());
+ if (e.data === 'wsclose') { const w = new WebSocket('ws://' + location.host + '/echo'); w.onopen = () => w.close(); let got = false; w.onclose = () => { got = true; say('close event ok'); }; setTimeout(() => { if (!got) say('FAIL no close event, readyState ' + w.readyState); }, 2500); }
+};
+</script>

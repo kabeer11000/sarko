@@ -1,7 +1,7 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME, SECURE), evaluated in a fresh
-// JS context of the tab arena; src/web/worker.rs). No DOM; the event model and the global's
-// prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the page's
-// webstd scripts. Messages and timers are delivered by the page's event loop through
+// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME, SECURE, NET), evaluated
+// in a fresh JS context of the tab arena; src/web/worker.rs). No DOM; the event model and the
+// global's prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the
+// page's webstd scripts, WebSocket/EventSource/IndexedDB from web/net.js (NET, shared too). Messages and timers are delivered by the page's event loop through
 // __sarko_wmsg / __sarko_wtimer; fetch responses through fetch.js's __sarko_fetch_*.
 'use strict';
 const g = globalThis;
@@ -23,6 +23,7 @@ const report = (e) => {
   N(OP.workerUp, WID, msg + (e && e.stack ? '\n' + e.stack : ''), 1);
 };
 wev.onReport(report);
+NET(N, OP, C, { trust: wev.trust, report, base: () => HREF, opaque: HREF.startsWith('data:') });
 const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
 g.console = { log: (...a) => N(1, 0, '[worker] ' + fmt(a)), info: (...a) => N(1, 0, '[worker] ' + fmt(a)), debug() {}, warn: (...a) => N(1, 1, '[worker] ' + fmt(a)), error: (...a) => N(1, 2, '[worker] ' + fmt(a)), trace() {}, group() {}, groupEnd() {}, time() {}, timeEnd() {} };
 // MessagePorts transferred to or from the page (web/clone.js link).
@@ -34,7 +35,7 @@ own('postMessage', function postMessage(message, transfer) {
   N(OP.workerUp, WID, C.ser(ports.length ? { d: message, ports: link.out(ports) } : { d: message }));
 });
 own('close', function close() { N(OP.workerEnd, WID); });
-own('importScripts', function importScripts(...urls) { for (const u of urls) (0, eval)(N(OP.workerImport, WID, String(u))); });
+own('importScripts', function importScripts(...urls) { for (const u of urls) N(OP.workerImport, WID, String(u)); });
 own('reportError', function reportError(e) { need(arguments.length, 1, 'reportError'); report(e); });
 own('name', NAME);
 own('crossOriginIsolated', false);
@@ -92,7 +93,7 @@ class MessagePort extends EventTarget {
 const pump = (port, s) => {
   if (!s.started || s.scheduled || !s.queue.length) return;
   s.scheduled = true;
-  g.setTimeout(() => { s.scheduled = false; const ev = s.queue.shift(); if (ev && !s.closed) wev.fire(port, ev); pump(port, s); }, 0);
+  task(() => { s.scheduled = false; const ev = s.queue.shift(); if (ev && !s.closed) wev.fire(port, ev); pump(port, s); });
 };
 wev.onAttr(MessagePort.prototype, 'message');
 wev.onAttr(MessagePort.prototype, 'messageerror');
@@ -136,8 +137,18 @@ g.atob = (s) => {
 };
 
 const timers = new Map();
-let nextTimer = 1;
-const schedule = (fn, ms, args, repeat) => { const id = nextTimer++; timers.set(id, { fn, args, repeat }); N(OP.workerTimer, WID, id, Math.max(0, +ms || 0), repeat ? 1 : 0); return id; };
+let nextTimer = 1, nesting = 0;
+// HTML timer initialization: nested more than 5 levels deep, at least 4 ms. `level` 0 marks
+// internal tasks (MessagePort), never clamped. As in prelude.js.
+const schedule = (fn, ms, args, repeat, level = nesting + 1) => {
+  ms = Math.max(0, +ms || 0);
+  if (level > 5 && ms < 4) ms = 4;
+  const id = nextTimer++;
+  timers.set(id, { fn, args, repeat, level });
+  N(OP.workerTimer, WID, id, ms, repeat ? 1 : 0);
+  return id;
+};
+const task = (fn) => schedule(fn, 0, [], false, 0);
 const clear = (id) => { if (timers.delete(id)) N(OP.workerTimer, WID, id, -1, 0); };
 g.setTimeout = (fn, ms, ...a) => schedule(fn, ms, a, false);
 g.setInterval = (fn, ms, ...a) => schedule(fn, ms, a, true);
@@ -148,7 +159,9 @@ g.__sarko_wtimer = (id) => {
   const t = timers.get(id);
   if (!t) return;
   if (!t.repeat) timers.delete(id);
-  try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); } catch (e) { report(e); }
+  else if (++t.level === 6) N(OP.workerTimer, WID, id, 4, 2); // an interval nests in itself: clamped from now on
+  nesting = t.level;
+  try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); } catch (e) { report(e); } finally { nesting = 0; }
 };
 // A message from the page: { d } with transferred port ids, or { p, d } for a port it holds.
 // A trusted MessageEvent, origin '' and source null as HTML's worker "message" steps set them

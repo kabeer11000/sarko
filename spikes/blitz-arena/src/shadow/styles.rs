@@ -526,7 +526,8 @@ mod tests {
                    @keyframes k { from { c: 9 } }";
         let [shared, host] = scope_css(css, "sarko-c-1", "x-a");
         let s = "sarko-shadow-root:where([sarko-c-1])";
-        let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        // The splitter writes no space after a `}`; that is not what this test is about.
+        let norm = |t: &str| t.replace('{', " { ").replace('}', " } ").split_whitespace().collect::<Vec<_>>().join(" ");
         let n = super::NOT_SLOTTED;
         assert_eq!(
             norm(&shared),

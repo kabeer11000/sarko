@@ -206,6 +206,8 @@ pub fn main(a: &[String]) {
     // Messages for the loop; None only wakes it.
     let (mtx, mrx) = channel::<Option<Msg>>();
     calls.set_waker(mtx.clone());
+    let wake = mtx.clone();
+    app.fetcher.set_waker(Some(Arc::new(move || drop(wake.send(None))))); // sockets, workers (web::post)
     let reader_calls = calls.clone();
     std::thread::spawn(move || loop {
         match super::recv(&mut from) {

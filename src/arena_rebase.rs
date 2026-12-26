@@ -530,7 +530,14 @@ mod tests {
     fn the_exe_lists_its_functions_in_order() {
         let f = os::functions();
         assert!(f.len() > 100 && f.is_sorted_by_key(|f| f[0]));
-        let rva = a_4gb_line_outside_functions_is_refused as fn() as usize - os::image().0;
+        // A frame of its own: a release build turns simpler functions into leaves, which have no
+        // entry (this test sampled one and failed there).
+        #[inline(never)]
+        fn framed() {
+            std::hint::black_box(&mut [0u8; 8192]);
+        }
+        framed();
+        let rva = framed as fn() as usize - os::image().0;
         assert!(!in_body(f, rva) && in_body(f, rva + 1));
     }
 }

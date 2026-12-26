@@ -645,6 +645,10 @@ impl App {
             let f = r.js.fetches.first().map_or("", |f| f.url.as_str());
             return Some(format!("scripts/fetches/imports {:?}, first fetch {f:.120}", r.js.progress()));
         }
+        // At exit the snapshot goes first: the revived transaction finds its lock gone and aborts.
+        if !self.exiting && crate::web::writing(r as *const Root as *mut Root) {
+            return Some("an IndexedDB write transaction".into());
+        }
         crate::frames::busy(r).then(|| "a frame is loading".into())
     }
 
@@ -987,15 +991,7 @@ impl App {
                 if let Some(t) = self.tabs.iter().find(|t| t.id == tab) {
                     if let (Some(a), Some(r)) = (t.arena(), t.root()) {
                         let p = r as *const Root as *mut Root;
-                        a.enter(|| match crate::web::blob(p, &url) {
-                            Some((ct, bytes)) => {
-                                let headers = [("content-type".to_string(), ct.clone()), ("content-length".to_string(), bytes.len().to_string())];
-                                crate::jsdom::fetch_head(p, fid, 200, &ct, &url, &headers);
-                                crate::jsdom::fetch_chunk(p, fid, &bytes);
-                                crate::jsdom::fetch_end(p, fid, None);
-                            }
-                            None => crate::jsdom::fetch_end(p, fid, Some("network error")),
-                        });
+                        a.enter(|| crate::web::fetch_blob(p, fid, &url));
                     }
                 }
                 continue;
@@ -1293,12 +1289,15 @@ impl App {
             let throttled = self.throttled(i);
             let focused = self.foreground(i);
             // The tab's document and every frame in it (frames run timers and animation frames
-            // too), or the 50 ms poll while the tab has sockets/workers/EventSource.
-            // ponytail: the poll stays until their threads can wake the loop themselves.
-            let mut d = a.enter(|| crate::frames::all(p).into_iter().fold(crate::jsdom::next_due(p, focused, throttled), |d, f| earliest(d, crate::jsdom::next_due(f, focused, throttled))));
-            if crate::web::peek(p).is_some_and(|w| !(w.workers.is_empty() && w.sockets.is_empty() && w.streams.is_empty() && w.fetches.is_empty() && w.up.is_empty())) {
-                d = earliest(d, Some(crate::jsdom::now_ms() + 50.0));
-            }
+            // too), their messages, and the tab's workers and sockets (their threads wake the loop).
+            let d = a.enter(|| {
+                let mut docs = crate::frames::all(p);
+                docs.push(p);
+                if docs.iter().any(|&f| crate::frames::has_mail(f)) {
+                    return Some(crate::jsdom::now_ms());
+                }
+                docs.into_iter().fold(crate::web::next_due(p), |d, f| earliest(d, crate::jsdom::next_due(f, focused, throttled)))
+            });
             due = earliest(due, d);
         }
         due

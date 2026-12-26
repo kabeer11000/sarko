@@ -276,9 +276,22 @@ fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
     })
 }
 
+/// Run a classic script in the current realm; false: its exception is pending. Boot and page
+/// scripts are decoded from the stencil cache when present. `cx` is live.
+pub(super) unsafe fn run(cx: *mut JSContext, src: &str, file: &str) -> bool {
+    unsafe {
+        eval(cx, src, file).unwrap_or_else(|| {
+            let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
+            let mut source = transform_str_to_source_text(src);
+            rooted!(in(cx) let mut rval = UndefinedValue());
+            mozjs::jsapi::Evaluate2(cx, opts.ptr, &mut source, rval.handle_mut().into())
+        })
+    }
+}
+
 /// Evaluate a classic script through the cache; None when it does not apply (small script)
 /// or failed before running anything (caller parses as usual). Some(ok) once the script ran.
-pub(super) unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<bool> {
+unsafe fn eval(cx: *mut JSContext, src: &str, file: &str) -> Option<bool> {
     unsafe {
         let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
         let (stencil, miss) = stencil(cx, opts.ptr, src, file, false)?;

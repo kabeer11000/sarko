@@ -1,8 +1,8 @@
 # Web platform breadth (Stage 4 M2) -- stream notes
 
 Owner files: `spikes/blitz-arena/src/web/` (mod.rs, store.rs, canvas.rs, socket.rs,
-worker.rs, clone.js, canvas.js, idb.js, worker.js), `spikes/blitz-arena/src/web.js`,
-`spikes/blitz-arena/tests/web/`, this file. Native ops 300..=399 (table: `web::OPS`, the
+wire.rs, worker.rs, clone.js, canvas.js, idb.js, net.js, worker.js), `spikes/blitz-arena/src/web.js`,
+`spikes/blitz-arena/tests/web/`, `spikes/blitz-arena/tests/workers/` (probes), this file. Native ops 300..=399 (table: `web::OPS`, the
 only place op numbers live; web.js receives it as `OP`).
 
 ## Hooks in shared files (one line each)
@@ -56,18 +56,8 @@ only place op numbers live; web.js receives it as `OP`).
   Raster: vello_cpu via anyrender `render_to_buffer` **outside** the arena (renderer and its
   caches on the system heap, reading arena paths/blobs by reference), result unpremultiplied
   into a fresh arena buffer.
-- WebSocket: own RFC 6455 client (rustls + webpki roots, cookies, Origin, subprotocols,
-  text/binary, fragmentation, ping/pong, close codes). On hibernate: close frame 1001 and
-  the page's close event fires before the snapshot. ponytail: no proxy for ws, one thread
-  per socket polling with 20 ms read timeout, no permessage-deflate.
-- EventSource: `net::open_stream`, event/data/id/retry, reconnect with Last-Event-ID;
-  stopped on hibernate and reopened on revive. ponytail: ureq's 30 s global timeout ends
-  streams (they reconnect), no redirects.
-- Workers: each a QuickJS context in the tab arena (host pointer = Root), booted on the next
-  tick; postMessage both ways via arena queues delivered by tick; timers, importScripts
-  (synchronous fetch), fetch (text), blob:/data:/URL scripts, terminate. SharedWorker =
-  dedicated worker. ponytail: worker contexts are freed only with the arena; no TextEncoder
-  etc. in the worker scope; module workers run as classic scripts.
+- WebSocket, EventSource, workers and IndexedDB across realms: see "Workers, sockets and
+  IndexedDB in every realm" below.
 - iframes: Blitz loads them itself (blitz-dom iframe.rs, through the tab's NetProvider, so
   the sub-document lives in the tab arena and hibernates with it). Sub-documents get no JS
   context, so no cross-origin script access exists. ponytail: no scripts inside iframes,
@@ -116,3 +106,98 @@ only place op numbers live; web.js receives it as `OP`).
 cargo test -p sarko 23 passed; web unit tests 4/4; tests/web 38/38 + cross-process child OK;
 browser --selftest: example.com and Wikipedia pixel-identical cross-process (HN differs by
 design); --jstest 12/12. bench --quick not run (release build too slow on the local HDD).
+
+## Workers, sockets and IndexedDB in every realm (2026-12-26)
+Owner priority: "get webworkers up to spec". Steps 1-4 of 7 are done; ServiceWorker and real
+threads are separate work.
+
+### Design
+- **One implementation.** `web/net.js` holds WebSocket, EventSource, IndexedDB and the event
+  plumbing for pages, frames and workers; web.js and worker.js call it with their own hooks.
+- **Realm = creator.** A worker's host pointer is the document that created it, not the tab's
+  top page. Storage origin, socket Origin, fetch referrer and response routing follow from that.
+  Security point: a worker made by a cross-origin frame must never act as the top page. A
+  `data:` worker is opaque: storage ops are refused natively (store.rs) and its sockets send
+  Origin `null`. The script URL and every redirect must be same-origin, else the Worker gets an
+  `error` event (current HTML and WPT; Chrome still throws a SecurityError from the constructor).
+- **Owners.** Each socket, stream and worker has an `Owner { id, host, worker }`, taken from the
+  realm whose code runs (`js::caller`). When a frame or worker ends, what it opened ends too.
+- **Sockets** (`socket.rs`, `wire.rs`): a writer thread that sleeps on its channel and a reader
+  thread that blocks on the connection, so nothing polls. Bytes travel as bytes; frames that
+  arrive with the handshake answer are kept; the page drops a socket only after its close event.
+  Connecting races the host's addresses (RFC 8305): before, a dead IPv6 route held a socket up for
+  the OS's connect timeout (2 s for a refused address, about 21 s for a silent one) while the
+  page's HTTP requests went through.
+- **Wake-ups.** `web::post` calls `net::wake()`, and `web::next_due` reports worker timers and
+  queues to the event loop. The 50 ms poll remains only for embedders without a waker.
+- **IndexedDB between realms.** Every realm has its own copy; store.rs keeps a revision per
+  database and a leased write lock (3 s). A transaction reloads a stale copy; a writer takes the
+  lock first. Before, the last realm to commit erased the others' writes.
+- **importScripts** runs a real global script (`Ret::Script`), not an indirect `eval`: with
+  `eval`, a script starting with "use strict" kept its top-level functions to itself.
+- **Hibernation.** Sockets close with 1001 first, also in workers. A tab does not hibernate
+  during an IndexedDB write (`loading_reason`), except at exit.
+
+### What a realm may not do
+Review findings of 2026-12-26; `tests/workers/probe/guards.html`, `--iframes` and unit tests hold
+them. Page script can change any prototype and forge `this`, so checks live in Rust.
+- Every op that takes an id from script asks `web::owns` (the calling realm opened it); a worker's
+  own ops (343-346) work only for the worker that is running.
+- EventSource is a CORS request (`src/net/stream.rs`): realm origin, Access-Control-Allow-Origin,
+  cookies cross-origin only `withCredentials`. WebSocket cookies follow SameSite. `retry:` is at
+  least 1 s.
+- Subprotocols are checked again in op 330. A frame's claimed length is checked before use;
+  messages over 128 MB fail the connection (1009 to the server, 1006 in the page).
+- `web::post` and `net::wake` run outside the arena: page code calls them too, and the event queue
+  outlives the tab.
+- IndexedDB: a realm that loses the write lock and takes it again starts a new `gen`; transactions
+  of the old one abort and neither save nor restore. A failed read or save aborts and unlocks. An
+  expired lock no longer blocks hibernation.
+- A socket opened while a tab hibernates gets error + close 1006 at revive.
+
+### Socket failure log
+A failed or server-closed socket logs a warning with host, realm (page, frame, worker of either),
+reason and time, never the URL path or a payload:
+`websocket "edge-chat.instagram.com" (page) failed: handshake refused: HTTP/1.1 502 Bad Gateway`.
+That host answers 502 to a foreign Origin and 101 to `https://www.instagram.com` (curl, no
+login), so the Origin of worker and frame sockets matters there. A logged-in chat is untested.
+
+### Numbers (this machine, release)
+| | before | after |
+|---|---|---|
+| WebSocket, EventSource, IndexedDB in a worker | not defined | work |
+| worker message round trip | 61.9 ms | 0.1 ms |
+| WebSocket round trip, page | 62.4 ms | 0.2 ms |
+| setTimeout(0) in a worker | 61 ms | 0.0 ms |
+| idle CPU over 20 s, page with an open socket and an idle worker (2 runs) | 47, 62 ms | 0, 0 ms |
+| WPT `.any.js` in a dedicated worker, without IndexedDB | 12210/13192 | 16235/17464 |
+| WPT IndexedDB in a dedicated worker | 16/743 | 1100/1537 |
+| WPT IndexedDB in a page | 1104/1578 | 1107/1567 |
+| WPT workers, webmessaging, eventsource and related | 499/1231 | 490/1071 |
+
+Totals differ where a file now runs, or stops, at another point. The last row falls because the
+SharedWorker stub (a dedicated worker under that name) is gone until step 5: all 24 subtests lost
+there use SharedWorker; timeouts went from 102 to 39.
+
+### Reproduce
+- Probes: `tests/workers/run.sh <browser.exe> index.html` (also realms.html, xo.html: worker of a
+  cross-origin frame, wss.html: real TLS hosts, needs the network).
+- WPT: `browser --selftest --wpt workers/,webmessaging/,eventsource/ --wpt-jobs 4` with
+  `SARKO_WPT_OUT=<file>`; `node tests/workers/cmp.cjs old.json new.json` lists lost subtests.
+- WPT in a worker: `node tests/workers/server.mjs 8123`, then `SARKO_WPT_SERVER=http://127.0.0.1:8123`
+  and `SARKO_WPT_MANIFEST=<list of x.any.worker.html URLs>`.
+- Revive: `--selftest --jsrevive` keeps a worker with a timer, a database and an open socket across
+  processes. Unit tests: `web::store::idb_write_lock`, `web::socket::*`.
+
+### Remains
+5. BroadcastChannel, ports and SharedWorker across realms; ArrayBuffer detach on transfer;
+   dedicated, module and shared cases in --jsrevive.
+6. Module workers and `import()` in workers (`{type: "module"}` runs as a classic script).
+7. ErrorEvent fields and errors reaching the window, nested workers, `navigator.locks`,
+   `navigator.storage`, `caches`, OffscreenCanvas in workers.
+- Tests: serve the `.any.worker.html` wrappers from webstd/wpt/serve.rs, let select.py choose
+  them, import the `websockets` directory.
+- Known limits: a worker that spins blocks its page (cooperative, needs threads); a sandboxed
+  frame without allow-same-origin still reads its real origin's storage (`page_url`, older than
+  this work); no permessage-deflate and no proxy for ws; `tests/web` does not compile
+  (missing `App` fields in its initialiser).

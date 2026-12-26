@@ -198,6 +198,57 @@ const WASM: &str = "{ const inc = new Uint8Array([0,97,115,109,1,0,0,0, 1,5,1,96
     return a && b ? 1 : 0; };
   globalThis.__wasmAsync = () => (__wasm.n === 2 ? 1 : 0); }";
 
+/// A live dedicated worker: its heap, timers, IndexedDB connection and WebSocket. The socket is
+/// closed at hibernation (1001, and the worker sees its close event); after revive the worker
+/// must answer messages, keep its timers, read and write its database and open a new socket.
+/// PORT = the parent's WebSocket server.
+const WORKER: &str = "{ const w = new Worker(URL.createObjectURL(new Blob([`
+    let n = 0, ticks = 0, opened = 0, closed = 0, port;
+    const connect = () => { const s = new WebSocket('ws://127.0.0.1:PORT/'); s.onopen = () => { opened++; }; s.onclose = (e) => { closed = e.code; }; };
+    connect();
+    setInterval(() => { ticks++; }, 20);
+    const q = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const o = indexedDB.open('jsrevive-worker', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('s');
+    const db = q(o);
+    onmessage = async (e) => {
+      n++;
+      if (e.data === 'reconnect') return connect();
+      const d = await db;
+      if (e.data === 'put') await q(d.transaction('s', 'readwrite').objectStore('s').put('before', 'k'));
+      const stored = await q(d.transaction('s').objectStore('s').get('k'));
+      const t = d.transaction('s', 'readwrite'); t.objectStore('s').put('after', 'k2'); await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = () => no(t.error); });
+      postMessage({ n, ticks, opened, closed, stored });
+    };`])));
+  let late = 0; // a socket opened while the tab hibernates (in a close event) is closed at revive
+  new WebSocket('ws://127.0.0.1:PORT/').onclose = () => { new WebSocket('ws://127.0.0.1:PORT/').onclose = (e) => { late = e.code; }; };
+  let last = {}; w.onmessage = (e) => { last = e.data; }; w.onerror = (e) => console.log('jsrevive worker: ' + e.message);
+  w.postMessage('put');
+  let base = null, asked = false;
+  globalThis.__workerPre = () => { if (last.opened === 1 && last.ticks > 0) { base = last; last = {}; return 1; } w.postMessage('ask'); return base ? 1 : 0; };
+  globalThis.__workerCheck = () => { if (!asked) { asked = true; w.postMessage('reconnect'); } w.postMessage('ask');
+    const ok = late === 1006 && last.closed === 1001 && last.opened === 2 && last.stored === 'before' && last.n > base.n && last.ticks > base.ticks;
+    globalThis.__workerLast = JSON.stringify([base, last, late]); return ok ? 1 : 0; };
+  globalThis.__workerSay = () => { console.log('worker: ' + __workerLast); return 0; }; }";
+
+/// A WebSocket server for `WORKER`: accepts every handshake and holds the connections.
+fn ws_server() -> u16 {
+    use std::io::{BufRead, BufReader, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback");
+    let port = l.local_addr().map_or(0, |a| a.port());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut s in l.incoming().flatten() {
+            let Ok(r) = s.try_clone() else { continue };
+            let key = BufReader::new(r).lines().map_while(Result::ok).take_while(|l| !l.is_empty()).find_map(|l| l.to_ascii_lowercase().starts_with("sec-websocket-key:").then(|| l[18..].trim().to_string()));
+            let accept = crate::web::ws_accept_key(&key.unwrap_or_default());
+            let _ = write!(s, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+            held.push(s);
+        }
+    });
+    port
+}
+
 /// Words in the tab arena that look like system-heap pointers. The jstest tab already shows a
 /// few before the selector queries (also with the cache disabled): the check is that the
 /// queries add none.
@@ -242,7 +293,13 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         settle_js(app, 0, "__wasmAsync");
         let wasm_async = call(app, 0, "__wasmAsync");
         println!("child: WebAssembly instance, memory and compiles after revive: {wasm}, async compile: {wasm_async}");
-        let mut ok = v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
+        settle_js(app, 0, "__workerCheck");
+        let worker = call(app, 0, "__workerCheck");
+        println!("child: worker revived (heap, timers, IndexedDB, close event 1001, new socket): {worker}");
+        if worker != 1.0 {
+            call(app, 0, "__workerSay");
+        }
+        let mut ok = worker == 1.0 && v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -293,6 +350,11 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     settle_js(app, 0, "__wasmPre");
     let wasm = call(app, 0, "__wasmPre");
     println!("parent: WebAssembly instances (sync, async) and memory: {wasm}");
+    let src = WORKER.replace("PORT", &ws_server().to_string());
+    app.tabs[0].arena().expect("tab 0 live").enter(|| js::eval(c, &src, "jsrevive-worker"));
+    settle_js(app, 0, "__workerPre");
+    let worker = call(app, 0, "__workerPre");
+    println!("parent: worker with a timer, a database and an open socket: {worker}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -326,7 +388,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     // heap0/heap1 are informational: the audit counts heap-looking words (padding garbage
     // included), which vary by a few between runs. The cross-process answers are the proof.
-    let ok = hits == 0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && worker == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }
