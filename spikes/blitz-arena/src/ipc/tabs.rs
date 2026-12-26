@@ -42,6 +42,8 @@ pub struct RemoteTab {
     pub last_active: Instant,
     /// Last message about the tab for the status bar (hibernate/revive timing, crash).
     pub note: String,
+    /// `Hibernate` sent and not answered yet; true: revive right after (the round trip button).
+    pub hibernating: Option<bool>,
 }
 
 pub struct Tabs {
@@ -70,6 +72,8 @@ pub struct Tabs {
     /// One started process per older engine that restored tabs need (`restore_session`): a
     /// cold start costs ~350 ms, the spare hides it like `spare` does for the current one.
     old_spares: Vec<(u64, Content)>,
+    /// The session file as last written.
+    written: String,
 }
 
 impl Tabs {
@@ -81,7 +85,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new() };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
         t.refill_spare();
         t
     }
@@ -187,6 +191,7 @@ impl Tabs {
             rendering: false,
             last_active: Instant::now(),
             note: String::new(),
+            hibernating: None,
         });
         let i = self.tabs.len() - 1;
         self.start(i);
@@ -237,20 +242,43 @@ impl Tabs {
         }
     }
 
-    /// Write tab i's snapshot and end its process. Err while the tab is loading.
+    fn snap(&self, id: u64) -> PathBuf {
+        self.dir(id).join("slot-1.snap")
+    }
+
+    /// Hibernate tab i without waiting for its process: `pump` finishes it. A page stuck in a
+    /// script answers when the script ends (or the watchdog ends it); the shell stays free.
+    pub fn begin_hibernate(&mut self, i: usize, durable: bool, revive: bool) {
+        let path = self.snap(self.tabs[i].id);
+        let t = &mut self.tabs[i];
+        let Some(c) = t.proc.as_ref().filter(|_| t.hibernating.is_none()) else { return };
+        match c.ask_hibernate(&path, durable) {
+            Ok(()) => t.hibernating = Some(revive),
+            Err(e) => t.note = e,
+        }
+    }
+
+    /// Write tab i's snapshot and end its process, waiting for it (tests, bench). Err while the
+    /// tab is loading.
     pub fn hibernate(&mut self, i: usize, durable: bool) -> Result<(f64, u64), String> {
-        let path = self.dir(self.tabs[i].id).join("slot-1.snap");
+        let path = self.snap(self.tabs[i].id);
         let t = &mut self.tabs[i];
         let Some(c) = t.proc.as_ref() else { return Err("tab is not live".into()) };
         let (history, hist, bytes, us) = c.hibernate(&path, durable)?;
+        Ok(self.asleep(i, path, history, hist, bytes, us))
+    }
+
+    fn asleep(&mut self, i: usize, path: PathBuf, history: Vec<String>, hist: u32, bytes: u64, us: u64) -> (f64, u64) {
+        let t = &mut self.tabs[i];
         t.proc = None;
+        t.hibernating = None;
         t.snapshot = Some(path);
         t.history = history;
         t.hist = hist as usize;
         t.rendering = false;
         let ms = us as f64 / 1000.0;
         t.note = format!("hibernated {:.1} MB in {ms:.1} ms; process ended", bytes as f64 / 1048576.0);
-        Ok((ms, bytes))
+        (ms, bytes)
     }
 
     /// Revive a hibernated tab into the spare process. Returns the map + wake time in ms.
@@ -332,6 +360,7 @@ impl Tabs {
     /// arrived).
     pub fn pump(&mut self) -> (bool, bool) {
         let (mut chrome, mut frame) = (false, false);
+        let mut slept = Vec::new();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             loop {
                 let Some(c) = &mut t.proc else { break };
@@ -343,6 +372,7 @@ impl Tabs {
                         t.note = format!("content process ended ({}); activate the tab to reload", code.map_or("?".into(), |c| format!("{c:#x}")));
                         t.title = format!("crashed: {}", t.title);
                         t.proc = None;
+                        t.hibernating = None;
                         t.loading = false;
                         t.rendering = false;
                         chrome = true;
@@ -379,10 +409,40 @@ impl Tabs {
                     }
                     Msg::OpenTab { url } => self.opened.push(url),
                     Msg::DragOp { op } => crate::dnd::OS_OP.store(op, std::sync::atomic::Ordering::Relaxed), // the OLE target reports it
-                    Msg::Error { text } => t.note = text,
+                    Msg::Error { text } => {
+                        // Anything but the broker's own download note refuses a pending
+                        // hibernate ("still loading"): try again after another idle period.
+                        if !text.starts_with("download") && t.hibernating.take().is_some() {
+                            t.last_active = Instant::now();
+                        }
+                        t.note = text;
+                    }
+                    Msg::Hibernated { history, hist, bytes, us, in_place } => {
+                        slept.push((i, history, hist, bytes, us, in_place));
+                        break;
+                    }
                     _ => {}
                 }
             }
+        }
+        for (i, history, hist, bytes, us, in_place) in slept {
+            let path = self.snap(self.tabs[i].id);
+            let revive = self.tabs[i].hibernating == Some(true) || i == self.active;
+            let Some(c) = self.tabs[i].proc.as_ref() else { continue };
+            match c.commit_snapshot(&path, in_place) {
+                Ok(()) => {
+                    self.asleep(i, path, history, hist, bytes, us);
+                    // Also a tab the user came back to while it was being written.
+                    if revive {
+                        self.ensure_live(i);
+                    }
+                }
+                Err(e) => {
+                    let t = &mut self.tabs[i];
+                    (t.proc, t.hibernating, t.note) = (None, None, e);
+                }
+            }
+            chrome = true;
         }
         (chrome, frame)
     }
@@ -428,7 +488,7 @@ impl Tabs {
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
             if i != self.active && t.proc.is_some() && !t.loading && t.last_active.elapsed() > after {
-                let _ = self.hibernate(i, false);
+                self.begin_hibernate(i, false, false);
             }
         }
     }
@@ -437,22 +497,46 @@ impl Tabs {
         self.data.with_file_name("session-proc.txt")
     }
 
-    /// Hibernate every tab (durably) and write the session: per tab its folder id, snapshot
-    /// state and history.
+    /// Hibernate every tab (durably, all at once) and write the session. A tab that does not
+    /// answer (still loading, stuck in a script) is reloaded next time.
     pub fn save_session(&mut self) {
+        let active = std::mem::replace(&mut self.active, usize::MAX);
         for i in 0..self.tabs.len() {
-            if self.tabs[i].proc.is_some() && self.hibernate(i, true).is_err() {
-                self.tabs[i].proc = None; // still loading: reload next time
+            self.begin_hibernate(i, true, false);
+            if let Some(revive) = &mut self.tabs[i].hibernating {
+                *revive = false;
             }
         }
+        let pending = |t: &Tabs| t.tabs.iter().filter(|t| t.hibernating.is_some()).count();
+        // The deadline restarts with every finished tab, so only stuck ones run into it.
+        let (mut left, mut since) = (pending(self), Instant::now());
+        while left > 0 && since.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(5));
+            self.pump();
+            if pending(self) < left {
+                (left, since) = (pending(self), Instant::now());
+            }
+        }
+        self.active = active;
+        for t in &mut self.tabs {
+            (t.proc, t.hibernating) = (None, None);
+        }
+        self.write_session();
+        let needed: Vec<u64> = self.tabs.iter().filter_map(|t| crate::arena::peek_writer(t.snapshot.as_deref()?).ok().flatten()).map(|w| w.engine).collect();
+        super::engines::gc(&self.store, &needed);
+    }
+
+    /// Write the session file (per tab its folder id, snapshot and history) if it changed. The
+    /// shell calls this every few seconds, so a crash of this process keeps the tabs.
+    pub fn write_session(&mut self) {
         let mut out = format!("active\t{}\n", self.active);
         for t in &self.tabs {
             let snap = t.snapshot.as_ref().map_or("-".into(), |p| p.display().to_string());
             out += &format!("{}\t{snap}\t{}\t{}\n", t.id, t.hist, t.history.join("\u{1f}"));
         }
-        let _ = crate::session::write_atomic(&self.session_path(), &out); // crash: old or new, never half
-        let needed: Vec<u64> = self.tabs.iter().filter_map(|t| crate::arena::peek_writer(t.snapshot.as_deref()?).ok().flatten()).map(|w| w.engine).collect();
-        super::engines::gc(&self.store, &needed);
+        if out != self.written && crate::session::write_atomic(&self.session_path(), &out).is_ok() {
+            self.written = out;
+        }
     }
 
     /// Restore the tabs of the last session (all asleep or unloaded); the caller activates one.
@@ -487,6 +571,7 @@ impl Tabs {
                 rendering: false,
                 last_active: Instant::now(),
                 note: String::new(),
+                hibernating: None,
             });
         }
         if self.tabs.is_empty() {

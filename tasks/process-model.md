@@ -354,3 +354,39 @@ Still needed:
 Code size: ipc/win.rs 594 lines (a third is FFI declarations) and sarko_content.rs 522
 (content process + harness). Both are over the 500-line aim and under 800; move the harness
 into its own module when it grows.
+
+## Default-readiness pass, 2026-12-26 (still opt-in)
+
+Gap list against the in-process shell, by user impact:
+
+| gap | state |
+|---|---|
+| Shell UI: menus, context menu, omnibox suggestions and address-bar caret/selection, find, zoom, scrollbar drag, tab drag/pin/reopen, settings/history/bookmarks/downloads pages, bookmarks bar, loading bar, stop button | **open**: `proc_mode.rs` is its own small loop, `App::command`/`shell_key` act on `App::tabs`, which is only a mirror here |
+| Media playback | **open** (tasks/process2.md section 5 item 1) |
+| DevTools / CDP (`--remote-debugging-port`, F12) | **open**: silently ignored |
+| Retained layers / GPU CSS filters (Wikipedia scroll about +40%) | **open** (process2.md section 2) |
+| Packaging: `release-alpha.sh` does not ship `sarko_content.exe` | **open** |
+| Shell waited up to 30 s on a busy tab (idle sleep, Ctrl+H, Ctrl+Shift+H, exit) | done: `Tabs::begin_hibernate`, `pump` finishes it; exit hibernates all tabs in parallel, 15 s without progress gives up (that tab reloads) |
+| Broker crash lost the session (written only at exit) | done: `Tabs::write_session` every 5 s when changed |
+| Monitor DPI scale ignored (1x chrome and pages) | done with a GPU: the broker scales chrome and scenes; pages see devicePixelRatio 1; CPU fallback unchanged |
+| Hibernated tab style ("zz" text prefix) | done: `Shell::asleep`, same moon and dimming |
+| Ctrl+R, F6, Alt+D, Ctrl+1..9, Ctrl+PgUp/Dn, mouse back/forward, middle-click close, paste in the address bar, startup "restore" setting | done |
+| HTTP auth prompt | already brokered before this pass |
+
+Proof of isolation (`browser --selftest --process`, `stuck` checks): with one tab in an endless
+loop (re-entered after each watchdog kill), another tab scrolled and painted 30/30 frames
+(median 3.4 ms, max 5.0 ms) while the looping tab answered no `Render`; asking it to hibernate
+returned in 0.36 ms; closing it ended its process. In-process, the same page holds the shared
+thread until the 10 s script watchdog fires.
+
+Gates (release, Windows, GTX 1070): `--selftest --process` PASS, `sarko_content --selftest`
+PASS, `--selftest`, `--jstest`, `--forms` 44/0, `--interaction` 0 failed. Not run: `--media`,
+`--anim`, `sarko-host`, `cargo test -p sarko` (no code they cover changed except
+`chrome/html.rs` reading an empty set), bench. The window loop changes (DPI, keys, mouse) have
+no automated check: only a 15 s off-screen smoke run.
+
+Memory per content process (working set / private), `sarko_content --selftest`: empty 21-33 /
+9.5 MB; example.com 54 / 35 MB; Wikipedia 89 / 66 MB; Hacker News 60 / 37 MB; broker 23 MB
+working set. In-process was not re-measured (last bench: Wikipedia arena 48-50 MB). Cold
+content-process start is now about 290 ms (was 60 ms in December's table); the spare hides it,
+two quick new tabs do not.

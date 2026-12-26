@@ -158,23 +158,35 @@ impl Content {
     /// sandboxed process has no file system access. A tab revived from `path` (`revive`) may
     /// instead rewrite only what changed in place. Returns (history, hist, bytes, us).
     pub fn hibernate(&self, path: &std::path::Path, durable: bool) -> Result<(Vec<String>, u32, u64, u64), String> {
-        let tmp = path.with_extension("tmp");
-        let res = (|| {
-            let f = os::open_snapshot(&tmp, true).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            let file = self.child.send_file(&f).map_err(|e| e.to_string())?;
-            self.send(&Msg::Hibernate { durable, file }).map_err(|e| e.to_string())?;
+        let res = self.ask_hibernate(path, durable).and_then(|()| {
             self.wait_for(30, |m| match m {
                 Msg::Hibernated { history, hist, bytes, us, in_place } => Some((history.clone(), *hist, *bytes, *us, *in_place)),
                 _ => None,
             })
-        })();
+        });
         let (history, hist, bytes, us, in_place) = match res {
             Ok(v) => v,
             Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
+                let _ = std::fs::remove_file(path.with_extension("tmp"));
                 return Err(e);
             }
         };
+        self.commit_snapshot(path, in_place)?;
+        Ok((history, hist, bytes, us))
+    }
+
+    /// Send `Hibernate` without waiting: a page busy in a script answers only later, and the
+    /// shell must not wait for it (`Tabs::begin_hibernate`).
+    pub fn ask_hibernate(&self, path: &std::path::Path, durable: bool) -> Result<(), String> {
+        let tmp = path.with_extension("tmp");
+        let f = os::open_snapshot(&tmp, true).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let file = self.child.send_file(&f).map_err(|e| e.to_string())?;
+        self.send(&Msg::Hibernate { durable, file }).map_err(|e| e.to_string())
+    }
+
+    /// After `Hibernated`: move the new snapshot into place.
+    pub fn commit_snapshot(&self, path: &std::path::Path, in_place: bool) -> Result<(), String> {
+        let tmp = path.with_extension("tmp");
         // The process exits after replying; until then it may still map the old snapshot.
         self.child.wait(5000).ok_or("process did not exit after hibernating")?;
         if in_place {
@@ -182,7 +194,7 @@ impl Content {
         } else {
             std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
-        Ok((history, hist, bytes, us))
+        Ok(())
     }
 
     /// Revive the snapshot at `path` in this (fresh) process; returns the map + wake time in us.

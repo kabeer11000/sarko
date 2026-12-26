@@ -97,8 +97,84 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     storage(&exe, dir, &scratch, &mut check);
     gpu(&exe, dir, &scratch, files, &mut check);
     kept_engine(&exe, dir, &scratch, &mut check);
+    stuck(&exe, dir, &scratch, &mut check);
     println!("{}", if ok { "PROCESS SELFTEST PASS" } else { "PROCESS SELFTEST FAIL" });
     ok
+}
+
+/// A tab in an endless script loop: other tabs still scroll and paint, the shell's hibernate
+/// does not wait for it, and closing it ends its process.
+fn stuck(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, bool)) {
+    use blitz_arena::ipc::Msg;
+    let Ok(l) = TcpListener::bind("127.0.0.1:0") else { return check("stuck: test server", false) };
+    let base = format!("http://127.0.0.1:{}", l.local_addr().map_or(0, |a| a.port()));
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            std::thread::spawn(move || serve(s));
+        }
+    });
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&scratch.join("stuck")), 800, 600);
+    let spin = tabs.open(&format!("{base}/spin"));
+    let title = wait_title(&mut tabs, spin, "spin|");
+    let tall = tabs.open(&format!("{base}/tall"));
+    tabs.active = tall;
+    if settle(&mut tabs, tall).is_none() {
+        return check(&format!("stuck: the other tab settles ({title}; {})", tabs.tabs[tall].note), false);
+    }
+    // The loop is running: the stuck tab cannot answer a Render.
+    tabs.tabs[spin].dirty = true;
+    tabs.request_frame(spin);
+    // One wheel notch in the other tab -> a changed frame.
+    let scroll = |tabs: &mut Tabs| -> Option<f64> {
+        let before = tabs.tabs[tall].frame.clone();
+        let t0 = Instant::now();
+        tabs.send(tall, &Msg::Wheel { x: 100.0, y: 300.0, dy: 40.0 });
+        while t0.elapsed() < Duration::from_secs(5) {
+            tabs.pump();
+            tabs.request_frame(tall);
+            if tabs.tabs[tall].frame != before && !tabs.tabs[tall].rendering {
+                return Some(t0.elapsed().as_secs_f64() * 1e3);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        None
+    };
+    let mut times: Vec<f64> = (0..30).filter_map(|_| scroll(&mut tabs)).collect();
+    times.sort_by(f64::total_cmp);
+    let (median, max) = (times.get(times.len() / 2).copied().unwrap_or(0.0), times.last().copied().unwrap_or(0.0));
+    let busy = tabs.tabs[spin].rendering;
+    check(&format!("stuck: another tab scrolled and painted {}/30 frames (median {median:.1} ms, max {max:.1} ms) while the looping tab answered nothing", times.len()), times.len() == 30 && max < 1000.0 && busy);
+    let t0 = Instant::now();
+    tabs.begin_hibernate(spin, false, false);
+    tabs.pump();
+    let asked = t0.elapsed().as_secs_f64() * 1e3;
+    let ok = scroll(&mut tabs).is_some();
+    check(&format!("stuck: hibernating the looping tab does not block the shell ({asked:.2} ms)"), asked < 200.0 && ok);
+    // Idle hibernation of a responsive background tab finishes through `pump`.
+    tabs.active = spin;
+    tabs.begin_hibernate(tall, false, false);
+    let t0 = Instant::now();
+    while tabs.tabs[tall].snapshot.is_none() && t0.elapsed() < Duration::from_secs(10) {
+        tabs.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    check(&format!("stuck: a background tab still hibernates ({})", tabs.tabs[tall].note), tabs.tabs[tall].snapshot.is_some() && tabs.tabs[tall].proc.is_none());
+    // By pid: holding the `Child` would keep its job, and so the process, alive.
+    let pid = tabs.tabs[spin].proc.as_ref().map_or(0, |c| c.child.pid);
+    tabs.close(spin);
+    let running = || {
+        if cfg!(windows) {
+            let out = std::process::Command::new("tasklist").args(["/NH", "/FI", &format!("PID eq {pid}")]).output();
+            out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("sarko_content"))
+        } else {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+        }
+    };
+    let t0 = Instant::now();
+    while running() && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    check("stuck: closing the looping tab ends its process", pid != 0 && !running());
 }
 
 /// Writes in one content process are visible in another (same origin), in both directions
@@ -325,6 +401,8 @@ fn serve(mut s: TcpStream) {
         "/w2" => ("200 OK", "text/html", "", "<!doctype html><title>w2</title><script>localStorage.setItem('k', 'v2'); document.title = 'w2|' + localStorage.getItem('k');</script>".to_string()),
         "/bench" => ("200 OK", "text/html", "", std::fs::read_to_string(blitz_arena::tests_dir().join("storage-bench.html")).unwrap_or_default()),
         "/f" => ("200 OK", "text/html", "", FEATURES.to_string()),
+        "/spin" => ("200 OK", "text/html", "", "<!doctype html><title>spin</title><script>document.title = 'spin|'; setTimeout(function loop() { setTimeout(loop, 0); for (;;) {} }, 200);</script>".to_string()),
+        "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
         "/auth" if signed_in => ("200 OK", "text/html", "", "<!doctype html><title>a|ok</title>".to_string()),
         "/auth" => ("401 Unauthorized", "text/html", "WWW-Authenticate: Basic realm=\"sarko\"\r\n", "<!doctype html><title>denied</title>".to_string()),

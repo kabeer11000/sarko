@@ -259,7 +259,7 @@ pub fn bar(app: &App, wc: f32) -> String {
         if i < pinned {
             class += " pin";
         }
-        let asleep = matches!(t.state, State::Asleep(_));
+        let asleep = matches!(t.state, State::Asleep(_)) || sh.asleep.contains(&t.id);
         if asleep {
             class += " sleep";
         }

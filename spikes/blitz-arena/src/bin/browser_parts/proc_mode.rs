@@ -77,7 +77,7 @@ fn mirror(app: &mut App, tabs: &Tabs) {
             state: State::Blank,
             history: t.history.clone(),
             hist: t.hist.min(t.history.len().saturating_sub(1)),
-            title: if t.snapshot.is_some() { format!("zz {}", t.title) } else { t.title.clone() },
+            title: t.title.clone(),
             doc_req: t.loading.then_some(0),
             pending: 0,
             note: String::new(),
@@ -86,6 +86,7 @@ fn mirror(app: &mut App, tabs: &Tabs) {
         })
         .collect();
     app.active = tabs.active;
+    app.shell.asleep = tabs.tabs.iter().filter(|t| t.snapshot.is_some()).map(|t| t.id).collect();
     let t = &tabs.tabs[tabs.active];
     let asleep = tabs.tabs.iter().filter(|t| t.snapshot.is_some()).count();
     let pid = t.proc.as_ref().map_or("-".into(), |c| c.child.pid.to_string());
@@ -104,7 +105,7 @@ fn chrome_click(app: &mut App, tabs: &mut Tabs, mouse: (f32, f32)) {
         "fwd" => tabs.send(i, &Msg::Go { delta: 1 }),
         "reload" => tabs.send(i, &Msg::Go { delta: 0 }),
         "url" => app.edit = Some(String::new()),
-        "hib" => round_trip(tabs),
+        "hib" => tabs.begin_hibernate(i, false, true),
         s => {
             if let Some(n) = s.strip_prefix("close-").and_then(|n| n.parse().ok()) {
                 close(tabs, n);
@@ -126,23 +127,8 @@ fn close(tabs: &mut Tabs, i: usize) {
     tabs.activate(a);
 }
 
-/// Hibernate the active tab (its process exits) and revive it in a fresh one.
-fn round_trip(tabs: &mut Tabs) {
-    let i = tabs.active;
-    match tabs.hibernate(i, false) {
-        Ok((ms, bytes)) => {
-            let r = tabs.revive(i);
-            let t = &mut tabs.tabs[i];
-            t.note = match r {
-                Ok(w) => format!("hibernated {:.1} MB in {ms:.1} ms (process exited), revived in a new process in {w:.2} ms", bytes as f64 / 1048576.0),
-                Err(e) => format!("revive failed: {e}"),
-            };
-            if tabs.tabs[i].proc.is_none() {
-                tabs.ensure_live(i);
-            }
-        }
-        Err(e) => tabs.tabs[i].note = e,
-    }
+fn digit(k: Key) -> Option<usize> {
+    [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9].iter().position(|d| *d == k).map(|p| p + 1)
 }
 
 /// Copy the active tab's last frame under the chrome.
@@ -183,6 +169,7 @@ fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: 
         app.render_chrome(); // builds the chrome documents; paint_chrome draws them
     }
     let (w, h) = (app.w as u32, app.h as u32);
+    let device = window.get_size();
     let region = (0, CHROME_H as u32, w, h - CHROME_H as u32);
     let t = &tabs.tabs[tabs.active];
     let r = app.renderer.as_mut().expect("gpu renderer");
@@ -200,7 +187,7 @@ fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: 
     app.paint_chrome();
     let r = app.renderer.as_mut().expect("gpu renderer");
     match r.present() {
-        Some(px) => window.update_with_buffer(px, w as usize, h as usize).is_ok(),
+        Some(px) => window.update_with_buffer(px, device.0, device.1).is_ok(),
         None => {
             window.update();
             true
@@ -210,7 +197,8 @@ fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: 
 
 pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
     gpu_renderer(&window, &mut app, &mut tabs);
-    if std::env::args().any(|a| a == "--fresh") || !tabs.restore_session() {
+    let restarted = std::env::args().any(|a| a == blitz_arena::update::RESTARTED);
+    if std::env::args().any(|a| a == "--fresh") || !(app.shell.settings.restore || restarted) || !tabs.restore_session() {
         tabs.open(HOME);
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
@@ -220,11 +208,13 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
     tabs.activate(a);
     let idle = app.idle_after;
     let mut buf: Vec<u32> = Vec::new();
-    let mut was_down = [false; 3];
+    let mut was_down = [false; 5];
     let mut page_press = [false; 3];
     let mut last_mouse = (-1.0f32, -1.0f32);
     let mut cursor = CursorIcon::Default;
     let mut wheel_left = 0.0f64;
+    let (mut scale, mut device) = (1.0f64, (0usize, 0usize));
+    let mut checkpoint = Instant::now();
     let mut shown = (usize::MAX, 0u64); // (active tab, frame generation) on screen
     let mut generation = 0u64;
     // HTTP auth prompt in the address bar, as in-process: (tab index, challenge, "user:password").
@@ -233,14 +223,20 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
         let t_frame = Instant::now();
         // Profile store and cookie jar: the content processes' storage runs here (ipc broker).
         blitz_arena::web::frame(&app);
-        let (w, h) = window.get_size();
-        let (w, h) = (w.max(1), h.max(CHROME_H + 1));
-        if (w, h) != (app.w, app.h) || buf.len() != w * h {
+        let (pw, ph) = window.get_size();
+        // Monitor scale (GPU only): chrome and pages lay out in CSS px and the renderer scales
+        // the recorded scenes. ponytail: pages see devicePixelRatio 1; send the scale to the
+        // content processes when images or media queries need it.
+        let s = if app.renderer.is_some() { super::os_win::dpi_scale(window.get_window_handle() as isize) } else { 1.0 };
+        let (w, h) = ((pw.max(1) as f64 / s).ceil() as usize, ((ph.max(1) as f64 / s).ceil() as usize).max(CHROME_H + 1));
+        if (w, h) != (app.w, app.h) || s != scale || device != (pw, ph) || buf.len() != w * h {
+            (scale, device) = (s, (pw, ph));
             (app.w, app.h) = (w, h);
             buf = vec![0xffffff; w * h];
             tabs.resize(w as u32, (h - CHROME_H) as u32);
             if let Some(r) = app.renderer.as_mut() {
-                r.resize(w as u32, h as u32);
+                r.set_scale(s);
+                r.resize(pw.max(1) as u32, ph.max(1) as u32);
             }
             app.chrome_dirty = true;
             shown.0 = usize::MAX;
@@ -310,6 +306,10 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             }
             if let Some(e) = &mut app.edit {
                 match key {
+                    Key::V if ctrl => {
+                        e.push_str(blitz_arena::input::clip_get().unwrap_or_default().trim());
+                        continue;
+                    }
                     Key::Enter | Key::NumPadEnter => {
                         let url = normalize_url(e);
                         app.edit = None;
@@ -329,6 +329,18 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             }
             match key {
                 Key::L if ctrl => app.edit = Some(String::new()),
+                Key::F6 => app.edit = Some(String::new()),
+                Key::D if alt => app.edit = Some(String::new()),
+                Key::R if ctrl => tabs.send(i, &Msg::Go { delta: 0 }),
+                Key::PageDown | Key::PageUp if ctrl => {
+                    let n = tabs.tabs.len();
+                    tabs.activate((i + if key == Key::PageDown { 1 } else { n - 1 }) % n);
+                }
+                _ if ctrl && digit(key).is_some() => {
+                    let n = tabs.tabs.len();
+                    let d = digit(key).unwrap_or(1);
+                    tabs.activate(if d == 9 { n - 1 } else { (d - 1).min(n - 1) });
+                }
                 Key::T if ctrl => {
                     let n = tabs.open(HOME);
                     tabs.activate(n);
@@ -341,11 +353,11 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
                 Key::H if ctrl && shift => {
                     for j in 0..tabs.tabs.len() {
                         if j != i {
-                            let _ = tabs.hibernate(j, false);
+                            tabs.begin_hibernate(j, false, false);
                         }
                     }
                 }
-                Key::H if ctrl => round_trip(&mut tabs),
+                Key::H if ctrl => tabs.begin_hibernate(i, false, true),
                 Key::F5 => tabs.send(i, &Msg::Go { delta: 0 }),
                 Key::Left if alt => tabs.send(i, &Msg::Go { delta: -1 }),
                 Key::Right if alt => tabs.send(i, &Msg::Go { delta: 1 }),
@@ -369,7 +381,7 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
         for m in blitz_arena::dnd::os_take_msgs() {
             tabs.send(i, &m); // drags from other applications go to the page (src/dnd)
         }
-        let mouse = window.get_mouse_pos(MouseMode::Discard).unwrap_or((-1.0, -1.0));
+        let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
         let in_page = mouse.0 >= 0.0 && mouse.1 >= CHROME_H as f32;
         if mouse != last_mouse {
             if in_page {
@@ -379,12 +391,19 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             }
             last_mouse = mouse;
         }
-        for (b, button) in [MouseButton::Left, MouseButton::Middle, MouseButton::Right].into_iter().enumerate() {
+        for (b, button) in [MouseButton::Left, MouseButton::Middle, MouseButton::Right, MouseButton::Back, MouseButton::Forward].into_iter().enumerate() {
             let down = window.get_mouse_down(button);
             if down == was_down[b] {
                 continue;
             }
             was_down[b] = down;
+            if b >= 3 {
+                // The mouse's thumb buttons: history, wherever the pointer is.
+                if down {
+                    tabs.send(tabs.active, &Msg::Go { delta: if b == 3 { -1 } else { 1 } });
+                }
+                continue;
+            }
             if !down {
                 if std::mem::take(&mut page_press[b]) {
                     tabs.send(i, &Msg::PointerUp { x: mouse.0, y: mouse.1, button: b as u8, mods });
@@ -395,6 +414,12 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             if !in_page {
                 if b == 0 {
                     chrome_click(&mut app, &mut tabs, mouse);
+                } else if b == 1 {
+                    // Middle click on a tab closes it.
+                    let tab = app.chrome_hit(mouse.0, mouse.1).and_then(|id| id.strip_prefix("tab-")?.trim_end_matches("-t").parse().ok());
+                    if let Some(n) = tab {
+                        close(&mut tabs, n);
+                    }
                 }
                 continue;
             }
@@ -427,6 +452,10 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
         tabs.request_frame(a);
         tabs.sync_visible(!blitz_arena::chrome::win::minimized(window.get_window_handle() as usize));
         tabs.auto_sleep(idle);
+        if checkpoint.elapsed().as_secs() >= 5 {
+            checkpoint = Instant::now();
+            tabs.write_session(); // crash safety
+        }
         let t = &tabs.tabs[a];
         let hover = (in_page && !t.hover.is_empty()).then(|| t.hover.clone());
         if hover != app.hover {

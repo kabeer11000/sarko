@@ -108,6 +108,8 @@ pub struct Shell {
     pub closed: Vec<(Vec<String>, usize)>,
     /// Page zoom per tab id (absent: 100%).
     pub zoom: HashMap<u64, f32>,
+    /// Process mode: ids of tabs that are hibernated (the mirrored tab list has no arenas).
+    pub asleep: std::collections::HashSet<u64>,
     /// Embedder-sized tabs (src/api): their own viewport instead of the window's.
     pub viewports: HashMap<u64, Viewport>,
     /// First tab shown when the strip overflows.
