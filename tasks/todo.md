@@ -110,3 +110,32 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
 - [ ] instagram.com/accounts/login: the Log in button text renders as "Log ..." (seen on -8, not reproduced with plain line-clamp cases).
 - [ ] Owner: instagram two_factor page not loading on the laptop (loads on the desktop with -8).
 - [ ] YouTube: comments do not load (owner, 2026-12-26). Not reproduced; see tasks/real-sites.md.
+
+## Owner report 2026-12-26 16:35: Gmail does not work (laptop), nothing in the logs
+- [ ] Write uncaught page errors and unhandled rejections to the local log (not telemetry: may hold page text).
+- [ ] PerformanceObserver `largest-contentful-paint` (webstd/perf.js SUPPORTED); Edge has it.
+- [ ] Laptop telemetry: JS frames of 4-12 s, GPU start-up 2-12 s. Both need work.
+- [x] Painter panic on a gone node (vendor/blitz-paint/src/render.rs); in tree, not yet built or released.
+
+## Owner report 2026-12-26 16:38: Instagram "couldn't establish lightspeed transport" (next editing job)
+Found by reading web/worker.rs boot(): workers get no WebSocket, EventSource, IndexedDB or
+BroadcastChannel; only web.js (the page) has them. web/mod.rs to_owner() delivers socket events
+to page realms only. web.js SharedWorker is a stub: no `connect` event, no real port.
+Probably also behind "Gmail does not work" (not confirmed).
+- [ ] WebSocket + IndexedDB (+ EventSource, BroadcastChannel) in workers; events routed to the worker ctx.
+- [ ] SharedWorker: `onconnect` with a MessagePort.
+- [ ] Test: echo server, open from page, dedicated worker, blob worker, SharedWorker; text and binary.
+- [ ] web/socket.rs ws_thread: frames arriving with the handshake are not parsed until the next read.
+
+## Owner console log 2026-12-26 16:39 (same editing job)
+- [ ] Instagram TRANSPORT_ESTABLISHMENT_TIMEOUT: confirms the lightspeed report above (cause still unproven).
+- [ ] SVG getComputedTextLength missing (talkbar.app); add it with getSubStringLength and check the other SVG text APIs.
+- [ ] "ReferenceError: solveSimpleChallenge is not defined" from an onload-style handler run by __sarko_lifecycle
+      (platform.js invoke). Site not known. Check that load waits for the scripts before it.
+- [ ] PerformanceObserver `longtask` as well as `largest-contentful-paint`.
+- Owner: the solveSimpleChallenge error was Google Search's reCAPTCHA wall. So search can be blocked there.
+  Check after workers (reCAPTCHA runs a worker): load google.com/recaptcha/api2/demo and the wall's on-load handler order.
+
+## Owner direction 2026-12-26 16:57
+Experiment, be creative: beat Edge on performance and memory. WPT stays the same or better, rendering pixel-identical.
+Every experiment: measured gain vs Edge, pixel compare, no lost WPT pass; otherwise drop. Workers first.

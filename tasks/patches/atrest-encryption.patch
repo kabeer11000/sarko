@@ -1,0 +1,767 @@
+Encryption at rest for cookies.txt and webstorage (apply: git apply tasks/patches/atrest-encryption.patch).
+Held back 2026-12-26: browser --selftest --jsrevive after a simulated reboot failed with it
+(panic vendor/blitz-dom/src/node/node.rs:1204). Root cause NOT found.
+- Depends on the exe base pair: parent 0x7ff6fe5b0000 / child 0x7ff6bcf50000 fails; other
+  pairs passed 5 of 5 with the same source, with and without SARKO_TEST_DLL_SHIFT.
+- Reproduce: two copies of browser.exe (+ .map), editbin /REBASE:BASE=<above> /DYNAMICBASE:NO,
+  give both the same PE TimeDateStamp; run one with SARKO_CHILD_EXE=<other> --selftest --jsrevive.
+- Not established whether HEAD fails too (the same pair on C:/sarko-build/release did not
+  revive at all, so it tells nothing). Test that first on a lead build of HEAD.
+
+diff --git a/spikes/blitz-arena/Cargo.toml b/spikes/blitz-arena/Cargo.toml
+index 35930329..2ca3ad0a 100644
+--- a/spikes/blitz-arena/Cargo.toml
++++ b/spikes/blitz-arena/Cargo.toml
+@@ -95,7 +95,7 @@ jxl-oxide = { version = "0.12", default-features = false }
+ # Win32 (windows-sys): window, input, crash filter, bench process stats. Windows-only so a
+ # Linux/macOS `cargo check` catches every call that lacks a cfg(windows) guard.
+ [target.'cfg(target_os = "windows")'.dependencies]
+-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_Graphics_Dwm", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_System_WindowsProgramming", "Win32_System_StationsAndDesktops", "Win32_Security"] }
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_Graphics_Dwm", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_System_WindowsProgramming", "Win32_System_StationsAndDesktops", "Win32_Security", "Win32_Security_Cryptography"] }
+ # Media playback (src/media): Media Foundation decode, D3D11 hardware decode, WASAPI audio. Same
+ # windows version fontique already pulls in; only features are added. Ole/SystemServices/Gdi/Shell_Common:
+ # dnd OLE drop target and drag source (src/dnd/os/windows.rs).
+diff --git a/spikes/blitz-arena/src/api/canvas/mod.rs b/spikes/blitz-arena/src/api/canvas/mod.rs
+index 551d9932..b8ff07a4 100644
+--- a/spikes/blitz-arena/src/api/canvas/mod.rs
++++ b/spikes/blitz-arena/src/api/canvas/mod.rs
+@@ -186,7 +186,7 @@ impl Engine {
+             }
+         });
+         core.gpu = gpu.is_some();
+-        if let Ok(text) = std::fs::read_to_string(cfg.profile.join("cookies.txt")) {
++        if let Some(text) = crate::atrest::read(&cfg.profile.join("cookies.txt")) {
+             crate::net::load_cookies(&text);
+         }
+         let saved = session::claim_saved(&cfg.profile, &mut core.app);
+diff --git a/spikes/blitz-arena/src/api/canvas/run.rs b/spikes/blitz-arena/src/api/canvas/run.rs
+index 8a3f7865..97c2ece2 100644
+--- a/spikes/blitz-arena/src/api/canvas/run.rs
++++ b/spikes/blitz-arena/src/api/canvas/run.rs
+@@ -169,7 +169,7 @@ impl Engine {
+                 self.core.drop_tab(i);
+             }
+         }
+-        let _ = std::fs::write(self.dir.join("cookies.txt"), crate::net::save_cookies());
++        let _ = crate::atrest::write(&self.dir.join("cookies.txt"), &crate::net::save_cookies());
+         self.lock = None;
+     }
+ }
+diff --git a/spikes/blitz-arena/src/bin/browser_parts/proc_selftest.rs b/spikes/blitz-arena/src/bin/browser_parts/proc_selftest.rs
+index b5206362..37fd99e4 100644
+--- a/spikes/blitz-arena/src/bin/browser_parts/proc_selftest.rs
++++ b/spikes/blitz-arena/src/bin/browser_parts/proc_selftest.rs
+@@ -232,11 +232,13 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str,
+     let left = std::fs::read_dir(scratch).map_or(0, |d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("bf-")).count());
+     check(&format!("bfcache: no snapshot files left once the processes are gone ({left})"), left == 0);
+     blitz_arena::web::flush_profile();
+-    let file = |name: String| std::fs::read_to_string(scratch.join(name)).unwrap_or_default();
++    let file = |name: String| blitz_arena::atrest::read(&scratch.join(name)).unwrap_or_default();
+     let ls = file(format!("webstorage/http___127.0.0.1_{port}.ls.json"));
+     let idb = file(format!("webstorage/http___127.0.0.1_{port}.idb.json"));
+     let jar = file("cookies.txt".into());
+     check("storage: persisted by the broker (webstorage, cookies.txt)", ls.contains("v2") && idb.contains("i1") && jar.contains("\tjs\t1") && jar.contains("\tsrv\t2"));
++    let sealed = |name: &str| std::fs::read(scratch.join(name)).is_ok_and(|b| b.starts_with(b"SARKOENC1\n"));
++    check("storage: cookies.txt and web storage are encrypted on disk", !cfg!(windows) || sealed("cookies.txt") && sealed(&format!("webstorage/http___127.0.0.1_{port}.ls.json")));
+ }
+ 
+ /// GPU presentation: the content process sends scenes, this process rasters them; the result
+diff --git a/spikes/blitz-arena/src/embed/mod.rs b/spikes/blitz-arena/src/embed/mod.rs
+index 599f6e3b..3ba97888 100644
+--- a/spikes/blitz-arena/src/embed/mod.rs
++++ b/spikes/blitz-arena/src/embed/mod.rs
+@@ -208,7 +208,7 @@ impl Host {
+         // Tags host-bound messages on the page console channel (see hooks.rs). Per profile,
+         // not per process: pages saved by an earlier host keep it in their JS context.
+         hooks::enable(session::profile_nonce(&dir));
+-        if let Ok(text) = std::fs::read_to_string(dir.join("cookies.txt")) {
++        if let Some(text) = crate::atrest::read(&dir.join("cookies.txt")) {
+             net::load_cookies(&text);
+         }
+         let net_ctl = Arc::new(netctl::Net::new(win::thread_id()));
+@@ -530,7 +530,7 @@ impl Host {
+ 
+     fn save_cookies(&mut self) {
+         self.cookies_saved = Instant::now();
+-        let _ = std::fs::write(self.dir.join("cookies.txt"), net::save_cookies());
++        let _ = crate::atrest::write(&self.dir.join("cookies.txt"), &net::save_cookies());
+     }
+ 
+     /// Close every view: views with a restore key are saved for the next host (session.rs),
+diff --git a/spikes/blitz-arena/src/lib.rs b/spikes/blitz-arena/src/lib.rs
+index 444ed473..92bb3805 100644
+--- a/spikes/blitz-arena/src/lib.rs
++++ b/spikes/blitz-arena/src/lib.rs
+@@ -34,6 +34,7 @@ pub mod arena;
+ static GLOBAL: arena::Router = arena::Router;
+ pub mod anim;
+ pub mod api;
++pub mod atrest;
+ pub mod bfcache;
+ pub mod boot;
+ pub mod cache_selftest;
+diff --git a/spikes/blitz-arena/src/web/store.rs b/spikes/blitz-arena/src/web/store.rs
+index 1d5266e3..52e581d2 100644
+--- a/spikes/blitz-arena/src/web/store.rs
++++ b/spikes/blitz-arena/src/web/store.rs
+@@ -7,6 +7,7 @@
+ 
+ use super::page_url;
+ use crate::arena;
++use crate::atrest;
+ use crate::engine::Root;
+ use crate::js::{Arg, Ret};
+ use crate::net;
+@@ -51,7 +52,7 @@ fn file_name(origin: &str, area: &str) -> String {
+ impl Profile {
+     fn area(&mut self, origin: &str, kind: &'static str) -> &mut Area {
+         let dir = self.dir.join("webstorage");
+-        self.areas.entry((origin.to_string(), kind)).or_insert_with(|| Area::new(std::fs::read_to_string(dir.join(file_name(origin, kind))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
++        self.areas.entry((origin.to_string(), kind)).or_insert_with(|| Area::new(atrest::read(&dir.join(file_name(origin, kind))).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
+     }
+ 
+     fn flush(&mut self) {
+@@ -60,27 +61,17 @@ impl Profile {
+             let _ = std::fs::create_dir_all(&dir);
+             let path = dir.join(file_name(origin, kind));
+             let res = if a.map.is_empty() {
+-                std::fs::remove_file(&path).or(Ok(()))
++                atrest::remove(&path)
+             } else {
+-                serde_json::to_string(&a.map).map_err(std::io::Error::other).and_then(|t| {
+-                    // Write-then-rename so a crash never leaves a truncated file.
+-                    let tmp = path.with_extension("tmp");
+-                    std::fs::write(&tmp, t)?;
+-                    std::fs::rename(&tmp, &path)
+-                })
++                serde_json::to_string(&a.map).map_err(std::io::Error::other).and_then(|t| atrest::write(&path, &t))
+             };
+             if res.is_ok() {
+                 a.dirty = false;
+             }
+         }
+         let jar = net::save_cookies();
+-        if jar != self.cookies {
+-            // Write-then-rename: a crash mid-write must not lose every login.
+-            let path = self.dir.join("cookies.txt");
+-            let tmp = path.with_extension("tmp");
+-            if std::fs::write(&tmp, &jar).and_then(|_| std::fs::rename(&tmp, &path)).is_ok() {
+-                self.cookies = jar;
+-            }
++        if jar != self.cookies && atrest::write(&self.dir.join("cookies.txt"), &jar).is_ok() {
++            self.cookies = jar;
+         }
+         self.flushed = Instant::now();
+     }
+@@ -89,7 +80,7 @@ impl Profile {
+ /// Load the jar from cookies.txt, skipping cookies already present (sarko-host loads the
+ /// same file itself before any tab runs).
+ fn load_cookies(dir: &Path) -> String {
+-    let Ok(text) = std::fs::read_to_string(dir.join("cookies.txt")) else { return String::new() };
++    let Some(text) = atrest::read(&dir.join("cookies.txt")) else { return String::new() };
+     let have = net::cookies(None);
+     let fresh: String = text
+         .lines()
+@@ -116,6 +107,12 @@ pub fn frame(dir: &Path) {
+                 let cookies = load_cookies(dir);
+                 // The HTTP cache lives beside the cookies (network threads use it, never pages).
+                 net::set_cache_dir(Some(dir.join("http-cache")));
++                // Plain files of earlier versions: encrypt them all, not only the origins visited.
++                for e in std::fs::read_dir(dir.join("webstorage")).into_iter().flatten().flatten() {
++                    if e.path().extension().is_some_and(|x| x == "json") {
++                        atrest::migrate(&e.path());
++                    }
++                }
+                 *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), cookies, flushed: Instant::now() });
+             }
+             Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(),
+diff --git a/tasks/blitz-statics.md b/tasks/blitz-statics.md
+index eb67da08..1817d6ef 100644
+--- a/tasks/blitz-statics.md
++++ b/tasks/blitz-statics.md
+@@ -323,3 +323,7 @@ Also: the "mapped" hits on system font files (about 250) are presumably the pinn
+ 
+ Reading the audit: a raw heap count is not comparable between runs or builds. Count distinct
+ values, and treat one value repeated across unrelated types as stack residue.
++
++## atrest (src/atrest.rs)
++`KEEP` (paths) and the per-OS `KEYS` (file keys) are process-global, filled only under
++`arena::outside`; page code never reaches them. DPAPI is called outside arenas.
+diff --git a/tasks/web-apis.md b/tasks/web-apis.md
+index b688df77..61b82efd 100644
+--- a/tasks/web-apis.md
++++ b/tasks/web-apis.md
+@@ -116,3 +116,21 @@ only place op numbers live; web.js receives it as `OP`).
+ cargo test -p sarko 23 passed; web unit tests 4/4; tests/web 38/38 + cross-process child OK;
+ browser --selftest: example.com and Wikipedia pixel-identical cross-process (HN differs by
+ design); --jstest 12/12. bench --quick not run (release build too slow on the local HDD).
++
++## Encryption at rest (2026-12-26, src/atrest.rs)
++- cookies.txt and webstorage/*.json go through `atrest::read` / `write` / `remove` (browser,
++  broker, sarko-host, `api::canvas`). Snapshots, the HTTP cache and saved page state are not
++  covered.
++- Envelope: AES-256-GCM (ring) under a random key. Windows: the key wrapped by DPAPI, in the
++  file header. macOS: Keychain via `/usr/bin/security`; Linux: Secret Service via `secret-tool`
++  (libsecret-tools). DPAPI on whole files was rejected: 19 ms per 256 KB, 330 ms per 5 MB.
++- Plain files are encrypted when first read; the first frame also converts every plain
++  webstorage file. An unreadable file is left untouched and not written for that process.
++  No keyring: plain (0600 on unix), one warning in the log.
++- Measured (release, medians, C: SSD; plain write / encrypted write / read): 4 KB
++  0.85 / 1.07 / 0.08 ms; 256 KB 1.03 / 1.38 / 0.16 ms; 5 MB 3.6 / 9.0 / 5.3 ms. Page reads and
++  writes of storage stay in memory; files are written on the 2 s flush.
++- Reproduce: `cargo test -p blitz-arena --release --lib atrest -- --include-ignored --nocapture`.
++- Remaining: macOS and Linux modules are type-checked on Windows only (never run; the unix
++  0600 line is not compiled there). An older sarko cannot read encrypted profiles. A locked
++  keyring can prompt and block the first frame.
+diff --git a/spikes/blitz-arena/src/atrest.rs b/spikes/blitz-arena/src/atrest.rs
+new file mode 100644
+index 00000000..c8f179bb
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest.rs
+@@ -0,0 +1,125 @@
++//! Profile files encrypted with the OS account's protection (cookies.txt, webstorage/*.json):
++//! DPAPI on Windows, an AES-256-GCM key held by the Keychain (macOS) or the Secret Service
++//! (Linux). Every reader and writer of those files goes through `read` / `write` / `remove`.
++//!
++//! An encrypted file starts with `MAGIC`; anything else is a plain file from before, which
++//! `read` returns and encrypts in place. A file that cannot be read or decrypted is left as it
++//! is: `write` and `remove` refuse the path until it is moved away. Without a keyring, files
++//! stay plain (logged once; mode 0600 on unix). Hibernation snapshots are not covered.
++
++use crate::arena;
++use std::collections::HashSet;
++use std::io::{self, Write};
++use std::path::{Path, PathBuf};
++use std::sync::{Mutex, Once};
++
++#[cfg(any(all(unix, not(target_os = "macos")), test))]
++mod linux;
++#[cfg(any(target_os = "macos", test))]
++mod macos;
++mod cipher;
++#[cfg(windows)]
++mod windows;
++
++#[cfg(target_os = "macos")]
++use macos::{open, seal};
++#[cfg(all(unix, not(target_os = "macos")))]
++use linux::{open, seal};
++#[cfg(windows)]
++use windows::{open, seal};
++
++const MAGIC: &[u8] = b"SARKOENC1\n";
++
++/// Paths whose contents could not be recovered: never overwritten.
++static KEEP: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
++
++fn keep() -> std::sync::MutexGuard<'static, Option<HashSet<PathBuf>>> {
++    KEEP.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// The file's text; None if it does not exist or cannot be recovered (then it is kept).
++pub fn read(path: &Path) -> Option<String> {
++    arena::outside(|| {
++        let res = match std::fs::read(path) {
++            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
++            Err(e) => Err(e.to_string()),
++            Ok(data) => {
++                let plain = !data.starts_with(MAGIC);
++                let bytes = if plain { Ok(data) } else { open(&data[MAGIC.len()..]) };
++                bytes.and_then(|b| String::from_utf8(b).map_err(|_| "not UTF-8".into())).map(|t| (t, plain))
++            }
++        };
++        match res {
++            Ok((text, plain)) => {
++                if let Some(k) = keep().as_mut() {
++                    k.remove(path);
++                }
++                // Migration. On failure the plain file stays and the next write retries.
++                if plain && let Err(e) = write(path, &text) {
++                    log::warn!(target: "storage", "could not encrypt {}: {e}", path.display());
++                }
++                Some(text)
++            }
++            Err(e) => {
++                log::error!(target: "storage", "cannot read {} ({e}); it is left untouched and changes to it are not saved (move it away to start over)", path.display());
++                keep().get_or_insert_default().insert(path.to_path_buf());
++                None
++            }
++        }
++    })
++}
++
++/// Encrypt the file if it is still plain, without decrypting those that are not.
++pub fn migrate(path: &Path) {
++    let mut head = [0; MAGIC.len()];
++    let done = std::fs::File::open(path).and_then(|mut f| io::Read::read_exact(&mut f, &mut head)).is_ok() && head == MAGIC;
++    if !done {
++        read(path);
++    }
++}
++
++fn check_kept(path: &Path) -> io::Result<()> {
++    // Gone (the user moved it away): nothing left to protect.
++    if keep().as_ref().is_some_and(|k| k.contains(path)) && path.exists() {
++        return Err(io::Error::other("unreadable file is being kept"));
++    }
++    Ok(())
++}
++
++/// Replace the file atomically (write, then rename), encrypted when the OS can.
++pub fn write(path: &Path, text: &str) -> io::Result<()> {
++    arena::outside(|| {
++        check_kept(path)?;
++        let sealed = seal(text.as_bytes()).map_err(|e| {
++            static WARN: Once = Once::new();
++            WARN.call_once(|| log::warn!(target: "storage", "NO OS ENCRYPTION ({e}): cookies and site storage are saved in PLAIN TEXT"));
++        });
++        let tmp = path.with_extension("tmp");
++        let mut o = std::fs::OpenOptions::new();
++        o.write(true).create(true).truncate(true);
++        #[cfg(unix)]
++        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
++        let mut f = o.open(&tmp)?;
++        match &sealed {
++            Ok(s) => {
++                f.write_all(MAGIC)?;
++                f.write_all(s)?;
++            }
++            Err(()) => f.write_all(text.as_bytes())?,
++        }
++        drop(f);
++        std::fs::rename(&tmp, path)
++    })
++}
++
++/// Delete the file (an emptied storage area), unless it is being kept.
++pub fn remove(path: &Path) -> io::Result<()> {
++    check_kept(path)?;
++    match std::fs::remove_file(path) {
++        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
++        _ => Ok(()),
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/spikes/blitz-arena/src/atrest/cipher.rs b/spikes/blitz-arena/src/atrest/cipher.rs
+new file mode 100644
+index 00000000..155766b2
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest/cipher.rs
+@@ -0,0 +1,140 @@
++//! The file format, shared by all systems: AES-256-GCM under a random key that only the OS can
++//! give back (envelope encryption: DPAPI on whole files costs 70 us per KB). After `MAGIC`:
++//! method, id length (u16 LE), id, nonce (12), ciphertext and tag. The id is what the OS module
++//! needs to recover the key: the DPAPI-wrapped key itself, or a keyring item's name.
++
++use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
++use ring::rand::{SecureRandom, SystemRandom};
++use std::sync::{Mutex, MutexGuard};
++
++const NONCE: usize = 12;
++/// Hex digits of a keyring item's name.
++const NAME: usize = 16;
++
++#[derive(Clone)]
++pub struct Key {
++    pub id: Vec<u8>,
++    pub key: [u8; 32],
++}
++
++pub struct Keys {
++    method: u8,
++    /// The key this process writes with.
++    new: fn() -> Result<Key, String>,
++    load: fn(&[u8]) -> Result<[u8; 32], String>,
++    /// `new`'s result, or why there is none; asked once.
++    current: Mutex<Option<Result<Key, String>>>,
++    /// Keys of files read so far.
++    opened: Mutex<Vec<Key>>,
++}
++
++fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
++    m.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++pub fn random<const N: usize>() -> Result<[u8; N], String> {
++    let mut b = [0; N];
++    SystemRandom::new().fill(&mut b).map_err(|_| "no randomness")?;
++    Ok(b)
++}
++
++fn cipher(key: &[u8; 32]) -> Result<LessSafeKey, String> {
++    UnboundKey::new(&AES_256_GCM, key).map(LessSafeKey::new).map_err(|_| "bad key".into())
++}
++
++impl Keys {
++    pub const fn new(method: u8, new: fn() -> Result<Key, String>, load: fn(&[u8]) -> Result<[u8; 32], String>) -> Keys {
++        Keys { method, new, load, current: Mutex::new(None), opened: Mutex::new(Vec::new()) }
++    }
++
++    pub fn seal(&self, data: &[u8]) -> Result<Vec<u8>, String> {
++        let k = lock(&self.current).get_or_insert_with(self.new).clone()?;
++        let nonce = random::<NONCE>()?;
++        let len = u16::try_from(k.id.len()).map_err(|_| "key id too long")?.to_le_bytes();
++        let mut body = data.to_vec();
++        cipher(&k.key)?.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut body).map_err(|_| "encryption failed")?;
++        Ok([&[self.method][..], &len, &k.id, &nonce, &body].concat())
++    }
++
++    pub fn open(&self, data: &[u8]) -> Result<Vec<u8>, String> {
++        let short = "truncated or foreign file";
++        let (&[method, a, b], rest) = data.split_first_chunk::<3>().ok_or(short)?;
++        let len = u16::from_le_bytes([a, b]) as usize;
++        if method != self.method || rest.len() < len + NONCE {
++            return Err(short.into());
++        }
++        let (id, rest) = rest.split_at(len);
++        let (nonce, body) = rest.split_at(NONCE);
++        let cached = lock(&self.opened).iter().find(|k| k.id == id).cloned();
++        let k = match cached {
++            Some(k) => k,
++            None => Key { id: id.to_vec(), key: (self.load)(id)? },
++        };
++        let mut body = body.to_vec();
++        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| "bad nonce")?;
++        let len = cipher(&k.key)?.open_in_place(nonce, Aad::empty(), &mut body).map_err(|_| "corrupt or wrong key")?.len();
++        body.truncate(len);
++        let mut opened = lock(&self.opened);
++        if !opened.iter().any(|o| o.id == k.id) {
++            opened.push(k.clone());
++        }
++        // A key that just worked is the one to keep writing with.
++        let mut current = lock(&self.current);
++        if !matches!(*current, Some(Ok(_))) {
++            *current = Some(Ok(k));
++        }
++        Ok(body)
++    }
++}
++
++// Keychain and Secret Service: items are `<name><64 hex digits of key>`. Every key is stored
++// under its own random name, so creating one never replaces another (two processes starting
++// at once, or a lookup that wrongly said "none").
++
++/// The item called `name`, or any of ours if None. Ok(None): there is none.
++pub type Find = fn(Option<&str>) -> Result<Option<String>, String>;
++pub type Add = fn(&str, &str) -> Result<(), String>;
++
++fn hex(b: &[u8]) -> String {
++    b.iter().map(|b| format!("{b:02x}")).collect()
++}
++
++fn parse(v: &str) -> Result<Key, String> {
++    let v = v.trim();
++    let bad = || "malformed keyring item".to_string();
++    if v.len() != NAME + 64 || !v.bytes().all(|b| b.is_ascii_hexdigit()) {
++        return Err(bad());
++    }
++    let mut key = [0; 32];
++    for (i, k) in key.iter_mut().enumerate() {
++        *k = u8::from_str_radix(&v[NAME + 2 * i..NAME + 2 * i + 2], 16).map_err(|_| bad())?;
++    }
++    Ok(Key { id: v.as_bytes()[..NAME].to_vec(), key })
++}
++
++pub fn stored_key(find: Find, add: Add) -> Result<Key, String> {
++    if let Some(v) = find(None)? {
++        return parse(&v);
++    }
++    let (name, key) = (random::<{ NAME / 2 }>()?, random::<32>()?);
++    let name = hex(&name);
++    add(&name, &format!("{name}{}", hex(&key)))?;
++    Ok(Key { id: name.into_bytes(), key })
++}
++
++pub fn load_stored(find: Find, id: &[u8]) -> Result<[u8; 32], String> {
++    let name = std::str::from_utf8(id).ok().filter(|n| n.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("bad key name")?;
++    Ok(parse(&find(Some(name))?.ok_or("its key is not in the keyring")?)?.key)
++}
++
++/// Run a keyring tool with `input` on stdin (secrets never go on a command line).
++pub fn tool(cmd: &str, args: &[&str], input: &str) -> Result<std::process::Output, String> {
++    use std::io::Write;
++    use std::process::{Command, Stdio};
++    let fail = |e: std::io::Error| format!("{cmd}: {e}");
++    let mut child = Command::new(cmd).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(fail)?;
++    if let Some(mut s) = child.stdin.take() {
++        s.write_all(input.as_bytes()).map_err(fail)?;
++    }
++    child.wait_with_output().map_err(fail)
++}
+diff --git a/spikes/blitz-arena/src/atrest/linux.rs b/spikes/blitz-arena/src/atrest/linux.rs
+new file mode 100644
+index 00000000..601ba959
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest/linux.rs
+@@ -0,0 +1,46 @@
++//! Secret Service (GNOME Keyring, KWallet) through libsecret's `secret-tool`.
++//! ponytail: a child process once per run, and it needs libsecret-tools installed; speak the
++//! D-Bus API (zbus) if that is not good enough.
++
++use super::cipher::{Key, Keys, load_stored, stored_key, tool};
++
++static KEYS: Keys = Keys::new(b'K', new_key, load);
++
++#[allow(dead_code)] // type-checked in tests on other systems
++pub fn seal(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.seal(data)
++}
++
++#[allow(dead_code)]
++pub fn open(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.open(data)
++}
++
++fn new_key() -> Result<Key, String> {
++    stored_key(find, add)
++}
++
++fn load(id: &[u8]) -> Result<[u8; 32], String> {
++    load_stored(find, id)
++}
++
++fn find(id: Option<&str>) -> Result<Option<String>, String> {
++    let mut args = vec!["lookup", "application", "sarko"];
++    if let Some(id) = id {
++        args.extend(["id", id]);
++    }
++    let out = tool("secret-tool", &args, "")?;
++    if out.status.success() {
++        return Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()));
++    }
++    // "No such item" is exit 1 without a message.
++    if out.status.code() == Some(1) && out.stderr.is_empty() {
++        return Ok(None);
++    }
++    Err(format!("secret-tool: {}", String::from_utf8_lossy(&out.stderr).trim()))
++}
++
++fn add(id: &str, value: &str) -> Result<(), String> {
++    let out = tool("secret-tool", &["store", "--label=sarko storage key", "application", "sarko", "id", id], value)?;
++    out.status.success().then_some(()).ok_or_else(|| format!("secret-tool: {}", String::from_utf8_lossy(&out.stderr).trim()))
++}
+diff --git a/spikes/blitz-arena/src/atrest/macos.rs b/spikes/blitz-arena/src/atrest/macos.rs
+new file mode 100644
+index 00000000..66d2cc88
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest/macos.rs
+@@ -0,0 +1,51 @@
++//! Login Keychain through `/usr/bin/security` (service "sarko", account = key id).
++//! ponytail: a child process once per run, and other programs of the user can ask the same tool
++//! for the key; use security-framework to bind the item to sarko's code signature.
++
++use super::cipher::{Key, Keys, load_stored, stored_key, tool};
++
++static KEYS: Keys = Keys::new(b'K', new_key, load);
++const SECURITY: &str = "/usr/bin/security";
++/// errSecItemNotFound as `security`'s exit status.
++const NOT_FOUND: i32 = 44;
++
++#[allow(dead_code)] // type-checked in tests on other systems
++pub fn seal(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.seal(data)
++}
++
++#[allow(dead_code)]
++pub fn open(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.open(data)
++}
++
++fn new_key() -> Result<Key, String> {
++    stored_key(find, add)
++}
++
++fn load(id: &[u8]) -> Result<[u8; 32], String> {
++    load_stored(find, id)
++}
++
++fn find(id: Option<&str>) -> Result<Option<String>, String> {
++    let mut args = vec!["find-generic-password", "-s", "sarko", "-w"];
++    if let Some(id) = id {
++        args.extend(["-a", id]);
++    }
++    let out = tool(SECURITY, &args, "")?;
++    match out.status.code() {
++        Some(0) => Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned())),
++        Some(NOT_FOUND) => Ok(None),
++        _ => Err(format!("keychain: {}", String::from_utf8_lossy(&out.stderr).trim())),
++    }
++}
++
++fn add(id: &str, value: &str) -> Result<(), String> {
++    // `-i` reads the command from stdin, which keeps the key out of the process list. It
++    // exits 0 even when the command fails, so read the item back.
++    tool(SECURITY, &["-i"], &format!("add-generic-password -s sarko -a {id} -w {value}\n"))?;
++    match find(Some(id))? {
++        Some(v) if v.trim() == value => Ok(()),
++        _ => Err("keychain: the key was not stored".into()),
++    }
++}
+diff --git a/spikes/blitz-arena/src/atrest/tests.rs b/spikes/blitz-arena/src/atrest/tests.rs
+new file mode 100644
+index 00000000..d871e29a
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest/tests.rs
+@@ -0,0 +1,109 @@
++use super::cipher::{Key, Keys, load_stored, stored_key};
++use super::*;
++
++fn dir(name: &str) -> PathBuf {
++    let d = std::env::temp_dir().join(format!("sarko-atrest-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++#[cfg(windows)]
++#[test]
++fn round_trip_and_migration() {
++    let d = dir("round");
++    let p = d.join("cookies.txt");
++    assert_eq!(read(&p), None);
++    write(&p, "secret-value").unwrap();
++    let disk = std::fs::read(&p).unwrap();
++    assert!(disk.starts_with(MAGIC) && !disk.windows(12).any(|w| w == b"secret-value"));
++    assert_eq!(read(&p).as_deref(), Some("secret-value"));
++    // A plain file from before is returned and encrypted in place, by read and by migrate.
++    for f in [(|p: &Path| assert_eq!(read(p).as_deref(), Some("{\"k\":\"old\"}"))) as fn(&Path), migrate] {
++        std::fs::write(&p, "{\"k\":\"old\"}").unwrap();
++        f(&p);
++        assert!(std::fs::read(&p).unwrap().starts_with(MAGIC));
++        assert_eq!(read(&p).as_deref(), Some("{\"k\":\"old\"}"));
++    }
++    remove(&p).unwrap();
++    assert!(!p.exists());
++    let _ = std::fs::remove_dir_all(d);
++}
++
++#[cfg(windows)]
++#[test]
++fn corrupt_ciphertext_is_kept() {
++    let d = dir("corrupt");
++    let p = d.join("cookies.txt");
++    write(&p, "login").unwrap();
++    let mut bad = std::fs::read(&p).unwrap();
++    let n = bad.len() - 1;
++    bad[n] ^= 1;
++    std::fs::write(&p, &bad).unwrap();
++    assert_eq!(read(&p), None);
++    assert!(write(&p, "").is_err() && remove(&p).is_err());
++    assert_eq!(std::fs::read(&p).unwrap(), bad);
++    // Moved away: saving works again.
++    std::fs::rename(&p, d.join("aside")).unwrap();
++    write(&p, "new").unwrap();
++    assert_eq!(read(&p).as_deref(), Some("new"));
++    let _ = std::fs::remove_dir_all(d);
++}
++
++/// The macOS / Linux format, against an in-memory keyring.
++#[test]
++fn keyring_round_trip_and_corruption() {
++    static ITEMS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
++    fn find(id: Option<&str>) -> Result<Option<String>, String> {
++        Ok(ITEMS.lock().unwrap().iter().find(|i| id.is_none_or(|id| i.0 == id)).map(|i| i.1.clone()))
++    }
++    fn add(id: &str, v: &str) -> Result<(), String> {
++        ITEMS.lock().unwrap().push((id.into(), v.into()));
++        Ok(())
++    }
++    fn new_key() -> Result<Key, String> {
++        stored_key(find, add)
++    }
++    fn load(id: &[u8]) -> Result<[u8; 32], String> {
++        load_stored(find, id)
++    }
++    let keys = Keys::new(b'K', new_key, load);
++    let mut sealed = keys.seal(b"login").unwrap();
++    // Another process: same keyring, nothing cached.
++    let other = Keys::new(b'K', new_key, load);
++    assert_eq!(other.open(&sealed).unwrap(), b"login");
++    assert_eq!(other.open(&other.seal(b"again").unwrap()).unwrap(), b"again");
++    assert_eq!(ITEMS.lock().unwrap().len(), 1);
++    *sealed.last_mut().unwrap() ^= 1;
++    assert!(other.open(&sealed).is_err());
++    assert!(other.open(b"K\x10\0short").is_err());
++    // No keyring at all: an error, which `write` turns into the logged plain fallback.
++    fn none() -> Result<Key, String> {
++        Err("no keyring".into())
++    }
++    assert!(Keys::new(b'K', none, load).seal(b"x").is_err());
++}
++
++/// cargo test -p blitz-arena --release --lib atrest -- --ignored --nocapture
++#[test]
++#[ignore = "timing"]
++fn cost() {
++    let d = dir("cost");
++    let p = d.join("a.json");
++    for size in [4 << 10, 256 << 10, 5 << 20] {
++        let text = "a".repeat(size);
++        let median = |f: &dyn Fn()| {
++            let mut t: Vec<_> = (0..21).map(|_| { let s = std::time::Instant::now(); f(); s.elapsed() }).collect();
++            t.sort();
++            t[10]
++        };
++        let plain = median(&|| {
++            std::fs::write(d.join("p.tmp"), &text).unwrap();
++            std::fs::rename(d.join("p.tmp"), d.join("p.json")).unwrap();
++        });
++        let write = median(&|| write(&p, &text).unwrap());
++        let read = median(&|| assert!(read(&p).is_some()));
++        println!("{size:>8} B: plain write {plain:?}, encrypted write {write:?}, read {read:?}");
++    }
++    let _ = std::fs::remove_dir_all(d);
++}
+diff --git a/spikes/blitz-arena/src/atrest/windows.rs b/spikes/blitz-arena/src/atrest/windows.rs
+new file mode 100644
+index 00000000..d0a68d77
+--- /dev/null
++++ b/spikes/blitz-arena/src/atrest/windows.rs
+@@ -0,0 +1,45 @@
++//! DPAPI wraps the file key, binding it to the Windows account.
++
++use super::cipher::{Key, Keys, random};
++use std::ptr::{null, null_mut};
++use windows_sys::Win32::Foundation::LocalFree;
++use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
++
++static KEYS: Keys = Keys::new(b'D', new_key, load);
++
++pub fn seal(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.seal(data)
++}
++
++pub fn open(data: &[u8]) -> Result<Vec<u8>, String> {
++    KEYS.open(data)
++}
++
++fn new_key() -> Result<Key, String> {
++    let key = random::<32>()?;
++    Ok(Key { id: dpapi(&key, true)?, key })
++}
++
++fn load(wrapped: &[u8]) -> Result<[u8; 32], String> {
++    dpapi(wrapped, false)?.try_into().map_err(|_| "DPAPI: not a file key".into())
++}
++
++fn dpapi(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
++    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).map_err(|_| "too large")?, pbData: data.as_ptr().cast_mut() };
++    let mut res = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
++    // Safety: both calls only read `input`, and on success give `res` a LocalAlloc'd buffer
++    // of cbData bytes, copied and freed below.
++    unsafe {
++        let ok = if protect {
++            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut res)
++        } else {
++            CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut res)
++        };
++        if ok == 0 {
++            return Err(format!("DPAPI: {}", std::io::Error::last_os_error()));
++        }
++        let out = std::slice::from_raw_parts(res.pbData, res.cbData as usize).to_vec();
++        LocalFree(res.pbData.cast());
++        Ok(out)
++    }
++}
