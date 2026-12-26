@@ -757,3 +757,7 @@ Released alpha-20261226-1 (master pushed). Running: chrome fully on the window t
 ## 2026-12-26 07:30 (lead)
 - Released alpha-20261226-4 (table calc() crash, counter styles, :dir(), grid-lanes; WPT reftests 13821/18965) and -5 (off-thread compile of scripts >= 1 MiB).
 - Open: arena audit heap hits swing between runs with or without off-thread compile; bing-images idle redraw intermittent; --process selftest needs sarko_content.exe built; off-thread compile unmeasured on the owner laptop.
+
+## 2026-12-26 09:50 (lead)
+- Released alpha-20261226-6 (line-clamp; WPT reftests 13959/18965) and -7 (skip identical presents; full check.sh all ok, no gate regression).
+- No agents running. Next candidates: memory vs Edge, YouTube watch page (own video layer, missing channel name), more WPT reftest groups.
