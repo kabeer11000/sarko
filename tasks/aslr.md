@@ -121,6 +121,33 @@
   - Ceiling: a live pointer into an updated DLL's read-only data or code that is not an export
     would misbehave after the update. If that shows up: record pointer offsets at hibernate
     (approach E) instead of scanning.
+- **Small integers taken for exe pointers (fixed 2026-12-26):**
+  - Symptom: a revive after the exe moved panicked at blitz-dom node.rs:1204 (a child id that no
+    longer resolves), 3/3 with parent base 0x7ff6fe5b0000 and child base 0x7ff6bcf50000.
+  - Cause: padding keeps the high half of a pointer that was there before. When the exe spans
+    0x7ff7_0000_0000, a u32 with such padding reads as {small integer, 0x7ff7}: an address inside
+    the exe. The rebase added the delta to it.
+  - Measured in the failing snapshots (tab 0): 344-365 such words with a low half under 64K. In
+    one array of 799 SlotMap slots (176-byte stride, `version: u32` plus 4 bytes of padding),
+    81-84 had 0x7ff7 in the padding. Their versions changed, so their ids stopped resolving.
+  - Only the base the snapshot was written at matters, not the child's.
+  - Fix (arena_rebase.rs `in_body`): a word in a data page that points inside a function, past its
+    first byte, is not moved. The function table is the exe's own .pdata (`os::functions`).
+    Live data does not point there. In a failing snapshot 1619 data words did; the ones looked at
+    were such integers and stale return addresses. JIT pages are not filtered.
+  - When the 4 GB line falls outside a function (read-only data, say), the two cannot be told
+    apart: the revive is refused and the tab reloads with its page state (`ambiguous`). By image
+    size that is about 1% of bases on Windows. Linux and macOS have no function table yet, so
+    every exe that spans a line is refused there (about 2%).
+  - Result, jsrevive PASS: that pair 3/3, reversed 2/2, 0x7ff6ffb00000 to 0x7ff612340000 2/2.
+    Rebase 67-99 ms, against 65-70 ms before (one machine, not a benchmark).
+  - Check: unit tests in arena_rebase.rs (`cargo test -p sarko`, in scripts/check.sh).
+  - Reproduce: copy browser.exe and browser.map twice, `editbin /REBASE:BASE=<addr>
+    /DYNAMICBASE:NO` each, give both the same PE TimeDateStamp, then run the first with
+    `SARKO_CHILD_EXE=<second> --selftest --jsrevive`.
+  - Remaining: any other u32 with stale padding whose value lands on read-only data still moves
+    (negative floats at some bases), and DLL ranges are not filtered. Neither has been seen to
+    fail. Pointer offsets recorded at hibernate by type, or cleared padding, would close both.
 
 Goal (owner, 2026-12-24): run sarko with ASLR enabled on Windows, Linux, macOS, Android
 and iOS while keeping revive within +10-20% of today's time. Users must not notice.
@@ -290,3 +317,7 @@ system-library pointers (still forbidden).
 - **Tests:** an "aging" gate that revives snapshots written by the previous release
   (download the last alpha, hibernate, upgrade, revive), and a reboot simulation (forced
   base change, experiment 2 above).
+
+Remaining after review (2026-12-26): a 4 GB line is accepted only when a function covers it for 64
+bytes, so u32 values of 64 or more beside stale padding can still be moved at the ~1% of bases whose
+line is inside code. Clearing the padding, or recording pointer offsets at hibernate, would close it.

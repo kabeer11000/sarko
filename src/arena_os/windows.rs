@@ -265,6 +265,19 @@ pub(super) fn image() -> (usize, usize) {
     }
 }
 
+/// The functions of our exe image in address order: [start RVA, end RVA, unwind info] each (the
+/// PE exception directory, which x64 Windows requires for every function that is not a leaf).
+pub(super) fn functions() -> &'static [[u32; 3]] {
+    let base = image().0;
+    // Safety: reads the PE headers of our own mapped image; the directory they name is read-only
+    // data of the image, u32-aligned, and stays mapped for the life of the process.
+    unsafe {
+        let pe = std::ptr::read_unaligned((base + 0x3c) as *const u32) as usize;
+        let dir = std::ptr::read_unaligned((base + pe + 24 + 112 + 3 * 8) as *const [u32; 2]);
+        std::slice::from_raw_parts((base + dir[0] as usize) as *const [u32; 3], dir[1] as usize / 12)
+    }
+}
+
 /// Our image's link identity: PE TimeDateStamp and SizeOfImage. The same after a copy or a
 /// re-download (unlike the file's mtime), different for every link.
 pub(super) fn image_stamp() -> Option<u64> {

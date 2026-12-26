@@ -26,6 +26,13 @@ pub(super) fn prot(state: u32) -> i32 {
     }
 }
 
+/// The functions of our exe image (windows.rs `functions`), for the rebase's filter.
+/// ponytail: none here, so words are moved unfiltered and an exe spanning a 4 GB line refuses to
+/// rebase; read the FDE table (.eh_frame_hdr, __unwind_info) if that shows up.
+pub(super) fn functions() -> &'static [[u32; 3]] {
+    &[]
+}
+
 /// Page state of a mapping with these access bits; 0 for no access.
 pub(super) fn state_of(r: bool, w: bool, x: bool) -> u32 {
     match (r, w, x) {

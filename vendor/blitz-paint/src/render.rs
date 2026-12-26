@@ -594,7 +594,8 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         }
         if let Some(children) = &*node.layout_children.borrow() {
             for &child_id in children {
-                let child = &self.dom.as_ref().tree()[child_id];
+                // sarko patch: skip a gone node (see render_node).
+                let Some(child) = self.dom.as_ref().tree().get(child_id) else { continue };
                 self.draw_text_mask(
                     scene,
                     child_id,
@@ -1020,7 +1021,8 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         parent_style_transform: Affine,
         clip_rect: Rect,
     ) {
-        let node = &self.dom.as_ref().tree()[node_id];
+        // sarko patch: a paint list can name a node that is gone; skip it, do not panic.
+        let Some(node) = self.dom.as_ref().tree().get(node_id) else { return };
         // sarko patch: the embedder's compositor keeps viewport-fixed subtrees apart from
         // scrolled content (the predicate of `hoisted_child_position`).
         let tree = self.dom.as_ref().tree();
@@ -1602,6 +1604,10 @@ impl ElementCx<'_, '_> {
             && matches!(part, ChildPart::All | ChildPart::Below)
         {
             for hoisted_child in hoisted.neg_z_hoisted_children() {
+                // sarko patch: `position` indexes the node; skip a gone one.
+                if self.context.dom.as_ref().tree().get(hoisted_child.node_id).is_none() {
+                    continue;
+                }
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
                 let pos = kurbo::Vec2 {
                     x: position.x as f64 * self.scale,
@@ -1623,7 +1629,8 @@ impl ElementCx<'_, '_> {
                 // the viewport and do not scroll with it, so cancel out the viewport
                 // scroll (applied in `paint_scene`). A fixed box contained by a
                 // transformed ancestor scrolls with it like any out-of-flow box.
-                let child = &self.context.dom.as_ref().tree()[*child_id];
+                // sarko patch: skip a gone node (see render_node).
+                let Some(child) = self.context.dom.as_ref().tree().get(*child_id) else { continue };
                 // sarko patch: see `ChildPart`.
                 match part {
                     ChildPart::All => {}
@@ -1660,6 +1667,10 @@ impl ElementCx<'_, '_> {
             && matches!(part, ChildPart::All | ChildPart::Above)
         {
             for hoisted_child in hoisted.pos_z_hoisted_children() {
+                // sarko patch: `position` indexes the node; skip a gone one.
+                if self.context.dom.as_ref().tree().get(hoisted_child.node_id).is_none() {
+                    continue;
+                }
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
                 let pos = kurbo::Vec2 {
                     x: position.x as f64 * self.scale,

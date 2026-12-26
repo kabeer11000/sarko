@@ -12,8 +12,11 @@
 //!
 //! The scan is conservative: a stored word inside an old image range is taken for a pointer.
 //! High-entropy ASLR bases (0x7FFx_xxxx_xxxx) are subnormals as doubles and 1.4e14 as
-//! integers, so real data almost never falls in those windows. Data pages are scanned per
-//! aligned word, executable pages (JIT code: the arena is over 2 GB from any image, so code
+//! integers, so whole words of real data almost never fall in those windows. A u32 next to
+//! padding can: the padding keeps the high half of a pointer that was there before, so the word
+//! reads as {small integer, 0x7ff7}, inside an image that spans 0x7ff7_0000_0000. So a word in a
+//! data page that points inside a function body is not moved (`in_body`). Data pages are scanned
+//! per aligned word, executable pages (JIT code: the arena is over 2 GB from any image, so code
 //! reaches images only through 64-bit immediates) at every byte offset. Free blocks are
 //! patched too, harmlessly (and count as unresolved for an updated DLL: a stale word there
 //! reloads the tab needlessly; ponytail, skip free blocks as `Arena::audit` does if it shows).
@@ -38,6 +41,36 @@ pub(super) struct Move {
     delta: isize,
     /// A DLL of another version: no single delta (`Remap`).
     remap: Option<std::sync::Arc<Remap>>,
+    /// Our exe, not a DLL.
+    exe: bool,
+    /// The exe's functions (`os::functions`); empty for DLLs.
+    funcs: &'static [[u32; 3]],
+}
+
+/// Whether `rva` lies inside a function of the sorted table `funcs`, past its first byte. No live
+/// data points there: such a word is a stale return address, or a u32 beside stale padding
+/// (SlotMap's slot versions: moving those made DOM nodes vanish, tasks/aslr.md).
+fn in_body(funcs: &[[u32; 3]], rva: usize) -> bool {
+    // Most hits are sentinels in read-only data, after all code.
+    if funcs.last().is_none_or(|f| rva >= f[1] as usize) {
+        return false;
+    }
+    let i = funcs.partition_point(|f| f[0] as usize <= rva);
+    i > 0 && funcs[i - 1][0] as usize != rva && rva < funcs[i - 1][1] as usize
+}
+
+/// Whether the exe's old range spans a 4 GB line that is not inside a function for `SMALL`
+/// bytes: a small u32 beside stale padding then reads as a plausible pointer, and there are
+/// hundreds per tab. Such a snapshot must not be rebased (the tab reloads with its page state).
+/// ponytail: about 1% of bases on Windows, 2% where `os::functions` is empty, and integers of
+/// `SMALL` or more can still be moved; clearing padding (or typed pointer offsets recorded at
+/// hibernate) would lift both.
+fn ambiguous(moves: &[Move]) -> bool {
+    const SMALL: usize = 64;
+    moves.iter().any(|m| {
+        let line = (m.lo + 0xffff_ffff) & !0xffff_ffff; // `lo` itself when it is on a line
+        m.exe && line <= m.hi && !(0..SMALL).all(|n| in_body(m.funcs, line - m.lo + n))
+    })
 }
 
 /// An updated DLL: its base (a module handle) and named exports are found again.
@@ -117,7 +150,7 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
     let (lo, hi) = os::image();
     let delta = super::code_addr().wrapping_sub(code_addr) as isize;
     if delta != 0 {
-        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta, remap: None });
+        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta, remap: None, exe: true, funcs: os::functions() });
     }
     let now = outside(os::modules);
     let mut other_version = 0;
@@ -125,13 +158,13 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
         match now.iter().find(|n| n.name == m.name) {
             Some(n) if n.size == m.size && n.stamp == m.stamp => {
                 if n.base != m.base {
-                    out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize, remap: None });
+                    out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize, remap: None, exe: false, funcs: &[] });
                 }
             }
             Some(n) => {
                 other_version += 1;
                 let r = outside(|| std::sync::Arc::new(remap(m, n)));
-                out.push(Move { lo: m.base, hi: m.base + m.size, delta: 0, remap: Some(r) });
+                out.push(Move { lo: m.base, hi: m.base + m.size, delta: 0, remap: Some(r), exe: false, funcs: &[] });
             }
             None => {} // not loaded here: pointers into it are dead or the tab misbehaves
         }
@@ -150,6 +183,10 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
 /// Safety: the slot is mapped at `base` from a snapshot with `layout`, and nothing runs in it.
 pub(super) unsafe fn rebase(base: usize, layout: &SnapLayout, moves: &[Move]) -> usize {
     let t = std::time::Instant::now();
+    if ambiguous(moves) {
+        log::warn!(target: "arena", "rebase: the old exe range spans a 4 GB line outside any function; the snapshot cannot be moved");
+        return 1;
+    }
     let (mut words, mut lost) = (0, 0);
     for &(off, len, state) in &layout.pages {
         if !readable(state) {
@@ -202,6 +239,10 @@ fn find_hits(bytes: &[u8], exec: bool, moves: &[Move]) -> (Vec<(usize, usize)>, 
     while i + 8 <= bytes.len() {
         let v = usize::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         if let Some(m) = (min..=max).contains(&v).then(|| find(moves, v)).flatten() {
+            if !exec && in_body(m.funcs, v - m.lo) {
+                i += 8;
+                continue;
+            }
             let new = match &m.remap {
                 None => Some(v.wrapping_add(m.delta as usize)),
                 Some(r) if v == m.lo => Some(r.new_base),
@@ -280,7 +321,7 @@ static REBASED: [std::sync::Mutex<Option<(u64, Vec<Module>)>>; MAX_SLOTS] = [con
 /// can refuse it.
 pub(super) fn start_file_rebase(f: File, info: SnapInfo, writable: bool) {
     let moves = moves(info.code_addr, &info.modules);
-    if moves.is_empty() || !writable || moves.iter().any(|m| m.remap.is_some()) || REBASING[info.slot].swap(true, Ordering::AcqRel) {
+    if moves.is_empty() || !writable || moves.iter().any(|m| m.remap.is_some()) || ambiguous(&moves) || REBASING[info.slot].swap(true, Ordering::AcqRel) {
         return;
     }
     let slot = info.slot;
@@ -400,7 +441,7 @@ pub(super) unsafe fn apply_test_shift(base: usize, top: usize) {
     if shift == 0 {
         return;
     }
-    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize, remap: None }).collect();
+    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize, remap: None, exe: false, funcs: &[] }).collect();
     ms.sort_by_key(|m| m.lo);
     // Safety: forwarded.
     unsafe { rebase_live(base, top, &ms) };
@@ -445,4 +486,51 @@ pub(super) fn decode_modules(b: &[u8]) -> Option<Vec<Module>> {
         out.push(Module { name, base, size, stamp });
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINE: usize = 0x7ff7_0000_0000;
+
+    /// The exe loaded 0x2000 below a 4 GB line, with one function over [line - 0x10, line + 0x100).
+    fn exe_move() -> Move {
+        Move { lo: LINE - 0x2000, hi: LINE + 0x4000, delta: -0x4166_0000, remap: None, exe: true, funcs: &[[0x1000, 0x1080, 0], [0x1ff0, 0x2100, 0]] }
+    }
+
+    #[test]
+    fn integers_beside_stale_padding_are_not_moved() {
+        let moves = [exe_move()];
+        let moved = |v: usize| v.wrapping_add(moves[0].delta as usize);
+        // Slot versions 0 and 1 beside a stale 0x7ff7, a function, read-only data, a leaf function
+        // the table does not list, one past a function's end.
+        let words = [LINE, LINE + 1, LINE - 0x10, LINE + 0x3000, LINE - 0x2000 + 0x1100, LINE + 0x100];
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let (hits, lost) = find_hits(&bytes, false, &moves);
+        assert_eq!(hits, (2..6).map(|i| (i * 8, moved(words[i]))).collect::<Vec<_>>());
+        assert_eq!(lost, 0);
+        // JIT immediates have no padding: all of them move.
+        assert_eq!(find_hits(&bytes, true, &moves).0.len(), words.len());
+    }
+
+    #[test]
+    fn a_4gb_line_outside_functions_is_refused() {
+        assert!(!ambiguous(&[exe_move()]));
+        assert!(ambiguous(&[Move { funcs: &[[0x1000, 0x1080, 0]], ..exe_move() }]));
+        // A base exactly on a line: small integers point into the PE header.
+        assert!(ambiguous(&[Move { lo: LINE, hi: LINE + 0x6000, ..exe_move() }]));
+        // A function ending just above the line leaves larger small integers outside it.
+        assert!(ambiguous(&[Move { funcs: &[[0x1ff0, 0x2014, 0]], ..exe_move() }]));
+        assert!(!ambiguous(&[Move { exe: false, funcs: &[], ..exe_move() }]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_exe_lists_its_functions_in_order() {
+        let f = os::functions();
+        assert!(f.len() > 100 && f.is_sorted_by_key(|f| f[0]));
+        let rva = a_4gb_line_outside_functions_is_refused as fn() as usize - os::image().0;
+        assert!(!in_body(f, rva) && in_body(f, rva + 1));
+    }
 }

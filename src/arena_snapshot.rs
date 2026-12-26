@@ -743,7 +743,7 @@ impl Hibernated {
         let arena = Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } };
         if lost > 0 {
             drop(arena); // unmapped, never run: the caller reloads the tab from its URL
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("snapshot holds {lost} pointer(s) into an updated system DLL")));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("snapshot holds {lost} pointer(s) that cannot be moved")));
         }
         Ok(arena)
     }
