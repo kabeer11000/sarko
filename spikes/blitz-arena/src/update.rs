@@ -241,6 +241,46 @@ pub fn start(auto: bool) {
     }
 }
 
+/// Check and install before going on, for a build that keeps crashing at start: true when a
+/// newer exe is in place (then `relaunch`). Waits `APPLY_WAIT` for an answer, and as long as
+/// a download is moving.
+pub fn apply_now() -> bool {
+    const APPLY_WAIT: Duration = Duration::from_secs(20);
+    const APPLY_LIMIT: Duration = Duration::from_secs(300);
+    let (Some(current), None) = (TAG, disabled()) else { return false };
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let exe = EXE.get_or_init(|| exe);
+    let (tx, rx) = sync_channel(1);
+    let spawned = std::thread::Builder::new().name("update-now".into()).spawn(move || {
+        let _ = tx.send(check_and_install(current, exe));
+    });
+    if spawned.is_err() {
+        return false;
+    }
+    let t0 = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(Ok(Some(tag))) => {
+                log::warn!(target: "update", "{tag} installed after repeated crashes; restarting into it");
+                crate::install::set_version(&tag);
+                return true;
+            }
+            Ok(Ok(None)) => return false,
+            Ok(Err(e)) => {
+                log::warn!(target: "update", "update check failed: {e}");
+                return false;
+            }
+            Err(RecvTimeoutError::Disconnected) => return false,
+            Err(RecvTimeoutError::Timeout) => {
+                let downloading = matches!(status(), Status::Downloading(..));
+                if t0.elapsed() >= if downloading { APPLY_LIMIT } else { APPLY_WAIT } {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
 /// The flags a restarted browser keeps: URLs and --fresh would undo the session restore.
 fn restart_args(args: impl Iterator<Item = String>) -> Vec<String> {
     let mut v: Vec<String> = args.filter(|a| a.starts_with("--") && a != "--fresh" && a != RESTARTED).collect();

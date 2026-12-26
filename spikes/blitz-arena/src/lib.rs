@@ -94,3 +94,4 @@ pub mod web;
 pub mod install; // per-user self-install (Windows)
 pub mod telemetry;
 pub mod update; // release tag, self-update
+pub mod crash_loop; // repeated start-up crashes

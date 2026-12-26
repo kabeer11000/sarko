@@ -5,6 +5,15 @@ instant hibernation", by area. P0 = blocks common sites or the core promise, P1 
 P2 = polish/later. Status: [wip] started (branch agent/<stream>), [todo], [done]. Stream notes live in the
 linked task files; this file is the index.
 
+## Start-up crash loop (2026-12-26, src/crash_loop.rs)
+- [done] 2 early crashes: update applied first, active tab kept but not reopened; 3: no snapshot
+  opened, other renderer. Check: `scripts/crash-loop-test.sh <browser.exe>`.
+- [todo] `update::apply_now` has no run: needs a tagged build.
+- [todo] P1 a snapshot with a damaged body passes validation and faults on revive (no data
+  checksum). SpiderMonkey's exception filter replaces browser.rs on_fatal, so crash.log gets
+  only "unclean exit" for access violations.
+- [todo] Process mode (SARKO_PROCESS=1) is not covered by the guard.
+
 ## Owner reports, 2026-12-23 (next round starts here; plan: tasks/next-round.md)
 - [todo] P0 Instagram typing STILL broken in the owner's real logged-in session on
   alpha-20261223-3, despite c5eb0f96 passing headless checks. Reproduce in the real windowed

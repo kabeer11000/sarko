@@ -165,6 +165,13 @@ impl App {
     }
 
     pub fn restore_session(&mut self) -> bool {
+        self.restore_session_after(0)
+    }
+
+    /// `restore_session` after `strikes` starts in a row that died early (crash_loop.rs): the
+    /// tab that was active is kept but not opened, and later no snapshot is opened at all.
+    pub fn restore_session_after(&mut self, strikes: u32) -> bool {
+        use crate::crash_loop::{FLIP_AT, HOLD_ACTIVE_AT};
         let t0 = Instant::now();
         let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
         let mut lines = text.lines();
@@ -179,7 +186,9 @@ impl App {
             let page = p.next().filter(|s| !s.is_empty()).map(String::from);
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
+            let held = strikes >= FLIP_AT || (strikes >= HOLD_ACTIVE_AT && self.tabs.len() == active);
             let state = parse_snap(snap)
+                .filter(|_| !held)
                 .and_then(|(slot, want)| {
                     let h = Hibernated::open(&self.snap_path(slot)).ok()?;
                     let got = h.user_word(SNAP_STAMP).ok();
@@ -217,12 +226,15 @@ impl App {
         // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
         // helper threads, so waking them later costs a normal revive (arena_rebase.rs).
         for (i, t) in self.tabs.iter().enumerate() {
-            if let (true, State::Asleep(h)) = (i != self.active, &t.state) {
+            if let (true, true, State::Asleep(h)) = (strikes == 0, i != self.active, &t.state) {
                 h.rebase_later();
             }
         }
         let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
-        self.ensure_live();
+        // Held: the caller opens a new tab instead.
+        if strikes < HOLD_ACTIVE_AT {
+            self.ensure_live();
+        }
         if was_asleep {
             let n = &mut self.tabs[self.active].note;
             *n = format!("restored from disk: {n}");

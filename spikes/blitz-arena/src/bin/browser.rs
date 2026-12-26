@@ -1150,6 +1150,19 @@ fn run() {
     install_crash_report(&dir);
     log::debug!(target: "startup", "profile at {:.0} ms", common::since_process_start_ms());
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
+    // Repeated early crashes (src/crash_loop.rs). Window runs only; process mode leaves the
+    // loop below before it could report a healthy run.
+    let mut crashes = (!test_mode && proc_mode::content_exe().is_none()).then(|| {
+        let exe = std::env::current_exe().unwrap_or_default();
+        blitz_arena::crash_loop::CrashLoop::start(&dir, blitz_arena::crash_loop::build_of(&exe))
+    });
+    let strikes = crashes.as_ref().map_or(0, |c| c.strikes);
+    if strikes >= blitz_arena::crash_loop::UPDATE_AT && blitz_arena::chrome::settings::load(&dir).updates && blitz_arena::update::apply_now() {
+        // The new exe starts its own count; this one must not count the hand-over.
+        blitz_arena::logging::clean_exit();
+        blitz_arena::update::relaunch();
+        std::process::exit(0);
+    }
     let files = common::pack::map();
     log::debug!(target: "startup", "font pack at {:.0} ms", common::since_process_start_ms());
     let statics = prewarm(&files);
@@ -1178,6 +1191,24 @@ fn run() {
     // reads them (GpuGuard, renderer, content processes); env vars set by hand still win.
     let settings = blitz_arena::chrome::settings::load(&dir);
     blitz_arena::chrome::settings::apply_env(&settings);
+    if let Some(c) = crashes.as_mut() {
+        let mut cpu = std::env::var("SARKO_RENDER").is_ok_and(|v| v == "cpu") || std::fs::read_to_string(dir.join("gpu-disabled")).is_ok_and(|s| s.trim().ends_with(" 2"));
+        if c.strikes >= blitz_arena::crash_loop::FLIP_AT {
+            cpu = !c.was_cpu;
+            log::warn!(target: "crash", "{} early crashes in a row: using the {} renderer", c.strikes, if cpu { "CPU" } else { "GPU" });
+            // SAFETY: as in apply_env, before the renderer and content processes exist.
+            unsafe {
+                if cpu {
+                    std::env::set_var("SARKO_RENDER", "cpu");
+                } else {
+                    std::env::remove_var("SARKO_RENDER");
+                    let _ = std::fs::remove_file(dir.join("gpu-disabled"));
+                    let _ = std::fs::remove_file(dir.join("gpu-starting"));
+                }
+            }
+        }
+        c.arm(cpu);
+    }
     // Release builds only; both no-ops in development builds (src/update.rs, src/telemetry.rs).
     if !test_mode {
         blitz_arena::telemetry::init(&dir, settings.telemetry);
@@ -1277,8 +1308,14 @@ fn run() {
         app.renderer = Some(r);
     }
     log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
-    if std::env::args().any(|a| a == "--fresh") || !(restore || restarted) || !app.restore_session() {
-        app.new_tab(&home);
+    let hold = strikes >= blitz_arena::crash_loop::HOLD_ACTIVE_AT;
+    let restored_tabs = !std::env::args().any(|a| a == "--fresh") && (restore || restarted) && app.restore_session_after(strikes);
+    if !restored_tabs || hold {
+        // After repeated crashes the home page may be what crashes.
+        app.new_tab(if hold { "about:blank" } else { &home });
+    }
+    if hold {
+        app.status = format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try).");
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.new_tab(&normalize_url(&arg));
@@ -1354,6 +1391,9 @@ fn run() {
         }
         if pending_gpu.is_none() && first_frame {
             gpu_guard.frame_ok();
+        }
+        if let Some(c) = crashes.as_mut() {
+            c.tick();
         }
         // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
         // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
@@ -1856,6 +1896,9 @@ fn run() {
     os_win::save_placement(&dir, hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
+    if let Some(c) = crashes.as_mut() {
+        c.healthy(); // after the save: a crash while saving counts
+    }
     blitz_arena::logging::clean_exit();
     if app.shell.restart {
         blitz_arena::update::relaunch(); // it waits for our profile lock
