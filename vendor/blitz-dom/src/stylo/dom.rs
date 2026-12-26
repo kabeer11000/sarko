@@ -373,6 +373,12 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
             NonTSPseudoClass::Indeterminate => self.element_state().contains(ElementState::INDETERMINATE), // sarko patch: sarko_set_control_states
             NonTSPseudoClass::Lang(ref lang) => self.match_element_lang(None, lang),
+            // sarko patch: `:dir()` (stylo/directionality.rs)
+            NonTSPseudoClass::Dir(ref dir) => match &**dir {
+                "ltr" => !super::directionality::is_rtl(self.0),
+                "rtl" => super::directionality::is_rtl(self.0),
+                _ => false,
+            },
             NonTSPseudoClass::CustomState(_) => false,
             NonTSPseudoClass::Link => self.element_state().contains(ElementState::UNVISITED),
             NonTSPseudoClass::PlaceholderShown => self.element_state().contains(ElementState::PLACEHOLDER_SHOWN), // sarko patch: sarko_set_control_states

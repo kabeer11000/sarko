@@ -129,6 +129,13 @@ fn compute_presentational_hints(node: &Node, elem: &ElementData) -> Presentation
 
     let mut hints = Hints(PropertyDeclarationBlock::new());
 
+    // sarko patch: `dir=auto` and `<bdi>` take `direction` from their content
+    if super::directionality::is_auto(elem) {
+        use style::properties::longhands::direction::SpecifiedValue as Direction;
+        let rtl = super::directionality::is_rtl(node);
+        hints.push(PropertyDeclaration::Direction(if rtl { Direction::Rtl } else { Direction::Ltr }));
+    }
+
     fn parse_color_attr(value: &str) -> Option<(u8, u8, u8, f32)> {
         if !value.starts_with('#') {
             return None;

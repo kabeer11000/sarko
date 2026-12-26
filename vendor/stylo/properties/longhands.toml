@@ -1051,6 +1051,30 @@ animation_type = "discrete"
 spec = "https://drafts.csswg.org/css-grid/#propdef-grid-auto-flow"
 affects = "layout"
 
+# sarko patch: CSS Grid 3 grid lanes
+[grid-lanes-direction]
+type = "GridLanesDirection"
+initial = "computed::GridLanesDirection::NORMAL"
+struct = "box"
+animation_type = "discrete"
+gecko_pref = "layout.css.display-grid-lanes.enabled"
+servo_pref = "layout.css.display-grid-lanes.enabled"
+spec = "https://drafts.csswg.org/css-grid-3/"
+servo_restyle_damage = "rebuild_box"
+affects = "layout"
+
+# sarko patch: CSS Grid 3 grid lanes
+[grid-lanes-pack]
+type = "GridLanesPack"
+initial = "computed::GridLanesPack::Normal"
+struct = "box"
+animation_type = "discrete"
+gecko_pref = "layout.css.display-grid-lanes.enabled"
+servo_pref = "layout.css.display-grid-lanes.enabled"
+spec = "https://drafts.csswg.org/css-grid-3/"
+servo_restyle_damage = "rebuild_box"
+affects = "layout"
+
 [fit-tolerance]
 aliases = ["flow-tolerance:layout.css.display-grid-lanes.enabled"]
 type = "length::FitTolerance"

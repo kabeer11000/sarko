@@ -643,6 +643,8 @@ class Longhand(Property):
                 "FontVariantLigatures",
                 "FontVariantNumeric",
                 "GridAutoFlow",
+                "GridLanesDirection",
+                "GridLanesPack",
                 "ImageDecoding",
                 "ImageRendering",
                 "Inert",

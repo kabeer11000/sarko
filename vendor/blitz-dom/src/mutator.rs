@@ -223,6 +223,23 @@ impl DocumentMutator<'_> {
 
     // Node mutation methods
 
+    /// sarko patch: the content of `node_id` changed, so the `dir=auto` elements around it may
+    /// have changed direction (stylo/directionality.rs).
+    fn sarko_dir_content_changed(&mut self, node_id: NodeId) {
+        let mut next = Some(node_id);
+        while let Some(id) = next {
+            let node = &mut self.doc.nodes[id];
+            next = node.parent;
+            if let Some(element) = node.element_data_mut()
+                && crate::stylo::directionality::is_auto(element)
+            {
+                element.presentational_hints.take();
+                node.set_restyle_hint(RestyleHint::restyle_subtree());
+                node.mark_ancestors_dirty();
+            }
+        }
+    }
+
     /// Set the text of a text or comment node
     pub fn set_node_text(&mut self, node_id: NodeId, value: &str) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
@@ -271,6 +288,9 @@ impl DocumentMutator<'_> {
                 parent.insert_damage(ALL_DAMAGE);
             }
 
+            if let Some(parent_id) = parent_id {
+                self.sarko_dir_content_changed(parent_id);
+            }
             self.maybe_record_node(parent_id);
         }
     }
@@ -341,17 +361,23 @@ impl DocumentMutator<'_> {
         }
         let input_data = element.text_input_data_mut().unwrap();
         let changed = input_data.editor.raw_text() != value;
+        {
         let font_ctx = &mut self.doc.font_ctx.lock().unwrap();
         input_data.set_text(font_ctx, &mut self.doc.layout_ctx, value);
         if changed {
             // A new value puts the text cursor at its end (HTML value setter).
             input_data.editor.driver(font_ctx, &mut self.doc.layout_ctx).move_to_text_end();
         }
+        }
         input_data.dirty = dirty;
         input_data.user_edited = false;
         self.mutations_occurred |= node_is_in_document;
         self.touched = true;
         self.doc.nodes[node_id].mark_ancestors_dirty();
+        if changed {
+            self.doc.nodes[node_id].insert_damage(ALL_DAMAGE);
+            self.sarko_dir_content_changed(node_id);
+        }
         true
     }
 
@@ -884,6 +910,10 @@ impl DocumentMutator<'_> {
                     // (layout/placeholder.rs); pages often set it after the input is in the tree.
                     | local_name!("placeholder")
             );
+        // sarko patch: `dir` changes what `:dir()` matches below and what `dir=auto` around it
+        // skips; `value` and `type` change what an auto input takes its direction from.
+        let dir_changed = *attr == local_name!("dir");
+        let dir_content = dir_changed || *attr == local_name!("value") || *attr == local_name!("type");
         // A table's `cellpadding` is a presentational hint on its cells, not on the table.
         let restyles_cells = *attr == local_name!("cellpadding")
             && node.data.is_element_with_tag_name(&local_name!("table"));
@@ -905,6 +935,12 @@ impl DocumentMutator<'_> {
         }
         // Mark ancestors dirty so the style traversal visits this subtree.
         node.mark_ancestors_dirty();
+        if dir_changed {
+            node.set_restyle_hint(RestyleHint::restyle_subtree());
+        }
+        if dir_content {
+            self.sarko_dir_content_changed(node_id);
+        }
     }
 
     /// Restyle an in-document element whose child list changed, `changed` being the position
@@ -1012,6 +1048,7 @@ impl DocumentMutator<'_> {
         // The traversal only descends into an element flagged as having dirty descendants.
         parent.set_dirty_descendants();
         parent.mark_ancestors_dirty();
+        self.sarko_dir_content_changed(parent_id);
     }
 
     /// sarko patch: whether `id` carries a key of a compound left of a sibling combinator

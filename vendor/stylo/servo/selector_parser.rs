@@ -377,6 +377,8 @@ pub enum NonTSPseudoClass {
     CustomState(CustomState),
     Default,
     Defined,
+    /// sarko patch: `:dir()`, matched by the DOM; the keyword is stored lowercased.
+    Dir(Lang),
     Disabled,
     Enabled,
     Focus,
@@ -436,6 +438,11 @@ impl ToCss for NonTSPseudoClass {
         W: fmt::Write,
     {
         use self::NonTSPseudoClass::*;
+        if let Dir(ref dir) = *self {
+            dest.write_str(":dir(")?;
+            serialize_identifier(dir, dest)?;
+            return dest.write_char(')');
+        }
         if let Lang(ref lang) = *self {
             dest.write_str(":lang(")?;
             serialize_identifier(lang, dest)?;
@@ -485,7 +492,7 @@ impl ToCss for NonTSPseudoClass {
             Self::UserValid => ":user-valid",
             Self::Valid => ":valid",
             Self::Visited => ":visited",
-            Self::Lang(_) => unreachable!(),
+            Self::Dir(_) | Self::Lang(_) => unreachable!(),
         })
     }
 }
@@ -531,7 +538,7 @@ impl NonTSPseudoClass {
             Self::UserValid => ElementState::USER_VALID,
             Self::Valid => ElementState::VALID,
             Self::Visited => ElementState::VISITED,
-            Self::CustomState(_) | Self::Lang(_) | Self::ServoNonZeroBorder => {
+            Self::CustomState(_) | Self::Dir(_) | Self::Lang(_) | Self::ServoNonZeroBorder => {
                 ElementState::empty()
             },
         }
@@ -690,6 +697,9 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
         after_part: bool,
     ) -> Result<NonTSPseudoClass, ParseError> {
         let pseudo_class = match_ignore_ascii_case! { &name,
+            "dir" if !after_part => {
+                NonTSPseudoClass::Dir(parser.expect_ident()?.to_ascii_lowercase().into())
+            },
             "lang" if !after_part => {
                 NonTSPseudoClass::Lang(parser.expect_ident_or_string()?.as_ref().into())
             },

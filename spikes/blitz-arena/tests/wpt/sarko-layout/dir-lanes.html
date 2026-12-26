@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<title>dir=auto, :dir() and grid-lanes-direction after mutations equal a fresh layout</title>
+<style>
+div:dir(rtl) { color: green; }
+#g { display: grid-lanes; grid-template-columns: 50px 50px; width: 100px; }
+#g > p { height: 20px; margin: 0; background: blue; }
+#g > p:first-child { background: green; height: 30px; }
+</style>
+<div id="a" dir="auto">abc</div>
+<div id="b" dir="auto"><span id="s">abc</span></div>
+<div dir="rtl"><div id="c">abc</div></div>
+<div id="g"><p></p><p></p></div>
+<script>
+const $ = (id) => document.getElementById(id);
+document.body.offsetHeight;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  $('a').firstChild.data = '\u05d0\u05d1';
+  $('s').textContent = '\u05d0\u05d1';
+  $('c').setAttribute('dir', 'ltr');
+  $('g').style.gridLanesDirection = 'column track-reverse';
+  document.documentElement.className = '';
+}));
+</script>

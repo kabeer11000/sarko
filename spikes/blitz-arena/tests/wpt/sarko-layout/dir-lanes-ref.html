@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<style>
+.r { direction: rtl; color: green; }
+#g { position: relative; width: 100px; height: 30px; }
+#g > p { position: absolute; top: 0; width: 50px; margin: 0; }
+</style>
+<div class="r">&#x5d0;&#x5d1;</div>
+<div class="r"><span>&#x5d0;&#x5d1;</span></div>
+<div style="direction: rtl; color: green"><div style="direction: ltr">abc</div></div>
+<div id="g"><p style="left: 50px; height: 30px; background: green"></p><p style="left: 0; height: 20px; background: blue"></p></div>

@@ -928,6 +928,26 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridContainerStyle for TaffyStylo
         })
     }
 
+    // sarko patch: `grid-lanes-direction` / `grid-lanes-pack`
+    #[inline]
+    fn grid_lanes_flow(&self) -> taffy::GridLanesFlow {
+        use style::values::computed::{GridLanesDirection as Direction, GridLanesPack};
+        let style = self.style.get_box();
+        let direction = style.grid_lanes_direction;
+        taffy::GridLanesFlow {
+            columns: if direction.contains(Direction::COLUMN) {
+                Some(true)
+            } else if direction.contains(Direction::ROW) {
+                Some(false)
+            } else {
+                None
+            },
+            fill_reverse: direction.contains(Direction::FILL_REVERSE),
+            track_reverse: direction.contains(Direction::TRACK_REVERSE),
+            dense: style.grid_lanes_pack == GridLanesPack::Dense,
+        }
+    }
+
     // sarko patch: CSS Grid 2 subgrid
     fn grid_subgrid_line_names(&self, axis: taffy::AbsoluteAxis, line_count: u16) -> Option<Vec<Vec<Atom>>> {
         use style::values::generics::grid::{LineNameListValue, RepeatCount};

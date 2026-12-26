@@ -747,3 +747,9 @@ panes.kabeers.network, clicks not opening sidebars, blurry text (DPI), DDG error
 ## Checkpoint 2026-12-26 00:50
 
 Released alpha-20261226-1 (master pushed). Running: chrome fully on the window thread (tasks/todo.md C2) and CSS multi-column. Open from the owner: laptop retest (i5 10th gen, UHD), YouTube user-agent decision, tasks/todo.md lists. C: about 8 GB free.
+
+## 2026-12-26 05:05 (lead)
+- Released alpha-20261226-3 (tab slot exhaustion, video repaint, block-in-inline, SVG transforms).
+- Local only: b2f7e0a5 table calc() use-after-free fix; push and release with the next batch.
+- Running: one agent on WPT css reftests (uncommitted work in the main tree).
+- bing-images idle redraw: 1 of 6 runs on -3, 0 of 6 on -2; intermittent, open.

@@ -34,7 +34,7 @@ pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
 pub use self::grid::{
     ExpandedMaxTrackSizingFunction, ExpandedMinTrackSizingFunction, GenericGridPlacement, GenericGridTemplateComponent,
-    GenericRepetition, GridAutoFlow, GridAutoTracks, GridContainerStyle, GridItemStyle, GridPlacement,
+    GenericRepetition, GridAutoFlow, GridAutoTracks, GridLanesFlow, GridContainerStyle, GridItemStyle, GridPlacement,
     GridTemplateComponent, GridTemplateRepetition, GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction,
     RepetitionCount, TrackSizingFunction,
 };
@@ -1559,6 +1559,10 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     #[inline(always)]
     fn grid_lanes(&self) -> Option<LengthPercentage> {
         (*self).grid_lanes()
+    }
+    #[inline(always)]
+    fn grid_lanes_flow(&self) -> GridLanesFlow {
+        (*self).grid_lanes_flow()
     }
     // sarko patch: subgrid (see GridContainerStyle::grid_subgrid_line_names)
     #[inline(always)]

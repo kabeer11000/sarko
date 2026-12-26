@@ -1,5 +1,28 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Grid lanes direction, ready-made counter styles, directionality (2026-12-26, not committed)
+
+css/ + html/ reftests: 13535 -> 13822 of 18965 (+289, -2; baselines updated).
+
+- `grid-lanes-direction` and `grid-lanes-pack` were not parsed (stylo longhands, taffy
+  `GridLanesFlow`, grid/lanes.rs: fill-reverse mirrors the areas, track-reverse mirrors auto
+  placement). The last item of a column lane now reaches the end of a taller container.
+  Not done: static position of absolute boxes under the reverse keywords, subgrid.
+- The 134 styles of W3C "Predefined Counter Styles" are UA rules (assets/counter-styles.css).
+  Root bug found on the way: a UA rule whose name is longer than 7 bytes was never found,
+  because its atom is in the statics arena's table, not the tab's (LayerOrderedMap::get_by_text).
+  Any other UA-sheet lookup by dynamic atom has the same hazard.
+- `:dir()`, `dir=auto` and `<bdi>` (stylo/directionality.rs); html/ 227 -> 301. Not done:
+  flat-tree cases of the dir-shadow tests (slots), `pre`/textarea per-paragraph direction.
+
+Lost: grid-lanes subgrid column-item-percentage-width-001 and auto-track-sizing-001 (they passed
+while the direction was ignored). The clip-path and background-color animation reftests time out
+in varying numbers (also on the 12-24 preview exe for the one tried); kept as PASS.
+
+Own check: sarko-layout/dir-lanes.html (mutations equal fresh layout), 4/4. `--selftest`,
+`--jstest`, `--interaction`, `--forms`, `--anim`, `--jsrevive` pass. Not run: `bench`, `--media`,
+`--process`, `sarko-host`, `cargo test`, testharness suites.
+
 ## Pass of 2026-12-26 (not committed)
 
 Fixed, chosen for real-site impact:

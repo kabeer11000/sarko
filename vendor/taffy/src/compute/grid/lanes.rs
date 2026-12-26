@@ -35,6 +35,10 @@ pub(super) struct Lanes {
     pub stacking_gap: LengthPercentage,
     /// `grid-auto-flow: dense`: items may backfill holes left by spanning items
     pub dense: bool,
+    /// Items stack from the end of the stacking axis (mirrored after placement, mod.rs)
+    pub fill_reverse: bool,
+    /// Auto placement counts tracks from the last one
+    pub track_reverse: bool,
 }
 
 impl Lanes {
@@ -46,7 +50,9 @@ impl Lanes {
         let templated = |axis| style.grid_subgrid_line_names(axis, 0).is_some();
         let columns = style.grid_template_columns().is_some() || templated(AbsoluteAxis::Horizontal);
         let rows = style.grid_template_rows().is_some() || templated(AbsoluteAxis::Vertical);
-        let grid_axis = if !columns && rows {
+        let flow = style.grid_lanes_flow();
+        let rows_only = flow.columns.map_or(!columns && rows, |columns| !columns);
+        let grid_axis = if rows_only {
             AbsoluteAxis::Vertical
         } else {
             AbsoluteAxis::Horizontal
@@ -56,7 +62,14 @@ impl Lanes {
             AbsoluteAxis::Horizontal => gap.height,
             AbsoluteAxis::Vertical => gap.width,
         };
-        Some(Lanes { grid_axis, tolerance, stacking_gap, dense: style.grid_auto_flow().is_dense() })
+        Some(Lanes {
+            grid_axis,
+            tolerance,
+            stacking_gap,
+            dense: flow.dense || style.grid_auto_flow().is_dense(),
+            fill_reverse: flow.fill_reverse,
+            track_reverse: flow.track_reverse,
+        })
     }
 
     pub fn stacking_axis(&self) -> AbsoluteAxis {
@@ -133,8 +146,9 @@ pub(super) fn place_items(
         auto.push(is_auto);
     }
     // auto-fit: with N the sum of the auto-placed items' spans, tracks up to the Nth count as occupied
-    for track in occupied.iter_mut().take(auto_span_sum) {
-        *track = true;
+    let len = occupied.len();
+    for track in 0..auto_span_sum.min(len) {
+        occupied[if lanes.track_reverse { len - 1 - track } else { track }] = true;
     }
     (counts, auto, occupied)
 }
@@ -257,14 +271,21 @@ pub(super) fn stack(
         let mut start = if is_auto {
             // Collapsed (empty auto-fit) tracks take no items
             let open = |start: usize| !grid_tracks[2 * start + 1..2 * (start + span)].iter().any(|track| track.is_collapsed);
-            let candidates = (0..=track_count - span).filter(|&start| open(start));
+            // Candidates are walked in placement order; `logical` mirrors a start for track-reverse
+            let last = track_count - span;
+            let logical = |start: usize| if lanes.track_reverse { last - start } else { start };
+            let candidates = (0..=last).map(logical).filter(|&start| open(start));
             let lowest = candidates.clone().map(|start| lanes_max(&running, start)).fold(f32::INFINITY, f32::min);
             // Every start line within the tolerance of the lowest is a candidate; the first at or
             // after the cursor wins (else the first), so equal lanes fill in order.
             let mut fitting = candidates.filter(|&start| lanes_max(&running, start) <= lowest + tolerance);
             let first = fitting.next().unwrap_or(0);
-            let start = if first >= cursor { first } else { fitting.find(|&start| start >= cursor).unwrap_or(first) };
-            cursor = start + span;
+            let start = if logical(first) >= cursor {
+                first
+            } else {
+                fitting.find(|&start| logical(start) >= cursor).unwrap_or(first)
+            };
+            cursor = logical(start) + span;
             start
         } else {
             (counts.oz_line_to_next_track(item.placement(grid_axis).start).max(0) as usize).min(track_count - span)
@@ -309,7 +330,10 @@ pub(super) fn stack(
             let chosen = spaces
                 .iter()
                 .filter(|space| space.0 <= highest + tolerance)
-                .min_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)))
+                .min_by(|a, b| {
+                    let order = a.1.cmp(&b.1);
+                    if lanes.track_reverse { order.reverse() } else { order }.then(a.0.total_cmp(&b.0))
+                })
                 .copied();
             if let Some((position, candidate)) = chosen {
                 backfilled = true;
@@ -355,8 +379,12 @@ pub(super) fn stack(
         area_end.push(own_end);
     }
     let range = if stacked.is_empty() { 0.0 } else { (running.iter().copied().fold(0.0f32, f32::max) - gap).max(0.0) };
+    // The last item of a lane reaches the end of the range; in column lanes (and `fill-reverse`) the end of the container
+    let extent = stacking_basis
+        .filter(|_| lanes.fill_reverse || stacking_axis == AbstractAxis::Block)
+        .map_or(range, |basis| basis.max(range));
     for (item, end) in stacked.iter_mut().zip(area_end) {
-        item.size = item.size.max(end.min(range) - item.offset);
+        item.size = item.size.max(end.min(extent) - item.offset);
     }
     stacking_tracks[1].base_size = range;
     stacking_tracks[1].growth_limit = range;

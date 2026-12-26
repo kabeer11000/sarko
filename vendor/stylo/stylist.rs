@@ -2282,6 +2282,13 @@ impl<T: 'static> LayerOrderedVec<T> {
 }
 
 impl<T: 'static> LayerOrderedMap<T> {
+    /// sarko patch: lookup by text, for names whose atom may come from another atom table (the UA
+    /// sheet is parsed in the statics arena, page sheets in their tab's).
+    pub fn get_by_text(&self, name: &str) -> Option<&T> {
+        let (_, values) = self.0.iter().find(|(key, _)| &***key == name)?;
+        values.last().map(|(v, _)| v)
+    }
+
     fn shrink_if_needed(&mut self) {
         self.0.shrink_if_needed();
     }

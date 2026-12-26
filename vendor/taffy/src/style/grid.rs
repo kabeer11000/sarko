@@ -230,6 +230,13 @@ pub trait GridContainerStyle: CoreStyle {
         None
     }
 
+    // sarko patch: `grid-lanes-direction` / `grid-lanes-pack`
+    /// The direction and packing of a grid lanes container
+    #[inline(always)]
+    fn grid_lanes_flow(&self) -> GridLanesFlow {
+        GridLanesFlow::default()
+    }
+
     /// How large should the gaps between items in a grid or flex container be?
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
@@ -367,6 +374,20 @@ pub enum GridAutoFlow {
     RowDense,
     /// Combines `Column` with the dense packing algorithm.
     ColumnDense,
+}
+
+// sarko patch: CSS Grid 3 `grid-lanes-direction` / `grid-lanes-pack`
+/// The direction and packing of a grid lanes container
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub struct GridLanesFlow {
+    /// `Some(true)`: column lanes, `Some(false)`: row lanes, `None`: from the templates
+    pub columns: Option<bool>,
+    /// Items stack from the end of the stacking axis
+    pub fill_reverse: bool,
+    /// Auto placement starts at the last track
+    pub track_reverse: bool,
+    /// Items may backfill holes
+    pub dense: bool,
 }
 
 #[cfg(feature = "parse")]

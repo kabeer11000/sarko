@@ -843,7 +843,13 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         };
         // sarko patch: grid lanes: the stacking-axis area is the item's own outer size at its stacked offset
         if let (Some(lanes), Some(stacked)) = (lanes, &lanes_stacked) {
-            let Stacked { offset, size } = stacked[index];
+            let Stacked { mut offset, size } = stacked[index];
+            // `fill-reverse` mirrors the areas in the content box
+            if lanes.fill_reverse {
+                let axis = lanes.stacking_axis();
+                let extent = (container_border_box.get_abs(axis) - content_box_inset.grid_axis_sum(axis)).max(0.0);
+                offset = extent - offset - size;
+            }
             match lanes.stacking_axis() {
                 AbsoluteAxis::Vertical => {
                     grid_area.top = rows[1].offset + offset;

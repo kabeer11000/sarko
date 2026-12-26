@@ -126,7 +126,9 @@ impl<'a> CounterStyles<'a> {
     fn rule(&self, name: &Atom) -> Option<&'a CounterStyleRule> {
         let mut best: Option<(&'a CounterStyleRule, u8)> = None;
         for (data, origin) in self.stylist.iter_extra_data_origins() {
-            let Some(rule) = data.counter_styles.get(name) else { continue };
+            // UA rules may be keyed by an atom of another table (see `counters::same`)
+            let by_text = || (origin == Origin::UserAgent).then(|| data.counter_styles.get_by_text(name)).flatten();
+            let Some(rule) = data.counter_styles.get(name).or_else(by_text) else { continue };
             let rank = match origin {
                 Origin::Author => 3,
                 Origin::User => 2,
