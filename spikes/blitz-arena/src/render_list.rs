@@ -133,7 +133,7 @@ impl LayerList {
 /// their frame touched, by rectangle and scene hash. Cleared whenever the shown frame may not
 /// hold them (overflowed frame, resize, a new output texture).
 #[derive(Default)]
-pub(crate) struct Held(Vec<(Rect, u64)>, Option<(Rect, u64)>);
+pub(crate) struct Held(Vec<(Rect, u64)>, Option<(Rect, u64)>, Option<u64>);
 
 /// One step of the copy into the shown frame (render_guard.rs `Op`), before textures are bound.
 pub(crate) enum Step {
@@ -170,10 +170,58 @@ fn hash(s: &vello::Scene, rect: Rect) -> Option<u64> {
     Some(h.finish())
 }
 
+/// Hash of everything a full frame shows; None when it cannot be told (items to render, a
+/// backdrop, an image whose pixels change under its id). `acked`: the frame's `press_acked`.
+pub(crate) fn frame_key(list: &LayerList, page: Option<&crate::render_layers::LayerFrame>, acked: u64) -> Option<u64> {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = foldhash::fast::FixedState::default().build_hasher();
+    h.write_u64(acked);
+    for l in &list.layers {
+        let r = l.rect;
+        for v in [r.0, r.1, r.2, r.3] {
+            h.write_u32(v);
+        }
+        match &l.content {
+            Content::Scene(s) => h.write_u64(hash(s, r)?),
+            Content::Page => h.write_u8(1),
+            Content::Solid(rgb) => h.write_u32(*rgb),
+        }
+    }
+    if let Some(p) = page {
+        h.write_i64(p.shift);
+        for v in [p.band, p.size.0, p.size.1] {
+            h.write_u32(v);
+        }
+        h.write_u64(p.image.data.id());
+        for i in &p.items {
+            if !matches!((&i.draw, &i.body), (crate::render_layers::Draw::Keep, crate::render_layers::Body::Run)) {
+                return None;
+            }
+            h.write_u8(i.band as u8);
+            h.write_u32(i.rows);
+            h.write_u32(i.offset);
+        }
+    }
+    Some(h.finish())
+}
+
 impl Held {
     pub fn clear(&mut self) {
         self.0.clear();
         self.1 = None;
+        self.2 = None;
+    }
+
+    /// The shown page was moved without a new frame (a scroll step on the render side).
+    pub fn moved(&mut self) {
+        self.2 = None;
+    }
+
+    /// Whether the frame `key` (`frame_key`) is the one already shown: a script that changed
+    /// nothing visible repainted and presented it again (a loader chaining scripts after load).
+    /// Call for every frame that reaches the shown texture.
+    pub fn same_frame(&mut self, key: Option<u64>) -> bool {
+        std::mem::replace(&mut self.2, key) == key && key.is_some()
     }
 
     /// Whether the partial repaint of `rect` in `list` draws exactly what the last frame's did:
@@ -288,6 +336,26 @@ mod tests {
         let u = uncovered((10, 10), [(2, 2, 3, 3)].into_iter());
         assert_eq!(area(&u), 100 - 9);
         assert!(u.iter().all(|r| !intersects(*r, (2, 2, 3, 3))));
+    }
+
+    #[test]
+    fn identical_full_frames() {
+        let frame = |w: f64, acked| {
+            let mut l = LayerList::default();
+            let r = KRect::new(0.0, 0.0, w, 10.0);
+            l.scene((0, 0, 100, 20)).fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &r);
+            l.solid((0, 20, 5, 5), 0xff0000);
+            frame_key(&l, None, acked)
+        };
+        let mut h = Held::default();
+        assert!(!h.same_frame(frame(10.0, 0)));
+        assert!(h.same_frame(frame(10.0, 0)));
+        assert!(!h.same_frame(frame(11.0, 0)));
+        assert!(!h.same_frame(frame(11.0, 1)));
+        h.clear(); // the shown texture was lost
+        assert!(!h.same_frame(frame(11.0, 1)));
+        assert!(!h.same_frame(None));
+        assert!(!h.same_frame(None));
     }
 
     #[test]

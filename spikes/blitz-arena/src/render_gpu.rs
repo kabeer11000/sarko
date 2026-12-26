@@ -335,6 +335,7 @@ impl GpuRender {
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
         f.times = RenderTimes::default();
         let t = std::time::Instant::now();
+        let jobs = !f.jobs.is_empty(); // a filter's image may change under its id
         // Filtered regions first: the frame's scene and the layer items draw their images
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).
         if let Some(fx) = &mut self.fx {
@@ -355,6 +356,7 @@ impl GpuRender {
             f.partial = None;
             return self.skipped();
         }
+        let marked = self.marked.is_some(); // drawn over the shown frame: that one must go
         self.unmark();
         self.keep_tab(f.tab);
         self.acked = f.press_acked;
@@ -384,6 +386,21 @@ impl GpuRender {
             }
         };
         let dy = scrollable.as_ref().map_or(0, |s| s.dy);
+        // Window targets only: bench and screenshots (offscreen) time and read every frame.
+        let key = (self.skip_on && self.list_on && !f.list.overlay && f.partial.is_none() && f.anim.is_none() && !jobs && dy == 0 && !marked && !matches!(self.target, Target::Offscreen { .. }))
+            .then(|| render_list::frame_key(&f.list, f.layers.as_ref(), f.press_acked))
+            .flatten();
+        if self.held.same_frame(key) {
+            self.scrollable = scrollable;
+            if self.threaded {
+                offthread::set_hint(self.scrollable.as_ref().map(Scrollable::hint));
+            }
+            f.layers = None;
+            f.jobs.clear();
+            f.keeps.clear();
+            f.list.clear();
+            return self.skipped();
+        }
         let t = std::time::Instant::now();
         // The page's retained layers (render_layers.rs): changed items render, the rest keep
         // their textures, and the composite is the list's `Page` layer.
@@ -673,6 +690,7 @@ impl GpuRender {
             && let Some(page) = self.fx.as_ref().and_then(|fx| self.compose.record(dy, fx, &mut self.guard, &self.device, &self.queue))
         {
             s.dy = dy;
+            self.held.moved();
             let view = page.create_view(&Default::default());
             let mut ops = vec![crate::render_guard::Op::Over(s.rect, &view)];
             ops.extend(s.fills.iter().map(|&(r, rgb)| crate::render_guard::Op::Fill(r, rgb, &view)));
