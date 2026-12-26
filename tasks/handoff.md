@@ -753,3 +753,7 @@ Released alpha-20261226-1 (master pushed). Running: chrome fully on the window t
 - Local only: b2f7e0a5 table calc() use-after-free fix; push and release with the next batch.
 - Running: one agent on WPT css reftests (uncommitted work in the main tree).
 - bing-images idle redraw: 1 of 6 runs on -3, 0 of 6 on -2; intermittent, open.
+
+## 2026-12-26 07:30 (lead)
+- Released alpha-20261226-4 (table calc() crash, counter styles, :dir(), grid-lanes; WPT reftests 13821/18965) and -5 (off-thread compile of scripts >= 1 MiB).
+- Open: arena audit heap hits swing between runs with or without off-thread compile; bing-images idle redraw intermittent; --process selftest needs sarko_content.exe built; off-thread compile unmeasured on the owner laptop.
