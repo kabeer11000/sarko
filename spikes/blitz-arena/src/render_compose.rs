@@ -15,11 +15,13 @@
 
 use crate::render_fx::{Chain, GpuFx};
 use crate::render_guard::{FrameGuard, Part};
-use crate::render::video::Out;
+use crate::render::video::{Out, Picture, Surface};
+#[cfg(windows)]
+use crate::render::video_share;
 use crate::render_layers::{Body, Draw, Item, LayerFrame};
 use std::sync::Arc;
 use vello::kurbo::Rect;
-use vello::peniko::{Color, ImageFormat};
+use vello::peniko::{Color, ImageData, ImageFormat};
 use vello::wgpu;
 
 const WGSL: &str = r#"
@@ -109,8 +111,73 @@ struct Video {
     /// Where it goes at the painted scroll, device px in the content region.
     rect: Rect,
     serial: u64,
+    /// What is sampled: `uploaded`, or one of `opened`.
     tex: Option<wgpu::Texture>,
-    generation: u64,
+    /// The texture pixel frames are written into.
+    uploaded: Option<wgpu::Texture>,
+    /// The decoder's shared textures opened on this device (media/share.rs).
+    #[cfg(windows)]
+    opened: Vec<(u64, wgpu::Texture, windows::Win32::Graphics::Direct3D12::ID3D12Fence)>,
+    /// The shared frame `tex` shows: held until the GPU is done with it.
+    holds: Option<Arc<Surface>>,
+}
+
+impl Video {
+    fn new(item: usize, out: Arc<Out>, rect: Rect) -> Video {
+        Video { item, out, rect, serial: 0, tex: None, uploaded: None, #[cfg(windows)] opened: Vec::new(), holds: None }
+    }
+
+    /// Sample the decoder's texture itself; false: this device cannot open it.
+    #[cfg(windows)]
+    fn share(&mut self, s: &Arc<Surface>, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let i = match self.opened.iter().position(|o| o.0 == s.id) {
+            Some(i) => i,
+            None => {
+                let Some((tex, fence)) = video_share::open(device, s) else { return false };
+                if self.opened.len() == 8 {
+                    self.opened.remove(0);
+                }
+                self.opened.push((s.id, tex, fence));
+                self.opened.len() - 1
+            }
+        };
+        video_share::wait(queue, &self.opened[i].2, s);
+        self.tex = Some(self.opened[i].1.clone());
+        if let Some(old) = self.holds.replace(s.clone()) {
+            queue.on_submitted_work_done(move || drop(old));
+        }
+        true
+    }
+
+    #[cfg(not(windows))]
+    fn share(&mut self, _: &Arc<Surface>, _: &wgpu::Device, _: &wgpu::Queue) -> bool {
+        false
+    }
+
+    /// Copy pixels to the GPU (software decode, a new video, drivers that cannot share).
+    fn write(&mut self, frame: &ImageData, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let size = wgpu::Extent3d { width: frame.width, height: frame.height, depth_or_array_layers: 1 };
+        let format = if frame.format == ImageFormat::Bgra8 { wgpu::TextureFormat::Bgra8Unorm } else { wgpu::TextureFormat::Rgba8Unorm };
+        if self.uploaded.as_ref().is_none_or(|t| t.size() != size || t.format() != format) {
+            self.uploaded = Some(device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("sarko video"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            }));
+        }
+        let Some(tex) = &self.uploaded else { return };
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(frame.width * 4), rows_per_image: None };
+        queue.write_texture(tex.as_image_copy(), frame.data.data(), layout, size);
+        self.tex = Some(tex.clone());
+        if let Some(old) = self.holds.take() {
+            queue.on_submitted_work_done(move || drop(old));
+        }
+    }
 }
 
 const STRIDE: u64 = 256;
@@ -164,6 +231,8 @@ impl Compositor {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
+        #[cfg(windows)]
+        video_share::announce(device);
         Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, offsets: Vec::new(), parts: Vec::new(), size: (0, 0), videos: Vec::new() }
     }
 
@@ -233,7 +302,7 @@ impl Compositor {
             }
             let mut v = match old.iter().position(|v| Arc::ptr_eq(&v.out, out)) {
                 Some(i) => old.swap_remove(i),
-                None => Video { item, out: out.clone(), rect: *rect, serial: 0, tex: None, generation: 0 },
+                None => Video::new(item, out.clone(), *rect),
             };
             (v.item, v.rect) = (item, *rect);
             self.videos.push(v);
@@ -255,35 +324,31 @@ impl Compositor {
         self.videos.iter().any(|v| v.out.serial() != v.serial)
     }
 
-    /// Put each video's latest frame in its texture.
+    /// Point each video at its latest frame.
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         for v in &mut self.videos {
-            let Some((serial, frame, late_ms)) = v.out.latest() else { continue };
+            let Some((serial, picture, late_ms)) = v.out.latest() else { continue };
             if serial == v.serial {
                 continue;
             }
             let t0 = std::time::Instant::now();
-            let size = wgpu::Extent3d { width: frame.width, height: frame.height, depth_or_array_layers: 1 };
-            if v.tex.as_ref().is_none_or(|t| t.size() != size) {
-                self.generation += 1;
-                v.generation = self.generation;
-                v.tex = Some(device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("sarko video"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: if frame.format == ImageFormat::Bgra8 { wgpu::TextureFormat::Bgra8Unorm } else { wgpu::TextureFormat::Rgba8Unorm },
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                }));
+            let mut copied = false;
+            let shared = match &picture {
+                Picture::Surface(s) => v.share(s, device, queue),
+                Picture::Pixels(_) => false,
+            };
+            if !shared {
+                // A device that cannot open the decoder's textures: players send pixels again.
+                if matches!(picture, Picture::Surface(_)) {
+                    crate::render::video::set_adapter(0);
+                }
+                let Some(frame) = picture.pixels() else { continue };
+                v.write(&frame, device, queue);
+                copied = true;
             }
-            let Some(tex) = &v.tex else { continue };
-            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(frame.width * 4), rows_per_image: None };
-            queue.write_texture(tex.as_image_copy(), frame.data.data(), layout, size);
             let skipped = if v.serial == 0 { 0 } else { serial.saturating_sub(v.serial + 1) };
             v.serial = serial;
-            crate::framelog::video(late_ms, skipped, t0.elapsed());
+            crate::framelog::video(late_ms, skipped, copied, t0.elapsed());
         }
     }
 
@@ -306,22 +371,24 @@ impl Compositor {
         let (w, h) = (plan.acc[0].width(), plan.acc[0].height());
         let mut bytes = vec![0u8; plan.slots as usize * STRIDE as usize];
         for s in &plan.steps {
-            if let Step::Compose { slot, item, region, k, first, video, .. } = s {
-                let (off, rows, band) = self.offsets[*item];
-                let (region, k) = match video.and_then(|i| self.videos.get(i)) {
-                    Some(Video { rect, tex: Some(tex), .. }) => {
-                        let y = rect.y0 - if band { dy as f64 } else { 0.0 };
-                        ([rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32)
-                    }
-                    _ => (*region, *k),
-                };
+            let step = match s {
+                Step::Compose { slot, item, region, k, first, .. } => Some((*slot, *item, *region, *k, *first)),
+                Step::Video { slot, item, video, .. } => self.videos.get(*video).and_then(|v| {
+                    let (rect, tex) = (v.rect, v.tex.as_ref()?);
+                    let y = rect.y0 - if self.offsets[*item].2 { dy as f64 } else { 0.0 };
+                    Some((*slot, *item, [rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32, false))
+                }),
+                Step::Chain(_) => None,
+            };
+            if let Some((slot, item, region, k, first)) = step {
+                let (off, rows, band) = self.offsets[item];
                 let off = if band { (off as i64 + dy).rem_euclid(rows.max(1) as i64) } else { off as i64 } as i32;
-                let p = &mut bytes[(*slot * STRIDE) as usize..][..32];
+                let p = &mut bytes[(slot * STRIDE) as usize..][..32];
                 for (j, v) in [0, off, region[0], region[1]].into_iter().enumerate() {
                     p[j * 4..j * 4 + 4].copy_from_slice(&v.to_le_bytes());
                 }
                 p[16..20].copy_from_slice(&k.to_le_bytes());
-                p[20..24].copy_from_slice(&(if *first { 1.0f32 } else { 0.0 }).to_le_bytes());
+                p[20..24].copy_from_slice(&(if first { 1.0f32 } else { 0.0 }).to_le_bytes());
             }
         }
         if !bytes.is_empty() {
@@ -345,6 +412,13 @@ impl Compositor {
             for s in &plan.steps {
                 match s {
                     Step::Chain(c) => fx.record_in(c, &mut pass),
+                    Step::Video { slot, item, video, from } => {
+                        let Some(tex) = self.videos.get(*video).and_then(|v| v.tex.as_ref()) else { continue };
+                        let bind = self.bind(device, &plan.params, *slot, tex, &plan.acc[*from], &plan.acc[1 - *from], &self.held[*item].tex);
+                        pass.set_pipeline(&self.backdrop);
+                        pass.set_bind_group(0, &bind, &[]);
+                        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+                    }
                     Step::Compose { backdrop, bind, .. } => {
                         pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
                         pass.set_bind_group(0, bind, &[]);
@@ -369,9 +443,7 @@ impl Compositor {
             if let Some(held) = self.held.get(i) {
                 hs.write_u64(held.generation);
             }
-            if let Some(v) = self.videos.iter().find(|v| v.item == i) {
-                hs.write_u64(v.generation);
-            }
+            hs.write_u8(self.videos.iter().any(|v| v.item == i && v.tex.is_some()) as u8);
             if let Body::Backdrop { k, ops, .. } = body {
                 let (region, bw, bh) = viewport_region(body, (w, h)).unwrap_or_default();
                 hs.write_i32(region[0]);
@@ -401,21 +473,19 @@ impl Compositor {
             match body {
                 Body::Run => {
                     let bind = self.bind(device, &params, slots, held, &acc[a], &acc[1 - a], held);
-                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty(), video: None });
+                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty() });
                 }
                 Body::Backdrop { k, ops, .. } => {
                     let Some((region, bw, bh)) = viewport_region(body, (w, h)) else { continue };
                     let chain = fx.chain(device, queue, &acc[a], Some((region, *k)), bw, bh, ops, true);
                     let bind = self.bind(device, &params, slots, &chain.out, &acc[a], &acc[1 - a], held);
                     steps.push(Step::Chain(chain));
-                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false, video: None });
+                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false });
                 }
                 // The backdrop pass with the video frame as B.
                 Body::Video { .. } => {
-                    let Some(i) = self.videos.iter().position(|v| v.item == item) else { continue };
-                    let Some(tex) = &self.videos[i].tex else { continue };
-                    let bind = self.bind(device, &params, slots, tex, &acc[a], &acc[1 - a], held);
-                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region: [0, 0], k: 1.0, first: false, video: Some(i) });
+                    let Some(video) = self.videos.iter().position(|v| v.item == item && v.tex.is_some()) else { continue };
+                    steps.push(Step::Video { slot: slots, item, video, from: a });
                 }
             }
             slots += 1;
@@ -470,9 +540,10 @@ enum Step {
         k: f32,
         /// The first pass: the accumulator starts transparent.
         first: bool,
-        /// Index into `Compositor::videos`: its region and scale are the frame's.
-        video: Option<usize>,
     },
+    /// The backdrop pass with `videos[video]`'s current frame as B, from accumulator `from`.
+    /// Bound when recorded: the texture changes with the frame.
+    Video { slot: u64, item: usize, video: usize, from: usize },
 }
 
 /// The composite for one structure of items (`Compositor::build`), recorded every frame.

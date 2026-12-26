@@ -1,6 +1,7 @@
 // Video frames keep reaching the screen while a script holds the page thread (the render thread
 // draws them, src/render/video.rs). Own off-screen window, muted, no input sent. GPU only.
-//   node scripts/gate/video-blocked.mjs <browser.exe> [--block-ms 2500]
+// Also fails if frames are copied through the CPU (--allow-copies: drivers that cannot share).
+//   node scripts/gate/video-blocked.mjs <browser.exe> [--block-ms 2500] [--allow-copies]
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { launchSarko, kill } from './browsers.mjs';
@@ -30,10 +31,12 @@ for (const page of ['play.html', 'mse-open.html']) {
     await sleep(4000); // the GPU renderer opens after the first frames
     await ev(`var v = document.getElementById('v'); v.muted = true; v.pause(); v.currentTime = 0; v.play(); 1`);
     await sleep(500);
+    const frames = async since => s.cdp.send('Sarko.getFrameLog', { sinceUs: since * 1000 }, sessionId);
+    const before = await frames(Date.now());
     const t0 = Date.now();
     await ev(`setTimeout(function () { var t = Date.now(); while (Date.now() - t < ${block}); }, 100), 1`);
     await sleep(block + 1500);
-    const log = await s.cdp.send('Sarko.getFrameLog', { sinceUs: t0 * 1000 }, sessionId);
+    const log = await frames(t0);
     if (!log.renderer?.startsWith('gpu')) {
       console.log(`SKIP ${page}: no GPU renderer (${log.renderer})`);
       continue;
@@ -41,7 +44,13 @@ for (const page of ['play.html', 'mse-open.html']) {
     const inside = (log.video || []).filter(([at]) => at >= (t0 + 400) * 1000 && at < (t0 + block) * 1000);
     const fps = inside.length / ((block - 400) / 1000);
     const lag = inside.map(v => v[1]).sort((a, b) => a - b)[Math.floor(inside.length * 0.95)] ?? NaN;
-    const ok = fps > 24 && lag < 50;
+    // Frames that went through the CPU (0 where the renderer opens the decoder's textures), and
+    // what handing a frame to the GPU cost the render thread.
+    const copies = log.videoCopies - before.videoCopies;
+    const shown = (log.video || []).length;
+    const us = (log.videoUploadUs - before.videoUploadUs) / Math.max(shown, 1);
+    console.log(`     ${page}: ${copies} of ${shown} frames copied through the CPU, ${us.toFixed(0)} us/frame on the render thread`);
+    const ok = fps > 24 && lag < 50 && (process.argv.includes('--allow-copies') || copies < shown / 10);
     failed ||= !ok;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${page}: ${fps.toFixed(1)} video frames/s while blocked, lag p95 ${lag} ms`);
   } finally {

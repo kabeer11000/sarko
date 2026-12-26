@@ -12,15 +12,16 @@
 //! `Shared` (state the JS API reports, plus the latest frame for the renderer).
 
 use super::mse::Feed;
-use crate::render::video::Out;
+use crate::render::video::{Out, Picture};
 use std::collections::VecDeque;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use windows::core::{Interface, GUID, HSTRING};
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Foundation::{HMODULE, LUID};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
@@ -184,6 +185,8 @@ struct Decoder {
     unwanted_since: Option<Instant>,
     /// Scales file frames down to the element's size.
     vp: Option<super::vp::Vp>,
+    /// Frames shared with the renderer (share.rs).
+    producer: Option<share::Producer>,
     w: u32,
     /// RGB32 output: force alpha to 255 when copying.
     opaque: bool,
@@ -211,7 +214,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>, frames: Arc<Out>) -> Decoder {
-        Decoder { frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
+        Decoder { producer: None, frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -643,7 +646,8 @@ impl Decoder {
                 self.parked.push((video, f));
             }
         }
-        (self.next, self.out, self.staging, self.vp) = (None, None, None, None);
+        self.unshare();
+        (self.next, self.out, self.staging, self.vp, self.producer) = (None, None, None, None, None);
         if let Some(d) = self.dxgi.take() {
             d.trim();
         }
@@ -663,6 +667,7 @@ impl Decoder {
         if let Some(f) = s.frame.as_ref().filter(|f| big(f)) {
             // One step per tick (the loop comes back): 2880 -> 1440 -> 720.
             let half = crate::render_mirror::half(f);
+            self.frames.publish(Picture::Pixels(half.clone()), 0.0);
             s.frame = Some(half);
             s.serial += 1;
         }
@@ -783,6 +788,19 @@ impl Decoder {
     /// Copy a decoded frame into a BGRA image for the renderer.
     fn publish(&mut self, s: &IMFSample, late: f64) {
         let t0 = Instant::now();
+        // Composited by the render thread: hand it the frame on the GPU, no CPU copy. A source's
+        // first frame goes through pixels (`Shared::frame` and readiness come from it).
+        if self.frames.live()
+            && self.sh.lock().unwrap().frame.is_some()
+            && let Some(surface) = self.share(s)
+        {
+            self.frames.publish(Picture::Surface(surface), late);
+            let mut sh = self.sh.lock().unwrap();
+            sh.serial += 1;
+            sh.frames += 1;
+            sh.frame_us += t0.elapsed().as_micros() as u64;
+            return;
+        }
         // The image's own size: MSE hardware frames are scaled to the element (not the video size).
         let px = match self.video.as_mut().map(|t| &mut t.kind) {
             // MSE: the decoder's NV12 frame, converted now that it is shown (the size can
@@ -813,7 +831,7 @@ impl Decoder {
             px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         }
         let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
-        self.frames.publish(img.clone(), late);
+        self.frames.publish(Picture::Pixels(img.clone()), late);
         let mut sh = self.sh.lock().unwrap();
         sh.frame = Some(img);
         sh.ready = HAVE_ENOUGH_DATA; // a frame to show (MSE: may come after open)
@@ -1009,7 +1027,15 @@ fn new_device() -> Option<Device> {
     }
     unsafe {
         let mut dev = None;
-        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).ok()?;
+        // The renderer's adapter where known, so frames can be shared (hybrid laptops).
+        // ponytail: a device made before the GPU renderer opened may sit on another adapter and
+        // reads back until the player suspends; recreate it on an adapter change if that shows up.
+        let luid = crate::render::video::adapter();
+        let adapter: Option<IDXGIAdapter> = (luid != 0)
+            .then(|| CreateDXGIFactory1::<IDXGIFactory4>().ok()?.EnumAdapterByLuid(LUID { HighPart: (luid >> 32) as i32, LowPart: luid as u32 }).ok())
+            .flatten();
+        let kind = if adapter.is_some() { D3D_DRIVER_TYPE_UNKNOWN } else { D3D_DRIVER_TYPE_HARDWARE };
+        D3D11CreateDevice(adapter.as_ref(), kind, HMODULE::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).ok()?;
         let dev = dev?;
         if let Ok(mt) = dev.cast::<ID3D11Multithread>() {
             let _ = mt.SetMultithreadProtected(true);
@@ -1045,3 +1071,7 @@ fn wasapi(mt: &IMFMediaType) -> Option<Audio> {
         res
     }
 }
+
+#[path = "share.rs"]
+mod share;
+pub(super) use share::selfcheck as share_selfcheck;

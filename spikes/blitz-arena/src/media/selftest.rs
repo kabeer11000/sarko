@@ -216,6 +216,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("pause + seek", seeked && eval(app, 0, "v.paused && Math.abs(v.currentTime - 2.5) < 0.1") == "true", eval(app, 0, STATE));
     c.check("canPlayType", eval(app, 0, "[v.canPlayType('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"'), v.canPlayType('video/ogg'), MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"') === (v.canPlayType('video/webm; codecs=\"vp9\"') === 'probably')].join()") == "probably,,true", String::new());
 
+    match super::player::share_selfcheck() {
+        Some(r) => c.check("zero-copy: a shared frame reaches the D3D12 device", r.is_ok(), r.err().unwrap_or_default()),
+        None => println!("  (zero-copy skipped: no D3D12 adapter)"),
+    }
+
     // 2. WebM (VP9/Opus) progressive, then MSE (fragmented MP4 appended from JS).
     app.new_tab(&page("webm.html"));
     let webm = wait(app, 1, "v.readyState === 4 && v.videoWidth === 320", 10);

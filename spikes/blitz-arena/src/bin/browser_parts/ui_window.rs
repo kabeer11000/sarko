@@ -291,7 +291,9 @@ impl Window {
 
     /// Show a CPU frame (the window thread keeps a copy for WM_PAINT).
     pub fn update_with_buffer(&mut self, px: &[u32], w: usize, h: usize) -> Result<(), ()> {
-        let mut copy = px[..(w * h).min(px.len())].to_vec();
+        let mut copy = std::mem::take(&mut *SPARE.lock().unwrap_or_else(|e| e.into_inner()));
+        copy.clear();
+        copy.extend_from_slice(&px[..(w * h).min(px.len())]);
         let hwnd = self.hwnd;
         let acked = blitz_arena::press::taken();
         self.shared.run(move |window| {
@@ -300,8 +302,11 @@ impl Window {
                 if copy.len() == w * h {
                     outline(&mut copy, w, h, acked); // a press the engine has not seen yet
                 }
-                *f = copy;
-                if f.len() == w * h {
+                *SPARE.lock().unwrap_or_else(|e| e.into_inner()) = std::mem::replace(&mut *f, copy);
+                if f.len() != w * h {
+                    // The window must not keep pointing at the buffer just handed back.
+                    window.sarko_set_buffer(&[], 0, 0);
+                } else {
                     window.sarko_set_buffer(&f, w, h);
                     // SAFETY: our window.
                     unsafe { InvalidateRect(hwnd as HWND, std::ptr::null(), 0) };
@@ -372,6 +377,10 @@ fn outline(px: &mut [u32], w: usize, h: usize, acked: u64) {
         }
     }
 }
+
+/// The CPU frame shown before the current one, reused for the next copy: a fresh frame-sized
+/// allocation faults in every page (1.1 ms against 0.3 ms at 1080p).
+static SPARE: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 /// CPU renderer (no render thread): the press is drawn into the frame WM_PAINT blits (in
 /// place: the window keeps the same buffer).

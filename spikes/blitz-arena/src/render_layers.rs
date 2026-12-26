@@ -439,13 +439,14 @@ impl PaintScene for LayerPainter<'_> {
         self.markers();
         let brush: PaintRef<'a> = brush.into();
         if let anyrender::Paint::Image(image) = &brush
-            && let Some((out, frame)) = video::take(image.image.data.id())
+            && let Some((out, picture)) = video::take(image.image.data.id())
         {
             self.capture = None;
             let [a, b, c, d, _, _] = transform.as_coeffs();
             // Under an opacity, blend or mask group, or turned: the frame is drawn in place (the
             // page then repaints for every video frame).
             if b != 0.0 || c != 0.0 || a <= 0.0 || d <= 0.0 || self.open.iter().any(|(_, group)| *group) {
+                let Some(frame) = picture.pixels() else { return };
                 let to_stand_in = Affine::scale_non_uniform(1.0 / frame.width as f64, 1.0 / frame.height as f64);
                 let real = ImageBrush { image: &frame, sampler: image.sampler };
                 self.drawn();

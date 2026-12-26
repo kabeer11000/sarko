@@ -39,6 +39,8 @@ pub(crate) mod dcomp;
 mod device;
 pub(crate) mod anim_layer;
 pub mod video;
+#[cfg(windows)]
+pub(crate) mod video_share;
 pub(crate) mod scroll;
 #[cfg(test)]
 mod scroll_check;

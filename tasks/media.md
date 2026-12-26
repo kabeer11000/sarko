@@ -114,3 +114,40 @@ Not covered:
 - Composite dispatches over the whole page region per video frame; restrict to the video rect if
   Intel UHD shows it.
 - Not run on Intel UHD or live YouTube. `bench --quick` not run.
+
+## Zero-copy video (2026-12-26)
+
+While the render thread composites a video (`Out::live`), the player's D3D11 video processor
+converts and scales the decoder surface straight into a shared BGRA texture (pool of 6, NT handle)
+and signals a shared fence; the D3D12 device opens both (`media/share.rs`,
+`render/video_share.rs`). The decoder device is created on the renderer's adapter.
+Not "NV12 sampled in our shader": decoder surfaces are slices of an unshareable array, so one GPU
+pass into a shareable texture is needed anyway, and the video processor converts in that pass.
+
+Pixels (readback) are still used for: a source's first frame, software decode, the CPU renderer,
+video under opacity/blend/rotation, screenshots, suspend, and any sharing failure (other backend
+or adapter, driver without shared fences).
+
+Measured on a GTX 1070, 1080p30 H.264 shown at 960x540 (release):
+
+| per frame                   | before       | after   |
+|-----------------------------|--------------|---------|
+| decoder thread              | 3.2 ms       | 0.27 ms |
+| render thread upload/import | ~1.0 ms      | 0.03 ms |
+| browser process CPU         | 13.4% of one core | 8.6% |
+
+Checks: `--selftest --media` "zero-copy: a shared frame reaches the D3D12 device";
+`scripts/gate/video-blocked.mjs` fails if frames are copied through the CPU.
+Not measured: Intel UHD, hybrid-GPU laptop, live YouTube.
+
+### Other hot paths: CPU copies left
+
+Copy costs are a memcpy on this machine, not in-browser timings.
+
+| path | copy | cost | verdict |
+|------|------|------|---------|
+| CPU renderer to window | frame into the window thread's buffer | 1.1 ms -> 0.3 ms at 1080p | buffer now reused; the copy stays (engine and WM_PAINT are asynchronous) |
+| canvas 2D raster / putImageData | whole bitmap copied before mutation (`web/canvas.rs`) | 0.36-1.1 ms per update at 1080p | left: `Blob` cannot be mutated; needs the canvas to own its pixels |
+| canvas, images to render thread | arena to system heap (`render_mirror.rs`), then atlas upload | same order, images once | required (hibernation) |
+| IPC (`SARKO_PROCESS=1`, off by default) | content to section, section to tab, blit, window | 4 copies | left |
+| scroll, layers | none (GPU textures) | - | - |

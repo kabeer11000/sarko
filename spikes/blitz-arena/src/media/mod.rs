@@ -353,25 +353,36 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
         Some((i, out)) => (Some(i), Some(out)),
         None => (None, None),
     };
+    let mut poster = false;
     if let Some(p) = POSTERS.lock().unwrap().iter().find(|p| p.slot == slot && p.node == n) {
         let img = p.img.lock().unwrap().clone();
         match &mut item {
             // The poster stands until playback starts (or while there is no frame).
-            Some(i) if i.0.is_none() || (!i.1 .0 && i.1 .1 == 0.0 && img.is_some()) => i.0 = img,
+            Some(i) if i.0.is_none() || (!i.1 .0 && i.1 .1 == 0.0 && img.is_some()) => (i.0, poster) = (img, true),
             Some(_) => {}
-            None => item = Some((img, (false, 0.0, f64::NAN))),
+            None => (item, poster) = (Some((img, (false, 0.0, f64::NAN))), true),
         }
     }
     let (img, (playing, pos, dur)) = item?;
     let node = doc.get_node(id)?;
     let mut scene = Scene::new();
     scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, w, h));
-    if let Some(img) = img.filter(|i| i.width > 0 && i.height > 0) {
-        let (iw, ih) = (img.width as f64, img.height as f64);
+    if let Some(mut img) = img.filter(|i| i.width > 0 && i.height > 0) {
+        // The player's frame: taken by the layer recorder as it is (on the GPU if it can be),
+        // else its pixels (`img`, the last copy the player made, may be older).
+        let out = out.filter(|_| !poster);
+        let offered = out.as_ref().and_then(crate::render::video::offer);
+        if offered.is_none()
+            && let Some(latest) = out.and_then(|o| o.latest()).and_then(|l| l.1.pixels())
+        {
+            img = latest;
+        }
+        let (iw, ih) = offered.as_ref().map_or((img.width, img.height), |o| o.1);
+        let (iw, ih) = (iw as f64, ih as f64);
         let (sx, sy) = fit(node, w, h, iw, ih);
         let t = Affine::translate(((w - iw * sx) / 2.0, (h - ih * sy) / 2.0)) * Affine::scale_non_uniform(sx, sy);
-        match out.and_then(|o| crate::render::video::offer(&o, &img)) {
-            Some(stand_in) => {
+        match offered {
+            Some((stand_in, _)) => {
                 let sampler = vello::peniko::ImageSampler { quality: vello::peniko::ImageQuality::Low, ..Default::default() };
                 scene.draw_image(ImageBrushRef { image: &stand_in, sampler }, t * Affine::scale_non_uniform(iw, ih));
             }

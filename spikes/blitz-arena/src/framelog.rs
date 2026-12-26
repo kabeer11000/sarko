@@ -50,10 +50,13 @@ static KILLED: AtomicU64 = AtomicU64::new(0);
 static VIDEO: Ring = Ring::new();
 static VIDEO_SKIPPED: AtomicU64 = AtomicU64::new(0);
 static VIDEO_UPLOAD_US: AtomicU64 = AtomicU64::new(0);
+static VIDEO_COPIES: AtomicU64 = AtomicU64::new(0);
 
 /// A video frame went into the composite `late_ms` after its time on the media clock;
-/// `skipped` frames before it were never drawn (render/video.rs).
-pub fn video(late_ms: f64, skipped: u64, upload: Duration) {
+/// `skipped` frames before it were never drawn (render/video.rs); `copied`: its pixels went
+/// through the CPU.
+pub fn video(late_ms: f64, skipped: u64, copied: bool, upload: Duration) {
+    VIDEO_COPIES.fetch_add(copied as u64, Relaxed);
     VIDEO.push((now_us() / 1000) << 22 | ((late_ms.max(0.0) * 10.0) as u64).min((1 << 22) - 1));
     VIDEO_SKIPPED.fetch_add(skipped, Relaxed);
     VIDEO_UPLOAD_US.fetch_add(upload.as_micros() as u64, Relaxed);
@@ -64,9 +67,10 @@ pub fn videos(since_us: u64) -> Vec<(u64, f64)> {
     VIDEO.since(since_us / 1000, |v| v >> 22).into_iter().map(|v| ((v >> 22) * 1000, (v & ((1 << 22) - 1)) as f64 / 10.0)).collect()
 }
 
-/// (frames replaced before they were drawn, total upload time us), since start.
-pub fn video_totals() -> (u64, u64) {
-    (VIDEO_SKIPPED.load(Relaxed), VIDEO_UPLOAD_US.load(Relaxed))
+/// (frames replaced before they were drawn, total upload time us, frames copied through the
+/// CPU), since start.
+pub fn video_totals() -> (u64, u64, u64) {
+    (VIDEO_SKIPPED.load(Relaxed), VIDEO_UPLOAD_US.load(Relaxed), VIDEO_COPIES.load(Relaxed))
 }
 
 pub fn now_us() -> u64 {

@@ -3,8 +3,8 @@
 //! (files) into a BGRA texture of the displayed size,
 //! which is copied to a staging texture and read back for the renderer. Runs on the player
 //! thread, outside arenas; every object is created from the decoder's own device.
-// ponytail: the frame is read back to system memory (~8 MB at 1080p) because the renderer takes
-// CPU images; share the BGRA texture with wgpu (keyed mutex / shared handle) to make it zero-copy.
+//! A frame the renderer composites itself is converted straight into a shared texture
+//! (share.rs, `blit`); `convert` reads it back for everything else.
 
 use windows::core::Interface;
 use windows::Win32::Foundation::RECT;
@@ -17,7 +17,6 @@ pub struct Vp {
     vctx: ID3D11VideoContext,
     en: ID3D11VideoProcessorEnumerator,
     vp: ID3D11VideoProcessor,
-    ov: ID3D11VideoProcessorOutputView,
     out: ID3D11Texture2D,
     staging: ID3D11Texture2D,
     /// Decoder frame size (input), the picture inside it (crop) and the converted size (output).
@@ -72,12 +71,6 @@ impl Vp {
             };
             let out = tex(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
             let staging = tex(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
-            let ovd = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
-            };
-            let mut ov = None;
-            vdev.CreateVideoProcessorOutputView(&out, &en, &ovd, Some(&mut ov)).ok()?;
             let matrix = if rgb { 0 } else if crop.1 >= 720 { YCBCR_709_LIMITED } else { YCBCR_601_LIMITED };
             vctx.VideoProcessorSetStreamColorSpace(&vp, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: matrix });
             vctx.VideoProcessorSetOutputColorSpace(&vp, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
@@ -88,7 +81,7 @@ impl Vp {
             vctx.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&src));
             let dst = RECT { left: 0, top: 0, right: output.0 as i32, bottom: output.1 as i32 };
             vctx.VideoProcessorSetStreamDestRect(&vp, 0, true, Some(&dst));
-            Some(Vp { ctx, vdev, vctx, en, vp, ov: ov?, out, staging, input, crop, output })
+            Some(Vp { ctx, vdev, vctx, en, vp, out, staging, input, crop, output })
         }
     }
 
@@ -96,13 +89,22 @@ impl Vp {
         self.input == input && self.crop == crop && self.output == output
     }
 
-    /// Convert subresource `sub` of the decoder texture `tex` to top-down BGRA rows.
-    pub fn convert(&mut self, tex: &ID3D11Texture2D, sub: u32) -> Option<Vec<u8>> {
-        let (w, h) = (self.output.0 as usize, self.output.1 as usize);
-        // SAFETY: `tex` is a live decoder texture on our device; the input view only lives for this
-        // call and the stream struct's COM pointer is released below; the mapped staging texture
-        // has `h` rows of RowPitch >= w * 4 bytes.
+    pub fn output(&self) -> (u32, u32) {
+        self.output
+    }
+
+    /// Convert subresource `sub` of the decoder texture `tex` into `into` (BGRA, `output` size,
+    /// render target), on the GPU.
+    pub fn blit(&mut self, tex: &ID3D11Texture2D, sub: u32, into: &ID3D11Texture2D) -> Option<()> {
+        // SAFETY: `tex` and `into` are live textures on our device; both views only live for
+        // this call and the stream struct's COM pointer is released below.
         unsafe {
+            let ovd = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+            };
+            let mut ov = None;
+            self.vdev.CreateVideoProcessorOutputView(into, &self.en, &ovd, Some(&mut ov)).ok()?;
             let ivd = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 FourCC: 0,
                 ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -111,9 +113,19 @@ impl Vp {
             let mut iv = None;
             self.vdev.CreateVideoProcessorInputView(tex, &self.en, &ivd, Some(&mut iv)).ok()?;
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM { Enable: true.into(), pInputSurface: std::mem::ManuallyDrop::new(iv), ..Default::default() };
-            let r = self.vctx.VideoProcessorBlt(&self.vp, &self.ov, 0, std::slice::from_ref(&stream));
+            let r = self.vctx.VideoProcessorBlt(&self.vp, ov.as_ref()?, 0, std::slice::from_ref(&stream));
             std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
-            r.ok()?;
+            r.ok()
+        }
+    }
+
+    /// Convert to top-down BGRA rows (a CPU copy: only when the frame cannot be shared).
+    pub fn convert(&mut self, tex: &ID3D11Texture2D, sub: u32) -> Option<Vec<u8>> {
+        let (w, h) = (self.output.0 as usize, self.output.1 as usize);
+        let out = self.out.clone();
+        self.blit(tex, sub, &out)?;
+        // SAFETY: the mapped staging texture has `h` rows of RowPitch >= w * 4 bytes.
+        unsafe {
             self.ctx.CopyResource(&self.staging, &self.out);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut m)).ok()?;
