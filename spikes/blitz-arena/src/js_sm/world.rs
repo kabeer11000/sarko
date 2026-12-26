@@ -167,7 +167,7 @@ fn process() -> &'static Process {
             let mut pristine = vec![0u64; layout.words()].into_boxed_slice();
             layout.save(&mut pristine);
             (0..HELPERS).for_each(|_| start_worker());
-            arena::set_quiesce(drain);
+            arena::set_quiesce(drain_slot);
             install_crash_reporter();
             Process { layout, pristine }
         })
@@ -325,12 +325,21 @@ pub fn freeze(slot: usize) {
 // Helper worker
 
 
-struct Queue {
-    tasks: VecDeque<(usize, usize)>, // (task, slot)
-    inflight: usize,
+enum Task {
+    /// A SpiderMonkey helper task.
+    Sm(usize),
+    /// Work of our own that runs in the live world (stencil.rs off-thread compile).
+    Job(Box<dyn FnOnce() + Send>),
 }
 
-static QUEUE: Mutex<Queue> = Mutex::new(Queue { tasks: VecDeque::new(), inflight: 0 });
+struct Queue {
+    tasks: VecDeque<(Task, usize)>, // (task, slot)
+    inflight: usize,
+    /// Slots of the queued and running `Task::Job`s.
+    jobs: Vec<usize>,
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { tasks: VecDeque::new(), inflight: 0, jobs: Vec::new() });
 static WAKE: Condvar = Condvar::new();
 static IDLE: Condvar = Condvar::new();
 
@@ -340,11 +349,25 @@ fn lock() -> std::sync::MutexGuard<'static, Queue> {
 
 /// Called by SpiderMonkey (any thread) for each background task of the live world.
 unsafe extern "C" fn dispatch(task: *mut c_void) {
-    let slot = CURRENT.load(SeqCst);
+    push(Task::Sm(task as usize), CURRENT.load(SeqCst));
+}
+
+/// Run `job` on a helper thread, allocating in `slot`, whose world must be live: like any
+/// background task it is waited for before that world is parked, frozen or its arena goes.
+/// `job` must be boxed on the system heap.
+pub(super) fn push_job(slot: usize, job: Box<dyn FnOnce() + Send>) {
+    debug_assert_eq!(CURRENT.load(SeqCst), slot);
+    push(Task::Job(job), slot);
+}
+
+fn push(task: Task, slot: usize) {
     arena::outside(|| {
         let mut q = lock();
         q.inflight += 1;
-        q.tasks.push_back((task as usize, slot));
+        if matches!(task, Task::Job(_)) {
+            q.jobs.push(slot);
+        }
+        q.tasks.push_back((task, slot));
     });
     WAKE.notify_one();
 }
@@ -364,12 +387,17 @@ fn start_worker() {
             // Safety: the task belongs to the world of `slot`, which stays live and mapped until
             // the page thread has drained (it drains before switching worlds, freezing, or
             // snapshotting, resetting or unmapping any arena).
-            arena::with_slot(slot, || unsafe { run_helper_thread_task(task as *mut c_void) });
+            let job = matches!(task, Task::Job(_));
+            arena::with_slot(slot, || match task {
+                Task::Sm(t) => unsafe { run_helper_thread_task(t as *mut c_void) },
+                Task::Job(job) => job(),
+            });
             let mut q = lock();
             q.inflight -= 1;
-            if q.inflight == 0 {
-                IDLE.notify_all();
+            if job && let Some(i) = q.jobs.iter().position(|&s| s == slot) {
+                q.jobs.swap_remove(i);
             }
+            IDLE.notify_all();
         }
     });
     spawned.expect("SpiderMonkey helper thread");
@@ -380,12 +408,24 @@ pub static DRAIN_WAITS: [std::sync::atomic::AtomicU64; 2] = [std::sync::atomic::
 
 /// Wait until no background task is queued or running.
 pub fn drain() {
+    drain_except(|_| false);
+}
+
+/// The arena's quiesce hook, before `slot` is snapshotted or unmapped: a compile running in
+/// another tab's arena (a navigation releases the old page while the new one's bundle
+/// compiles) is not waited for. SpiderMonkey's own tasks all are.
+fn drain_slot(slot: usize) {
+    drain_except(|s| s != slot);
+}
+
+fn drain_except(skip: impl Fn(usize) -> bool) {
     let mut q = lock();
-    if q.inflight == 0 {
+    let busy = |q: &Queue| q.inflight > q.jobs.iter().filter(|&&s| skip(s)).count();
+    if !busy(&q) {
         return;
     }
     let t0 = std::time::Instant::now();
-    while q.inflight != 0 {
+    while busy(&q) {
         q = IDLE.wait(q).unwrap_or_else(|e| e.into_inner());
     }
     DRAIN_WAITS[0].fetch_add(1, SeqCst);

@@ -40,6 +40,8 @@ pub struct Script {
     pub node: u64,
     /// The fetch failed: `error` instead of `load`.
     failed: bool,
+    /// Off-thread compile of `code` (js::prefetch).
+    job: Option<u64>,
 }
 
 pub struct JsFetch {
@@ -77,6 +79,8 @@ pub struct JsState {
     next_script: usize,
     /// `run_scripts` stopped at its time slice with scripts still runnable.
     pub(crate) yielded: bool,
+    /// run_scripts waits for the next script's off-thread compile: poll again shortly.
+    pub(crate) compiling: bool,
     /// While a parser script runs: where scripts it inserts (document.write) go in `order`.
     write_at: Option<usize>,
     loaded: bool,
@@ -520,7 +524,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
         if node.attr(local_name!("src")).is_some() {
             // External import maps are not supported by the spec: an error event in script
             // order, nothing fetched or run (an empty "already fetched" external script).
-            return Some(Script { kind: Kind::Classic, url: Some(String::new()), code: Some(String::new()), requested: true, node: id.as_u64(), failed: true });
+            return Some(Script { kind: Kind::Classic, url: Some(String::new()), code: Some(String::new()), requested: true, node: id.as_u64(), failed: true, ..Default::default() });
         }
         if let Err((class, msg)) = r.js.import_map.register(&json, &doc_base(doc)) {
             // "Register an import map": report the exception on the window.
@@ -731,7 +735,16 @@ pub fn script_arrived(p: *mut Root, index: usize, res: Option<(String, &str)>) {
     match kind {
         Kind::Classic => {
             s.failed = code.is_none();
-            s.code = Some(code.unwrap_or_default());
+            let code = code.unwrap_or_default();
+            // Big bundles parse on a helper thread while the page goes on.
+            let big = s.url.clone().filter(|_| code.len() >= 16 << 10);
+            let job = big.and_then(|url| {
+                let ctx = ensure_ctx(p);
+                if ctx.is_null() { None } else { js::prefetch(ctx, &code, &url) }
+            });
+            let s = &mut root(p).js.scripts[index];
+            s.job = job;
+            s.code = Some(code);
         }
         Kind::Module | Kind::Source => {
             let url = s.url.clone().unwrap_or_default();
@@ -788,6 +801,7 @@ pub fn run_scripts(p: *mut Root) {
         r.js.css_wait.retain(|(req, _)| pending.iter().any(|(q, _)| q == req));
     }
     r.js.yielded = false;
+    r.js.compiling = false;
     let started = std::time::Instant::now();
     let first = r.js.next_script;
     loop {
@@ -825,6 +839,10 @@ pub fn run_scripts(p: *mut Root) {
                 run_imports(p);
             }
             Kind::Classic => {
+                if r.js.scripts[i].job.is_some_and(js::compiling) {
+                    r.js.compiling = true;
+                    return;
+                }
                 let Some(code) = r.js.scripts[i].code.take() else { return };
                 let external = r.js.scripts[i].url.is_some();
                 let failed = r.js.scripts[i].failed;
@@ -888,7 +906,7 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     // Scripts inserted after load whose code is already here (inline modules, external
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
     let r = root(p);
-    if r.js.yielded || (r.js.loaded && r.js.next_script < r.js.order.len()) {
+    if r.js.yielded || r.js.compiling || (r.js.loaded && r.js.next_script < r.js.order.len()) {
         run_scripts(p);
     }
     image_events(p);

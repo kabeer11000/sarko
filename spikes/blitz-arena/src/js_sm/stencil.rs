@@ -33,6 +33,10 @@ use std::sync::{mpsc, Arc, Mutex};
 /// Smallest boot script / page script worth a cache entry.
 const MIN_BOOT: usize = 4 << 10;
 const MIN_PAGE: usize = 16 << 10;
+/// External classic scripts at least this long (bytes) are compiled on a helper thread as soon
+/// as their code arrives (`prefetch`). Above it the XDR is past COLLECT_MAX, so no
+/// delazification collection is lost. SARKO_OT_MIN overrides (tests, A/B).
+const MIN_OFFTHREAD: usize = 1 << 20;
 /// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
 const DISK_CAP: u64 = 256 << 20;
@@ -385,25 +389,31 @@ unsafe fn compile(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
     unsafe {
         let fc = new_fc()?;
         let owning = mozjs::glue::OwningCompileOptions_for_fc(fc, opts);
-        let mut source = transform_str_to_source_text(src);
-        let stencil = if owning.is_null() {
-            null_mut()
-        } else if module {
-            let mut out: *mut Stencil = null_mut();
-            compile_module_to_stencil(&mut out, fc, &(*owning)._base, &mut source);
-            out
-        } else {
-            let mut out = std::mem::MaybeUninit::<mozjs::jsapi::already_AddRefed<Stencil>>::uninit();
-            mozjs::glue::CompileGlobalScriptToStencil_C(fc, &(*owning)._base, &mut source, out.as_mut_ptr());
-            out.assume_init().mRawPtr
-        };
-        let xdr = if stencil.is_null() { 0 } else { keep(cx, fc, stencil, key, persist, 0) };
+        let (stencil, xdr) = if owning.is_null() { (null_mut(), 0) } else { compile_with(cx, fc, &(*owning)._base, src, key, module, persist) };
         if !owning.is_null() {
             mozjs::jsapi::DeleteOwningCompileOptions(owning);
         }
         // Parse errors: nothing ran; the caller's Evaluate / CompileModule reports them.
         mozjs::jsapi::JS::DestroyFrontendContext(fc);
         if stencil.is_null() { None } else { Some((stencil, xdr)) }
+    }
+}
+
+/// The frontend part of `compile`, on any thread (`cx` is only passed to `keep`).
+unsafe fn compile_with(cx: *mut JSContext, fc: *mut FrontendContext, opts: &ReadOnlyCompileOptions, src: &str, key: Key, module: bool, persist: bool) -> (*mut Stencil, usize) {
+    unsafe {
+        let mut source = transform_str_to_source_text(src);
+        let stencil = if module {
+            let mut out: *mut Stencil = null_mut();
+            compile_module_to_stencil(&mut out, fc, opts, &mut source);
+            out
+        } else {
+            let mut out = std::mem::MaybeUninit::<mozjs::jsapi::already_AddRefed<Stencil>>::uninit();
+            mozjs::glue::CompileGlobalScriptToStencil_C(fc, opts, &mut source, out.as_mut_ptr());
+            out.assume_init().mRawPtr
+        };
+        let xdr = if stencil.is_null() { 0 } else { keep(cx, fc, stencil, key, persist, 0) };
+        (stencil, xdr)
     }
 }
 
@@ -447,6 +457,78 @@ unsafe fn keep(cx: *mut JSContext, fc: *mut FrontendContext, stencil: *mut Stenc
         }
         len
     }
+}
+
+// ---- Off-thread compile
+//
+// Parsing a multi-megabyte bundle takes hundreds of ms. A helper thread compiles it to the
+// cache entry, inside the tab's arena (SpiderMonkey's frontend uses the world's string cache);
+// the page thread then decodes it like any hit. Only the XDR (system heap) outlives the job.
+
+/// Key hashes being compiled now.
+static PENDING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+fn pending_list() -> std::sync::MutexGuard<'static, Vec<u64>> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Still compiling (`id` from `prefetch`)?
+pub(crate) fn pending(id: u64) -> bool {
+    pending_list().contains(&id)
+}
+
+/// Start compiling `src` on a helper thread if it is big and not cached. Some(id) while the
+/// caller should hold the script back (`pending`). The slot's world is live (with_cx).
+pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: &str) -> Option<u64> {
+    static MIN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let min = *MIN.get_or_init(|| arena::outside(|| std::env::var("SARKO_OT_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(MIN_OFFTHREAD)));
+    if src.len() < min.max(MIN_PAGE) || !crate::boot::cache_on("st") {
+        return None;
+    }
+    let key = Key::new(false, file, src);
+    if pending(key.sip) {
+        return Some(key.sip);
+    }
+    // A disk entry is read by `eval`.
+    if with_cache(|c| c.map.contains_key(&key) || c.disk.as_ref().is_some_and(|d| d.index.contains(&(key.sip, key.crc)))) {
+        return None;
+    }
+    unsafe {
+        let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
+        let fc = new_fc()?;
+        let owning = mozjs::glue::OwningCompileOptions_for_fc(fc, opts.ptr);
+        mozjs::jsapi::JS::DestroyFrontendContext(fc);
+        if owning.is_null() {
+            return None;
+        }
+        arena::outside(|| {
+            pending_list().push(key.sip);
+            let (src, owning) = (src.to_owned(), owning as usize);
+            world::push_job(
+                slot,
+                Box::new(move || {
+                    // Safety: `owning` is this job's alone; the world stays live until drained.
+                    let owning = owning as *mut mozjs::jsapi::JS::OwningCompileOptions;
+                    let t0 = std::time::Instant::now();
+                    let mut xdr = 0;
+                    if let Some(fc) = new_fc() {
+                        let (stencil, n) = compile_with(null_mut(), fc, &(*owning)._base, &src, key, false, true);
+                        xdr = n;
+                        if !stencil.is_null() {
+                            mozjs::jsapi::StencilRelease(stencil);
+                        }
+                        mozjs::jsapi::JS::DestroyFrontendContext(fc);
+                    }
+                    mozjs::jsapi::DeleteOwningCompileOptions(owning);
+                    if knobs().trim_log {
+                        arena::outside(|| log::info!(target: "js", "sm off-thread compile: {} B -> XDR {xdr} B, {:.0} ms", src.len(), t0.elapsed().as_secs_f64() * 1e3));
+                    }
+                    pending_list().retain(|&s| s != key.sip);
+                }),
+            );
+        });
+    }
+    Some(key.sip)
 }
 
 // ---- Delazifications (page thread, in the tab's slot)

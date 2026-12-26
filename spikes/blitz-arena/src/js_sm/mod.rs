@@ -870,6 +870,11 @@ impl SpiderMonkey {
         })
     }
 
+    /// Compile a big script on a helper thread ahead of `eval` (stencil.rs).
+    pub fn prefetch(&self, ctx: *mut Context, src: &str, file: &str) -> Option<u64> {
+        with_cx(ctx, |cx, c| unsafe { stencil::prefetch(cx, c.slot, src, file) })
+    }
+
     pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {
         with_cx(ctx, |cx, c| unsafe {
             // Boot and page scripts: decoded from the stencil cache when present (stencil.rs).
@@ -1107,6 +1112,7 @@ fn finish_import(ctx: *mut Context, id: i32, base: &str, spec: &str) {
 }
 
 pub use hooks::spans as page_spans;
+pub(crate) use stencil::pending as compiling;
 pub use world::{jit_code_bytes, world_audit_hits};
 
 /// Page-thread waits for background SpiderMonkey work at entry ends: (count, ms). Diagnostics.

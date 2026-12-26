@@ -1281,6 +1281,11 @@ impl App {
             if !t.load.ready.is_empty() || r.js.yielded {
                 return Some(crate::jsdom::now_ms());
             }
+            // ponytail: 4 ms poll while a script compiles off-thread; a wake from the helper
+            // thread would save the poll.
+            if r.js.compiling {
+                due = earliest(due, Some(crate::jsdom::now_ms() + 4.0));
+            }
             if !r.js.has_ctx() {
                 continue;
             }

@@ -16,7 +16,7 @@ impl Arena {
     }
 
     fn audit_outside(&self) -> Audit {
-        quiesce(); // background threads writing the arena would show transient values
+        quiesce(self.slot()); // background threads writing the arena would show transient values
         let slot = self.slot();
         let base = slot_base(slot);
         let h = unsafe { header(slot) };

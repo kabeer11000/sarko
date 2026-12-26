@@ -338,3 +338,33 @@ JS errors. `--selftest --cdp`: 67 PASS, 0 FAIL. `cargo test -p blitz-arena --lib
 passed. A CDP check (base href requests, load with a hanging fetch, shadow style promotion)
 passed. `bench` was not run.
 
+
+## Big scripts compile off the page thread (2026-12-26)
+
+YouTube home, cold profile, live, `SARKO_PROF_MAIN`: about 630 ms of the page thread was parsing
+the big bundles (plus 60 ms XDR encode); the rest of its JS time is execution and on-call
+delazification (about 380 ms, unchanged by this).
+
+`stencil::prefetch` (from `jsdom::script_arrived`): an external classic script of 1 MiB or more
+that is not cached is compiled on one of the three `sm-helper` threads, allocating in the tab's
+arena; only the XDR (system heap) outlives the job and `eval` decodes it as a cache hit.
+`run_scripts` holds that script back (4 ms poll) instead of blocking. `world::drain` (park,
+freeze) waits for jobs like any helper task; the arena quiesce hook now takes the slot, because
+the navigation releasing the previous page (`render_chrome` -> `Arena::unmap`) otherwise waited
+470 ms for the new page's compile. SARKO_OT_MIN=<bytes> overrides the threshold (A/B, tests);
+SARKO_SM_TRIM_LOG=1 logs each job.
+
+Desktop (GTX 1070), 15 s from navigation, 4-5 interleaved runs, medians, ms:
+
+| | before | after |
+|---|---|---|
+| sum of long tasks | 2710 | 1823 |
+| longest task | 1119 | 665 |
+
+Not measured: the owner's UHD laptop, total load time, `bench --quick`. Not covered: modules,
+inline and iframe scripts. ponytail: jobs share the three helper threads with GC and Ion tasks,
+so three big compiles at once would delay those; give compiles their own thread if it shows.
+
+Checks (SARKO_OT_MIN=16384 so test pages take the path): `--selftest`, `--jstest`, `--jsrevive`
+pass, SpiderMonkey world audit 0 hits. Arena audit heap hits vary 3-76 between runs both with
+and without off-thread compile.

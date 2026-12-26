@@ -239,6 +239,13 @@ pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
     Engine.call_bytes(ctx, name, a, bytes)
 }
 
+/// Compile a big script on a helper thread ahead of `eval`; Some(id) while `compiling(id)`.
+pub fn prefetch(ctx: *mut Context, src: &str, file: &str) -> Option<u64> {
+    Engine.prefetch(ctx, src, file)
+}
+
+pub(crate) use crate::js_sm::compiling;
+
 /// The arena was mapped back in, possibly in another process.
 pub fn revived(ctx: *mut Context) {
     Engine.revived(ctx)

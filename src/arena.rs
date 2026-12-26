@@ -554,19 +554,19 @@ unsafe impl GlobalAlloc for Router {
     }
 }
 
-/// Waits until no background thread works in any arena; called before an arena is
+/// Waits until no background thread works in the arena of a slot; called before it is
 /// snapshotted, reset or unmapped. Engines with worker threads (js_sm: SpiderMonkey's helper
 /// tasks) register it once at start. A process static holding a function in the exe image.
-static QUIESCE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+static QUIESCE: std::sync::OnceLock<fn(usize)> = std::sync::OnceLock::new();
 
 #[allow(dead_code)] // used by the engine crates, not by every crate including this file
-pub fn set_quiesce(f: fn()) {
+pub fn set_quiesce(f: fn(usize)) {
     let _ = QUIESCE.set(f);
 }
 
-fn quiesce() {
+fn quiesce(slot: usize) {
     if let Some(f) = QUIESCE.get() {
-        f();
+        f(slot);
     }
 }
 
@@ -804,7 +804,7 @@ impl Arena {
     }
 
     fn unmap(&mut self) {
-        quiesce();
+        quiesce(self.slot());
         assert_eq!(shared::held(self.slot()), 0, "a thread still caches blocks of this arena");
         drop(unmap_backing(self.slot(), std::mem::replace(&mut self.backing, Backing::Gone)));
     }
