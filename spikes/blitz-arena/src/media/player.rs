@@ -806,7 +806,7 @@ impl Decoder {
             // MSE: the decoder's NV12 frame, converted now that it is shown (the size can
             // change with a new init segment).
             Some(TrackKind::Mse(m)) => {
-                let size = m.size();
+                let size = m.size_of(s);
                 if size != (self.w, self.h) {
                     (self.w, self.h) = size;
                     let mut sh = self.sh.lock().unwrap();
@@ -986,7 +986,7 @@ fn time(t: f64) -> PROPVARIANT {
 }
 
 /// The video device, shared by every player while any holds it.
-struct Device(IMFDXGIDeviceManager, ID3D11Device);
+pub(super) struct Device(pub(super) IMFDXGIDeviceManager, ID3D11Device);
 // SAFETY: a D3D11 device and its DXGI manager are free-threaded (every player thread is in the
 // MTA), and `new_device` turns on the device context's multithread protection.
 unsafe impl Send for Device {}
@@ -1009,7 +1009,7 @@ impl Device {
     }
 }
 
-fn d3d_manager() -> Option<Arc<Device>> {
+pub(super) fn d3d_manager() -> Option<Arc<Device>> {
     static DEVICE: Mutex<Weak<Device>> = Mutex::new(Weak::new());
     let mut shared = DEVICE.lock().unwrap();
     if let Some(d) = shared.upgrade().filter(|d| unsafe { d.1.GetDeviceRemovedReason() }.is_ok()) {

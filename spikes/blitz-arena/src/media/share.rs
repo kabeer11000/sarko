@@ -156,9 +156,9 @@ impl Decoder {
         // The source reader's frames are BGRA already, the MSE decoder's are NV12.
         let rgb = !matches!(self.video.as_ref()?.kind, TrackKind::Mse(_));
         if let Some(TrackKind::Mse(m)) = self.video.as_ref().map(|t| &t.kind)
-            && m.size() != (self.w, self.h)
+            && m.size_of(s) != (self.w, self.h)
         {
-            (self.w, self.h) = m.size();
+            (self.w, self.h) = m.size_of(s);
             let mut sh = self.sh.lock().unwrap();
             (sh.w, sh.h) = (self.w, self.h);
         }

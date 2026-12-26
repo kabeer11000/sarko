@@ -151,3 +151,15 @@ Copy costs are a memcpy on this machine, not in-browser timings.
 | canvas, images to render thread | arena to system heap (`render_mirror.rs`), then atlas upload | same order, images once | required (hibernation) |
 | IPC (`SARKO_PROCESS=1`, off by default) | content to section, section to tab, blit, window | 4 copies | left |
 | scroll, layers | none (GPU textures) | - | - |
+
+## Quality switch mid-stream (2026-12-26)
+
+Laptop report: YouTube at low resolution crashed, lagged and looked broken. The MSE track took
+the new picture size when the new init segment went in, but the decoder still held up to 40
+frames of the old one: hardware frames were cropped wrong (source rect outside the texture),
+software frames dropped. Each sample now carries its own size (mft.rs `SHOWN`, `LAYOUT`).
+Check: `media::mft::tests::resolution_switch_keeps_each_frames_size`.
+
+The crash itself did not reproduce on a GTX 1070 (switches, seeks, source swaps, resizes, 150 s);
+not run on Intel UHD. "Skip ad" did not reproduce either: with YouTube's own player CSS the
+button is hit and gets trusted pointer and click events over a playing video.

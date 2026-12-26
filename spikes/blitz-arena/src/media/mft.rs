@@ -19,6 +19,17 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::core::Result;
 
+/// Attributes `output` puts on every decoded video sample, the geometry of that frame: the
+/// displayed size (w << 32 | h) and the NV12 layout (stride << 32 | rows of the Y plane). The
+/// decoder's current type is not enough: it holds frames back (40 seen), and the player looks
+/// one frame ahead, so a sample is often converted after the next quality level is already in.
+const SHOWN: windows::core::GUID = windows::core::GUID::from_u128(0x7a1c0f52_6d2b_4b7e_9a53_2f1d8c4e5b01);
+const LAYOUT: windows::core::GUID = windows::core::GUID::from_u128(0x7a1c0f52_6d2b_4b7e_9a53_2f1d8c4e5b02);
+
+fn pack(a: u32, b: u32) -> u64 {
+    (a as u64) << 32 | b as u64
+}
+
 pub enum Next {
     /// Presentation time (s) and a decoded sample.
     Sample(f64, IMFSample),
@@ -173,6 +184,11 @@ impl MseTrack {
     pub fn size(&self) -> (u32, u32) {
         self.display
     }
+    /// The displayed size of the decoded frame `s`.
+    pub fn size_of(&self, s: &IMFSample) -> (u32, u32) {
+        // Safety: reading an attribute of a live sample.
+        unsafe { s.GetUINT64(&SHOWN) }.map_or(self.display, |v| ((v >> 32) as u32, v as u32))
+    }
 
     /// Decode until a sample comes out, more input is needed and not appended yet, or the end.
     pub fn next(&mut self) -> Next {
@@ -268,6 +284,10 @@ impl MseTrack {
                     Ok(()) => {
                         let Some(s) = sample else { return Ok(None) };
                         let pts = s.GetSampleTime().unwrap_or(0) as f64 / 1e7;
+                        if self.is_video() {
+                            let _ = s.SetUINT64(&SHOWN, pack(self.display.0, self.display.1));
+                            let _ = s.SetUINT64(&LAYOUT, pack(self.stride, self.frame.1));
+                        }
                         return Ok(Some((pts, s)));
                     }
                     Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
@@ -275,6 +295,11 @@ impl MseTrack {
                         // New frame size / format: take the output type again, then retry.
                         let sub = if self.is_video() { MFVideoFormat_NV12 } else { MFAudioFormat_Float };
                         self.set_output(sub).ok_or(())?;
+                        // Every older frame is out: this is the new picture size.
+                        if self.is_video() {
+                            let t = &self.out_type;
+                            self.display = aperture(t).unwrap_or(self.frame);
+                        }
                     }
                     Err(_) => return Err(()),
                 }
@@ -284,15 +309,13 @@ impl MseTrack {
     }
 
     /// A new init segment (quality switch in the same SourceBuffer): its parameter sets go in
-    /// front of keyframes from now on; the decoder reports the new frame size as a stream change.
+    /// front of keyframes from now on; the decoder reports the new frame size as a stream change
+    /// (`output`), after the frames of the old one.
     fn switch_init(&mut self, i: usize) {
         self.cur_init = i;
         // ponytail: same codec family only (changeType to another codec keeps the decoder).
         if let Some(c) = self.feed.init_at(i).and_then(|n| n.codec) {
             if self.is_video() && std::mem::discriminant(&c) == std::mem::discriminant(&self.codec) {
-                if c.size().0 > 0 {
-                    self.display = c.size();
-                }
                 self.codec = c;
             }
         }
@@ -303,8 +326,7 @@ impl MseTrack {
     /// Hardware frames come out scaled down (aspect kept) to fit `want`, the element's device
     /// size, when that is smaller than the video. Returns the pixels and their size.
     pub fn bgra(&mut self, s: &IMFSample, want: (u32, u32)) -> Option<(Vec<u8>, (u32, u32))> {
-        let (w, h) = self.display;
-        let (fw, fh) = self.frame;
+        let (w, h) = self.size_of(s);
         // Safety: the decoder's sample holds either a D3D11 texture (hardware) or an NV12 frame
         // of `stride` x `fh` (+ chroma) in memory.
         unsafe {
@@ -316,13 +338,18 @@ impl MseTrack {
                     let tex = ID3D11Texture2D::from_raw(raw);
                     let sub = hr(dx.GetSubresourceIndex())?;
                     let out = fit_within((w, h), want);
+                    let mut desc = Default::default();
+                    tex.GetDesc(&mut desc);
+                    let (fw, fh) = (desc.Width, desc.Height);
                     if self.vp.as_ref().is_none_or(|v| !v.fits((fw, fh), (w, h), out)) {
                         self.vp = super::vp::Vp::new(&hr(tex.GetDevice())?, (fw, fh), (w, h), out, false);
                     }
                     return self.vp.as_mut()?.convert(&tex, sub).map(|px| (px, out));
                 }
             }
-            let stride = self.stride.max(fw) as usize;
+            let layout = s.GetUINT64(&LAYOUT).unwrap_or(pack(self.stride, self.frame.1));
+            let (stride, fh) = ((layout >> 32) as u32, layout as u32);
+            let stride = stride.max(w) as usize;
             let src = hr(s.ConvertToContiguousBuffer())?;
             let mut p = std::ptr::null_mut();
             let mut len = 0u32;
@@ -473,6 +500,56 @@ fn nv12_to_bgra(nv12: &[u8], stride: usize, fh: usize, w: usize, h: usize) -> Op
 
 #[cfg(test)]
 mod tests {
+    /// A quality switch mid-stream: every decoded frame converts at its own size, also the old
+    /// ones still in the decoder when the new init segment goes in, and when converted later (the
+    /// player looks one frame ahead).
+    #[test]
+    fn resolution_switch_keeps_each_frames_size() {
+        use super::*;
+        // SAFETY: COM and Media Foundation on this test thread.
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_LITE).unwrap();
+        }
+        let dir = crate::tests_dir().join("media");
+        let (small, big) = (std::fs::read(dir.join("v.mp4")).unwrap(), std::fs::read(dir.join("v360.mp4")).unwrap());
+        let device = super::super::player::d3d_manager();
+        for dxgi in [None, device.as_ref().map(|d| &d.0)] {
+            let feed = Arc::new(Feed::mp4(true));
+            feed.append(&small, 0.0);
+            feed.append(&big, 4.0);
+            // Past the big clip's last frame (B-frames present it 2 frames late): no overlap.
+            feed.append(&small, 5.08);
+            feed.end();
+            let mut track = MseTrack::new(feed, dxgi).unwrap();
+            let mut samples = Vec::new();
+            // Hold one back, as the player does, so a later decode cannot change its size.
+            let mut held: Option<(f64, IMFSample)> = None;
+            loop {
+                let next = match track.next() {
+                    Next::Sample(pts, s) => Some((pts, s)),
+                    _ => None,
+                };
+                let done = next.is_none();
+                if let Some((pts, s)) = std::mem::replace(&mut held, next) {
+                    let got = track.bgra(&s, (0, 0)).map(|(px, size)| (size, px.len()));
+                    samples.push((pts, got));
+                }
+                if done {
+                    break;
+                }
+            }
+            let wrong: Vec<_> = samples
+                .iter()
+                .filter(|(pts, got)| {
+                    let (w, h) = if (3.99..5.07).contains(pts) { (640, 360) } else { (320, 240) };
+                    *got != Some(((w, h), (w * h * 4) as usize))
+                })
+                .collect();
+            assert!(samples.len() > 250 && wrong.is_empty(), "hw={}: {} frames, {} wrong: {:?}", dxgi.is_some(), samples.len(), wrong.len(), &wrong[..wrong.len().min(6)]);
+        }
+    }
+
     #[test]
     fn fit_within_keeps_aspect() {
         assert_eq!(super::fit_within((1920, 1080), (0, 0)), (1920, 1080));
