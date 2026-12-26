@@ -289,3 +289,37 @@ still there), a revive in another process dangles.
   process statics with numbers, rectangles, a wake closure and a fn pointer, all on the system
   heap. Nothing points into an arena and no arena data depends on them; the window thread never
   enters one. `offthread::page` copies plain numbers out of the tab (stack array inside `enter`).
+
+## 2026-12-26: swinging heap hits on a cold YouTube home load (release, ASLR, `--probe`)
+
+Method (temporary instrumentation, not kept): per heap hit, the neighbouring arena words, the
+live system-heap block it points into, and backtraces of the arena and system allocations (arena
+backtraces are of the magazine refill for small blocks, so approximate).
+
+Counts: 107-132 and 7-9 in runs of the same binary; 70 to 30,673 once backtraces were captured
+inside the allocator. In every run one value accounts for nearly all of them, and which value
+depends on what last ran on the page thread's stack. So the swing is stale stack bytes copied
+into unused bytes of values built on the stack, not the number of real references.
+
+False positives (never read as a pointer):
+- Page thread's TLS block (1744-byte heap block, self pointer at -8): in Stylo style structs.
+- `selectors::Component` padding: the same value every 32 bytes, up to 30k copies.
+- `Root` + 0x2bc0 / 0x2c10: payloads of `None` in `js.editing` (`painted_focus`, `log`). The
+  values were the Fetcher's Arc, a date string, the environment block.
+- Parsed transform / transition / animation values: heap pointers next to return addresses
+  (judged by neighbours and by the value changing between runs, not field by field).
+- A hit inside SpiderMonkey JIT code: the aligned word straddles two instructions.
+
+Unproven:
+- Arena offset 0x400000 (first word of that 1 MiB boundary), every run that was inspected: points
+  to a 136-byte block, not allocated through Rust's global allocator, that itself holds
+  `base+0x400000`, `base+0x400020`, `base+2 GiB` and a FILETIME-like word. Looks like a real
+  two-way link; owner and whether it is ever read after revive are unknown. Next step: break on
+  the write of that word, or hook HeapAlloc (IAT) for size 136.
+- Other low-count hits were not all traced.
+
+Also: the "mapped" hits on system font files (about 250) are presumably the pinned font pack
+(common.rs); their addresses were not checked against its range.
+
+Reading the audit: a raw heap count is not comparable between runs or builds. Count distinct
+values, and treat one value repeated across unrelated types as stack residue.
