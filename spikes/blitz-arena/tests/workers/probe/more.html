@@ -1,0 +1,70 @@
+<!doctype html><title>worker probe: modules, ports across realms, sync XHR, worker-only APIs</title><script>
+// Run: tests/workers/run.sh <browser.exe> more.html (needs the server's two origins 127.0.0.1 and localhost).
+const R = window.__R = {};
+const T = (p, ms = 4000) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+const js = (t) => URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
+const one = (w) => new Promise((ok) => { w.onmessage = (e) => ok(e.data); w.onerror = (e) => { e.preventDefault(); ok('error ' + e.constructor.name + ' ' + e.message); }; });
+const run = (code, o) => one(new Worker(js(code), o));
+const mod = (code) => run(code, { type: 'module' });
+const dep = 'http://localhost:8123/probe/dep.mjs', allow = dep + '?pipe=header(Access-Control-Allow-Origin,*)';
+const frame = (src) => new Promise((ok) => { const f = document.createElement('iframe'); f.onload = () => ok(f); f.src = src; document.body.append(f); });
+const said = (f, code) => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = (e) => ok(e.data); f.contentWindow.postMessage(code, '*', [c.port2]); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b) || JSON.stringify(a);
+const M = {
+  async module_cross_origin_refused() { return eq(await mod(`import '${dep}'; postMessage('ran')`), 'error Event undefined'); },
+  async module_cross_origin_allowed() { return eq(await mod(`import { value } from '${allow}'; postMessage(value)`), 42); },
+  async module_missing_dependency() { return eq(await mod("import '" + location.origin + "/probe/nope.js'; postMessage('ran')"), 'error Event undefined'); },
+  async module_syntax_error() { return eq(await mod('let a = ;'), 'error Event undefined'); },
+  async module_link_error() { return eq(await mod(`import { nothing } from '${location.origin}/probe/dep.mjs'; postMessage(1)`), 'error Event undefined'); },
+  async module_runtime_error() { return eq(await mod("throw new SyntaxError('x')"), 'error ErrorEvent Uncaught SyntaxError: x'); },
+  async module_top_level_await() { return eq(await mod("const v = await Promise.resolve(7); postMessage(v)"), 7); },
+  async module_import_meta() { return eq(await mod(`import { metaUrl } from '${location.origin}/probe/dep.mjs'; postMessage([metaUrl, import.meta.url === location.href])`), [location.origin + '/probe/dep.mjs', true]); },
+  async module_strict_no_importScripts() { return eq(await mod("let r; try { importScripts('x.js'); } catch (e) { r = e.name; } postMessage([this === undefined, r])"), [true, 'TypeError']); },
+  async module_shared() { const w = new SharedWorker(js(`import { value } from '${location.origin}/probe/dep.mjs'; onconnect = (e) => e.ports[0].postMessage(value)`), { type: 'module' }); return eq(await one(w.port), 42); },
+  async import_rejects_missing() { return eq(await run(`import('${location.origin}/probe/nope.js').catch((e) => postMessage(e.name))`), 'TypeError'); },
+  async file_url_refused() { return eq(await run("let r = []; try { importScripts('file:///C:/Windows/win.ini'); } catch (e) { r.push(e.name); } import('file:///C:/Windows/win.ini').catch((e) => { r.push(e.name); postMessage(r); })"), ['NetworkError', 'TypeError']); },
+  async importScripts_type() { return eq(await run(`try { importScripts('${location.origin}/probe/dep.mjs?pipe=header(content-type,text/html)'); } catch (e) { postMessage(e.name + e.code); }`), 'NetworkError19'); },
+  async sync_xhr_worker() { return eq(await run(`const x = new XMLHttpRequest(); x.open('GET', '${location.origin}/headers', false); x.send(); const y = new XMLHttpRequest(); y.open('GET', 'http://127.0.0.1:1/', false); let e; try { y.send(); } catch (x) { e = x.name; } postMessage([x.status, x.readyState, Object.keys(JSON.parse(x.responseText)), e])`), [200, 4, ['referer'], 'NetworkError']); },
+  sync_xhr_page() { const x = new XMLHttpRequest(); let n = 0; x.onload = () => n++; x.open('GET', 'dep.mjs', false); x.send(); return eq([x.status, x.responseText.includes('value = 42'), n], [200, true, 1]); },
+  async sync_xhr_binary() { const b = js('\u0000\u0001\u0002'); return eq(await run(`const x = new XMLHttpRequest(); x.responseType = 'arraybuffer'; x.open('GET', '${b}', false); x.responseType = 'arraybuffer'; x.send(); postMessage([...new Uint8Array(x.response)])`), [0, 1, 2]); },
+  async file_reader_sync() { return eq(await run("const r = new FileReaderSync(); postMessage([r.readAsText(new Blob(['h\\u00e9'])), r.readAsDataURL(new Blob(['a'], { type: 'text/plain' })), r.readAsArrayBuffer(new Blob(['abc'])).byteLength])"), ['h\u00e9', 'data:text/plain;base64,YQ==', 3]); },
+  async compression() { return eq(await run("(async () => { const s = new Blob(['x'.repeat(1000)]).stream().pipeThrough(new CompressionStream('gzip')).pipeThrough(new DecompressionStream('gzip')); postMessage((await new Response(s).text()).length); })()"), 1000); },
+  async image_data() { return eq(await run("onmessage = 0; const d = new ImageData(2, 1); d.data[0] = 9; postMessage([d.width, structuredClone(d).data[0], structuredClone(d) instanceof ImageData])"), [2, 9, true]); },
+  async image_data_to_page() { const d = await run('postMessage(new ImageData(3, 2))'); return eq([d instanceof ImageData, d.width, d.height, d.data.length], [true, 3, 2, 24]); },
+  async storage_permissions() { return eq(await run("(async () => postMessage([(await navigator.storage.estimate()).quota > 0, (await navigator.permissions.query({ name: 'geolocation' })).state]))()"), [true, 'prompt']); },
+  async blob_url_in_worker() { return eq(await run("const u = URL.createObjectURL(new Blob(['postMessage(\"nested\")'])); const w = new Worker(u); w.onmessage = (e) => { URL.revokeObjectURL(u); postMessage(e.data + ' ' + u.startsWith('blob:' + location.origin)); }"), 'nested true'); },
+  async microtask_error() { return eq(await run("self.onunhandledrejection = () => postMessage('rejection'); queueMicrotask(() => { throw new Error('m'); })"), 'error ErrorEvent Uncaught Error: m'); },
+  async undefined_message() { return eq(await run('postMessage(undefined)') === undefined, true); },
+  async null_transfer() { const w = new Worker(js('')); const t = (f) => { try { f(); return 'no'; } catch (e) { return e.name; } }; return eq([t(() => w.postMessage(1, { transfer: null })), t(() => postMessage(1, '*', null)), t(() => w.postMessage(1, 5)), t(() => w.postMessage(1, null))], ['TypeError', 'TypeError', 'TypeError', 'no']); },
+  async nested_error_bubbles() { return eq(await run("new Worker(URL.createObjectURL(new Blob(['throw new Error(\"deep\")'])))"), 'error ErrorEvent Uncaught Error: deep'); },
+  async nested_ends_with_parent() {
+    const bc = new BroadcastChannel('nest'); let n = 0; bc.onmessage = () => n++;
+    const w = new Worker(js("new Worker(URL.createObjectURL(new Blob(['const b = new BroadcastChannel(\"nest\"); setInterval(() => b.postMessage(1), 10)'])))"));
+    while (!n) await sleep(10); w.terminate(); await sleep(50); const at = n; await sleep(100); bc.close(); return eq(n, at);
+  },
+  async port_to_nested_worker() {
+    const w = new Worker(js("const c = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => { const p = e.ports[0]; p.onmessage = (m) => p.postMessage(\"deep \" + m.data); }']))); onmessage = (e) => c.postMessage(0, [e.ports[0]])"));
+    const c = new MessageChannel(); c.port1.postMessage('early'); w.postMessage(0, [c.port2]); return eq(await one(c.port1), 'deep early');
+  },
+  async broadcast_frames() {
+    // The same-origin frame and a worker hear it; the cross-origin frame does not.
+    const [a, b] = [await frame('more-frame.html'), await frame('http://localhost:8123/probe/more-frame.html')];
+    const w = new Worker(js("const b = new BroadcastChannel('fr'); b.onmessage = (e) => postMessage(e.data); postMessage('up')")); await one(w);
+    for (const f of [a, b]) await said(f, "window.heard = []; new BroadcastChannel('fr').onmessage = (e) => heard.push([e.data, e.origin]); 1");
+    const got = one(w); new BroadcastChannel('fr').postMessage('hi'); await got; await sleep(50);
+    return eq([await said(a, 'heard'), await said(b, 'heard')], [[['hi', location.origin]], []]);
+  },
+  async shared_across_frames() {
+    // One instance for the page and its frame; it outlives the frame that made it; another
+    // origin's frame gets its own.
+    const [a, b] = [await frame('more-frame.html'), await frame('http://localhost:8123/probe/more-frame.html')];
+    const code = "(() => { const w = new SharedWorker('counter.js', 'n'); return new Promise((ok) => { w.port.onmessage = (e) => ok(e.data); }); })()";
+    const first = await said(a, code), other = await said(b, code), second = await eval(code);
+    a.remove(); await sleep(50); const third = await eval(code);
+    return eq([first.n, other.n, second.n, third.n, third.fetched], [1, 1, 2, 3, 'slow']);
+  },
+  async shared_mismatch() { const u = js('onconnect = () => 1'); new SharedWorker(u, 'm'); const w = new SharedWorker(u, { name: 'm', type: 'module' }); return eq(await new Promise((r) => { w.onerror = (e) => r(e.type); }), 'error'); },
+};
+addEventListener('load', async () => { for (const k in M) { if (location.hash && location.hash !== '#' + k) continue; let v; try { v = await T(M[k]()); } catch (e) { v = String(e); } R[k] = v === true ? 'ok' : 'FAIL ' + v; } R.done = true; });
+</script><body>

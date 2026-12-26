@@ -1,8 +1,8 @@
-// Sockets, EventSource and IndexedDB for every realm: pages, frames and workers (body of
+// Sockets, EventSource, IndexedDB and object URLs for every realm: pages, frames and workers (body of
 // function (N, OP, C, ENV), called by web.js and web/worker.js). N = native dispatcher, OP = op
 // table (web/mod.rs), C = structured clone codec, ENV = { trust(ev): mark an event trusted,
 // report(e): report a listener's exception, base(): the realm's API base URL,
-// opaque: a data: worker, which has no storage (web/store.rs refuses it too) }.
+// opaque: a worker with an opaque origin, which has no storage (web/store.rs refuses it too) }.
 // Events from Rust arrive through __sarko_web(id, "kind\npayload") and
 // __sarko_web_bytes(id, ArrayBuffer) (a binary WebSocket message).
 'use strict';
@@ -165,5 +165,23 @@ handlers['sse:error'] = (id, how) => {
   if (how === 'fatal') streams.delete(id);
   fire(es, new Event('error'));
 };
+
+// ---------------------------------------------------------------------------- blobs, object URLs
+const blobUrls = new Map();
+const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; };
+{
+  const U = globalThis.URL;
+  // Other objects (MediaSource: media.js, evaluated earlier) keep their own URL scheme; this
+  // replaced media.js's version, so MSE players (YouTube) never got sourceopen.
+  const prevCreate = U.createObjectURL, prevRevoke = U.revokeObjectURL;
+  U.createObjectURL = (b) => {
+    if (prevCreate && !(b instanceof Blob)) return prevCreate.call(U, b);
+    // File API 8.3.2: the realm's origin ('null' in a sandboxed frame) and a UUID.
+    const u = 'blob:' + N(OP.realmOrigin) + '/' + crypto.randomUUID(); blobUrls.set(u, b);
+    if (b && b._b) N(OP.blobPut, u, b.type, latin1(b._b)); // the engine loads it (img, fetch, XHR)
+    return u;
+  };
+  U.revokeObjectURL = (u) => { if (blobUrls.delete(String(u))) N(OP.blobDrop, String(u)); else if (prevRevoke) prevRevoke.call(U, u); };
+}
 
 return { handlers, Emitter, mkEvent, tagged, fire };

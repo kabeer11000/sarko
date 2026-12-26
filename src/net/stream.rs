@@ -12,7 +12,7 @@ fn initiator(origin: &str) -> Url {
 }
 
 /// CORS check (Fetch 4.9): may `origin` read a cross-origin response with these headers?
-fn cors_allows(origin: &str, credentials: bool, allow_origin: Option<&str>, allow_credentials: Option<&str>) -> bool {
+pub fn cors_allows(origin: &str, credentials: bool, allow_origin: Option<&str>, allow_credentials: Option<&str>) -> bool {
     match allow_origin.map(str::trim) {
         Some("*") => !credentials,
         Some(o) => o == origin && (!credentials || allow_credentials.map(str::trim) == Some("true")),

@@ -761,3 +761,10 @@ Released alpha-20261226-1 (master pushed). Running: chrome fully on the window t
 ## 2026-12-26 09:50 (lead)
 - Released alpha-20261226-6 (line-clamp; WPT reftests 13959/18965) and -7 (skip identical presents; full check.sh all ok, no gate regression).
 - No agents running. Next candidates: memory vs Edge, YouTube watch page (own video layer, missing channel name), more WPT reftest groups.
+
+## 2026-12-26 20:30 checkpoint
+Released alpha-20261226-16 (revive-after-exe-moved crash) and -17 (workers steps 1-4, 55e6fdc2).
+Running: one agent on workers steps 5-7 (plan in the job tmp folder; tasks/web-apis.md has the rest).
+Owner order: workers up to spec first; then speed (tasks/todo.md: DOM hooks native, baseURI cache,
+frame handoff, off-thread parse, layout passes), beat Edge with WPT and pixels unchanged.
+Open: owner has not yet confirmed Instagram/Gmail on -17. Encryption patch held (tasks/patches/).

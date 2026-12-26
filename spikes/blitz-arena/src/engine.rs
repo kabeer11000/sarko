@@ -1001,9 +1001,7 @@ impl App {
             self.js_fetch_reqs.insert(id, (tab, fid));
             let method = if method.is_empty() { "GET".to_string() } else { method.to_ascii_uppercase() };
             let body = (method != "GET" && method != "HEAD").then_some(body);
-            let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
-            // Page-set request headers (content-type etc.); hop-by-hop ones are left to the client.
-            headers.extend(extra.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
+            let headers = crate::jsdom::request_headers(referer, extra);
             // Streamed: page code sees body bytes as they arrive (Response.body, media segments).
             self.fetcher.start_streaming(tab, id, url, method, body, headers, "xhr"); // resource type for embedder request hooks
         }
@@ -1293,7 +1291,7 @@ impl App {
             let d = a.enter(|| {
                 let mut docs = crate::frames::all(p);
                 docs.push(p);
-                if docs.iter().any(|&f| crate::frames::has_mail(f)) {
+                if docs.iter().any(|&f| crate::frames::has_blob_fetch(f)) {
                     return Some(crate::jsdom::now_ms());
                 }
                 docs.into_iter().fold(crate::web::next_due(p), |d, f| earliest(d, crate::jsdom::next_due(f, focused, throttled)))

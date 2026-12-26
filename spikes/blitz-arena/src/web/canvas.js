@@ -49,13 +49,6 @@ class CanvasPattern {
 // A gradient's or pattern's style string for the command queue (null for other values).
 const spec = (v) => (v instanceof CanvasGradient ? gradSpec(v) : v instanceof CanvasPattern ? patSpec(v) : null);
 
-class ImageData {
-  constructor(a, b, c) {
-    if (typeof a === 'number') { this.width = a | 0; this.height = b | 0; this.data = new Uint8ClampedArray(this.width * this.height * 4); }
-    else { this.data = a; this.width = b | 0; this.height = c === undefined ? (a.length / 4 / b) | 0 : c | 0; }
-    this.colorSpace = 'srgb';
-  }
-}
 class TextMetrics {}
 
 // CSS `font` shorthand for canvas (HTML spec: parsed like the CSS property, relative sizes

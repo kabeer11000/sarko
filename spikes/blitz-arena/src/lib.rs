@@ -67,6 +67,7 @@ pub mod session;
 pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
+pub mod modules;
 pub mod offthread;
 pub mod blocked;
 pub mod press;

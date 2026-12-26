@@ -117,6 +117,19 @@ class Emitter {
 
 Object.setPrototypeOf(Emitter.prototype, W.EventTarget.prototype);
 const invalidState = () => new W.DOMException("Failed to read: the object is already busy reading Blobs.", 'InvalidStateError');
+// File API "package data".
+const packaged = (blob, how, label) => {
+  const b = blob._b;
+  if (how === 'text') {
+    // The label, else the type's charset, else UTF-8.
+    const m = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(blob.type);
+    let d;
+    for (const l of [label, m && m[1]]) if (l && !d) try { d = new TextDecoder(l); } catch (e) { /* unknown label */ }
+    return (d || new TextDecoder()).decode(b);
+  }
+  if (how === 'buffer') return b.slice().buffer;
+  return how === 'url' ? 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + btoa(latin1(b)) : latin1(b);
+};
 class FileReader extends Emitter {
   constructor() {
     super();
@@ -137,17 +150,8 @@ class FileReader extends Emitter {
       fire('loadstart', 0);
       if (total) fire('progress', total);
       if (gen !== this._gen) return;
-      const b = blob._b;
       this.readyState = 2;
-      if (how === 'text') {
-        // "package data": the label, else the type's charset, else UTF-8.
-        const m = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(blob.type);
-        let d;
-        for (const l of [label, m && m[1]]) if (l && !d) try { d = new TextDecoder(l); } catch (e) { /* unknown label */ }
-        this.result = (d || new TextDecoder()).decode(b);
-      } else if (how === 'buffer') this.result = b.slice().buffer;
-      else if (how === 'url') this.result = 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + btoa(latin1(b));
-      else this.result = latin1(b);
+      this.result = packaged(blob, how, label);
       fire('load', total);
       // Not after a load handler started another read.
       if (this.readyState !== 1) fire('loadend', total);
@@ -168,6 +172,16 @@ class FileReader extends Emitter {
 }
 FileReader.EMPTY = 0; FileReader.LOADING = 1; FileReader.DONE = 2;
 Object.assign(W, { Blob, File, FileList, FileReader });
+if (!W.document) { // Exposed=(DedicatedWorker,SharedWorker)
+  const read = (b, how, label) => { if (!(b instanceof Blob)) throw new TypeError("FileReaderSync: parameter 1 is not of type 'Blob'"); return packaged(b, how, label); };
+  W.FileReaderSync = class FileReaderSync {
+    readAsText(b, label) { return read(b, 'text', label); }
+    readAsArrayBuffer(b) { return read(b, 'buffer'); }
+    readAsDataURL(b) { return read(b, 'url'); }
+    readAsBinaryString(b) { return read(b, 'binary'); }
+    get [Symbol.toStringTag]() { return 'FileReaderSync'; }
+  };
+}
 
 
 function entryValue(v, filename) {

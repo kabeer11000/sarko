@@ -2,10 +2,10 @@
 // across heaps (workers, frames) and IndexedDB values (saved to the profile). A record is
 // V + JSON of a node tree: primitives as themselves (tagged when JSON cannot hold them), each
 // object a node { t, ... } numbered in first-visit order, a repeated object { t: 'r', v: n },
-// so cycles, shared references and views sharing one buffer survive. Binary data is a
-// Uint8Array copy in the tree and base64 in a record. `clone` (same-heap copies: IndexedDB
-// reads, worker structuredClone) decodes the tree directly, without JSON. Records written
-// before this format (no V prefix) still load through `deOld`.
+// so cycles, shared references and views sharing one buffer survive. Binary data goes through
+// `bin`: a Uint8Array copy (`clone`: same-heap copies of IndexedDB values, no JSON), base64 in a
+// saved record, [offset, length] into the bytes beside a message (`pack`, webstd/messaging.js).
+// Records written before this format (no V prefix) still load through `deOld`.
 const T = '\u0001';
 const V = '\u0002';
 const bin = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; };
@@ -17,12 +17,14 @@ const cloneError = (what) => {
 const has = (C) => typeof globalThis[C] === 'function';
 const errorNames = ['Error', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError'];
 // Tags of objects the spec refuses (platform objects without serialization steps and the like).
-const refused = new Set(['Promise', 'WeakMap', 'WeakSet', 'WeakRef', 'FinalizationRegistry', 'Window', 'Generator', 'AsyncGenerator']);
+const refused = new Set(['MessagePort', 'SharedArrayBuffer', 'Promise', 'WeakMap', 'WeakSet', 'WeakRef', 'FinalizationRegistry', 'Window', 'Generator', 'AsyncGenerator',
+  'Navigator', 'WorkerNavigator', 'Location', 'WorkerLocation', 'DedicatedWorkerGlobalScope', 'SharedWorkerGlobalScope', 'Worker', 'SharedWorker', 'MessageChannel',
+  'BroadcastChannel', 'Storage', 'History', 'Screen', 'Performance', 'Crypto', 'SubtleCrypto', 'Request', 'Response', 'Headers', 'ReadableStream', 'WritableStream', 'TransformStream', 'WebSocket', 'XMLHttpRequest']);
 const native64 = typeof Uint8Array.fromBase64 === 'function';
 const b64 = (u8) => (native64 ? u8.toBase64() : btoa(bin(u8))), unb64 = (s) => (native64 ? Uint8Array.fromBase64(s) : unbin(atob(s)));
-const bytesOf = (v) => (typeof v === 'string' ? unb64(v) : v); // tree: Uint8Array; record: base64
 const fields = (x, enc) => { const o = []; for (const k of Object.keys(x)) o.push(k, enc(x[k])); return o; };
-function tree(v) {
+// `ports`: the MessagePorts transferred with the value; it may refer to them.
+function tree(v, bin = (u8) => u8.slice(), ports = undefined) {
   const ids = new Map();
   function enc(x) {
     switch (typeof x) {
@@ -44,32 +46,49 @@ function tree(v) {
     if (x instanceof Number) return { t: 'N', v: enc(x.valueOf()) };
     if (x instanceof String) return { t: 'S', v: x.valueOf() };
     if (typeof BigInt === 'function' && tag === 'BigInt') return { t: 'Z', v: String(x.valueOf()) };
-    if (x instanceof ArrayBuffer) return { t: 'ab', v: new Uint8Array(x).slice() };
+    if (x instanceof ArrayBuffer && x.detached) throw cloneError('A detached ArrayBuffer');
+    if (x instanceof ArrayBuffer) return { t: 'ab', v: bin(new Uint8Array(x)), m: x.resizable ? x.maxByteLength : undefined };
     if (ArrayBuffer.isView(x)) return { t: 'ta', c: tag, b: enc(x.buffer), o: x.byteOffset, l: x instanceof DataView ? x.byteLength : x.length };
     if (x instanceof Map) { const o = []; for (const [k, y] of x) o.push(enc(k), enc(y)); return { t: 'm', v: o }; }
     if (x instanceof Set) { const o = []; for (const y of x) o.push(enc(y)); return { t: 's', v: o }; }
-    if (has('File') && x instanceof File) return { t: 'F', v: x._b.slice(), type: x.type, name: x.name, lm: x.lastModified };
-    if (has('Blob') && x instanceof Blob) return { t: 'b', v: x._b.slice(), type: x.type };
+    if (has('File') && x instanceof File) return { t: 'F', v: bin(x._b), type: x.type, name: x.name, lm: x.lastModified };
+    if (has('Blob') && x instanceof Blob) return { t: 'b', v: bin(x._b), type: x.type };
     if (has('DOMException') && x instanceof DOMException) return { t: 'X', name: x.name, v: x.message };
+    if (tag === 'ImageData') return { t: 'i', w: x.width, h: x.height, v: enc(x.data) };
     if (x instanceof Error) {
       const name = errorNames.includes(x.name) ? x.name : 'Error';
       const msg = Object.prototype.hasOwnProperty.call(x, 'message') ? String(x.message) : undefined;
       return { t: 'e', name, v: msg, s: typeof x.stack === 'string' ? x.stack : undefined };
     }
+    const port = ports ? ports.indexOf(x) : -1;
+    if (port >= 0) return { t: 'P', v: port };
     if (refused.has(tag) || (has('Node') && x instanceof Node) || (has('Event') && x instanceof Event)) throw cloneError(tag);
     return { t: 'o', v: fields(x, enc) };
   }
   return enc(v);
 }
-const json = (v) => JSON.stringify(tree(v), (k, x) => (x instanceof Uint8Array ? b64(x) : x));
-const ser = (v) => V + json(v);
+const json = (v) => JSON.stringify(tree(v, b64));
+// A message: { s: JSON, bytes: every binary part joined (undefined: none) }.
+function pack(v, ports) {
+  const parts = [];
+  let n = 0;
+  const s = JSON.stringify(tree(v, (u8) => { const at = [n, u8.length]; if (u8.length) parts.push(u8); n += u8.length; return at; }, ports));
+  if (parts.length < 2) return { s, bytes: parts[0] };
+  const bytes = new Uint8Array(n);
+  n = 0;
+  for (const p of parts) { bytes.set(p, n); n += p.length; }
+  return { s, bytes };
+}
+const unpack = (s, bytes, ports) => untree(JSON.parse(s), bytes, ports);
 function de(s) {
   if (s === undefined || s === null || s === '') return undefined;
   if (s[0] !== V) return deOld(s);
   return untree(JSON.parse(s.slice(1)));
 }
-function untree(root) {
+function untree(root, bytes = undefined, ports = undefined) {
   const objs = [];
+  // One part that is all the bytes: their buffer as it is, no copy.
+  const bytesOf = (v) => (typeof v === 'string' ? unb64(v) : !Array.isArray(v) ? v : !v[1] ? new Uint8Array(0) : v[1] === bytes.length ? bytes : bytes.slice(v[0], v[0] + v[1]));
   // A key named __proto__ is data, not the prototype (CreateDataProperty).
   const fill = (o, f) => {
     for (let i = 0; i < f.length; i += 2) {
@@ -97,7 +116,15 @@ function untree(root) {
       case 'N': return keep(new Number(dec(x.v)));
       case 'S': return keep(new String(x.v));
       case 'Z': return keep(Object(BigInt(x.v)));
-      case 'ab': return keep(bytesOf(x.v).buffer);
+      case 'ab': {
+        const b = bytesOf(x.v);
+        if (x.m === undefined) return keep(b.buffer);
+        const buf = keep(new ArrayBuffer(b.length, { maxByteLength: x.m }));
+        new Uint8Array(buf).set(b);
+        return buf;
+      }
+      case 'i': return keep(new ImageData(dec(x.v), x.w, x.h));
+      case 'P': return keep(ports[x.v]);
       case 'ta': {
         const buf = dec(x.b);
         const C = globalThis[x.c];
@@ -139,22 +166,14 @@ function deOld(s) {
     return x;
   });
 }
-// MessagePort transfer between realms that share no heap (page <-> worker): the sender keeps
-// the transferred port and relays what its partner posts; the receiver hands out one end of a
-// new local channel whose other end relays back. Both sides route { p, d } by port id.
-// `prefix` keeps the two sides' ids apart.
-// ponytail: close() is not propagated and ports nested in relayed messages are not transferred.
-function link(send, prefix) {
-  const ports = new Map();
-  let next = 0;
-  const relay = (pid, port) => { ports.set(pid, port); port.addEventListener('message', (e) => send(ser({ p: pid, d: e.data }))); port.start(); };
-  return {
-    out: (list) => list.map((port) => { const pid = prefix + ++next; relay(pid, port); return pid; }),
-    in: (pids) => (pids || []).map((pid) => { const ch = new MessageChannel(); relay(pid, ch.port1); return ch.port2; }),
-    deliver: (pid, d) => { const port = ports.get(pid); if (port) port.postMessage(d); },
-  };
-}
-// postMessage's transfer argument: a sequence or { transfer } (HTML StructuredSerializeOptions).
-const transferList = (t) => Array.from(t === undefined || t === null ? [] : Symbol.iterator in Object(t) ? t : t.transfer || []);
+// postMessage's transfer argument: a sequence, or (unless `seq`) StructuredSerializeOptions,
+// converted as WebIDL does: an object that is no iterable, or another type, is a TypeError.
+const transferList = (t, seq = false) => {
+  if (t === undefined || (t === null && !seq)) return [];
+  const list = seq || (Object(t) === t && t[Symbol.iterator] != null) ? t : Object(t) === t ? t.transfer : 1;
+  if (list === undefined) return [];
+  if (Object(list) !== list || list[Symbol.iterator] == null) throw new TypeError('The transfer list is not a sequence.');
+  return Array.from(list);
+};
 // json / unjson: one record as JSON text / its parsed tree (IndexedDB files embed records).
-return { ser, de, json, unjson: untree, bin, unbin, clone: (v) => untree(tree(v)), link, transferList };
+return { de, json, unjson: (x) => untree(x), pack, unpack, bin, unbin, clone: (v) => untree(tree(v)), transferList, refused };

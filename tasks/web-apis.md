@@ -108,7 +108,7 @@ browser --selftest: example.com and Wikipedia pixel-identical cross-process (HN 
 design); --jstest 12/12. bench --quick not run (release build too slow on the local HDD).
 
 ## Workers, sockets and IndexedDB in every realm (2026-12-26)
-Owner priority: "get webworkers up to spec". Steps 1-4 of 7 are done; ServiceWorker and real
+Owner priority: "get webworkers up to spec". Steps 1-7 are done (5-7: next section); ServiceWorker and real
 threads are separate work.
 
 ### Design
@@ -189,15 +189,85 @@ there use SharedWorker; timeouts went from 102 to 39.
 - Revive: `--selftest --jsrevive` keeps a worker with a timer, a database and an open socket across
   processes. Unit tests: `web::store::idb_write_lock`, `web::socket::*`.
 
+## Messaging, SharedWorker, module workers (steps 5-7, 2026-12-26)
+### Design
+- **One queue per tab** (web/messaging.rs, `WebState.mail`): window.postMessage, worker messages,
+  ports and BroadcastChannel keep their order across realms. JS side: webstd/messaging.js, the same
+  file for pages, frames and workers. Ops 353..=369.
+- **Ports.** A port gets an id only when an end leaves its realm. The table names the realm that
+  holds each end; only that realm may send through it, transfer or close it. Closing removes one
+  end; the other stays its realm's, so it can still be transferred with its unread messages. Unread messages,
+  and ports inside them, follow a port that moves.
+- **BroadcastChannel** is keyed by storage key and name. Other tabs of this process are reached
+  through a process-wide registry (`CHANNELS`, system heap) and `web::post`; a revived tab
+  registers again.
+- **SharedWorker** is keyed by storage key, URL and name, so it never crosses origins; options that
+  differ from the running worker's give an error event. It lives in its tab, moves to another
+  document when the one that made it goes (with the workers it made, however deep), and ends with
+  its last document.
+- **Opaque origins.** `Worker.opaque`: a data: worker and every worker such a one makes. All origin
+  checks ask it, not the URL.
+- **Modules.** src/modules.rs holds the module graph: one per document, one per worker. Worker
+  imports are CORS requests; over HTTP a worker script, import or importScripts needs a JavaScript
+  MIME type. `import()` works in both worker types. A pass settles only the calls made
+  before it began, so an import loop yields to the tab.
+- **Errors.** Parse, link and load errors give a plain `error` Event at the Worker; runtime errors
+  give an ErrorEvent with message, filename, line and column, first in the worker, then outside.
+- **Sync XHR** (op 348) in pages and workers. Transfer detaches buffers; a detached buffer throws
+  DataCloneError. Nested workers run. FileReaderSync, permissions, storage and ImageData exist in workers.
+- **Ended workers.** Every realm has a GC zone of its own: `worker::reap` collects only the zones of
+  the workers that ended (`js::collect_realms`), not the page's heap. Object URLs a worker made go too.
+- **PerformanceObserver** `longtask` (script entries of 50 ms or more) and
+  `largest-contentful-paint`; SVG getComputedTextLength, getSubStringLength, getNumberOfChars.
+
+### Numbers (release)
+| | before step 5 | now |
+|---|---|---|
+| WPT set below, 386 files | 812/1513 | 1237/1674 |
+| of these, module worker tests passing | 11 | 64 |
+| arena after 80 ended workers of about 1 MB each (21.7 MB at start) | 275.4 MB | 25.0 MB |
+| collecting one ended worker | - | 3.4-3.8 ms |
+| worker round trip, median | 0.1 ms | 0.1 ms |
+| 4 MB transfer: post / total, median | - | 3.2 / 4.5 ms |
+
+Bench (`--quick`, 2 runs each, old and new alternating): no hibernate or revive time more than 13% up,
+arena +8% on the frames page and +6% on timers, Octane subset 20434, 21261 -> 19487, 20928 (-3%), scroll
+CPU on the article page 4.3 -> 4.9 ms (cause not looked into), DOM suite within noise.
+
+The baseline ran 1513 subtests, as files stopped earlier. The 275.4 MB was measured after steps 5-7
+without the collection. One subtest is lost: transfer-errors "detached ImageBitmap" passed by
+accident, as createImageBitmap returns its source.
+
+WPT set: `webmessaging/,workers/,eventsource/,html/infrastructure/safe-passing,html/webappapis/structured-clone,user-timing/structured,streams/transferable,streams/readable-streams/owning`
+
+### Reproduce
+- `tests/workers/run.sh <browser.exe> more.html` (31 checks); `LOG=<file>` keeps the browser log.
+- `tests/workers/run.sh <browser.exe> limits.html`: hosts that go, opaque origins, closed ports, failed
+  transfers, import loops, port chains of 4000 (unread 72 ms, was 330; under way 127 ms, was 1157).
+- `--selftest --iframes`: limits.html and probe/perf.html in a visible tab (a `--headless` tab is hidden, gets no
+  frames, so its two LCP checks fail in run.sh), BroadcastChannel between tabs, ended workers.
+- `--selftest --jsrevive`: SharedWorker and module worker across processes (state, a moved port,
+  BroadcastChannel, a new connection, `import()`).
+
 ### Remains
-5. BroadcastChannel, ports and SharedWorker across realms; ArrayBuffer detach on transfer;
-   dedicated, module and shared cases in --jsrevive.
-6. Module workers and `import()` in workers (`{type: "module"}` runs as a classic script).
-7. ErrorEvent fields and errors reaching the window, nested workers, `navigator.locks`,
-   `navigator.storage`, `caches`, OffscreenCanvas in workers.
-- Tests: serve the `.any.worker.html` wrappers from webstd/wpt/serve.rs, let select.py choose
-  them, import the `websockets` directory.
-- Known limits: a worker that spins blocks its page (cooperative, needs threads); a sandboxed
-  frame without allow-same-origin still reads its real origin's storage (`page_url`, older than
-  this work); no permessage-deflate and no proxy for ws; `tests/web` does not compile
-  (missing `App` fields in its initialiser).
+- `navigator.locks`, `caches`, OffscreenCanvas and createImageBitmap in workers, SharedArrayBuffer,
+  ServiceWorker, workers on threads (a worker that spins blocks its page).
+- BroadcastChannel does not reach tabs in other processes (SARKO_PROCESS=1); a SharedWorker is not
+  shared between tabs. Both need the browser process.
+- fetch(), XHR and importScripts apply no CORS check in any realm (older than this work), so an opaque
+  worker can still read its document's origin over the network. A page cannot import() a blob: URL.
+- A port pair across realms that is never closed is never collected while its realms live.
+- Sync XHR and importScripts bypass the embedder's request hooks. A redirected module is named by
+  the URL requested, not the final one.
+- longtask leaves out layout and paint; LCP sizes are approximations; SVG text lengths ignore
+  dx, dy and textLength.
+- WPT: many of the remaining failures are harness gaps (`.headers` files and the `with_iframe`
+  helper are not vendored, files without extension are served as octet-stream). Serve the
+  `.any.worker.html` wrappers from webstd/wpt/serve.rs, let select.py choose them, import the
+  `websockets` directory.
+- An iframe's scripts can run before the page's own later scripts while a blocking script loads, and
+  `load` can fire before both of two frames exist (older than this work). WPT multiple-workers/004,
+  message-channels/cross-document therefore fail about one run in four; totals vary by a few.
+- Older limits: a sandboxed frame without allow-same-origin still reads its real origin's storage
+  (`page_url`); no permessage-deflate and no proxy for ws; `tests/web` does not compile (missing
+  `App` fields in its initialiser).

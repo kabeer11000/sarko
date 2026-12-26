@@ -1,9 +1,10 @@
 // Web platform breadth (src/web/) of a page: storage, cookies, object URLs, canvas 2D, Workers.
-// Evaluated after platform.js as the body of function (N, OP, C, NET): N = native dispatcher,
-// OP = op table (src/web/mod.rs), C = structured clone codec, NET = web/net.js (WebSocket,
-// EventSource, IndexedDB: shared with workers).
+// Evaluated after platform.js as the body of function (N, OP, C, NET, MSG): N = native
+// dispatcher, OP = op table (src/web/mod.rs), C = structured clone codec, NET = web/net.js
+// (WebSocket, EventSource, IndexedDB) and MSG = webstd/messaging.js (ports, BroadcastChannel,
+// Worker, SharedWorker), both shared with workers.
 'use strict';
-const { handlers, Emitter, mkEvent, tagged } = NET(N, OP, C, {
+const { tagged } = NET(N, OP, C, {
   trust: (ev) => { ev.isTrusted = true; },
   report: (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')),
   base: () => document.baseURI || location.href,
@@ -61,24 +62,6 @@ try {
 }
 if (globalThis.navigator) { try { navigator.cookieEnabled = true; } catch (e) {} }
 
-// ---------------------------------------------------------------------------- blobs, object URLs
-const blobUrls = new Map();
-const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; };
-if (globalThis.URL) {
-  const U = globalThis.URL;
-  // Other objects (MediaSource: media.js, evaluated earlier) keep their own URL scheme; this
-  // replaced media.js's version, so MSE players (YouTube) never got sourceopen.
-  const prevCreate = U.createObjectURL, prevRevoke = U.revokeObjectURL;
-  U.createObjectURL = (b) => {
-    if (prevCreate && typeof Blob !== 'undefined' && !(b instanceof Blob)) return prevCreate.call(U, b);
-    // File API 8.3.2: the realm's origin ('null' in a sandboxed frame) and a UUID.
-    const u = 'blob:' + N(OP.realmOrigin) + '/' + crypto.randomUUID(); blobUrls.set(u, b);
-    if (b && b._b) N(OP.blobPut, u, b.type, latin1(b._b)); // the engine loads it (img, fetch, XHR)
-    return u;
-  };
-  U.revokeObjectURL = (u) => { if (blobUrls.delete(String(u))) N(OP.blobDrop, String(u)); else if (prevRevoke) prevRevoke.call(U, u); };
-}
-
 // ---------------------------------------------------------------------------- canvas 2D
 // Lazily built interfaces get their WebIDL @@toStringTag when they are made (conform-last.js
 // tags the ones that exist at boot).
@@ -105,43 +88,55 @@ for (const n of ['CanvasRenderingContext2D', 'ImageData', 'CanvasGradient', 'Can
 }
 globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise.resolve(src));
 
-// ---------------------------------------------------------------------------- Workers
-const workers = new Map();
-class Worker extends Emitter {
-  constructor(url, opts) {
-    super();
-    this.onmessage = this.onerror = this.onmessageerror = null;
-    if (!arguments.length) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
-    let u = String(url); // once: it may be the page's code
-    try { u = new URL(u, document.baseURI).href; } catch (e) { throw new DOMException("Failed to construct 'Worker': '" + u + "' is not a valid URL.", 'SyntaxError'); }
-    const name = opts && opts.name !== undefined ? String(opts.name) : ''; // WorkerOptions.name
-    const code = u.startsWith('data:') ? decodeData(u) : undefined; // blob: URLs: the engine has the bytes
-    this._id = N(OP.workerNew, u, code, name, isSecureContext ? 1 : 0);
-    workers.set(this._id, this);
-    const id = this._id;
-    Object.defineProperty(this, '_link', { value: C.link((s) => N(OP.workerPost, id, s), 'p') });
-  }
-  postMessage(data, transfer) {
-    const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
-    N(OP.workerPost, this._id, C.ser(ports.length ? { d: data, ports: this._link.out(ports) } : { d: data }));
-  }
-  terminate() { workers.delete(this._id); N(OP.workerEnd, this._id); }
+// ---------------------------------------------------------------------------- SVG text measures
+// SVGTextContentElement (SVG 2 11.5) over the canvas text shaper: advance widths in the
+// element's font. ponytail: no dx/dy, textLength or per-character positions; tspans count
+// with their own font. getBBox and the per-glyph methods are not here.
+{
+  const runs = (el) => {
+    const out = [], ws = getComputedStyle(el).whiteSpace, keep = /pre/.test(ws) || el.getAttribute('xml:space') === 'preserve';
+    const walk = (n) => { for (let c = n.firstChild; c; c = c.nextSibling) { if (c.nodeType === 3) out.push([n, keep ? c.data : c.data.replace(/[\t\n\r ]+/g, ' ')]); else if (c.nodeType === 1) walk(c); } };
+    walk(el);
+    if (!keep && out.length) { // leading, trailing and doubled spaces do not count
+      let space = true;
+      for (const r of out) { if (space && r[1][0] === ' ') r[1] = r[1].slice(1); if (r[1]) space = r[1].endsWith(' '); }
+      if (space) for (let i = out.length - 1; i >= 0; i--) if (out[i][1]) { out[i][1] = out[i][1].replace(/ $/, ''); break; }
+    }
+    return out;
+  };
+  const width = (el, text) => {
+    if (!text) return 0;
+    const cs = getComputedStyle(el), px = (v) => parseFloat(v) || 0;
+    return N(OP.measureText, `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, text, 'start', 'alphabetic', cs.direction)[0] + px(cs.letterSpacing) * text.length + px(cs.wordSpacing) * (text.split(' ').length - 1);
+  };
+  const P = SVGTextContentElement.prototype;
+  const ops = {
+    getNumberOfChars() { return runs(this).reduce((n, r) => n + r[1].length, 0); },
+    getComputedTextLength() { return runs(this).reduce((n, r) => n + width(...r), 0); },
+    getSubStringLength(charnum, nchars) {
+      if (arguments.length < 2) throw new TypeError("Failed to execute 'getSubStringLength' on 'SVGTextContentElement': 2 arguments required, but only " + arguments.length + ' present.');
+      let from = charnum >>> 0, left = nchars >>> 0, sum = 0;
+      const all = runs(this);
+      if (from >= all.reduce((n, r) => n + r[1].length, 0)) throw new DOMException("Failed to execute 'getSubStringLength' on 'SVGTextContentElement': The charnum provided is out of range.", 'IndexSizeError');
+      for (const [el, text] of all) { const part = text.slice(from, from + left); sum += width(el, part); left -= part.length; from = Math.max(0, from - text.length); }
+      return sum;
+    },
+  };
+  for (const k in ops) Object.defineProperty(P, k, { value: ops[k], writable: true, enumerable: true, configurable: true });
 }
-function decodeData(u) {
-  const i = u.indexOf(',');
-  const meta = u.slice(5, i), body = u.slice(i + 1);
-  return /;base64$/i.test(meta) ? atob(body) : decodeURIComponent(body);
+
+// ---------------------------------------------------------------------------- messaging, Workers
+{
+  const { task, dispatchFlat, handlers } = globalThis.__sarko_msgenv;
+  delete globalThis.__sarko_msgenv;
+  const fire = (target, ev) => { ev.isTrusted = true; return dispatchFlat(target === globalThis ? 'window' : target, target, ev); };
+  const on = (proto, ...types) => handlers(proto, types); // on<type> attributes (prelude.js)
+  const uncaught = (info) => {
+    if (fire(globalThis, new ErrorEvent('error', { ...info, error: null, cancelable: true }))) console.error(info.message + ' (' + info.filename + ':' + info.lineno + ')');
+  };
+  const own = (k, value) => Object.defineProperty(globalThis, k, { value, writable: true, configurable: true });
+  const M = MSG(N, OP, C, { task, fire, on, own, uncaught, base: () => document.baseURI, window: globalThis });
+  // Open channels keep a page out of the back/forward cache (bfcache.rs via prelude.js).
+  Object.defineProperty(globalThis, '__sarko_bc_open', { value: () => M.channels.size > 0 });
+  Object.defineProperty(globalThis, '__sarko_msg', { value: { ...M, fire }, configurable: true }); // frames.js takes it
 }
-globalThis.Worker = Worker;
-// A worker's message: { d } with transferred port ids, or { p, d } for a port the page holds;
-// a trusted MessageEvent (origin '' and source null, as HTML fires it).
-handlers['worker:msg'] = (id, data) => {
-  const w = workers.get(id);
-  if (!w) return;
-  const m = C.de(data);
-  if (m.p !== undefined) return w._link.deliver(m.p, m.d);
-  const ev = new MessageEvent('message', { data: m.d, ports: w._link.in(m.ports) });
-  ev.isTrusted = true;
-  w.dispatchEvent(ev);
-};
-handlers['worker:err'] = (id, msg) => { const w = workers.get(id); if (w) w.dispatchEvent(mkEvent('error', { message: msg, error: new Error(msg) })); };

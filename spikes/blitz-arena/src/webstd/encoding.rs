@@ -62,7 +62,7 @@ fn run(d: &mut Decoder, mut src: &[u8], last: bool, fatal: bool) -> Option<Strin
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
-    let st = &mut root(p).js.text;
+    let st = crate::web::worker_own(p).map_or_else(|| &mut root(p).js.text, |w| &mut w.text);
     match op {
         // TextDecoder's "get an encoding" (the replacement encoding is an error there).
         840 => Encoding::for_label_no_replacement(arg(0).str().as_bytes()).map_or(Ret::Null, |e| Ret::Str(e.name().to_ascii_lowercase())),

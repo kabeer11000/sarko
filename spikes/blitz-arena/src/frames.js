@@ -1,8 +1,10 @@
 // iframes (src/frames/mod.rs): window relations (parent, top, frames, length, frameElement,
 // name), iframe.contentWindow / contentDocument, cross-origin WindowProxy stubs and
 // postMessage between the frames of a tab. Runs in every realm, the top document's included.
-// N: native op dispatcher, OP: frames op numbers, C: structured clone over JSON (web/clone.js).
+// N: native op dispatcher, OP: frames op numbers.
 const W = globalThis;
+const { transferable, send, deliver, mail } = W.__sarko_msg; // webstd/messaging.js
+delete W.__sarko_msg;
 const me = JSON.parse(N(OP.info)); // id, parent, origin, sandbox: fixed for this document
 const views = new Map(); // frame id -> { target, view } as this realm sees that window
 // Every window object (global or stub) carries its frame id, so a window handed over from
@@ -22,48 +24,7 @@ const needArg = (n) => { if (n < 1) throw new TypeError("Failed to execute 'post
 function post(id, data, opts, transfer) {
   const dict = opts !== null && typeof opts === 'object';
   const target = dict ? opts.targetOrigin || '/' : opts === undefined ? '/' : String(opts);
-  const s = C.ser(data);
-  ship(dict ? opts.transfer : transfer, (ids) => N(OP.post, id, s, target, ids));
-}
-
-// MessagePorts whose peer lives in another realm: both ends send through the engine by port id
-// (frames/mod.rs Port). `held`: id -> this realm's port object for that end.
-// ponytail: held ports are never released; a GC-aware table if a page churns channels.
-const held = new Map();
-function remote(port, id) {
-  const p = port.__p;
-  p.other = null;
-  p.id = id;
-  p.send = (data, transfer) => { const s = C.ser(data); ship(transfer, (ids) => N(OP.portPost, id, s, ids, 0)); };
-  held.set(id, port);
-  return port;
-}
-// Transfer the MessagePorts of `transfer` out of this realm: `send(ids)` posts the message that
-// carries them; each moved port is detached here and the messages already queued on it follow it.
-// A port entangled within this realm gets an engine id pair first; its peer stays here and now
-// sends through the engine.
-function ship(transfer, send) {
-  const list = Array.isArray(transfer) ? transfer.filter((x) => x instanceof MessagePort) : [];
-  if (new Set(list).size !== list.length) throw new DOMException('Duplicate MessagePort in the transfer list.', 'DataCloneError');
-  const moved = list.map((port) => {
-    const p = port.__p;
-    if (p.closed) throw new DOMException('A MessagePort could not be cloned because it was detached or closed.', 'DataCloneError');
-    let id = p.id;
-    if (id === undefined) {
-      const pair = N(OP.portPair);
-      if (p.other) remote(p.other, pair[0]);
-      id = pair[1];
-    } else held.delete(id);
-    const queued = p.queue.splice(0);
-    p.closed = true;
-    p.send = null;
-    p.other = null;
-    return [id, queued];
-  });
-  send(moved.map((m) => m[0]).join(','));
-  for (const [id, queued] of moved) {
-    for (const ev of queued) ship(ev.ports.slice(), (ids) => N(OP.portPost, id, C.ser(ev.data), ids, 1));
-  }
+  send(transferable(dict ? opts.transfer : transfer, true), data, (s, ids, bytes) => N(OP.post, id, s, target, ids, bytes));
 }
 
 // The window of frame `id` as this realm sees it: itself, a same-origin frame's global behind a
@@ -170,25 +131,9 @@ def(W, 'frameElement', {
     return pw && pw.__sarko_wrap ? pw.__sarko_wrap(node) : null;
   },
 });
-// window.postMessage to itself stays webstd's local task (setImmediate polyfills post to
-// themselves constantly); only posts to other frames go through the engine.
-
-// A message posted to this document (frames/mod.rs deliver): "origin\ndata".
-// "origin\nport\nport ids\ndata": port 0 = to this window, else to the port end with that id.
-W.__sarko_frames_msg = (from, s) => {
-  const i = s.indexOf('\n'), j = s.indexOf('\n', i + 1), k = s.indexOf('\n', j + 1);
-  const port = +s.slice(i + 1, j), ids = s.slice(j + 1, k), raw = s.slice(k + 1);
-  const target = port ? held.get(port) : W;
-  // The end moved on to another realm while this message was queued: forward it there.
-  if (!target) { N(OP.portPost, port, raw, ids, 2); return; }
-  let data;
-  try { data = C.de(raw); } catch (e) { data = null; }
-  const ports = ids ? ids.split(',').map((x) => remote(new MessagePort(), +x)) : [];
-  if (port) { target._enqueue(new MessageEvent('message', { data, ports })); return; }
-  const ev = new MessageEvent('message', { data, origin: s.slice(0, i), source: view(from), ports });
-  ev.isTrusted = true;
-  W.dispatchEvent(ev);
-};
+// A message posted to this window by another one (web/messaging.rs); posts to itself stay in
+// webstd/messaging.js.
+mail.window = (from, m, origin) => deliver(W, m, origin, view(from));
 
 // iframe.contentWindow / contentDocument (an about:blank document is made for an iframe that
 // has none yet, as browsers do on insertion).

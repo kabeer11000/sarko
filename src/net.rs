@@ -26,9 +26,9 @@ mod stream;
 mod wake;
 
 pub use cache::{cache_dir, hot_bytes as cache_hot_bytes, set_cache_dir, set_tab_mode as set_tab_cache_mode, stats as cache_stats, Mode as CacheMode, Stats as CacheStats};
-pub use stream::{open_stream, socket_cookies, store_socket_cookies};
+pub use stream::{cors_allows, open_stream, socket_cookies, store_socket_cookies};
 pub use wake::{has_waker, wake};
-pub use cookies::{cookie_generation, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, Cookie, SameSite};
+pub use cookies::{cookie_generation, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, site_of, Cookie, SameSite};
 
 #[derive(Clone)]
 pub struct Response {
@@ -573,6 +573,7 @@ impl Request<'_> {
             "image" => ("image", "no-cors", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"),
             "script" => ("script", "no-cors", "*/*"),
             "font" => ("font", "cors", "*/*"),
+            "module" => ("script", "cors", "*/*"), // a worker's imports (web/worker.rs)
             "xhr" | "xhr-anonymous" => ("empty", "cors", "*/*"),
             _ => ("empty", "no-cors", "*/*"),
         };
@@ -616,7 +617,7 @@ impl Request<'_> {
         let priority = match self.kind {
             "document" | "download" => Some("u=0, i"),
             "stylesheet" | "font" => Some("u=0"),
-            "script" => Some("u=1"),
+            "script" | "module" => Some("u=1"),
             "xhr" | "xhr-anonymous" => Some("u=1, i"),
             "image" => Some("u=2, i"),
             _ => None,
@@ -649,8 +650,9 @@ impl Request<'_> {
             }
         }
         // "suggest": the browser's search suggestions carry no cookies (only the typed text);
-        // "xhr-anonymous": a request without credentials (stream.rs).
-        if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| !matches!(self.kind, "suggest" | "xhr-anonymous")) {
+        // "xhr-anonymous": a request without credentials (stream.rs); "module": to its own origin only.
+        let bare = matches!(self.kind, "suggest" | "xhr-anonymous") || (self.kind == "module" && !self.same_origin());
+        if let Some(c) = cookies::header(self.url, self.cookie_context()).filter(|_| !bare) {
             list.push(("cookie".into(), c));
         }
         if let Some(e) = validators {

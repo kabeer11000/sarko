@@ -264,7 +264,14 @@
     if (b._t !== undefined) return b._t;
     return String(b);
   }
-  function startFetch(url, method, body, headers, cache, initiator, signal) {
+  // A response head as the engine writes it (jsdom.rs fetch_head).
+  const parseHead = (payload, url) => {
+    const a = payload.indexOf('\n'), b = payload.indexOf('\n', a + 1), c = payload.indexOf('\n', b + 1), headers = [];
+    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i > 0) headers.push([line.slice(0, i), line.slice(i + 2)]); }
+    return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || url, headers };
+  };
+  // `sync` (a synchronous XHR): the whole response at once, { ...head, body }, or null.
+  function startFetch(url, method, body, headers, cache, initiator, signal, sync = false) {
     // forms.js encodes FormData / URLSearchParams / Blob / ArrayBuffer bodies: [text, binary?, content type].
     const enc = globalThis.__sarko_body ? globalThis.__sarko_body(body) : [bodyText(body), 0, ''];
     const h = new Headers(headers);
@@ -273,6 +280,12 @@
     h.forEach((v, k) => { hs += k + ':' + String(v).replace(/[\r\n]/g, ' ') + '\n'; });
     // Fetch cache mode for the HTTP cache (src/net/cache.rs MODE_HEADER; never sent).
     if (cache && cache !== 'default') hs += 'sarko-cache-mode:' + cache + '\n';
+    if (sync) {
+      const all = native(348, String(url), method || 'GET', enc[0], hs, enc[1]); // web/worker.rs fetchSync
+      if (!all) return null;
+      const n = all.indexOf(0);
+      return { ...parseHead(new TextDecoder().decode(all.subarray(0, n)), String(url)), body: all.slice(n + 1) };
+    }
     const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1]);
     // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps
     // filling `src` (__sarko_fetch_chunk) until __sarko_fetch_end.
@@ -295,14 +308,9 @@
     const p = pending.get(id);
     if (!p || p.src) return;
     if (p.rt) p.rt.head(parseInt(payload, 10), payload.split('\n')[1]);
-    const a = payload.indexOf('\n');
-    const b = payload.indexOf('\n', a + 1);
-    const c = payload.indexOf('\n', b + 1);
-    const headers = [];
-    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i > 0) headers.push([line.slice(0, i), line.slice(i + 2)]); }
     p.src = new BodySource();
     p.src.drop = p.drop;
-    p.resolve({ status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || p.url, headers, src: p.src });
+    p.resolve({ ...parseHead(payload, p.url), src: p.src });
   };
   globalThis.__sarko_fetch_chunk = (id, buf) => {
     const p = pending.get(id);

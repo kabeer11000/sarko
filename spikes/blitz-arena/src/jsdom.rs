@@ -9,7 +9,7 @@ use crate::bindings::{dom::Dom, ElementImpl as _, NodeImpl as _};
 use crate::engine::Root;
 use crate::js::{self, Arg, Ret};
 use blitz_dom::{local_name, ns, BaseDocument, LocalName, NodeData, NodeId, QualName};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::c_void;
 pub use crate::shadow::{scope_css, Shadow};
 use crate::shadow::nid;
@@ -56,15 +56,6 @@ pub struct JsFetch {
     pub worker: u32,
 }
 
-/// One module of the prefetched graph, keyed by resolved URL.
-struct Module {
-    src: Option<String>,
-    deps: Vec<String>,
-    /// The response's Content-Type ("" for sources made here).
-    mime: String,
-    state: u8, // 0 fetching, 1 fetched, 2 failed, 3 handed to the engine
-}
-
 #[derive(Default)]
 pub struct JsState {
     pub ctx: usize, // *mut js::Context; usize keeps Root Send-agnostic
@@ -98,15 +89,12 @@ pub struct JsState {
     pub fetches: Vec<JsFetch>,
     /// Sent requests the page aborted (op 39), for the engine to stop.
     pub cancels: Vec<u32>,
-    next_fetch: u32,
+    pub(crate) next_fetch: u32,
     pub dirty: bool,
     /// Only pixels changed (a new video frame): repaint, but nothing moved, so the observers
     /// (`__sarko_observe`, which forces a layout) are not run for it.
     pub repaint: bool,
-    mods: HashMap<String, Module>,
-    /// Parked import() calls: (id, base, specifier, resolved url).
-    imports: Vec<(i32, String, String, String)>,
-    next_import: i32,
+    pub(crate) modules: crate::modules::Graph,
     /// <script> elements already started (raw ids), so moving one never re-runs it.
     started: HashSet<u64>,
     inline_modules: usize,
@@ -151,7 +139,7 @@ impl JsState {
     }
     /// (scripts run, scripts to run, fetches in flight, import() pending) for diagnostics.
     pub fn progress(&self) -> (usize, usize, usize, usize) {
-        (self.next_script, self.order.len(), self.fetches.len(), self.imports.len())
+        (self.next_script, self.order.len(), self.fetches.len(), self.modules.importing())
     }
     /// Every script so far ran and the load events fired.
     pub fn loaded(&self) -> bool {
@@ -168,7 +156,7 @@ impl JsState {
     }
 
     fn loading(&self) -> bool {
-        self.next_script < self.order.len() || !self.imports.is_empty()
+        self.next_script < self.order.len() || self.modules.importing() > 0
     }
 
     /// Like `busy`, for hibernation: a request not yet sent is plain arena data and goes out
@@ -198,27 +186,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 /// Register the Blitz engine as the process's JS host (idempotent).
 pub fn install_host() {
     js::set_host(|h, op, args| native(h as *mut Root, op, args), log);
-    js::set_module_host(js::ModuleHost {
-        resolve: |h, base, spec| resolve(h as *mut Root, base, spec),
-        source: |h, name, kind| {
-            let m = root(h as *mut Root).js.mods.get_mut(name)?;
-            if !module_mime_ok(&m.mime, kind) {
-                return None;
-            }
-            m.state = 3;
-            m.src.take()
-        },
-        dynamic: |h, base, spec| {
-            let p = h as *mut Root;
-            let Some(url) = resolve(p, base, spec) else { return 0 };
-            need_module(p, &url);
-            let r = root(p);
-            r.js.next_import = r.js.next_import.max(0) + 1;
-            let id = r.js.next_import;
-            r.js.imports.push((id, base.to_string(), spec.to_string(), url));
-            id
-        },
-    });
+    js::set_module_host(crate::modules::host());
 }
 
 fn log(host: *mut c_void, level: i32, msg: &str) {
@@ -320,14 +288,15 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
-        js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, userActivation, permissions, mediaDevices
+        js::eval(ctx, boot_js!("webstd/navigator.js"), "sarko:navigator"); // BarProp, mediaDevices
         js::eval(ctx, boot_js!("webstd/fullscreen.js"), "sarko:fullscreen"); // Fullscreen API (ops 1200-1209)
         js::eval(ctx, boot_js!("webstd/xpath.js"), "sarko:xpath"); // DOM XPath (op 1240)
         js::eval(ctx, boot_js!("webstd/pagestate.js"), "sarko:pagestate"); // session: page state beside snapshots (op 1230)
         js::eval(ctx, &navigator_globals(), "sarko:ua");
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         js::eval(ctx, boot_js!("webstd/environment.js"), "sarko:environment"); // recaptcha: NetworkInformation, VisualViewport, Screen events
-        js::eval(ctx, boot_js!("webstd/device.js"), "sarko:device"); // recaptcha: geolocation, storage, battery, credentials, mediaCapabilities
+        js::eval(ctx, boot_js!("webstd/permissions.js"), "sarko:permissions"); // navigator.permissions, .storage (also in workers)
+        js::eval(ctx, boot_js!("webstd/device.js"), "sarko:device"); // recaptcha: geolocation, battery, credentials, mediaCapabilities
         laps.lap("conform");
         crate::gpu::install(ctx); // gpu-apis (src/gpu): navigator.gpu, getContext('webgpu')
         laps.lap("gpu");
@@ -367,7 +336,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
 /// Resolve a module specifier (import map, then URL-like) for a script/module name. Inline
 /// scripts ("<doc url> (inline #n)", "<doc url>#sarko-inline-module-n") and other non-URL
 /// names use the document base URL.
-fn resolve(p: *mut Root, base: &str, spec: &str) -> Option<String> {
+pub(crate) fn resolve_module(p: *mut Root, base: &str, spec: &str) -> Option<String> {
     let r = root(p);
     let inline = base.contains(' ') || base.contains("#sarko-inline-module-");
     let base = (!inline).then(|| url::Url::parse(base).ok()).flatten().unwrap_or_else(|| doc_base(&r.doc));
@@ -386,95 +355,33 @@ fn doc_base(doc: &BaseDocument) -> url::Url {
         .unwrap_or_else(|| fallback.clone())
 }
 
-/// Literal specifiers of static imports and re-exports. A cheap token scan, not a parser:
-/// matches inside strings/comments only cause extra prefetches. `import(...)` calls are not
-/// listed: they fetch when they run (prefetching them pulled whole lazy graphs, 1300 chunks
-/// on x.com).
-fn scan_imports(src: &str) -> Vec<String> {
-    let b = src.as_bytes();
-    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i + 4 < b.len() {
-        let kw = if b[i..].starts_with(b"import") { 6 } else if b[i..].starts_with(b"from") { 4 } else { 0 };
-        if kw == 0 || (i > 0 && (ident(b[i - 1]) || b[i - 1] == b'.')) || b.get(i + kw).is_some_and(|&c| ident(c)) {
-            i += 1;
-            continue;
-        }
-        let mut j = i + kw;
-        while j < b.len() && b[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if let Some(&q) = b.get(j).filter(|&&q| q == b'"' || q == b'\'' || q == b'`') {
-            if let Some(len) = b[j + 1..].iter().take(2048).position(|&c| c == q || c == b'\n') {
-                if b[j + 1 + len] == q {
-                    let s = &src[j + 1..j + 1 + len];
-                    if !s.contains("${") {
-                        out.push(s.to_string());
-                    }
-                }
-            }
-        }
-        i = j.max(i + 1);
+/// List the modules the graph wants as scripts to fetch. Fetched only, never run in order
+/// (run_scripts skips sources): no `order` entry. One made here went stale when collect_scripts
+/// moved the sources after the module entries, and an inline module with imports then ran before
+/// the classic scripts around it.
+fn list_wanted(p: *mut Root) {
+    let js = &mut root(p).js;
+    for url in js.modules.take_wanted() {
+        js.scripts.push(Script { url: Some(url), kind: Kind::Source, ..Default::default() });
     }
-    out
-}
-
-/// Make sure `url` is in the module graph (queued for fetching if new).
-fn need_module(p: *mut Root, url: &str) {
-    let r = root(p);
-    if r.js.mods.contains_key(url) {
-        return;
-    }
-    r.js.mods.insert(url.to_string(), Module { src: None, deps: Vec::new(), mime: String::new(), state: 0 });
-    // Fetched only, never run in order (run_scripts skips sources): no `order` entry. One made
-    // here went stale when collect_scripts moved the sources after the module entries, and an
-    // inline module with imports then ran before the classic scripts around it.
-    r.js.scripts.push(Script { url: Some(url.to_string()), kind: Kind::Source, ..Default::default() });
 }
 
 fn module_arrived(p: *mut Root, url: &str, code: Option<String>, mime: &str) {
-    let deps: Vec<String> = code.as_deref().map(|c| scan_imports(c).iter().filter_map(|d| resolve(p, url, d)).collect()).unwrap_or_default();
-    let r = root(p);
-    let m = r.js.mods.entry(url.to_string()).or_insert(Module { src: None, deps: Vec::new(), mime: String::new(), state: 0 });
-    m.mime = mime.to_string();
-    m.state = if code.is_some() { 1 } else { 2 };
-    m.src = code;
-    m.deps = deps.clone();
-    for d in deps {
-        need_module(p, &d);
-    }
+    root(p).js.modules.arrived(url, code, mime, |d| resolve_module(p, url, d));
+    list_wanted(p);
 }
 
-/// Every module reachable from `url` has been fetched (or has failed).
-fn graph_ready(p: *mut Root, url: &str) -> bool {
-    let mods = &root(p).js.mods;
-    let mut seen = HashSet::new();
-    let mut stack = vec![url];
-    while let Some(u) = stack.pop() {
-        if !seen.insert(u) {
-            continue;
-        }
-        match mods.get(u) {
-            Some(m) if m.state != 0 => stack.extend(m.deps.iter().map(String::as_str)),
-            _ => return false,
-        }
-    }
-    true
-}
-
-/// Settle import() calls whose graphs are complete.
+/// Settle the import() calls made so far whose graphs are complete; fetch those of new ones. A
+/// call made meanwhile waits for the next turn (`next_due`): `for (;;) await import(x)` must yield.
 fn run_imports(p: *mut Root) {
-    loop {
-        let r = root(p);
-        if !r.js.has_ctx() {
-            return;
-        }
-        let Some(i) = r.js.imports.iter().position(|(_, _, _, u)| graph_ready(p, u)) else { return };
-        let (id, base, spec, _) = root(p).js.imports.remove(i);
-        js::finish_import(root(p).js.ctx(), id, &base, &spec);
+    if !root(p).js.has_ctx() {
+        return;
+    }
+    let last = root(p).js.modules.last_import();
+    while crate::modules::Graph::settle(&mut root(p).js.modules, root(p).js.ctx(), last) {
         root(p).js.dirty = true;
     }
+    list_wanted(p);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -498,7 +405,7 @@ fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
         Some((e, _)) => e.trim_end_matches([' ', '\t']),
         None => &ty,
     };
-    JS_MIME.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
+    crate::modules::JS_MIME.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
 /// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
@@ -591,6 +498,7 @@ pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
 
 /// Script/module URLs not yet requested; marks them requested. (index, url)
 pub fn pending_script_urls(p: *mut Root) -> Vec<(usize, String)> {
+    list_wanted(p); // an import() since the last look
     let mut out = Vec::new();
     for (i, s) in root(p).js.scripts.iter_mut().enumerate() {
         if let (Some(url), false) = (&s.url, s.requested) {
@@ -763,33 +671,10 @@ pub(crate) fn mime_essence(content_type: &str) -> String {
     content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
 }
 
-const JS_MIME: &[&str] = &[
-    "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
-    "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
-    "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
-];
-
 /// https://fetch.spec.whatwg.org/#should-response-to-request-be-blocked-due-to-mime-type
 fn classic_mime_ok(content_type: &str) -> bool {
     let m = mime_essence(content_type);
     !(m.starts_with("image/") || m.starts_with("audio/") || m.starts_with("video/") || m == "text/csv")
-}
-
-/// The MIME type a module of `kind` (SpiderMonkey ModuleType: 1 JavaScript, 2 JSON, 3 CSS,
-/// 5 text) must have; sources made here have none and pass.
-fn module_mime_ok(content_type: &str, kind: u32) -> bool {
-    if content_type.is_empty() {
-        return true;
-    }
-    let m = mime_essence(content_type);
-    let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
-    let valid = m.split_once('/').is_some_and(|(a, b)| token(a) && token(b));
-    match kind {
-        2 => valid && (m == "application/json" || m == "text/json" || m.ends_with("+json")),
-        3 => m == "text/css",
-        5 => true,
-        _ => JS_MIME.contains(&m.as_str()) || m == "application/wasm",
-    }
 }
 
 /// Run scripts in document order as their code arrives, then fire load events.
@@ -825,7 +710,7 @@ pub fn run_scripts(p: *mut Root) {
             Kind::Source => r.js.next_script += 1,
             Kind::Module => {
                 let url = r.js.scripts[i].url.clone().unwrap_or_default();
-                if !graph_ready(p, &url) {
+                if !r.js.modules.ready(&url) {
                     return;
                 }
                 root(p).js.next_script += 1;
@@ -887,7 +772,7 @@ fn window_load(p: *mut Root) {
 /// Run page JS `f` and flag a repaint (`js.dirty`) only if it changed something painted: the
 /// document (`change_gen`), the scroll, or state that ops flag themselves (`js.dirty`: canvas
 /// raster, media, GPU present, observers, CSSOM). A flag already set before `f` stays set.
-fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
+pub(crate) fn repaint_if_changed<T>(p: *mut Root, f: impl FnOnce() -> T) -> T {
     let r = root(p);
     let (was, change, scroll) = (std::mem::replace(&mut r.js.dirty, false), r.doc.change_gen(), r.scroll);
     let out = f();
@@ -1013,7 +898,7 @@ pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
     let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms() * crate::vsync::raf_divisor());
-    let t = if frames && js.resized { Some(0.0) } else { t };
+    let t = if (frames && js.resized) || js.modules.import_ready() { Some(0.0) } else { t };
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -1046,19 +931,38 @@ pub(crate) fn queue_fetch(p: *mut Root, url: String, a: &[Arg], worker: u32) -> 
         let line = format!("[fetch] {} {} ({} body bytes) {}", arg(1).str(), url, arg(2).str().len(), arg(2).str().chars().take(400).collect::<String>());
         crate::arena::outside(|| log::info!(target: "net", "{line}"));
     }
-    let body = if arg(4).int() != 0 { arg(2).str().chars().map(|c| c as u32 as u8).collect() } else { arg(2).string().into_bytes() };
-    let headers = arg(3).str().lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
+    let body = body_bytes(arg(2), arg(4));
+    let headers = header_lines(arg(3).str());
     r.js.fetches.push(JsFetch { id, url, method: arg(1).string(), body, headers, issued: false, worker });
     id
 }
 
+/// "name: value" lines of a request's headers (op 40, webstd/fetch.js).
+pub(crate) fn header_lines(s: &str) -> Vec<(String, String)> {
+    s.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect()
+}
+
+/// A request body: text, or bytes as a binary string.
+pub(crate) fn body_bytes(body: &Arg, binary: &Arg) -> Vec<u8> {
+    if binary.int() != 0 { body.str().chars().map(|c| c as u32 as u8).collect() } else { body.string().into_bytes() }
+}
+
+/// The headers a page request goes out with: those the page set, except hop-by-hop ones (left to
+/// the client), and the referer.
+pub(crate) fn request_headers(referer: String, set: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut headers = if referer.starts_with("http") { vec![("referer".to_string(), referer)] } else { Vec::new() };
+    headers.extend(set.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).filter(|(k, _)| !matches!(k.as_str(), "host" | "content-length" | "connection" | "cookie" | "referer" | "accept-encoding")));
+    headers
+}
+
 /// The page gave up on request `id` (abort(), XHR open()/timeout, body cancel()).
 fn cancel_fetch(p: *mut Root, id: u32) {
+    let me = crate::web::calling_worker(p); // a realm stops only its own requests
     let js = &mut root(p).js;
-    if js.fetches.iter().any(|f| f.id == id && f.issued) {
+    if js.fetches.iter().any(|f| f.id == id && f.worker == me && f.issued) {
         js.cancels.push(id);
     }
-    js.fetches.retain(|f| f.id != id);
+    js.fetches.retain(|f| f.id != id || f.worker != me);
 }
 
 /// The context a fetch's response goes to: its worker's, or the page's (None: gone).
@@ -1947,8 +1851,3 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     }
 }
 
-#[test]
-fn scan_imports_static_only() {
-    let src = r#"import a from"./a.js";import"./b.js";export*from "./c.js";const d=()=>import("./d.js");import ('./e.js')"#;
-    assert_eq!(scan_imports(src), ["./a.js", "./b.js", "./c.js"]);
-}

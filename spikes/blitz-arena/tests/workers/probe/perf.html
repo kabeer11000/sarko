@@ -1,0 +1,28 @@
+<!doctype html><title>probe: largest-contentful-paint, longtask, SVG text length</title>
+<body style="margin:0;font:16px Arial"><p id=small>small text</p><div id=big style="font-size:60px">Large heading text</div>
+<svg width=400 height=60 style="font:20px Arial"><text id=t y=30>Hello <tspan style="font-size:40px">wide</tspan> world</text></svg>
+<script>
+const R = window.__R = {}, ok = (k, v, got) => { R[k] = v ? 'ok' : 'FAIL ' + JSON.stringify(got); }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+addEventListener('load', async () => {
+  const lcp = [], long = [];
+  await sleep(300);
+  new PerformanceObserver((l) => lcp.push(...l.getEntries())).observe({ type: 'largest-contentful-paint', buffered: true });
+  new PerformanceObserver((l) => long.push(...l.getEntries())).observe({ entryTypes: ['longtask'] });
+  await sleep(200);
+  ok('lcp_first', lcp.length === 1 && lcp[0].element.id === 'big' && lcp[0].size > 1000 && lcp[0].startTime > 0, lcp);
+  const c = document.createElement('div'); c.id = 'huge'; c.style.cssText = 'font-size:150px'; c.textContent = 'Larger'; document.body.prepend(c);
+  await sleep(300);
+  ok('lcp_larger_later', lcp.length === 2 && lcp[1].element.id === 'huge' && lcp[1].startTime > lcp[0].startTime, lcp);
+  setTimeout(() => { const t = performance.now(); while (performance.now() - t < 80); }, 0);
+  await sleep(200);
+  ok('longtask', long.length >= 1 && long.some((e) => e.duration >= 75 && e.duration < 140 && e.name === 'self' && e.attribution[0].containerType === 'window'), long);
+  ok('timeline_excludes', !performance.getEntries().some((e) => /longtask|largest/.test(e.entryType)) && !performance.getEntriesByType('longtask').length, 0);
+  ok('supported', ['largest-contentful-paint', 'longtask'].every((t) => PerformanceObserver.supportedEntryTypes.includes(t)), PerformanceObserver.supportedEntryTypes);
+  const t = document.getElementById('t'), ctx = document.createElement('canvas').getContext('2d'), w = (f, s) => { ctx.font = f; return ctx.measureText(s).width; };
+  const want = w('20px Arial', 'Hello ') + w('40px Arial', 'wide') + w('20px Arial', ' world');
+  ok('svg_length', Math.abs(t.getComputedTextLength() - want) < 0.5 && want > 100, [t.getComputedTextLength(), want]);
+  ok('svg_substring', Math.abs(t.getSubStringLength(6, 4) - w('40px Arial', 'wide')) < 0.5 && t.getNumberOfChars() === 16, [t.getSubStringLength(6, 4), t.getNumberOfChars()]);
+  let e; try { t.getSubStringLength(16, 1); } catch (x) { e = x.name; } ok('svg_range', e === 'IndexSizeError', e);
+  R.done = true;
+});
+</script>

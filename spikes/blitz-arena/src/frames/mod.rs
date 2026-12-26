@@ -12,7 +12,7 @@
 //!   (postMessage, location, frames, parent, top, closed) are ops on frame ids. That narrow
 //!   surface is what an out-of-process frame will need over IPC.
 //! - `tick` runs from `App::tick_js`: frame scripts and fetches (network through the tab's
-//!   fetcher, responses routed back by `response`), timers, posted messages, load events,
+//!   fetcher, responses routed back by `response`), timers, load events,
 //!   script-initiated frame navigations.
 //!
 //! Native ops 700..=799 (`OPS`, handed to frames.js as `OP`). Hooks in shared files are one
@@ -21,7 +21,7 @@
 mod origin;
 pub mod selftest;
 
-pub(crate) use origin::origin_str;
+pub(crate) use origin::{origin_str, storage_key};
 use origin::same_origin;
 
 use crate::engine::{App, Root};
@@ -47,8 +47,6 @@ pub const OPS: &[(&str, i32)] = &[
     ("exists", 708),
     ("rel", 709),
     ("setName", 710),
-    ("portPair", 711),
-    ("portPost", 712),
 ];
 
 fn op(name: &str) -> i32 {
@@ -62,25 +60,6 @@ pub const FORMS: u32 = 4;
 pub const POPUPS: u32 = 8;
 pub const TOP_NAV: u32 = 16;
 const ALL: u32 = u32::MAX;
-
-/// A posted message waiting for delivery to a frame's realm: to its window (`port` 0) or to
-/// one of its entangled MessagePorts. `ports`: transferred port ids (MessageEvent.ports).
-pub struct Msg {
-    from: u32,
-    origin: String,
-    data: String,
-    port: u32,
-    ports: Vec<u32>,
-}
-
-/// One end of a MessageChannel whose ends live in different realms (top document only, id =
-/// index + 1). Both ends send through the engine, like window messages; a port that stays in
-/// its realm never gets an id. ponytail: entries are never freed (a few per frame).
-struct Port {
-    /// Frame id of the realm holding this end (moves with each transfer).
-    owner: u32,
-    peer: u32,
-}
 
 /// What a parent document keeps about one of its iframes, across the frame's navigations.
 pub struct Kid {
@@ -109,7 +88,6 @@ pub struct Link {
     /// Top document only: last frame id handed out.
     next: u32,
     kids: Vec<Kid>,
-    inbox: Vec<Msg>,
     /// Top document only: frame documents dropped since the last safe point (Frame::drop).
     graveyard: Vec<Grave>,
     /// Top document only: window.name (HTML "browsing context name"; a frame's lives in its
@@ -120,13 +98,11 @@ pub struct Link {
     /// each query walked the whole document (70% of a scroll frame on mdn).
     iframes: Vec<NodeId>,
     iframes_gen: u64,
-    /// Top document only: cross-realm MessagePort ends.
-    ports: Vec<Port>,
 }
 
 impl Default for Link {
     fn default() -> Self {
-        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), inbox: Vec::new(), graveyard: Vec::new(), name: String::new(), iframes: Vec::new(), iframes_gen: u64::MAX, ports: Vec::new() }
+        Link { id: 0, parent: 0, node: 0, sandbox: ALL, started: false, load_fired: false, next: 0, kids: Vec::new(), graveyard: Vec::new(), name: String::new(), iframes: Vec::new(), iframes_gen: u64::MAX }
     }
 }
 
@@ -236,10 +212,9 @@ pub fn capture(ctx: *mut js::Context) {
 pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C) {{\n{}\n}})(globalThis.__sarko_frames_native, {{{}}}, (function () {{ {} }})());\ndelete globalThis.__sarko_frames_native;",
+        "(function (N, OP) {{\n{}\n}})(globalThis.__sarko_frames_native, {{{}}});\ndelete globalThis.__sarko_frames_native;",
         boot_js!("frames.js"),
-        ops.join(","),
-        boot_js!("web/clone.js")
+        ops.join(",")
     );
     js::eval(ctx, &src, "sarko:frames");
 }
@@ -521,42 +496,9 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 if target != "/" && url::Url::parse(&target).is_err() {
                     return Ret::Throw(format!("SyntaxError: Invalid target origin '{target}' in a call to 'postMessage'."));
                 }
-                return Ret::Undef;
+                return crate::web::send(p, None, "window", 0, String::new(), arg(1), arg(3), arg(4));
             }
-            let ports = transfer(top, arg(3), root(f).frame.id);
-            let msg = Msg { from: root(p).frame.id, origin: origin_str(p), data: arg(1).string(), port: 0, ports };
-            root(f).frame.inbox.push(msg);
-            Ret::Undef
-        }
-        "portPair" => {
-            // A new entangled pair, both ends held by the caller's realm: [a, b].
-            let (me, t) = (root(p).frame.id, &mut root(top).frame.ports);
-            let a = t.len() as u32 + 1;
-            t.push(Port { owner: me, peer: a + 1 });
-            t.push(Port { owner: me, peer: a });
-            Ret::List(vec![a as f64, (a + 1) as f64])
-        }
-        "portPost" => {
-            // (port, data, transferred ports, to_self): a message to the port's peer, or with
-            // to_self to the port itself (a moved port's queued messages follow it).
-            let port = arg(0).int() as u32;
-            let Some(rec) = port.checked_sub(1).and_then(|i| root(top).frame.ports.get(i as usize)) else { return Ret::Undef };
-            // mode 0: to the peer; 1: to the port itself; 2: forwarded by a realm that got a
-            // message for an end it no longer holds.
-            let mode = arg(3).int();
-            let to = if mode != 0 { port } else { rec.peer };
-            let owner = root(top).frame.ports[to as usize - 1].owner;
-            // Forwarding to itself: the end left this realm without arriving anywhere (it was
-            // sent in a postMessage whose target origin did not match). The message is lost.
-            if mode == 2 && owner == root(p).frame.id {
-                return Ret::Undef;
-            }
-            // The holder's document is gone (frame removed or navigated): the message is lost.
-            let Some(f) = find(top, owner) else { return Ret::Undef };
-            let ports = transfer(top, arg(2), owner);
-            let msg = Msg { from: root(p).frame.id, origin: String::new(), data: arg(1).string(), port: to, ports };
-            root(f).frame.inbox.push(msg);
-            Ret::Undef
+            crate::web::send(p, Some(crate::web::Realm::Doc(f as usize)), "window", root(p).frame.id, origin_str(p), arg(1), arg(3), arg(4))
         }
         "navigate" => match by_id(arg(0)) {
             Some(f) => navigate(p, f, arg(1).str(), arg(2).int() != 0),
@@ -602,16 +544,6 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         }
         _ => Ret::Throw(format!("unknown frames op {opn}")),
     }
-}
-
-/// Transferred port ids ("3,4") of a message to frame `owner`: they now belong to its realm.
-fn transfer(top: *mut Root, a: &Arg, owner: u32) -> Vec<u32> {
-    let t = &mut root(top).frame.ports;
-    let ids: Vec<u32> = a.str().split(',').filter_map(|s| s.parse().ok()).filter(|&i: &u32| i >= 1 && i as usize <= t.len()).collect();
-    for &i in &ids {
-        t[i as usize - 1].owner = owner;
-    }
-    ids
 }
 
 /// Forms-stream ops called from a frame's realm that must act on the frame, not the tab:
@@ -750,31 +682,19 @@ pub fn on_revive(top: *mut Root, hidden: bool) {
     }
 }
 
-/// Messages wait for document `p`, or a frame's fetch of an object URL started by the answer to
-/// another one (engine.rs `next_js_due`).
-pub fn has_mail(p: *mut Root) -> bool {
+/// Whether document `p` has begun to run its scripts: messages for it wait until then.
+pub(crate) fn started(p: *mut Root) -> bool {
+    !is_frame(p) || root(p).frame.started
+}
+
+/// A frame's fetch of an object URL started by the answer to another one waits (engine.rs
+/// `next_js_due`).
+pub fn has_blob_fetch(p: *mut Root) -> bool {
     let r = root(p);
-    !r.frame.inbox.is_empty() || (r.frame.id != 0 && r.js.fetches.iter().any(|x| !x.issued && x.url.starts_with("blob:")))
+    r.frame.id != 0 && r.js.fetches.iter().any(|x| !x.issued && x.url.starts_with("blob:"))
 }
 
-/// Deliver posted messages queued for document `p`.
-fn deliver(p: *mut Root) {
-    if root(p).frame.inbox.is_empty() {
-        return;
-    }
-    let msgs = std::mem::take(&mut root(p).frame.inbox);
-    let ctx = jsdom::ensure_ctx(p);
-    if ctx.is_null() {
-        return;
-    }
-    for m in msgs {
-        let ports: Vec<String> = m.ports.iter().map(|i| i.to_string()).collect();
-        js::call(ctx, "__sarko_frames_msg", m.from as f64, Some(&format!("{}\n{}\n{}\n{}", m.origin, m.port, ports.join(","), m.data)));
-    }
-    root(p).js.dirty = true;
-}
-
-/// Per tick, for one frame (inside the tab arena): start it, run timers and messages, fire
+/// Per tick, for one frame (inside the tab arena): start it, run timers, fire
 /// its load event, collect network work. Returns (scripts, fetches) to start.
 /// Any JS run here (this frame's or, through the load event, its parent's) may remove or
 /// navigate this frame: its Root then stays readable until `reap`, but it is dead, so the
@@ -805,9 +725,6 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
     // engine.rs tick_js (visible tab only).
     if alive() && active {
         jsdom::run_frame(f, now);
-    }
-    if alive() {
-        deliver(f);
     }
     if alive() && root(f).js.load_fired() && !root(f).frame.load_fired {
         root(f).frame.load_fired = true;
@@ -871,7 +788,6 @@ pub fn tick(app: &mut App) {
         let hidden = !app.shown(i);
         let work = a.enter(|| {
             reap(top);
-            deliver(top);
             let mut ids = Vec::new();
             let mut all = Vec::new();
             descendants(top, &mut all);

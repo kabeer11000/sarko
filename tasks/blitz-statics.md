@@ -121,6 +121,10 @@ unrelated).
 - `resvg` 0.51 / `tiny-skia` 0.12 (filtered SVG images rasterized in vendor/blitz-dom): scanned,
   no lazy statics, global caches or thread pools; rendering allocates in the caller's context.
 
+- `web::messaging::CHANNELS` (Mutex<Vec>, 2026-12-26): open BroadcastChannels of every tab (tab key,
+  id, storage key and name). Strings are copied inside `arena::outside`; tabs that close or hibernate are
+  swept, a revive registers again. `--iframes` checks that no entry points into an arena. Safe.
+
 ## 2026-12-14: lazy caches inside arena objects filled by outside code (mdn revive crash)
 New hazard class, not a static: an object that lives in a tab arena carries a lazy cache
 (`OnceLock<Box<..>>`, `OnceCell`, `RefCell<Option<..>>`) that is first filled by code running

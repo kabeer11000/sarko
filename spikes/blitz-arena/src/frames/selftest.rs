@@ -82,14 +82,14 @@ fn relations(app: &mut App, c: &mut Checks, when: &str) {
     c.check(&format!("{when}: a frame's worker answers with trusted messages"), got && m == r#"worker:[2,true,""]:true"#, m);
 }
 
-/// A frame that knows another realm's worker id gets nowhere with it.
+/// A frame that tries every small id gets nowhere: ids are the engine's, checked per realm.
 fn foreign_ids(app: &mut App, c: &mut Checks) {
-    eval(app, &format!("(__msgs = [], __got = [], __w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => postMessage(e.data)']))), __w.onmessage = (e) => __got.push(e.data), {B}.contentWindow.postMessage({{ hijack: __w._id }}, '*'), 1)"));
+    eval(app, &format!("(__msgs = [], __got = [], __w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => postMessage(e.data)']))), __w.onmessage = (e) => __got.push(e.data), {B}.contentWindow.postMessage({{ hijack: 1 }}, '*'), 1)"));
     let tried = settle(app, 5, |app| eval(app, "__msgs.length") == "1");
     eval(app, "(__w.postMessage('mine'), 1)");
     settle(app, 5, |app| eval(app, "__got.length") != "0");
     let got = eval(app, "__got.join()");
-    c.check("a frame can neither post to nor terminate the page's worker by its id", tried && got == "mine", got);
+    c.check("a frame can neither post to nor terminate the page's worker by any id", tried && got == "mine", got);
 }
 
 /// close() outside a message or timer (here: a fetch callback) ends the worker, its last message
@@ -115,6 +115,60 @@ fn old_channel(app: &mut App, c: &mut Checks) {
     let got = settle(app, 5, |app| eval(app, "__pm.length") == "1");
     let m = eval(app, "__pm.join()");
     c.check("after cross-process revive: cross-realm MessagePort still entangled", got && m == "port:again:0:", m);
+}
+
+/// A page of tests/workers/probe in a visible tab (headless tabs are hidden: no frames, so no
+/// LCP): each check it lists in `__R` must be "ok"; numbers are measurements.
+fn probe(app: &mut App, c: &mut Checks, name: &str) {
+    app.new_tab(&page(&format!("workers/probe/{name}")));
+    app.active = app.tabs.len() - 1;
+    let done = settle(app, 60, |app| eval(app, "__R.done") == "true");
+    let all = eval(app, "Object.entries(__R).filter((e) => e[0] !== 'done').map((e) => e.join(': ')).join(' | ')");
+    c.check(&format!("{name} runs to its end"), done, "");
+    for line in all.split(" | ") {
+        let (what, got) = line.split_once(": ").unwrap_or((line, ""));
+        c.check(&format!("{name}: {what}"), got == "ok" || got.parse::<f64>().is_ok(), got);
+    }
+}
+
+/// BroadcastChannel between two tabs of one origin, page and worker: each other channel hears a
+/// message once, its sender never; the process-wide registry holds no arena memory.
+fn cross_tab_channel(app: &mut App, c: &mut Checks) {
+    let open = "(__bc = new BroadcastChannel('tabs'), __got = [], __bc.onmessage = (e) => __got.push(e.data.t + e.data.b.length), 1)";
+    let first = app.active;
+    eval(app, open);
+    app.new_tab(&page("workers/probe/perf.html"));
+    let second = app.tabs.len() - 1;
+    app.active = second;
+    settle(app, 15, |app| eval(app, "__R.done") == "true");
+    eval(app, open);
+    eval(app, "(__w = new Worker(URL.createObjectURL(new Blob(['const b = new BroadcastChannel(\\'tabs\\'); b.onmessage = (e) => b.postMessage({ t: \\'worker\\', b: e.data.b }); postMessage(1)']))), __w.onmessage = () => __up = 1, 1)");
+    settle(app, 5, |app| eval(app, "typeof __up") == "number");
+    c.check("BroadcastChannel registry is outside every arena", crate::web::channels_outside(), "");
+    app.active = first;
+    eval(app, "(__bc.postMessage({ t: 'page', b: new Uint8Array(70000) }), 1)");
+    let here = settle(app, 5, |app| eval(app, "__got.join()") == "worker70000");
+    let a = eval(app, "__got.join()");
+    app.active = second;
+    let there = settle(app, 5, |app| eval(app, "__got.join()") == "page70000,worker70000");
+    let b = eval(app, "__got.join()");
+    c.check("BroadcastChannel reaches the pages and workers of another tab", here && there, format!("first {a}, second {b}"));
+}
+
+/// Workers that ended give their memory back: the arena stops growing.
+fn ended_workers(app: &mut App, c: &mut Checks) {
+    let used = |app: &App| app.tabs[app.active].arena().map_or(0, |a| a.used());
+    let batch = |app: &mut App, n: u32| {
+        eval(app, &format!("(__n = 0, (function next(i) {{ if (i === {n}) return; const w = new Worker(URL.createObjectURL(new Blob(['self.big = new Array(1e5).fill(1.5); postMessage(1)']))); w.onmessage = () => {{ w.terminate(); __n++; next(i + 1); }}; }})(0), 1)"));
+        settle(app, 60, |app| eval(app, "__n") == n.to_string());
+    };
+    let start = used(app);
+    batch(app, 20);
+    let warm = used(app);
+    batch(app, 60);
+    let end = used(app);
+    let mb = |n: usize| n as f64 / 1048576.0;
+    c.check("60 more ended workers do not grow the arena by more than 10 MB", end < warm + (10 << 20), format!("{:.1} MB, after 20: {:.1}, after 80: {:.1}", mb(start), mb(warm), mb(end)));
 }
 
 pub fn run(app: &mut App, child: bool) -> bool {
@@ -146,6 +200,10 @@ pub fn run(app: &mut App, child: bool) -> bool {
         println!("--- child stderr ---\n{}", String::from_utf8_lossy(&out.stderr).lines().take(20).collect::<Vec<_>>().join("\n"));
     }
     c.check("cross-process revive with frames", out.status.success(), format!("exit {:?}", out.status.code()));
+    probe(app, &mut c, "perf.html");
+    probe(app, &mut c, "limits.html");
+    cross_tab_channel(app, &mut c);
+    ended_workers(app, &mut c);
     println!("iframes selftest: {} passed, {} failed", c.0, c.1);
     c.1 == 0
 }

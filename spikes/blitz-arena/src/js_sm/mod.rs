@@ -71,9 +71,25 @@ fn current() -> &'static SmCtx {
 
 /// Run an engine entry for `ctx`: inside its slot, its world live.
 fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) -> R {
+    let (r, ran) = entry(ctx, f);
+    if ran >= LONG_TASK {
+        // Not through `with_cx`: the observers' part is no task of its own, else a slow one would
+        // report itself for ever. Workers have no Long Tasks API; the name is their script's there.
+        entry(ctx, |cx, c| {
+            if crate::web::calling_worker(c.host as *mut crate::engine::Root) == 0 {
+                call_in(cx, c, "__sarko_longtask", ran.as_secs_f64() * 1e3, |_| UndefinedValue()); // webstd/perf.js
+            }
+        });
+    }
+    r
+}
+
+/// The entry itself, and how long the outermost one ran.
+fn entry<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) -> (R, std::time::Duration) {
     // Safety: contexts are SmCtx boxes made by `new_context`, alive as long as their arena.
     let c = unsafe { &*(ctx as *const SmCtx) };
-    arena::with_slot(c.slot, || {
+    let mut ran = std::time::Duration::ZERO;
+    let r = arena::with_slot(c.slot, || {
         world::enter(c.slot);
         let cx = world::tab(c.slot).expect("SpiderMonkey world").cx;
         let prev = CURRENT.with(|cur| cur.replace(c));
@@ -92,13 +108,17 @@ fn with_cx<R>(ctx: *mut Context, f: impl FnOnce(*mut JSContext, &SmCtx) -> R) ->
         }
         unsafe { mozjs::jsapi::LeaveRealm(cx, realm) };
         if outer {
-            watchdog::disarm();
+            ran = watchdog::disarm();
         }
         CURRENT.with(|cur| cur.set(prev));
         DEPTH.with(|d| d.set(d.get() - 1));
         r
-    })
+    });
+    (r, ran)
 }
+
+/// A task of this length is a long one (Long Tasks API).
+const LONG_TASK: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// A `mozjs::context::JSContext` view for the wrappers that take one.
 fn wrap(cx: *mut JSContext) -> mozjs::context::JSContext {
@@ -496,6 +516,7 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                 if !stencil::run(cx, &src, &file) {
                     return false;
                 }
+                args.rval().set(UndefinedValue());
             }
             Ret::Throw(s) => {
                 throw(cx, &s);
@@ -964,6 +985,10 @@ impl SpiderMonkey {
             crate::bindings::sm::define(cx, global.handle().into(), name)
         })
     }
+    pub fn rehost(&self, ctx: *mut Context, host: *mut c_void) {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed); no code of the realm runs.
+        unsafe { (*(ctx as *mut SmCtx)).host = host }
+    }
     pub fn free_realm(&self, ctx: *mut Context) {
         let c = ctx as *mut SmCtx;
         // Safety: `ctx` is an SmCtx made by `new_context`; its slot's world exists.
@@ -986,11 +1011,37 @@ impl SpiderMonkey {
             (*c).host = std::ptr::null_mut();
         }
     }
+
+    /// Collect the zones of realms just given to `free_realm` (all of one tab, no GC since, no
+    /// script on the stack): every realm has a zone of its own, so the page's heap is not marked.
+    pub fn collect_realms(&self, dead: &[*mut Context]) {
+        let Some(&first) = dead.first() else { return };
+        // Safety: the SmCtx boxes are never freed, and without a GC since `free_realm` their
+        // globals are still valid cells; all belong to the first one's slot.
+        unsafe {
+            let slot = (*(first as *mut SmCtx)).slot;
+            arena::with_slot(slot, || {
+                if let Some(t) = world::tab(slot) {
+                    world::enter(slot);
+                    for &c in dead {
+                        mozjs::jsapi::PrepareZoneForGC(t.cx, mozjs::jsapi::GetObjectZone((*(c as *mut SmCtx)).global.get()));
+                    }
+                    mozjs::jsapi::NonIncrementalGC(t.cx, mozjs::jsapi::GCOptions::Normal, mozjs::jsapi::GCReason::API);
+                }
+            });
+        }
+    }
 }
 
 /// Call global function `name(a, second)`; `second` builds the second argument in the entry.
 fn call_with(ctx: *mut Context, name: &str, a: f64, second: impl FnOnce(*mut JSContext) -> Value) -> f64 {
-    with_cx(ctx, |cx, c| unsafe {
+    with_cx(ctx, |cx, c| call_in(cx, c, name, a, second))
+}
+
+/// `call_with` inside an entry.
+fn call_in(cx: *mut JSContext, c: &SmCtx, name: &str, a: f64, second: impl FnOnce(*mut JSContext) -> Value) -> f64 {
+    // Safety: cx is the live context of the current entry, in `c`'s realm.
+    unsafe {
         rooted!(in(cx) let global = c.global.get());
         rooted!(in(cx) let mut f = UndefinedValue());
         let name = cstr(name);
@@ -1015,7 +1066,7 @@ fn call_with(ctx: *mut Context, name: &str, a: f64, second: impl FnOnce(*mut JSC
         }
         run_jobs(cx);
         out
-    })
+    }
 }
 
 fn load_module(ctx: *mut Context, name: &str) -> bool {

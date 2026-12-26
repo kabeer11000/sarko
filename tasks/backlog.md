@@ -314,7 +314,6 @@ three.js demo and Google, console output:
   (prelude line 194, lifecycle dispatch): an inline handler or Function body cannot see a global.
 - Google xjs `_.Kia`: `TypeError: can't access property "insertRule", a is null` (4x), from
   `__sarko_fire`: `style.sheet` / `styleSheet` is null on a created <style>.
-- `PerformanceObserver: entry type 'longtask' is not supported` (warn only).
 - three.js WebGL: GLSL front end fails on `const in` parameter qualifiers (SkyNoiseShader,
   SkyShader, PMREMGGXConvolution, PMREMGGXIntegration: "expected ... found In"), and
   "uniforms declared after the first function are not supported".

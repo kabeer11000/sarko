@@ -67,10 +67,11 @@
   const entry = (C, s) => { const e = Object.create(C.prototype); S.set(e, s); return e; };
 
   // Performance Timeline: buffers by entry type ("performance entry buffer map").
-  const LIMIT = { mark: Infinity, measure: Infinity, navigation: 1, paint: 2 };
+  const LIMIT = { mark: Infinity, measure: Infinity, navigation: 1, paint: 2, 'largest-contentful-paint': 150, longtask: 200 };
   const buffers = { mark: [], measure: [], navigation: [], paint: [], resource: [] };
-  const droppedCount = { mark: 0, measure: 0, navigation: 0, paint: 0, resource: 0 };
-  const SUPPORTED = Object.freeze(win ? ['mark', 'measure', 'navigation', 'paint', 'resource'] : ['mark', 'measure', 'resource']);
+  const quiet = { 'largest-contentful-paint': [], longtask: [] }; // seen by observers only, not performance.getEntries*()
+  const droppedCount = { mark: 0, measure: 0, navigation: 0, paint: 0, resource: 0, 'largest-contentful-paint': 0, longtask: 0 };
+  const SUPPORTED = Object.freeze(win ? ['largest-contentful-paint', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource'] : ['mark', 'measure', 'resource']);
   const byTime = (a, b) => S.get(a).startTime - S.get(b).startTime;
   const filter = (list, name, type) => list.filter((e) => { const s = S.get(e); return (name === undefined || s.name === name) && (type === undefined || s.entryType === type); }).sort(byTime);
   const allEntries = () => [].concat(...Object.values(buffers));
@@ -107,7 +108,8 @@
       if (s.options.some((o) => (o.entryTypes ? o.entryTypes.includes(type) : o.type === type))) s.buffer.push(e);
     }
     if (addToBuffer) {
-      if (buffers[type].length < LIMIT[type]) buffers[type].push(e);
+      const list = buffers[type] || quiet[type];
+      if (list.length < LIMIT[type]) list.push(e);
       else droppedCount[type]++;
     }
     queuePOTask();
@@ -144,16 +146,18 @@
       if (s.kind === 'multiple') {
         const types = entryTypes.filter((t) => SUPPORTED.includes(t));
         if (!types.length) { console.warn('PerformanceObserver: no supported entryTypes'); return; }
+        if (types.includes('largest-contentful-paint')) lookForLargest();
         s.options = [{ entryTypes: types }];
         if (!registered.includes(this)) registered.push(this);
         return;
       }
       if (!SUPPORTED.includes(type)) { console.warn(`PerformanceObserver: entry type '${type}' is not supported`); return; }
+      if (type === 'largest-contentful-paint') lookForLargest();
       const i = s.options.findIndex((x) => x.type === type);
       if (i >= 0) s.options[i] = { type, buffered }; else s.options.push({ type, buffered });
       if (!registered.includes(this)) registered.push(this);
       if (buffered) {
-        for (const e of filter(buffers[type], undefined, type)) s.buffer.push(e);
+        for (const e of filter(buffers[type] || quiet[type], undefined, type)) s.buffer.push(e);
         queuePOTask();
       }
     }
@@ -408,6 +412,72 @@
     return false;
   });
   if (win) N(OP.observe);
+
+  // ------------------------------------------------------------------ largest contentful paint
+  // https://w3c.github.io/largest-contentful-paint/. The candidates (loaded images, elements
+  // with text, by their area in the viewport) are only looked for once a page observes the type,
+  // then after changed frames until the first input or scroll.
+  // ponytail: a content walk per look, spaced to 5% of the time; what was painted before the
+  // page asked is reported with first-contentful-paint's time, later content with its frame's.
+  class LargestContentfulPaint extends PerformanceEntry { constructor() { illegal(); } }
+  attrs(LargestContentfulPaint, ['renderTime', 'loadTime', 'size', 'id', 'url', 'element'], (s, k) => (k === 'element' && !(s.element && s.element.isConnected) ? null : s[k]));
+  let looking = null; // { size of the last candidate, when the next look may be, a look is set, over }
+  function lookForLargest() {
+    if (looking) return;
+    looking = { size: 0, next: 0, timer: false, over: false };
+    const over = () => { looking.over = true; };
+    for (const t of ['keydown', 'pointerdown', 'scroll']) W.addEventListener(t, over, { capture: true, once: true, passive: true });
+    const first = buffers.paint.find((e) => e.name === 'first-contentful-paint');
+    if (first) setTimeout(() => look(first.startTime), 0);
+    dom.renderSteps.push((t) => { if (!looking.over) look(t); return !looking.over; });
+    N(OP.observe); // the engine stopped asking for steps once none was left
+  }
+  function look(t) {
+    if (looking.over || !W.document.body) return;
+    const t0 = now();
+    if (t0 < looking.next) {
+      if (!looking.timer) { looking.timer = true; setTimeout(() => { looking.timer = false; look(t); }, looking.next - t0 + 1); }
+      return;
+    }
+    const vw = W.innerWidth, vh = W.innerHeight;
+    let best = null;
+    const see = (el, url) => {
+      const r = el.getBoundingClientRect(), w = Math.min(r.right, vw) - Math.max(r.left, 0), h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+      if (!(w > 0 && h > 0)) return;
+      let size = w * h;
+      if (url) {
+        if (size >= vw * vh) return; // a background, not content
+        size *= Math.min(1, (el.naturalWidth * el.naturalHeight) / (r.width * r.height)); // enlarged
+      }
+      size = Math.round(size);
+      if (size > (best ? best.size : looking.size) && visible(el)) best = { el, url, size };
+    };
+    for (const i of W.document.images) if (i.complete && i.naturalWidth > 0) see(i, i.currentSrc || i.src);
+    const texts = W.document.createTreeWalker(W.document.body, 4); // NodeFilter.SHOW_TEXT
+    for (let n, last = null; (n = texts.nextNode());) {
+      const el = n.parentNode;
+      if (el === last || el.nodeType !== 1 || SKIP.has(el.tagName.toUpperCase()) || !n.data.trim()) continue;
+      see((last = el), '');
+    }
+    looking.next = now() + 20 * (now() - t0);
+    if (!best) return;
+    looking.size = best.size;
+    const loaded = best.url && buffers.resource.find((e) => e.name === best.url);
+    queueEntry(entry(LargestContentfulPaint, { name: '', entryType: 'largest-contentful-paint', startTime: t, duration: 0, renderTime: t, loadTime: loaded ? loaded.responseEnd : 0,
+      size: best.size, id: best.el.id, url: best.url, element: best.el, json: BASE.concat(['renderTime', 'loadTime', 'size', 'id', 'url']) }));
+  }
+
+  // ------------------------------------------------------------------ long tasks
+  // https://w3c.github.io/longtasks/: an engine entry of 50 ms or more in this realm (js_sm
+  // with_cx). ponytail: layout and paint are not part of it, and another realm's are not reported.
+  class PerformanceLongTaskTiming extends PerformanceEntry { constructor() { illegal(); } }
+  attrs(PerformanceLongTaskTiming, ['attribution']);
+  class TaskAttributionTiming extends PerformanceEntry { constructor() { illegal(); } }
+  attrs(TaskAttributionTiming, ['containerType', 'containerSrc', 'containerId', 'containerName']);
+  if (win) Object.defineProperty(W, '__sarko_longtask', { value: (ms) => {
+    const cause = entry(TaskAttributionTiming, { name: 'unknown', entryType: 'taskattribution', startTime: 0, duration: 0, containerType: 'window', containerSrc: '', containerId: '', containerName: '' });
+    queueEntry(entry(PerformanceLongTaskTiming, { name: 'self', entryType: 'longtask', startTime: Math.max(0, now() - ms), duration: Math.round(ms), attribution: Object.freeze([cause]), json: BASE.concat('attribution') }));
+  } });
 
   // ------------------------------------------------------------------ Performance
   const ET = W.EventTarget;

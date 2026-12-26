@@ -84,6 +84,11 @@ impl Db {
     }
 }
 
+/// Worker `id`'s locks go on under its new host (worker::document_gone).
+pub(super) fn rehost(p: *mut Root, id: u32, host: usize) {
+    super::state(p).locks.iter_mut().filter(|l| l.worker == id).for_each(|l| l.host = host);
+}
+
 /// A write lock one of a tab's realms holds (WebState.locks, in the tab arena).
 pub(super) struct Held {
     name: String,

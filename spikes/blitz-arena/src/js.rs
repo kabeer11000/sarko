@@ -276,6 +276,15 @@ pub fn caller() -> *mut Context {
 pub fn free_realm(ctx: *mut Context) {
     Engine.free_realm(ctx)
 }
+/// Give back the memory of realms just freed (web workers).
+pub fn collect_realms(dead: &[*mut Context]) {
+    Engine.collect_realms(dead)
+}
+
+/// Give a realm another host: a shared worker whose creating document went while others use it.
+pub fn rehost(ctx: *mut Context, host: *mut c_void) {
+    Engine.rehost(ctx, host)
+}
 
 /// Node ids whose (weak) reflector the GC collected since the last call: nodes script can
 /// no longer reach (bindings/sm.rs `weak`). Call inside the tab's arena.

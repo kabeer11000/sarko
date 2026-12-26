@@ -1,8 +1,10 @@
-// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME, SECURE, NET), evaluated
-// in a fresh JS context of the tab arena; src/web/worker.rs). No DOM; the event model and the
-// global's prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the
-// page's webstd scripts, WebSocket/EventSource/IndexedDB from web/net.js (NET, shared too). Messages and timers are delivered by the page's event loop through
-// __sarko_wmsg / __sarko_wtimer; fetch responses through fetch.js's __sarko_fetch_*.
+// Worker global scope (body of function (N, OP, C, WID, HREF, UA, NAME, SECURE, SHARED, OPAQUE, NET, MSG),
+// evaluated in a fresh JS context of the tab arena; src/web/worker.rs). No DOM; the event model and
+// the global's prototype chain come from web/worker_events.js, fetch/XHR/Blob/Performance from the
+// page's webstd scripts, WebSocket/EventSource/IndexedDB from web/net.js (NET), ports,
+// BroadcastChannel and nested workers from webstd/messaging.js (MSG). The page's event loop
+// delivers messages through __sarko_mail, timers through __sarko_wtimer, fetch responses through
+// fetch.js's __sarko_fetch_*.
 'use strict';
 const g = globalThis;
 const wev = g.__sarko_wev;
@@ -11,31 +13,39 @@ for (const k of ['__sarko_streams', '__sarko_wev', '__sarko_dom', '__sarko_blob'
 const own = (k, v) => Object.defineProperty(g, k, { value: v, writable: true, enumerable: true, configurable: true });
 const illegal = function () { throw new TypeError('Illegal constructor'); };
 const need = (got, n, what) => { if (got < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument required, but only ' + got + ' present.'); };
-// An uncaught error fires a cancelable ErrorEvent at the global; when no handler cancels it,
-// it goes on to the Worker object in the page (HTML 10.2.4 "report an exception").
+// "Report an exception" (HTML 8.1.4.6): a cancelable ErrorEvent at the global; when no handler
+// cancels it, it goes on to the Worker object that made this one (a shared worker's stays here).
 let reporting = false;
-const report = (e) => {
-  const msg = String(e && e.message !== undefined ? e.message : e);
+const uncaught = (info, error = null) => {
   if (!reporting) {
     reporting = true;
-    try { if (!wev.fire(g, new ErrorEvent('error', { message: msg, error: e, filename: HREF, cancelable: true }))) return; } finally { reporting = false; }
+    try { if (!wev.fire(g, new ErrorEvent('error', { ...info, error, cancelable: true }))) return; } finally { reporting = false; }
   }
-  N(OP.workerUp, WID, msg + (e && e.stack ? '\n' + e.stack : ''), 1);
+  if (SHARED) g.console.error(info.message + ' (' + info.filename + ':' + info.lineno + ')');
+  else N(OP.workerUp, WID, C.pack(info).s, '', undefined, 1);
 };
+const report = (e) => {
+  // An error no JS frame is on the stack of, before the script ran: it (or its module graph)
+  // does not parse or link. The engine then fires `error` at the Worker and ends this one.
+  if (e instanceof Error && e.stack === '' && N(OP.workerUp, WID, '', '', undefined, 2)) return;
+  const o = e !== null && typeof e === 'object' ? e : {};
+  uncaught({ message: 'Uncaught ' + String(e), filename: String(o.fileName || HREF), lineno: o.lineNumber || 0, colno: o.columnNumber || 0 }, e);
+};
+g.__sarko_uncaught = report; // uncaught in a script or task: js_sm report(), which logged it
 wev.onReport(report);
-NET(N, OP, C, { trust: wev.trust, report, base: () => HREF, opaque: HREF.startsWith('data:') });
+NET(N, OP, C, { trust: wev.trust, report, base: () => HREF, opaque: OPAQUE });
 const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
 g.console = { log: (...a) => N(1, 0, '[worker] ' + fmt(a)), info: (...a) => N(1, 0, '[worker] ' + fmt(a)), debug() {}, warn: (...a) => N(1, 1, '[worker] ' + fmt(a)), error: (...a) => N(1, 2, '[worker] ' + fmt(a)), trace() {}, group() {}, groupEnd() {}, time() {}, timeEnd() {} };
-// MessagePorts transferred to or from the page (web/clone.js link).
-const link = C.link((s) => N(OP.workerUp, WID, s), 'w');
 Object.defineProperty(g, 'self', { get: { self() { return g; } }.self, set(v) { own('self', v); }, enumerable: true, configurable: true });
-own('postMessage', function postMessage(message, transfer) {
-  need(arguments.length, 1, 'postMessage');
-  const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
-  N(OP.workerUp, WID, C.ser(ports.length ? { d: message, ports: link.out(ports) } : { d: message }));
-});
 own('close', function close() { N(OP.workerEnd, WID); });
-own('importScripts', function importScripts(...urls) { for (const u of urls) N(OP.workerImport, WID, String(u)); });
+own('importScripts', function importScripts(...urls) {
+  if (N(OP.workerImport, WID, '') === null) throw new TypeError("Failed to execute 'importScripts': Module scripts don't support importScripts().");
+  const all = urls.map((u) => { try { return new URL(String(u), HREF).href; } catch (e) { throw new DOMException("Failed to execute 'importScripts': The URL '" + u + "' is invalid.", 'SyntaxError'); } });
+  for (const u of all) {
+    const failed = N(OP.workerImport, WID, u); // undefined: it ran
+    if (failed) throw new DOMException("Failed to execute 'importScripts': " + failed, 'NetworkError');
+  }
+});
 own('reportError', function reportError(e) { need(arguments.length, 1, 'reportError'); report(e); });
 own('name', NAME);
 own('crossOriginIsolated', false);
@@ -72,47 +82,20 @@ own('crossOriginIsolated', false);
   Object.defineProperty(g, 'navigator', { get: { navigator() { return nav; } }.navigator, enumerable: true, configurable: true });
   for (const k of ['__sarko_ua', '__sarko_langs', '__sarko_cores', '__sarko_memory', '__sarko_platform']) delete g[k];
 }
-g.structuredClone = (v) => C.clone(v);
-// MessageChannel / MessagePort (HTML 9.4): each message is its own task; a port delivers once
-// started (start() or setting onmessage), earlier messages wait in its queue.
-const portState = new WeakMap();
-class MessagePort extends EventTarget {
-  constructor() { super(); illegal(); }
-  postMessage(message, transfer) {
-    need(arguments.length, 1, 'postMessage');
-    const s = portState.get(this), o = s.other;
-    const ports = C.transferList(transfer).filter((x) => x instanceof MessagePort);
-    if (s.closed || !o) return;
-    const os = portState.get(o);
-    os.queue.push(new MessageEvent('message', { data: C.clone(message), ports }));
-    pump(o, os);
-  }
-  start() { const s = portState.get(this); if (!s.started) { s.started = true; pump(this, s); } }
-  close() { const s = portState.get(this); s.closed = true; s.queue.length = 0; }
-}
-const pump = (port, s) => {
-  if (!s.started || s.scheduled || !s.queue.length) return;
-  s.scheduled = true;
-  task(() => { s.scheduled = false; const ev = s.queue.shift(); if (ev && !s.closed) wev.fire(port, ev); pump(port, s); });
-};
-wev.onAttr(MessagePort.prototype, 'message');
-wev.onAttr(MessagePort.prototype, 'messageerror');
+// The clone, ports, BroadcastChannel, Worker (nested workers) and this worker's own messages:
+// trusted MessageEvents with origin '' and source null.
 {
-  const d = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
-  Object.defineProperty(MessagePort.prototype, 'onmessage', Object.assign({}, d, { set: { onmessage(f) { d.set.call(this, f); this.start(); } }.onmessage }));
-}
-const mkPort = () => { const p = Object.create(MessagePort.prototype); portState.set(p, { other: null, queue: [], started: false, closed: false, scheduled: false }); return p; };
-class MessageChannel {
-  constructor() {
-    const a = mkPort(), b = mkPort();
-    portState.get(a).other = b; portState.get(b).other = a;
-    Object.defineProperty(this, 'port1', { value: a, enumerable: true });
-    Object.defineProperty(this, 'port2', { value: b, enumerable: true });
+  const on = (proto, ...types) => types.forEach((t) => wev.onAttr(proto, t));
+  const define = (k, value) => Object.defineProperty(g, k, { value, writable: true, configurable: true });
+  const M = MSG(N, OP, C, { task: (f) => task(f), fire: wev.fire, on, own: define, uncaught, base: () => HREF });
+  if (SHARED) M.mail.connect = (id, m) => wev.fire(g, new MessageEvent('connect', { data: '', source: m.ports[0], ports: m.ports }));
+  else {
+    M.mail.message = (id, m) => M.deliver(g, m);
+    own('postMessage', function postMessage(message, transfer = undefined) {
+      need(arguments.length, 1, 'postMessage');
+      M.send(M.transferable(transfer), message, (s, ids, bytes) => N(OP.workerUp, WID, s, ids, bytes));
+    });
   }
-}
-for (const [n, Cl] of [['MessagePort', MessagePort], ['MessageChannel', MessageChannel]]) {
-  Object.defineProperty(Cl.prototype, Symbol.toStringTag, { value: n, configurable: true });
-  Object.defineProperty(g, n, { value: Cl, writable: true, configurable: true });
 }
 // base64 (not built into the JS engines).
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -121,7 +104,7 @@ g.btoa = (s) => {
   let out = '';
   for (let i = 0; i < s.length; i += 3) {
     const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
-    if (a > 255 || b > 255 || c > 255) throw new Error('InvalidCharacterError: btoa: characters outside Latin1');
+    if (a > 255 || b > 255 || c > 255) throw new DOMException("Failed to execute 'btoa': The string contains characters outside of the Latin1 range.", 'InvalidCharacterError');
     const n = (a << 16) | ((b || 0) << 8) | (c || 0);
     out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < s.length ? B64[n & 63] : '=');
   }
@@ -130,7 +113,7 @@ g.btoa = (s) => {
 g.atob = (s) => {
   s = String(s).replace(/[\t\n\f\r ]/g, '');
   if (s.length % 4 === 0) s = s.replace(/==?$/, '');
-  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new Error('InvalidCharacterError: atob: not base64');
+  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new DOMException("Failed to execute 'atob': The string is not correctly encoded.", 'InvalidCharacterError');
   let out = '', bits = 0, n = 0;
   for (const ch of s) { n = (n << 6) | B64.indexOf(ch); bits += 6; if (bits >= 8) { bits -= 8; out += String.fromCharCode((n >> bits) & 255); } }
   return out;
@@ -153,7 +136,10 @@ const clear = (id) => { if (timers.delete(id)) N(OP.workerTimer, WID, id, -1, 0)
 g.setTimeout = (fn, ms, ...a) => schedule(fn, ms, a, false);
 g.setInterval = (fn, ms, ...a) => schedule(fn, ms, a, true);
 g.clearTimeout = g.clearInterval = clear;
-g.queueMicrotask = (fn) => Promise.resolve().then(fn);
+g.queueMicrotask = (fn) => {
+  if (typeof fn !== 'function') throw new TypeError("Failed to execute 'queueMicrotask': The callback provided as parameter 1 is not a function.");
+  Promise.resolve().then(() => { try { fn(); } catch (e) { report(e); } }); // an error event, not an unhandledrejection
+};
 
 g.__sarko_wtimer = (id) => {
   const t = timers.get(id);
@@ -162,13 +148,4 @@ g.__sarko_wtimer = (id) => {
   else if (++t.level === 6) N(OP.workerTimer, WID, id, 4, 2); // an interval nests in itself: clamped from now on
   nesting = t.level;
   try { typeof t.fn === 'function' ? t.fn(...t.args) : (0, eval)(String(t.fn)); } catch (e) { report(e); } finally { nesting = 0; }
-};
-// A message from the page: { d } with transferred port ids, or { p, d } for a port it holds.
-// A trusted MessageEvent, origin '' and source null as HTML's worker "message" steps set them
-// (worker scripts check these before acting on a message).
-g.__sarko_wmsg = (_, s) => {
-  let m;
-  try { m = C.de(s); } catch (e) { wev.fire(g, new MessageEvent('messageerror')); return; }
-  if (m.p !== undefined) return link.deliver(m.p, m.d);
-  wev.fire(g, new MessageEvent('message', { data: m.d, ports: link.in(m.ports) }));
 };

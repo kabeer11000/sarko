@@ -4,8 +4,7 @@
 // when it intercepts XHR methods ("Invalid prototype chain" on Instagram).
 // abort(), timeouts and a new open() detach the running request (`gen`): the network read
 // finishes in the background and its result is dropped, which is what the page observes.
-// ponytail: synchronous requests (open(..., false)) run asynchronously: send() returns before
-// the response; a native blocking fetch op if a site depends on it.
+// A synchronous request (open(..., false)) blocks the tab in send(), as in browsers.
 (function () {
   'use strict';
   const { startFetch, decodeAs, charsetOf } = globalThis.__sarko_xhr_deps;
@@ -194,6 +193,17 @@
       s.sent = true; s.uploadDone = body === null; s.start = Date.now();
       s.uploadListening = !s.uploadDone;
       const g = ++s.gen;
+      if (!s.async) {
+        const r = startFetch(s.reqUrl, s.method, body, s.req, undefined, 'xmlhttprequest', undefined, true);
+        s.sent = false; s.uploadDone = true;
+        s.state = DONE;
+        if (!r) throw new DOMException(`Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${s.reqUrl}'.`, 'NetworkError');
+        head(this, s, r);
+        s.chunks.push(r.body); s.loaded = r.body.length; s.text = null;
+        emit(this, 'readystatechange');
+        for (const t of ['load', 'loadend']) { emit(this, t, progress(s.loaded, s.total)); if (s.gen !== g) return; }
+        return;
+      }
       emit(this, 'loadstart', progress(0, 0));
       if (!s.uploadDone) emit(s.upload, 'loadstart', progress(0, 0));
       if (s.gen !== g) return; // a loadstart listener aborted or reopened
@@ -203,9 +213,7 @@
       req.then((r) => {
         if (s.gen !== g) return;
         if (!s.uploadDone) { s.uploadDone = true; for (const t of ['progress', 'load', 'loadend']) emit(s.upload, t, progress(0, 0)); if (s.gen !== g) return; }
-        s.status = r.status; s.statusText = r.status === 200 ? 'OK' : ''; s.ct = r.ct; s.url = r.url;
-        s.headers = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
-        s.total = Number(this.getResponseHeader('content-length')) || 0;
+        head(this, s, r);
         s.state = HEADERS_RECEIVED; emit(this, 'readystatechange');
         let read = 0;
         const pump = () => {
@@ -239,6 +247,11 @@
       else s.gen++;
       if (s.state === DONE) { s.state = UNSENT; fresh(s); }
     }
+  }
+  function head(x, s, r) {
+    s.status = r.status; s.statusText = r.status === 200 ? 'OK' : ''; s.ct = r.ct; s.url = r.url;
+    s.headers = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
+    s.total = Number(x.getResponseHeader('content-length')) || 0;
   }
   // The timeout counts from send(); setting it later re-arms against the same start.
   function arm(x, s) {

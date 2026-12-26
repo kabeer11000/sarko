@@ -147,7 +147,7 @@ fn root<'a>(p: *mut Root) -> &'a mut Root {
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
-    let st = &mut root(p).js.compress;
+    let st = crate::web::worker_own(p).map_or_else(|| &mut root(p).js.compress, |w| &mut w.compress);
     let id = arg(0).int() as u32;
     let find = |st: &mut State| st.coders.iter().position(|c| c.0 == id);
     match op {

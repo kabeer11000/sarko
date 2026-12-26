@@ -1,5 +1,5 @@
 // Window and navigator members pages (and attestation scripts) expect from any browser:
-// BarProp (HTML 7.2.2.1), screenX/screenY (CSSOM View 4), navigator.permissions (Permissions), navigator.mediaDevices (Media Capture and Streams).
+// BarProp (HTML 7.2.2.1), screenX/screenY (CSSOM View 4), navigator.mediaDevices (Media Capture and Streams).
 // (navigator.userActivation is html/popover.js's.) Values are what sarko really has: no capture devices, no permission grants yet.
 // conform.js (after this) moves the navigator accessors onto Navigator.prototype.
 (function () {
@@ -73,28 +73,6 @@
     if (g.__sarko_handlers) g.__sarko_handlers(Notification.prototype, ['click', 'show', 'error', 'close']);
     Object.defineProperty(g, 'Notification', { value: Notification, writable: true, configurable: true, enumerable: false });
   }
-
-  // Permissions: every powerful feature sarko knows starts at "prompt"; notifications follows
-  // Notification.permission ("default" is "prompt").
-  const PermissionStatus = iface('PermissionStatus', g.EventTarget);
-  const Permissions = iface('Permissions');
-  const names = ['geolocation', 'notifications', 'push', 'midi', 'camera', 'microphone', 'speaker-selection', 'clipboard-read', 'clipboard-write', 'persistent-storage',
-    'storage-access', 'top-level-storage-access', 'screen-wake-lock', 'background-sync', 'accelerometer', 'gyroscope', 'magnetometer', 'local-fonts', 'display-capture', 'window-management'];
-  const status = new WeakMap(); // PermissionStatus -> [state, name]
-  getters(PermissionStatus.prototype, { state() { return (status.get(this) || [])[0]; }, name() { return (status.get(this) || [])[1]; } });
-  Object.defineProperty(PermissionStatus.prototype, 'onchange', { get() { return null; }, set(v) {}, enumerable: true, configurable: true }); // states never change yet
-  Permissions.prototype.query = { query(desc) {
-    if (!desc || typeof desc !== 'object' || !('name' in desc)) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': required member name is undefined."));
-    const name = String(desc.name);
-    if (!names.includes(name)) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': The provided value '" + name + "' is not a valid enum value of type PermissionName."));
-    let state = 'prompt';
-    if (name === 'notifications' && g.Notification) state = g.Notification.permission === 'default' ? 'prompt' : g.Notification.permission;
-    const s = Object.create(PermissionStatus.prototype);
-    status.set(s, [state, name]);
-    return Promise.resolve(s);
-  } }.query;
-  const permissions = Object.create(Permissions.prototype);
-  getters(nav, { permissions() { return permissions; } });
 
   // Media Capture: sarko has no capture devices, so the list is empty and getUserMedia finds
   // nothing (secure contexts only, as the spec exposes it).

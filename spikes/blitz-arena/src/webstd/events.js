@@ -1,9 +1,9 @@
 // Event model and messaging for page JS (webstd stream, tasks/web-standards.md). Evaluated
-// after src/prelude.js, before platform.js: EventTarget, DOMException, structuredClone,
-// AbortController, MessageChannel/postMessage, BroadcastChannel, UI event interfaces.
+// after src/prelude.js, before platform.js: EventTarget, DOMException, AbortController,
+// MessageEvent, UI event interfaces. Messaging itself (ports, BroadcastChannel, structuredClone,
+// workers) is webstd/messaging.js, shared with workers.
 (function () {
-  // EventTarget, DOMException, structuredClone, AbortController, MessageChannel/postMessage,
-  // MessageEvent: on the listener machinery of prelude.js (capture/once/passive/signal).
+  // EventTarget, DOMException, AbortController, MessageEvent: on the listener machinery of prelude.js (capture/once/passive/signal).
   const { addListener, removeListener, dispatchFlat, task } = globalThis.__sarko_dom;
 
   const codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9,
@@ -36,57 +36,6 @@
     ev.isTrusted = true;
     return target.dispatchEvent(ev);
   };
-
-  // Structured clone (HTML): primitives, wrappers, Date, RegExp, ArrayBuffer and views, Map,
-  // Set, Error, Blob/File, plain objects and arrays, with cycles. Functions, symbols and DOM
-  // nodes throw DataCloneError.
-  function structuredClone(value, opts) {
-    const transfer = new Set((opts && opts.transfer) || []);
-    const seen = new Map();
-    const fail = (what) => { throw new DOMException(what + ' could not be cloned.', 'DataCloneError'); };
-    function cl(v) {
-      const t = typeof v;
-      if (v === null || (t !== 'object' && t !== 'function' && t !== 'symbol')) return v;
-      if (t === 'function') fail(String(v).slice(0, 40));
-      if (t === 'symbol') fail(String(v));
-      if (seen.has(v)) return seen.get(v);
-      const tag = Object.prototype.toString.call(v).slice(8, -1);
-      let out;
-      const keep = (o) => { seen.set(v, o); return o; };
-      switch (tag) {
-        case 'Boolean': case 'Number': case 'String': case 'BigInt': return keep(Object(v.valueOf()));
-        case 'Date': return keep(new Date(v.getTime()));
-        case 'RegExp': return keep(new RegExp(v.source, v.flags));
-        // A transferred buffer moves: the sender's is detached (read a view's bounds first).
-        case 'ArrayBuffer': return keep(transfer.has(v) ? v.transfer() : v.slice(0));
-        case 'DataView': { const o = v.byteOffset, n = v.byteLength; return keep(new DataView(cl(v.buffer), o, n)); }
-        case 'Map': out = keep(new Map()); for (const [a, b] of v) out.set(cl(a), cl(b)); return out;
-        case 'Set': out = keep(new Set()); for (const a of v) out.add(cl(a)); return out;
-        case 'Error': {
-          const C = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError }[v.name] || Error;
-          out = keep(new C(v.message));
-          if (v.stack !== undefined) out.stack = String(v.stack);
-          if ('cause' in v) out.cause = cl(v.cause);
-          return out;
-        }
-        case 'Array': out = keep(new Array(v.length)); break;
-        case 'Object': out = keep({}); break;
-        default:
-          if (ArrayBuffer.isView(v)) { const o = v.byteOffset, n = v.length; return keep(new v.constructor(cl(v.buffer), o, n)); }
-          if (v instanceof DOMException) return keep(new DOMException(v.message, v.name));
-          if (globalThis.Blob && v instanceof globalThis.Blob) return keep(v);
-          if (v.__sarko_id !== undefined || tag === 'Promise' || tag === 'WeakMap' || tag === 'WeakSet') fail(tag);
-          out = keep({});
-      }
-      for (const k of Object.keys(v)) out[k] = cl(v[k]);
-      return out;
-    }
-    if (arguments.length === 0) throw new TypeError("Failed to execute 'structuredClone': 1 argument required, but only 0 present.");
-    const out = cl(value);
-    // Transferred buffers the value does not reach are detached too.
-    for (const b of transfer) if (b instanceof ArrayBuffer && !seen.has(b)) b.transfer();
-    return out;
-  }
 
   class AbortSignal extends EventTarget {
     constructor() { super(); Object.defineProperty(this, '__a', { value: { aborted: false, reason: undefined }, writable: true }); this.onabort = null; }
@@ -124,81 +73,9 @@
     }
   }
 
-  // Ports deliver each message as its own task; a port starts on start() or when onmessage
-  // is set (HTML), messages before that wait in its queue.
-  class MessagePort extends EventTarget {
-    constructor() {
-      super();
-      Object.defineProperty(this, '__p', { value: { other: null, queue: [], started: false, closed: false, onmessage: null } });
-      this.onmessageerror = null;
-    }
-    get onmessage() { return this.__p.onmessage; }
-    set onmessage(f) { this.__p.onmessage = f; this.start(); }
-    postMessage(data, transfer) {
-      const p = this.__p, o = p.other;
-      const ports = Array.isArray(transfer) ? transfer : (transfer && transfer.transfer) || [];
-      // An end whose peer lives in another realm (frames.js): the engine carries the message.
-      if (p.send) { if (!p.closed) p.send(data, ports); return; }
-      if (p.closed || !o) return;
-      const ev = new MessageEvent('message', { data: structuredClone(data, { transfer: ports.filter((x) => !(x instanceof MessagePort)) }), ports: ports.filter((x) => x instanceof MessagePort) });
-      o._enqueue(ev);
-    }
-    _enqueue(ev) {
-      this.__p.queue.push(ev);
-      if (this.__p.started) this._pump();
-    }
-    _pump() {
-      const p = this.__p;
-      if (p.scheduled) return;
-      p.scheduled = true;
-      task(() => {
-        p.scheduled = false;
-        const ev = p.queue.shift();
-        if (!ev || p.closed) return;
-        ev.isTrusted = true;
-        this.dispatchEvent(ev);
-        if (p.queue.length) this._pump();
-      });
-    }
-    start() { const p = this.__p; if (p.started) return; p.started = true; if (p.queue.length) this._pump(); }
-    close() { this.__p.closed = true; this.__p.queue.length = 0; }
-  }
-  class MessageChannel {
-    constructor() {
-      const a = new MessagePort(), b = new MessagePort();
-      a.__p.other = b; b.__p.other = a;
-      Object.defineProperty(this, 'port1', { value: a, enumerable: true });
-      Object.defineProperty(this, 'port2', { value: b, enumerable: true });
-    }
-  }
-  function postMessage(data, opts, transfer) {
-    if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
-    const target = String(typeof opts === 'string' ? opts : (opts && opts.targetOrigin !== undefined ? opts.targetOrigin : '/'));
-    if (target !== '*' && target !== '/') {
-      // Any URL names its origin ("https://site.example/path" matches site.example).
-      let origin;
-      try { origin = new URL(target).origin; } catch (e) { throw new DOMException("Invalid target origin '" + target + "' in a call to 'postMessage'.", 'SyntaxError'); }
-      if (origin !== location.origin) return;
-    }
-    const list = Array.isArray(transfer) ? transfer : (opts && opts.transfer) || [];
-    const ev = new MessageEvent('message', { data: structuredClone(data, { transfer: list }), origin: location.origin, source: globalThis, ports: list.filter((x) => x instanceof MessagePort) });
-    ev.isTrusted = true;
-    task(() => globalThis.dispatchEvent(ev));
-  }
-  // BroadcastChannel within this page (cross-tab delivery would need the engine).
-  const channels = new Map();
-  class BroadcastChannel extends EventTarget {
-    constructor(name) { super(); this.name = String(name); this.onmessage = null; this.__closed = false; (channels.get(this.name) || channels.set(this.name, new Set()).get(this.name)).add(this); }
-    postMessage(data) {
-      if (this.__closed) throw new DOMException('BroadcastChannel is closed.', 'InvalidStateError');
-      for (const c of channels.get(this.name)) if (c !== this) { const d = structuredClone(data); task(() => { if (!c.__closed) { const e = new MessageEvent('message', { data: d, origin: location.origin }); e.isTrusted = true; c.dispatchEvent(e); } }); }
-    }
-    close() { this.__closed = true; channels.get(this.name).delete(this); }
-  }
-  // Open channels keep a page out of the back/forward cache (bfcache.rs via prelude.js).
-  Object.defineProperty(globalThis, '__sarko_bc_open', { value: () => { for (const s of channels.values()) if (s.size) return true; return false; } });
-
-  Object.assign(globalThis, { DOMException, EventTarget, structuredClone, AbortSignal, AbortController, MessageEvent, MessagePort, MessageChannel, postMessage, BroadcastChannel });
+  Object.assign(globalThis, { DOMException, EventTarget, AbortSignal, AbortController, MessageEvent });
+  // For webstd/messaging.js; web.js takes it.
+  Object.defineProperty(globalThis, '__sarko_msgenv', { value: { task, dispatchFlat, handlers: globalThis.__sarko_handlers }, configurable: true });
 })();
 
 (function () {

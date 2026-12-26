@@ -68,12 +68,16 @@ pub fn arm(cx: *mut JSContext, limit_ms: u64) {
     DEADLINE.store(now_ms() + limit_ms, SeqCst);
 }
 
-pub fn disarm() {
+/// The entry ended: how long it ran.
+pub fn disarm() -> Duration {
     DEADLINE.store(0, SeqCst);
     let t = ARMED_US.swap(0, SeqCst);
-    if t != 0 {
-        crate::framelog::script_ran(Duration::from_micros(crate::framelog::now_us().saturating_sub(t)));
+    if t == 0 {
+        return Duration::ZERO;
     }
+    let ran = Duration::from_micros(crate::framelog::now_us().saturating_sub(t));
+    crate::framelog::script_ran(ran);
+    ran
 }
 
 /// JSInterruptCallback: false terminates the running script.

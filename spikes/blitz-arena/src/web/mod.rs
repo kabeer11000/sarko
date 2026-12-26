@@ -1,7 +1,8 @@
 //! Web platform breadth: storage (localStorage, IndexedDB, document.cookie), canvas 2D,
-//! WebSocket / EventSource, Web Workers. JS side: net.js (sockets, EventSource, IndexedDB:
-//! every realm, workers included), web.js (pages, after platform.js), worker.js, and lazily
-//! evaluated modules (canvas.js, idb.js); native ops 300..=399.
+//! WebSocket / EventSource, Web Workers, messages between realms (messaging.rs). JS side:
+//! net.js (sockets, EventSource, IndexedDB) and webstd/messaging.js (ports, BroadcastChannel,
+//! Worker) in every realm, workers included; web.js (pages, after platform.js), worker.js, and
+//! lazily evaluated modules (canvas.js, idb.js); native ops 300..=399.
 //!
 //! State split (see tasks/web-apis.md):
 //! - Per-tab state (`WebState`: canvases and their bitmaps, worker contexts, message queues,
@@ -15,16 +16,19 @@
 mod canvas;
 mod canvas_blit;
 mod canvas_text;
+mod messaging;
+pub(crate) use messaging::channels_outside;
 mod socket;
 pub mod store;
 mod wire;
 mod worker;
-pub(crate) use worker::{ctx_of as worker_ctx, js_string};
+pub(crate) use messaging::{send, Realm};
+pub(crate) use worker::{calling as calling_worker, ctx_of as worker_ctx, js_string, own as worker_own};
 
 use crate::arena;
 use crate::engine::{App, Root};
 use crate::js::{self, Arg, Ret};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -69,6 +73,16 @@ pub const OPS: &[(&str, i32)] = &[
     ("workerImport", 344),
     ("workerTimer", 345),
     ("workerFetch", 346),
+    ("sharedNew", 347),
+    ("fetchSync", 348),
+    ("portPair", 353),
+    ("portPost", 354),
+    ("portQueue", 355),
+    ("portClose", 356),
+    ("bcOpen", 357),
+    ("bcPost", 358),
+    ("bcClose", 359),
+    ("msgBytes", 360),
 ];
 
 #[cfg(test)]
@@ -79,10 +93,12 @@ fn op(name: &str) -> i32 {
 /// One life of a tab: its arena slot and the epoch, renewed on every revive.
 pub(crate) type Key = (usize, u64);
 
-/// An event's payload: text, or bytes that reach JS as an ArrayBuffer.
+/// An event's payload: text, bytes that reach JS as an ArrayBuffer, or a BroadcastChannel
+/// message (origin, data, bytes).
 pub(crate) enum Data {
     Text(String),
     Bytes(Vec<u8>),
+    Mail(String, String, Vec<u8>),
 }
 
 impl Data {
@@ -96,7 +112,7 @@ pub(crate) struct Event {
     key: Key,
     /// Socket / stream / fetch id the event belongs to.
     id: u32,
-    /// "ws:open", "ws:msg", "ws:bin", "ws:close", "ws:error", "sse:...", "fetch".
+    /// "ws:open", "ws:msg", "ws:bin", "ws:close", "ws:error", "sse:...", "fetch", "bc".
     kind: &'static str,
     data: Data,
 }
@@ -128,14 +144,21 @@ pub struct WebState {
     pub(crate) canvases: HashMap<u64, canvas::Canvas>,
     pub(crate) text: Option<canvas_text::Text>,
     pub(crate) workers: Vec<worker::Worker>,
-    /// Messages from workers to the page: (worker id, serialized data).
-    pub(crate) up: Vec<(u32, String)>,
+    /// Messages between the tab's realms, in order (messaging.rs); `parked`: the ones `deliver`
+    /// passed over in this round, `reading`: the binary part of the one its receiver handles.
+    mail: VecDeque<messaging::Msg>,
+    parked: VecDeque<messaging::Msg>,
+    reading: Option<(Realm, Vec<u8>)>,
+    /// Ends of channels across realms, by id.
+    ports: HashMap<u32, messaging::Port>,
+    /// Open BroadcastChannels in creation order: (id, realm, storage key and name).
+    channels: Vec<(u32, Realm, String)>,
     pub(crate) fetches: Vec<worker::Fetch>,
     pub(crate) sockets: Vec<u32>,
     pub(crate) streams: Vec<socket::Stream>,
     /// Object URLs (URL.createObjectURL of a Blob): URL -> (type, bytes), so the network
     /// side can answer `<img src=blob:>`, fetch() and XHR (web.js).
-    blobs: HashMap<String, (String, Vec<u8>)>,
+    blobs: HashMap<String, Blob>,
     /// The realm that created each live Worker / WebSocket / EventSource. The tab has one web
     /// state; their events go to that realm (`to_owner`).
     pub(crate) owners: Vec<Owner>,
@@ -145,14 +168,18 @@ pub struct WebState {
     gc_mark: usize,
 }
 
-/// A realm: a document of the tab, or a worker one of them created.
+/// An object URL's bytes. Those a worker made go with it (File API: the URL's lifetime is its
+/// creating global's); a document's stay for the tab.
+struct Blob {
+    ty: String,
+    bytes: Vec<u8>,
+    worker: u32,
+}
+
+/// Who opened socket, stream or worker `id`.
 pub(crate) struct Owner {
     id: u32,
-    /// The document (`*mut Root`), for a worker the one that created it. Valid while listed:
-    /// `realm_gone` removes the entries of a document before its Root is freed.
-    host: usize,
-    /// The worker's id, 0 for the document itself.
-    worker: u32,
+    realm: Realm,
 }
 
 /// Canvas bitmap growth that asks for a GC: bitmaps live outside the JS heap, so the GC does
@@ -192,7 +219,11 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
             canvases: HashMap::new(),
             text: None,
             workers: Vec::new(),
-            up: Vec::new(),
+            mail: VecDeque::new(),
+            parked: VecDeque::new(),
+            reading: None,
+            ports: HashMap::new(),
+            channels: Vec::new(),
             fetches: Vec::new(),
             sockets: Vec::new(),
             streams: Vec::new(),
@@ -219,15 +250,15 @@ pub(crate) fn resolve(p: *mut Root, url: &str) -> String {
 /// Record that `id` (worker, socket, stream) belongs to the calling realm: a document or a
 /// worker, taken from the running context (JS cannot name another one). `p` is its host.
 pub(crate) fn own(p: *mut Root, id: u32) {
-    let worker = worker::calling(p);
-    state(p).owners.push(Owner { id, host: p as usize, worker });
+    let realm = messaging::here(p);
+    state(p).owners.push(Owner { id, realm });
 }
 
 /// Whether the calling realm opened `id`. Every op that takes an id from script asks this: ids
 /// are small numbers in writable places, and a frame must not reach another realm's sockets.
 pub(crate) fn owns(p: *mut Root, id: u32) -> bool {
-    let worker = worker::calling(p);
-    peek(p).is_some_and(|s| s.owners.iter().any(|o| o.id == id && o.host == p as usize && o.worker == worker))
+    let me = messaging::here(p);
+    peek(p).is_some_and(|s| s.owners.iter().any(|o| o.id == id && o.realm == me))
 }
 
 /// Forget `id` (closed, ended).
@@ -240,17 +271,16 @@ pub(crate) fn disown(p: *mut Root, id: u32) {
 /// The context and document of the realm that owns `id`; None if it is gone (a frame that was
 /// removed, an ended worker).
 fn owner_ctx(top: *mut Root, id: u32) -> Option<(*mut js::Context, *mut Root)> {
-    let o = peek(top)?.owners.iter().find(|o| o.id == id)?;
-    let host = o.host as *mut Root;
+    let realm = peek(top)?.owners.iter().find(|o| o.id == id)?.realm;
+    let host = match realm {
+        Realm::Doc(host) => host as *mut Root,
+        Realm::Worker(w) => return worker::at(top, w).filter(|(ctx, _)| !ctx.is_null()),
+    };
     // A removed frame's Root stays readable until `realm_gone`, but its page is dead.
-    if crate::frames::find(top, root(host).frame.id) != Some(host) {
+    if crate::frames::find(top, root(host).frame.id) != Some(host) || !root(host).js.has_ctx() {
         return None;
     }
-    let ctx = match o.worker {
-        0 => root(host).js.has_ctx().then(|| root(host).js.ctx as *mut js::Context)?,
-        w => worker::ctx_of(host, w)?,
-    };
-    Some((ctx, host))
+    Some((root(host).js.ctx as *mut js::Context, host))
 }
 
 /// Deliver `kind\npayload` to `__sarko_web(id, s)` (net.js) in the realm that owns `id`
@@ -266,8 +296,10 @@ pub(crate) fn to_owner(top: *mut Root, id: u32, kind: &str, payload: &str) {
 /// opened, and those workers.
 pub(crate) fn realm_gone(p: *mut Root) {
     let Some(s) = peek(p) else { return };
-    let ids: Vec<u32> = s.owners.iter().filter(|o| o.host == p as usize).map(|o| o.id).collect();
+    worker::document_gone(p); // shared workers other documents still use move to one of them
+    let ids: Vec<u32> = s.owners.iter().filter(|o| o.realm == Realm::Doc(p as usize)).map(|o| o.id).collect();
     end_all(p, &ids);
+    messaging::realm_gone(p, Realm::Doc(p as usize));
     store::release(p, |l| l.host == p as usize);
 }
 
@@ -308,11 +340,12 @@ pub fn capture(ctx: *mut js::Context) {
 pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP, C, NET) {{\n{}\n}})(globalThis.__sarko_web_native, {{{}}}, (function () {{ {} }})(), function (N, OP, C, ENV) {{ {} }});\ndelete globalThis.__sarko_web_native;",
+        "(function (N, OP, C, NET, MSG) {{\n{}\n}})(globalThis.__sarko_web_native, {{{}}}, (function () {{ {} }})(), function (N, OP, C, ENV) {{ {} }}, function (N, OP, C, ENV) {{ {} }});\ndelete globalThis.__sarko_web_native;",
         boot_js!("web.js"),
         ops.join(","),
         boot_js!("web/clone.js"),
-        boot_js!("web/net.js")
+        boot_js!("web/net.js"),
+        boot_js!("webstd/messaging.js")
     );
     js::eval(ctx, &src, "sarko:web");
 }
@@ -323,6 +356,7 @@ pub fn frame(app: &App) {
     store::frame(&app.dir);
     let live: Vec<Key> = app.tabs.iter().filter_map(|t| peek(t.root()? as *const Root as *mut Root)).map(|s| s.key()).collect();
     socket::sweep(&live);
+    messaging::sweep(&live);
     // Their undelivered events would stay queued for good.
     if let Ok(mut q) = EVENTS.lock() {
         q.retain(|e| live.contains(&e.key));
@@ -335,7 +369,7 @@ pub fn next_due(p: *mut Root) -> Option<f64> {
     let s = peek(p)?;
     let now = crate::jsdom::now_ms();
     let key = s.key();
-    if !s.up.is_empty() || EVENTS.lock().is_ok_and(|q| q.iter().any(|e| e.key == key)) {
+    if messaging::due(p) || EVENTS.lock().is_ok_and(|q| q.iter().any(|e| e.key == key)) {
         return Some(now);
     }
     // An embedder that installed no waker (Fetcher::set_waker) has to poll.
@@ -349,24 +383,30 @@ pub fn flush_profile() {
     store::flush();
 }
 
+/// Take the tab's queued events that `want` picks. They stay on the system heap.
+fn events(key: Key, want: impl Fn(&Event) -> bool) -> Vec<Event> {
+    arena::outside(|| {
+        let Ok(mut q) = EVENTS.lock() else { return Vec::new() };
+        let of_tab = |e: &Event| e.key == key && want(e);
+        if !q.iter().any(of_tab) {
+            return Vec::new();
+        }
+        let (mine, rest): (Vec<Event>, Vec<Event>) = q.drain(..).partition(of_tab);
+        *q = rest;
+        mine
+    })
+}
+
 /// App::tick_js, per live tab inside its arena: network events, worker messages and
 /// timers, canvas rasterization.
 pub fn tick(p: *mut Root) {
     let Some(s) = peek(p) else { return };
-    let key = s.key();
-    let mine: Vec<Event> = arena::outside(|| {
-        let Ok(mut q) = EVENTS.lock() else { return Vec::new() };
-        if !q.iter().any(|e| e.key == key) {
-            return Vec::new();
-        }
-        let (mine, rest): (Vec<Event>, Vec<Event>) = q.drain(..).partition(|e| e.key == key);
-        *q = rest;
-        mine
-    });
+    let mine = events(s.key(), |_| true);
     for e in mine {
         match (&e.data, e.kind) {
             (Data::Text(t), "fetch") => worker::fetch_done(p, e.id, t),
             (Data::Text(t), kind) => to_owner(p, e.id, kind, t),
+            (Data::Mail(origin, data, bytes), _) => messaging::from_tab(p, e.id, origin, data, bytes),
             (Data::Bytes(b), _) => {
                 if let Some((ctx, host)) = owner_ctx(p, e.id) {
                     js::call_bytes(ctx, "__sarko_web_bytes", e.id as f64, b);
@@ -412,8 +452,8 @@ pub fn canvas_stats(p: *mut Root) -> (usize, usize) {
 /// The (type, bytes) behind object URL `url`, copied out of the tab arena. None once revoked.
 pub(crate) fn blob(p: *mut Root, url: &str) -> Option<(String, Vec<u8>)> {
     let url = url.split('#').next().unwrap_or(url);
-    let (ct, bytes) = peek(p)?.blobs.get(url)?;
-    Some(arena::outside(|| (ct.as_str().to_owned(), bytes.as_slice().to_vec())))
+    let b = peek(p)?.blobs.get(url)?;
+    Some(arena::outside(|| (b.ty.as_str().to_owned(), b.bytes.as_slice().to_vec())))
 }
 
 /// fetch() / XHR `fid` of `p`'s realm for object URL `url`: answered from the tab's own bytes.
@@ -435,9 +475,16 @@ pub fn writing(p: *mut Root) -> bool {
 /// events fire now), stop EventSource threads (restarted on revive).
 pub fn on_freeze(p: *mut Root) {
     crate::gpu::on_freeze(p); // gpu-apis: read GPU contents back, drop GPU objects
-    let Some(_) = peek(p) else { return };
+    let Some(s) = peek(p) else { return };
     canvas::raster_dirty(p);
     socket::freeze(p);
+    // Other tabs' BroadcastChannel messages not delivered yet wait with the tab.
+    for e in events(s.key(), |e| matches!(e.data, Data::Mail(..))) {
+        if let Data::Mail(origin, data, bytes) = &e.data {
+            messaging::from_tab(p, e.id, origin, data, bytes);
+        }
+        arena::outside(|| drop(e));
+    }
     worker::reap(p);
 }
 
@@ -452,6 +499,10 @@ pub fn on_revive(p: *mut Root) {
         }
     });
     s.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
+    // Another process counts from 1 again: new ids must not meet the tab's old ones.
+    let ids = s.owners.iter().map(|o| o.id).chain(s.workers.iter().map(worker::Worker::last_id)).chain(s.ports.keys().copied()).chain(s.channels.iter().map(|c| c.0)).chain(s.fetches.iter().map(worker::Fetch::id));
+    NEXT_ID.fetch_max(ids.max().unwrap_or(0) as u64 + 1, Ordering::Relaxed);
+    messaging::register(p, 0);
     worker::revive(p);
     socket::revive(p);
 }
@@ -468,7 +519,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
     match op_ {
         300..=309 | 311..=319 => store::native(p, op_, a),
         310 => match arg(0).str() {
-            "canvas" => Ret::Str(boot_js!("web/canvas.js").into()),
+            "canvas" => Ret::Str(format!("{}{}", boot_js!("web/image_data.js"), boot_js!("web/canvas.js"))),
             "idb" => Ret::Str(boot_js!("web/idb.js").into()),
             _ => Ret::Null,
         },
@@ -476,7 +527,8 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         330..=339 => socket::native(p, op_, a),
         340..=349 => worker::native(p, op_, a),
         350 => {
-            state(p).blobs.insert(arg(0).str().to_owned(), (arg(1).str().to_owned(), unlatin1(arg(2).str())));
+            let b = Blob { ty: arg(1).string(), bytes: unlatin1(arg(2).str()), worker: worker::calling(p) };
+            state(p).blobs.insert(arg(0).string(), b);
             Ret::Undef
         }
         351 => {
@@ -485,7 +537,8 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
             }
             Ret::Undef
         }
-        352 => Ret::Str(crate::frames::origin_str(p)),
+        352 => Ret::Str(worker::origin(p)),
+        353..=369 => messaging::native(p, op_, a),
         _ => Ret::Throw(format!("unknown web op {op_}")),
     }
 }

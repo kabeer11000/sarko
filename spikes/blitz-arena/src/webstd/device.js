@@ -1,8 +1,7 @@
 // Device and storage APIs on navigator (recaptcha stream, tasks/recaptcha.md), every value
 // sarko's real state: javaEnabled (HTML: always false), getGamepads (no gamepad API devices
 // connected), geolocation (no permission prompt exists, so a request ends as a dismissed one:
-// PERMISSION_DENIED), storage (StorageManager: this origin's stored bytes and the disk-share
-// quota, webstd/device.rs), getBattery (the OS power status), credentials (no credential
+// PERMISSION_DENIED), getBattery (the OS power status), credentials (no credential
 // types: get() finds none), mediaCapabilities (answered from what the media stack decodes).
 // Runs after conform.js, so members go onto Navigator.prototype as WebIDL lays them out.
 (function () {
@@ -55,15 +54,6 @@
   op(Geolocation.prototype, 'clearWatch', function () { need(arguments.length, 1, 'clearWatch'); }, 1);
   const geolocation = make(Geolocation, {});
   getter(NP, 'geolocation', () => geolocation);
-
-  // ------------------------------------------------------------------ storage ([SecureContext])
-  const StorageManager = iface('StorageManager');
-  const estimate = () => { const [usage, quota] = N(1212, location.href); return { quota, usage, usageDetails: {} }; };
-  op(StorageManager.prototype, 'estimate', () => Promise.resolve(estimate()));
-  op(StorageManager.prototype, 'persisted', () => Promise.resolve(false));
-  op(StorageManager.prototype, 'persist', () => Promise.resolve(false)); // no prompt to grant it
-  const storage = make(StorageManager, {});
-  secureOnly('storage', () => getter(NP, 'storage', () => storage));
 
   // ------------------------------------------------------------------ battery ([SecureContext])
   const BatteryManager = iface('BatteryManager', W.EventTarget);

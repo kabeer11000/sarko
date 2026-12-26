@@ -549,12 +549,6 @@ pub(super) fn revive(p: *mut Root) {
     }
 }
 
-/// The calling realm's origin: the creating document's also for a worker's connections (its host
-/// is that document), except in a data: worker.
-fn realm_origin(p: *mut Root) -> String {
-    if super::worker::opaque(p) { "null".into() } else { crate::frames::origin_str(p) }
-}
-
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
@@ -568,7 +562,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 return Ret::Throw("SyntaxError: invalid subprotocol".into()); // net.js throws first
             }
             let url = super::resolve(p, arg(0).str());
-            let origin = realm_origin(p);
+            let origin = super::worker::origin(p);
             let realm = super::realm_name(p);
             let label = arena::outside(|| Label { host: url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(), realm: realm.as_str().to_owned() });
             let s = state(p);
@@ -607,7 +601,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let url = super::resolve(p, arg(0).str());
             let s = state(p);
             let (key, id) = (s.key(), next_id());
-            let st = Stream { id, url, origin: realm_origin(p), credentials: arg(1).int() != 0 };
+            let st = Stream { id, url, origin: super::worker::origin(p), credentials: arg(1).int() != 0 };
             start_sse(key, &st);
             s.streams.push(st);
             super::own(p, id);

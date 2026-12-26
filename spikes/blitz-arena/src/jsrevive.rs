@@ -231,6 +231,30 @@ const WORKER: &str = "{ const w = new Worker(URL.createObjectURL(new Blob([`
     globalThis.__workerLast = JSON.stringify([base, last, late]); return ok ? 1 : 0; };
   globalThis.__workerSay = () => { console.log('worker: ' + __workerLast); return 0; }; }";
 
+/// A SharedWorker, a module worker and what connects them: after revive the same instances must
+/// answer with their state, a port moved into the SharedWorker before hibernation must still
+/// work, the BroadcastChannel must reach both ways, a new SharedWorker() must find the running
+/// one, and the module worker must import() a module it has not seen.
+const SHARED: &str = "{ const url = (t) => URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
+  const dep = url('let n = 0; export const inc = () => ++n;'), late = url('export default 41 + 1;');
+  const code = url(`let c = 0, moved; const bc = new BroadcastChannel('rv'); bc.onmessage = (e) => bc.postMessage('heard ' + e.data);
+    onconnect = (e) => { const p = e.ports[0]; p.onmessage = (m) => { if (m.ports[0]) { moved = m.ports[0]; moved.onmessage = (x) => moved.postMessage(x.data + ' ' + ++c); } p.postMessage(++c); }; };`);
+  const sw = new SharedWorker(code, 'rv'), mw = new Worker(url(`import { inc } from '${dep}';
+    onmessage = async (e) => { const m = e.data ? await import(e.data) : {}; postMessage([inc(), m.default]); };`), { type: 'module' });
+  const st = {}, ch = new MessageChannel(), bc = new BroadcastChannel('rv');
+  sw.onerror = mw.onerror = (e) => console.log('jsrevive shared: ' + e.type + ' ' + e.message);
+  sw.port.onmessage = (e) => { st.shared = e.data; }; mw.onmessage = (e) => { st.module = e.data; };
+  ch.port1.onmessage = (e) => { st.port = e.data; }; bc.onmessage = (e) => { st.bc = e.data; };
+  sw.port.postMessage(0, [ch.port2]); mw.postMessage(0);
+  let base = null, asked = false;
+  globalThis.__sharedPre = () => { if (!base && st.shared && st.module) { base = { ...st }; sw.port.postMessage('unread'); } return base ? 1 : 0; };
+  globalThis.__sharedCheck = () => {
+    if (!asked) { asked = true; ch.port1.postMessage('moved'); bc.postMessage('late'); mw.postMessage(late);
+      const again = new SharedWorker(code, 'rv'); again.port.onmessage = (e) => { st.again = e.data; }; again.port.postMessage(0); }
+    globalThis.__sharedLast = JSON.stringify([base, st]);
+    return st.shared === 2 && st.port === 'moved 3' && st.again === 4 && st.bc === 'heard late' && String(st.module) === '2,42' ? 1 : 0; };
+  globalThis.__sharedSay = () => { console.log('shared worker: ' + __sharedLast); return 0; }; }";
+
 /// A WebSocket server for `WORKER`: accepts every handshake and holds the connections.
 fn ws_server() -> u16 {
     use std::io::{BufRead, BufReader, Write};
@@ -299,7 +323,13 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         if worker != 1.0 {
             call(app, 0, "__workerSay");
         }
-        let mut ok = worker == 1.0 && v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
+        settle_js(app, 0, "__sharedCheck");
+        let shared = call(app, 0, "__sharedCheck");
+        println!("child: SharedWorker and module worker revived (state, moved port, BroadcastChannel, new connection, import()): {shared}");
+        if shared != 1.0 {
+            call(app, 0, "__sharedSay");
+        }
+        let mut ok = worker == 1.0 && shared == 1.0 && v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -355,6 +385,9 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     settle_js(app, 0, "__workerPre");
     let worker = call(app, 0, "__workerPre");
     println!("parent: worker with a timer, a database and an open socket: {worker}");
+    app.tabs[0].arena().expect("tab 0 live").enter(|| js::eval(c, SHARED, "jsrevive-shared"));
+    settle_js(app, 0, "__sharedPre");
+    println!("parent: SharedWorker and module worker: {}", call(app, 0, "__sharedPre"));
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");

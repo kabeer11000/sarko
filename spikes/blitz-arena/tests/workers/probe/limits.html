@@ -1,0 +1,104 @@
+<!doctype html><title>worker probe: hosts that go, opaque origins, closed ports, failed transfers, loops that must yield</title><body><script>
+// Run: tests/workers/run.sh <browser.exe> limits.html, and in browser --selftest --iframes (from a file).
+const R = window.__R = {}, HTTP = location.protocol === 'http:';
+const T = (p, ms = 8000) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+const js = (t) => URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
+const next = (w) => new Promise((ok) => { w.onmessage = (e) => ok(e.data); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b) || JSON.stringify(a);
+const echo = () => new Worker(js('onmessage = (e) => { if (e.ports[0]) e.ports[0].onmessage = (m) => postMessage(m.data); else postMessage(e.data); }'));
+const M = {
+  // A frame makes the shared worker, whose own worker (and that one's) outlives the frame: every
+  // native call of theirs asks for their host document.
+  async nested_worker_outlives_frame() {
+    const bc = new BroadcastChannel('outlive'); let seen = {}; bc.onmessage = (e) => { seen[e.data] = (seen[e.data] || 0) + 1; };
+    const beat = (name, more = '') => `const b = new BroadcastChannel('outlive'); setInterval(() => { URL.revokeObjectURL(URL.createObjectURL(new Blob(['x']))); b.postMessage('${name}'); }, 5); ${more}`;
+    const lost = HTTP ? `fetch('${location.origin}/sse').then((r) => r.text()).catch(() => b.postMessage('lost'));` : '';
+    const inner = beat('inner', lost), middle = beat('middle', `new Worker(URL.createObjectURL(new Blob([${JSON.stringify(inner)}])));`);
+    const url = js(beat('shared', `new Worker(URL.createObjectURL(new Blob([${JSON.stringify(middle)}])));`));
+    const f = document.createElement('iframe'); document.body.append(f); await sleep(50);
+    f.contentWindow.eval(`window.w = new SharedWorker('${url}')`);
+    const mine = new SharedWorker(url);
+    while (!(seen.shared && seen.middle && seen.inner)) await sleep(10);
+    await sleep(100); f.remove(); await sleep(200); seen = HTTP ? { lost: seen.lost } : {};
+    for (let i = 0; i < 20; i++) { const x = document.createElement('iframe'); document.body.append(x); await sleep(5); x.remove(); } // reuse the frame's memory
+    await sleep(200); bc.close();
+    return eq([seen.shared > 5, seen.middle > 5, seen.inner > 5, HTTP ? seen.lost : 1], [true, true, true, 1]);
+  },
+  // What a data: worker makes has its opaque origin, not the page's.
+  async opaque_origin_is_inherited() {
+    const bc = new BroadcastChannel('secret'); let heard = 0; bc.onmessage = () => { heard++; };
+    const probe = "const b = new BroadcastChannel('secret'); b.postMessage(1); let r; try { indexedDB.open('x'); r = 'opened'; } catch (e) { r = e.name; } postMessage([r, URL.createObjectURL(new Blob([])).slice(0, 10)]);";
+    const outer = `const w = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(probe)}]))); w.onmessage = (e) => postMessage(e.data);`;
+    const got = await next(new Worker('data:text/javascript,' + encodeURIComponent(outer))); await sleep(50); bc.close();
+    return eq([got, heard], [['SecurityError', 'blob:null/'], 0]);
+  },
+  async worker_cannot_hook_longtask() {
+    const spin = 'const t = performance.now(); while (performance.now() - t < 60);';
+    const w = new Worker(js(`let n = 0; self.__sarko_longtask = () => { n++; ${spin} }; onmessage = () => { if (n) return postMessage(n); { ${spin} } setTimeout(() => postMessage(n), 0); };`));
+    w.postMessage(1); return eq(await next(w), 0);
+  },
+  async transfer_after_local_close() {
+    const c = new MessageChannel(); c.port1.postMessage('queued'); c.port1.close();
+    const w = echo(); w.postMessage(0, [c.port2]); return eq(await next(w), 'queued');
+  },
+  async transfer_after_remote_close() {
+    const c = new MessageChannel(), w = new Worker(js("onmessage = (e) => { const p = e.ports[0]; p.postMessage('one'); p.postMessage('two'); p.close(); postMessage('closed'); }"));
+    w.postMessage(0, [c.port1]); await next(w); await sleep(20);
+    const v = echo(), got = []; v.onmessage = (e) => got.push(e.data); v.postMessage(0, [c.port2]);
+    await sleep(100); return eq(got, ['one', 'two']);
+  },
+  // The close is still under way when the other end moves on.
+  async transfer_while_closing() {
+    const a = new MessageChannel(), w = new Worker(js("let p; onmessage = (e) => { if (e.ports[0]) p = e.ports[0]; else postMessage(0, [p]); }"));
+    w.postMessage(0, [a.port2]); await sleep(30);
+    a.port1.postMessage('last'); a.port1.close(); w.postMessage(1);
+    const back = await new Promise((ok) => { w.onmessage = (e) => ok(e.ports[0]); });
+    return eq(await next(back), 'last');
+  },
+  async failed_detach_sends_nothing() {
+    const w = echo(), got = []; w.onmessage = (e) => got.push(e.data);
+    const memory = new WebAssembly.Memory({ initial: 1 }).buffer; let how = 'sent';
+    try { w.postMessage('no', [memory]); } catch (e) { how = e.name; }
+    w.postMessage('yes'); await sleep(50); return eq([how, got], ['DataCloneError', ['yes']]);
+  },
+  async transferred_bytes() {
+    const w = echo(), sum = async (m, t) => { const p = next(w); w.postMessage(m, t); return p; };
+    const u = Uint8Array.from({ length: 1000 }, (_, i) => i), v = u.subarray(10, 20), b = await sum(v, [u.buffer]);
+    const x = new Uint8Array([1, 2]), y = new Uint8Array([3]), two = await sum([x, y, x.buffer], [x.buffer, y.buffer]);
+    return eq([b.length, b[0], b[9], b.buffer.byteLength, u.length, [...two[0]], [...two[1]], two[0].buffer === two[2], x.length, y.length], [10, 10, 19, 1000, 0, [1, 2], [3], true, 0, 0]);
+  },
+  async worker_import_loop_yields() {
+    const u = js('export default 1'), w = new Worker(js(`postMessage('up'); (async () => { for (;;) await import('${u}'); })()`));
+    await next(w); const t = performance.now(); await sleep(50); w.terminate(); return performance.now() - t < 1000;
+  },
+  async page_import_loop_yields() {
+    const u = 'data:text/javascript,export default 1'; let stop = false, n = 0;
+    const loop = (async () => { while (!stop && n < 1e5) { await import(u); n++; } })(); await sleep(100); stop = true; await loop;
+    return n > 1 && n < 1e5 || 'imports: ' + n;
+  },
+  // Each port waits in a message to the one before it: unread in the page, then under way.
+  async long_chain_unread() {
+    const N = 4000, c = Array.from({ length: N }, () => new MessageChannel());
+    for (let i = 0; i + 1 < N; i++) c[i].port1.postMessage(0, [c[i + 1].port2]);
+    c[N - 1].port1.postMessage('end');
+    const w = new Worker(js("let n = 0; const on = (e) => { n++; if (e.ports[0]) e.ports[0].onmessage = on; else postMessage([n, e.data]); }; onmessage = on;"));
+    const t = performance.now(); w.postMessage(0, [c[0].port2]); const got = await next(w); R.chain_unread_ms = Math.round(performance.now() - t);
+    return eq(got, [N + 1, 'end']);
+  },
+  async long_chain_under_way() {
+    const N = HTTP ? 4000 : 300, // the selftest's loop sleeps between hops
+       c = Array.from({ length: N }, () => new MessageChannel()), w = new Worker(js('onmessage = (e) => postMessage(0, [e.ports[0]])'));
+    const t = performance.now(); w.postMessage(0, [c[0].port2]);
+    for (let i = 0; i + 1 < N; i++) c[i].port1.postMessage(0, [c[i + 1].port2]);
+    c[N - 1].port1.postMessage('end');
+    const got = await new Promise((ok) => { let n = 0; const on = (e) => { n++; if (e.ports[0]) e.ports[0].onmessage = on; else ok([n, e.data]); }; w.onmessage = on; });
+    R.chain_under_way_ms = Math.round(performance.now() - t); return eq(got, [N + 1, 'end']);
+  },
+};
+onload = async () => {
+  const only = new URLSearchParams(location.search).get('only');
+  for (const [n, f] of Object.entries(M)) if (!only || only === n) { const r = await T(f()).catch((e) => String(e)); R[n] = r === true ? 'ok' : 'FAIL ' + r; }
+  R.done = true;
+};
+</script>

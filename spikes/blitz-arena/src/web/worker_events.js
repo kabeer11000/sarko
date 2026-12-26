@@ -1,6 +1,7 @@
 // The event model of a worker global scope (DOM 2, HTML 10.2): EventTarget, Event,
 // CustomEvent, MessageEvent, ErrorEvent, AbortController/AbortSignal, DOMException, and the
-// global's prototype chain DedicatedWorkerGlobalScope -> WorkerGlobalScope -> EventTarget.
+// global's prototype chain DedicatedWorkerGlobalScope (or SharedWorkerGlobalScope, when
+// web/worker.rs set __sarko_shared) -> WorkerGlobalScope -> EventTarget.
 // Evaluated in each worker context before web/worker.js, which takes the UA-side helper
 // (__sarko_wev: trust or fire an event, define on<event> attributes, route listener errors)
 // and deletes it.
@@ -132,7 +133,7 @@
       let h = handlers.get(this);
       if (!h) handlers.set(this, (h = {}));
       if (!h[type]) { const slot = { fn: null }; h[type] = slot; this.addEventListener(type, function (ev) { if (typeof slot.fn === 'function') { const special = this === g && type === 'error' && ev instanceof ErrorEvent; const r = special ? slot.fn.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : slot.fn.call(this, ev); if (special ? r === true : r === false) ev.preventDefault(); } }); }
-      h[type].fn = typeof f === 'function' ? f : null;
+      h[type].fn = typeof f === 'function' || (typeof f === 'object' && f) ? f : null; // an object is kept, never called
     },
     enumerable: true, configurable: true,
   });
@@ -162,16 +163,18 @@
 
   // The global scope's interfaces: not constructible, the global's prototype chain.
   const WorkerGlobalScope = function WorkerGlobalScope() { illegal(); };
-  const DedicatedWorkerGlobalScope = function DedicatedWorkerGlobalScope() { illegal(); };
+  const shared = !!g.__sarko_shared, name = shared ? 'SharedWorkerGlobalScope' : 'DedicatedWorkerGlobalScope';
+  delete g.__sarko_shared;
+  const Scope = { [name]: function () { illegal(); } }[name];
   Object.setPrototypeOf(WorkerGlobalScope.prototype, EventTarget.prototype);
   Object.setPrototypeOf(WorkerGlobalScope, EventTarget);
-  Object.setPrototypeOf(DedicatedWorkerGlobalScope.prototype, WorkerGlobalScope.prototype);
-  Object.setPrototypeOf(DedicatedWorkerGlobalScope, WorkerGlobalScope);
+  Object.setPrototypeOf(Scope.prototype, WorkerGlobalScope.prototype);
+  Object.setPrototypeOf(Scope, WorkerGlobalScope);
   // [Global] interfaces put their members on the global object itself (WebIDL 3.7.4).
-  for (const t of ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'unhandledrejection', 'message', 'messageerror']) onAttr(g, t);
+  for (const t of ['error', 'languagechange', 'offline', 'online', 'rejectionhandled', 'unhandledrejection', ...(shared ? ['connect'] : ['message', 'messageerror'])]) onAttr(g, t);
 
-  const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, AbortSignal, AbortController, WorkerGlobalScope, DedicatedWorkerGlobalScope };
+  const classes = { EventTarget, Event, CustomEvent, MessageEvent, ErrorEvent, AbortSignal, AbortController, WorkerGlobalScope, [name]: Scope };
   for (const [name, C] of Object.entries(classes)) { tag(C, name); expose(name, C); }
-  Object.setPrototypeOf(g, DedicatedWorkerGlobalScope.prototype);
+  Object.setPrototypeOf(g, Scope.prototype);
   Object.defineProperty(g, '__sarko_wev', { value: { trust: (ev) => trusted.add(ev), fire: (t, ev) => { trusted.add(ev); return t.dispatchEvent(ev); }, onAttr, onReport: (f) => { report = f; } }, configurable: true });
 })(globalThis);
