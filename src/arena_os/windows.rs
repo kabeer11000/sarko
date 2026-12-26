@@ -94,6 +94,8 @@ unsafe extern "system" {
     fn GetModuleFileNameW(module: Handle, buf: *mut u16, len: u32) -> u32;
     fn K32GetMappedFileNameW(process: Handle, addr: *const c_void, buf: *mut u16, len: u32) -> u32;
     fn GetCurrentProcess() -> Handle;
+    fn GetModuleHandleExW(flags: u32, address: *const u16, module: *mut Handle) -> i32;
+    fn FreeLibrary(module: Handle) -> i32;
     fn K32EnumProcessModules(process: Handle, modules: *mut Handle, bytes: u32, needed: *mut u32) -> i32;
     fn VirtualProtect(addr: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
     fn GetProcessHeaps(n: u32, heaps: *mut Handle) -> u32;
@@ -294,6 +296,29 @@ pub(super) fn file_stamp(path: &Path) -> Option<u64> {
     Some(stamp << 32 | size)
 }
 
+/// A reference on the module at `base`, so it cannot unload while its headers are read. GPU
+/// drivers load and unload DLLs from their own threads: without this a revive could fault on a
+/// module that was in the list a moment earlier.
+struct Pinned(Handle);
+
+impl Pinned {
+    fn at(base: usize) -> Option<Pinned> {
+        const FROM_ADDRESS: u32 = 4;
+        let mut h: Handle = std::ptr::null_mut();
+        // Safety: with FROM_ADDRESS the pointer is only looked up, never read.
+        let ok = unsafe { GetModuleHandleExW(FROM_ADDRESS, base as *const u16, &mut h) } != 0;
+        let pinned = ok.then(|| Pinned(h))?;
+        (h as usize == base).then_some(pinned)
+    }
+}
+
+impl Drop for Pinned {
+    fn drop(&mut self) {
+        // Safety: releases the reference `at` took.
+        unsafe { FreeLibrary(self.0) };
+    }
+}
+
 /// Loaded modules other than our exe: (lowercase file name, base, size, PE TimeDateStamp).
 /// System DLLs load at a new base every boot; a snapshot records where they were so a revive
 /// can move arena pointers into them (arena_rebase.rs). Allocates: call outside arenas.
@@ -320,12 +345,13 @@ pub(super) fn modules() -> Vec<Module> {
             out.push(m.clone());
             continue;
         }
+        let Some(_pin) = Pinned::at(base) else { continue };
         let mut buf = [0u16; 520];
         // Safety: the buffer length is passed; a module handle from the enumeration.
         let n = unsafe { GetModuleFileNameW(h, buf.as_mut_ptr(), buf.len() as u32) } as usize;
         let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
         let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-        // Safety: reads the PE headers of a loaded module (mapped while it stays loaded).
+        // Safety: reads the PE headers of a pinned module.
         let (size, stamp) = unsafe {
             let pe = std::ptr::read_unaligned((base + 0x3c) as *const u32) as usize;
             (std::ptr::read_unaligned((base + pe + 24 + 56) as *const u32) as usize, std::ptr::read_unaligned((base + pe + 8) as *const u32))
@@ -339,6 +365,7 @@ pub(super) fn modules() -> Vec<Module> {
 /// Named exports of the module loaded at `base`: (function RVA, name), forwarders skipped. A
 /// DLL update moves its functions; names find them again (arena_rebase.rs).
 pub(super) fn exports(base: usize) -> Vec<(u32, String)> {
+    let Some(_pin) = Pinned::at(base) else { return Vec::new() };
     // Safety: reads the PE headers and export directory of a loaded module, bounds-checked
     // against SizeOfImage.
     unsafe {
@@ -733,5 +760,17 @@ unsafe fn nearest_export(base: usize, v: usize) -> Option<(String, usize)> {
         let name_ptr = (base + rd32(names + i * 4)) as *const std::ffi::c_char;
         let name = std::ffi::CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
         Some((name, v - addr))
+    }
+}
+
+#[cfg(test)]
+mod module_tests {
+    #[test]
+    fn a_module_that_is_gone_is_not_read() {
+        // Committed or not, this address starts no module: reading headers there would fault.
+        assert!(super::exports(0x1000).is_empty());
+        let loaded = super::modules();
+        assert!(loaded.iter().any(|m| m.name == "kernel32.dll"));
+        assert!(!super::exports(loaded.iter().find(|m| m.name == "kernel32.dll").unwrap().base).is_empty());
     }
 }

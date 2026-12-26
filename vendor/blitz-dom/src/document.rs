@@ -3543,6 +3543,10 @@ impl BaseDocument {
         }
 
         let node = self.get_node(node_id)?;
+        // sarko patch: a text or comment node outside inline layout has no box.
+        if !node.is_element() && !node.is_anonymous() && node_id != self.root_node_id {
+            return None;
+        }
         let (pos, layout) = self.physical_unrounded_geometry(node_id);
         let size = layout.size;
         let scroll = self.client_scroll_offset(node);

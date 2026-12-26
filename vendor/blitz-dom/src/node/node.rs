@@ -241,14 +241,14 @@ impl Node {
     /// This node's layout output state, or a shared default if layout has
     /// never written to this node.
     ///
-    /// Panics for node kinds which do not participate in layout (text and
-    /// comment nodes).
+    /// Node kinds which do not participate in layout (text and comment nodes) read the
+    /// shared default: sarko patch, geometry queries on them panicked.
     #[inline]
     pub fn layout_data(&self) -> &LayoutData {
         match &self.data {
             NodeData::Element(data) | NodeData::AnonymousBlock(data) => data.layout_data(),
             NodeData::Document(data) => data.layout_data(),
-            _ => panic!("`layout_data` is not available on this node kind"),
+            _ => &crate::node::element::DEFAULT_LAYOUT_DATA,
         }
     }
 
@@ -1973,7 +1973,10 @@ impl Node {
     /// `oof_containing_block` for a hoisted out-of-flow box, otherwise the
     /// `layout_parent`.
     pub fn containing_block(&self) -> Option<NodeId> {
-        self.oof_containing_block().or_else(|| self.layout_parent.get())
+        // sarko patch: a box no longer laid out (moved into replaced content, say) keeps the
+        // links of its last layout, and that node may have been dropped since: never hand out
+        // a freed id, callers index with it.
+        self.oof_containing_block().or_else(|| self.layout_parent.get()).filter(|&id| self.tree().contains_key(id))
     }
 
     /// sarko patch: the boxed rarely used part, if any list in it was ever non-empty.

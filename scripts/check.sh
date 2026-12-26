@@ -21,7 +21,8 @@ ok "cargo test -p sarko"
 cargo build -p blitz-arena --release --bin browser --bin sarko-host --bin bench ${SARKO_CHECK_CORPUS:+--bin corpus} >/dev/null 2>&1
 # browser.exe may be locked by a running instance; the fresh binaries are in deps/.
 # MSVC builds name them deps/<crate>.exe, GNU builds deps/<crate>-<hash>.exe.
-pick() { ls -t "${CARGO_TARGET_DIR:-target}"/release/deps/$1.exe "${CARGO_TARGET_DIR:-target}"/release/deps/$1-*.exe 2>/dev/null | head -1; }
+# The unhashed name first: a newer $1-<hash>.exe under MSVC is a test binary (cargo test).
+pick() { local d="${CARGO_TARGET_DIR:-target}"/release/deps; if [ -f "$d/$1.exe" ]; then echo "$d/$1.exe"; else ls -t "$d"/$1-*.exe 2>/dev/null | head -1; fi; }
 browser=$(pick browser); host=$(pick sarko_host); bench=$(pick bench); corpus=$(pick corpus)
 [ -n "$browser" ] || fail "browser build"
 

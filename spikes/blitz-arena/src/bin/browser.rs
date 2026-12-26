@@ -722,22 +722,43 @@ enum Seg {
 /// is slow and a turn collects several keys ("abc", Enter, "def" must not become "abcd", Enter,
 /// "ef"). The space a Space press types goes before the press, so the page has taken (or not)
 /// the text when the shell decides whether Space scrolls.
-fn take_input(input: &KeyInput) -> Vec<Seg> {
-    let mut out: Vec<Seg> = Vec::new();
-    for ev in std::mem::take(&mut *input.borrow_mut()) {
+///
+/// Each segment comes with the modifiers held when it was typed. `held` is the state after the
+/// whole batch: a busy turn collects Ctrl down, W, Ctrl up together, and reading `held` alone
+/// made that Ctrl+W (close a loading tab) a plain "w".
+fn take_input(input: &KeyInput, held: impl Fn(Key) -> bool) -> Vec<(Mods, Seg)> {
+    const KEYS: [Key; 6] = [Key::LeftCtrl, Key::RightCtrl, Key::LeftShift, Key::RightShift, Key::LeftAlt, Key::RightAlt];
+    let events = std::mem::take(&mut *input.borrow_mut());
+    // Before the batch: a key whose first event here releases it was down.
+    let mut down = KEYS.map(|k| {
+        let first = events.iter().find_map(|e| match *e {
+            KeyEv::Down(x) if x == k => Some(false),
+            KeyEv::Up(x) if x == k => Some(true),
+            _ => None,
+        });
+        first.unwrap_or_else(|| held(k))
+    });
+    let mut out: Vec<(Mods, Seg)> = Vec::new();
+    for ev in events {
+        if let KeyEv::Down(k) | KeyEv::Up(k) = ev
+            && let Some(i) = KEYS.iter().position(|&m| m == k)
+        {
+            down[i] = matches!(ev, KeyEv::Down(_));
+        }
+        let mods = Mods { ctrl: down[0] || down[1], shift: down[2] || down[3], alt: down[4] || down[5] };
         match ev {
             KeyEv::Char(c) => {
                 let Some(c) = char::from_u32(c).filter(|c| !c.is_control()) else { continue };
-                let space_key = c == ' ' && matches!(out.last(), Some(Seg::Down(Key::Space)));
+                let space_key = c == ' ' && matches!(out.last(), Some((_, Seg::Down(Key::Space))));
                 let key = if space_key { out.pop() } else { None };
                 match out.last_mut() {
-                    Some(Seg::Text(t)) => t.push(c),
-                    _ => out.push(Seg::Text(c.to_string())),
+                    Some((_, Seg::Text(t))) => t.push(c),
+                    _ => out.push((mods, Seg::Text(c.to_string()))),
                 }
                 out.extend(key);
             }
-            KeyEv::Down(k) => out.push(Seg::Down(k)),
-            KeyEv::Up(k) => out.push(Seg::Up(k)),
+            KeyEv::Down(k) => out.push((mods, Seg::Down(k))),
+            KeyEv::Up(k) => out.push((mods, Seg::Up(k))),
         }
     }
     out
@@ -1369,7 +1390,8 @@ fn run() {
                 auth = Some((tab, ch, String::new()));
             }
         }
-        for seg in take_input(&input) {
+        for (mods, seg) in take_input(&input, |k| window.is_key_down(k)) {
+            let Mods { ctrl, shift, alt } = mods;
             let key = match seg {
                 Seg::Text(typed) => {
                     page_took_text = false;
@@ -1851,9 +1873,9 @@ mod tests {
         let input = KeyInput::default();
         let evs = [KeyEv::Char('a' as u32), KeyEv::Char('b' as u32), KeyEv::Down(Key::Enter), KeyEv::Char('\r' as u32), KeyEv::Up(Key::Enter), KeyEv::Char('c' as u32), KeyEv::Down(Key::Space), KeyEv::Char(' ' as u32), KeyEv::Char('d' as u32)];
         input.borrow_mut().extend(evs);
-        let got: Vec<String> = take_input(&input)
+        let got: Vec<String> = take_input(&input, |_| false)
             .into_iter()
-            .map(|s| match s {
+            .map(|(_, s)| match s {
                 Seg::Text(t) => format!("T{t}"),
                 Seg::Down(k) => format!("D{k:?}"),
                 Seg::Up(k) => format!("U{k:?}"),
@@ -1861,5 +1883,21 @@ mod tests {
             .collect();
         assert_eq!(got, ["Tab", "DEnter", "UEnter", "Tc ", "DSpace", "Td"]);
         assert!(input.borrow().is_empty());
+    }
+
+    #[test]
+    fn modifiers_are_the_ones_held_when_the_key_was_typed() {
+        let input = KeyInput::default();
+        let take = |evs: &[KeyEv], held: Key| {
+            input.borrow_mut().extend_from_slice(evs);
+            take_input(&input, |k| k == held).into_iter().filter(|(_, s)| matches!(s, Seg::Down(Key::W))).map(|(m, _)| m.ctrl).collect::<Vec<_>>()
+        };
+        // Ctrl+W pressed and released within one busy turn.
+        let tap = [KeyEv::Down(Key::LeftCtrl), KeyEv::Down(Key::W), KeyEv::Up(Key::W), KeyEv::Up(Key::LeftCtrl)];
+        assert_eq!(take(&tap, Key::Unknown), [true]);
+        // Ctrl down since an earlier turn and released in this one.
+        assert_eq!(take(&tap[1..], Key::Unknown), [true]);
+        // Ctrl pressed after the W.
+        assert_eq!(take(&[KeyEv::Down(Key::W), KeyEv::Down(Key::LeftCtrl)], Key::LeftCtrl), [false]);
     }
 }

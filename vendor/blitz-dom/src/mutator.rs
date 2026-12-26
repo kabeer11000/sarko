@@ -2090,6 +2090,58 @@ mod test {
         document.resolve_at_frame_time();
     }
 
+    // sarko patch: a box that stops being laid out (here moved into an <svg>) keeps the layout
+    // parent of its last layout; once that is dropped, a rect query indexed the freed slot
+    // ("invalid SlotMap key used").
+    #[test]
+    fn rect_of_a_box_whose_old_layout_parent_was_dropped() {
+        let mut document = BaseDocument::new(DocumentConfig::default());
+        let root_id = document.root_node().id;
+        let style = |value: &str| vec![Attribute { name: qual_name!("style"), value: value.to_string() }];
+
+        let mut mutator = document.mutate();
+        let html = mutator.create_element(qual_name!("html"), vec![]);
+        let old = mutator.create_element(qual_name!("div"), style("display:block"));
+        let moved = mutator.create_element(qual_name!("div"), style("display:block"));
+        let svg = mutator.create_element(qual_name!("svg", svg), vec![]);
+        let group = mutator.create_element(qual_name!("g", svg), vec![]);
+        mutator.append_children(svg, &[group]);
+        mutator.append_children(old, &[moved]);
+        mutator.append_children(html, &[old, svg]);
+        mutator.append_children(root_id, &[html]);
+        drop(mutator);
+        document.resolve_at_frame_time();
+
+        let mut mutator = document.mutate();
+        mutator.append_children(group, &[moved]);
+        mutator.remove_and_drop_node(old);
+        drop(mutator);
+        document.resolve_at_frame_time();
+        assert!(document.get_client_bounding_rect(moved).is_some());
+        assert!(document.offset_rect(moved).is_some());
+    }
+
+    // sarko patch: text and comment nodes have no layout data; a geometry query on one must
+    // not panic ("`layout_data` is not available on this node kind").
+    #[test]
+    fn rect_of_a_node_without_a_box() {
+        let mut document = BaseDocument::new(DocumentConfig::default());
+        let root_id = document.root_node().id;
+        let mut mutator = document.mutate();
+        let html = mutator.create_element(qual_name!("html"), vec![]);
+        let text = mutator.create_text_node("text");
+        let comment = mutator.create_comment_node("comment");
+        mutator.append_children(html, &[text, comment]);
+        mutator.append_children(root_id, &[html]);
+        drop(mutator);
+        document.resolve_at_frame_time();
+        for id in [text, comment] {
+            let _ = document.get_client_bounding_rect(id);
+            let _ = document.offset_rect(id);
+            document.scroll_into_view(id, Default::default(), crate::ScrollLogicalPosition::Start, crate::ScrollLogicalPosition::Nearest);
+        }
+    }
+
     #[test]
     fn removing_href_from_a_link_without_a_loaded_stylesheet() {
         // An icon link never holds a stylesheet, and a stylesheet link holds none

@@ -249,11 +249,12 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
         // ponytail: process mode keeps text before keys within a turn (the in-process loop keeps
         // their order); per-segment dispatch here if mixed batches ever misorder.
         let (mut typed, mut downs, mut ups) = (String::new(), Vec::new(), Vec::new());
-        for seg in take_input(&input) {
+        for (m, seg) in take_input(&input, |k| window.is_key_down(k)) {
             match seg {
-                Seg::Text(t) => typed.push_str(&t),
-                Seg::Down(k) => downs.push(k),
-                Seg::Up(k) => ups.push(k),
+                Seg::Text(t) if !m.ctrl => typed.push_str(&t),
+                Seg::Text(_) => {}
+                Seg::Down(k) => downs.push((m, k)),
+                Seg::Up(k) => ups.push((m, k)),
             }
         }
         if auth.is_none() {
@@ -265,9 +266,7 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             }
         }
         if let Some((_, _, secret)) = &mut auth {
-            if !ctrl {
-                secret.push_str(&typed);
-            }
+            secret.push_str(&typed);
             // The user name shows, the password is masked.
             app.edit = Some(match secret.split_once(':') {
                 Some((u, p)) => format!("{u}:{}", "*".repeat(p.chars().count())),
@@ -275,14 +274,16 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             });
             app.chrome_dirty = true;
         } else if let Some(e) = &mut app.edit {
-            if !ctrl && !typed.is_empty() {
+            if !typed.is_empty() {
                 e.push_str(&typed);
                 app.chrome_dirty = true;
             }
-        } else if !ctrl && !alt && !typed.is_empty() {
+        } else if !alt && !typed.is_empty() {
             tabs.send(i, &Msg::Text { text: typed, mods });
         }
-        for key in downs {
+        for (m, key) in downs {
+            // The modifiers held when this key was typed (take_input).
+            let (Mods { ctrl, shift, alt }, mods) = (m, mods_to_bits(m));
             app.chrome_dirty = true;
             if let Some((ti, ch, secret)) = &mut auth {
                 match key {
@@ -371,8 +372,9 @@ pub fn run(mut window: Window, mut app: App, input: KeyInput, mut tabs: Tabs) {
             }
         }
         if app.edit.is_none() {
-            for key in ups {
+            for (m, key) in ups {
                 if let Some((k, c)) = dom_key(key) {
+                    let mods = mods_to_bits(m);
                     tabs.send(i, &Msg::KeyUp { key: k.into(), code: c.into(), mods });
                 }
             }

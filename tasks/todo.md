@@ -107,3 +107,6 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
 - [x] bing-images idle redraw: Bing's loader chains ~50 scripts after load, one per loop turn; each presented a frame identical to the shown one, and a slow run pushed the chain into the gate's idle window. render_list::frame_key / Held::same_frame skips identical frames (idle frames 7 -> 1, 4/4 runs). Not reproduced standalone, so confirm in full check.sh runs. Left: the paint walk still runs per script (~2 ms), idle CPU 55-65 ms/s vs 43.8 baseline.
 - [ ] Access violation once on youtube.com home with SARKO_FORCED_LOG=1, in calc() resolution during layout; suspected stale pointer after a style-only pass, which getComputedStyle also uses. One cause fixed (table layout data kept calc() pointers into freed styles; sarko-layout/table-calc.html); not confirmed to be the YouTube one.
 - [ ] YouTube: channel name and subscriber count missing on watch page; video needs its own composited layer; parse large bundles off the page thread.
+- [ ] instagram.com/accounts/login: the Log in button text renders as "Log ..." (seen on -8, not reproduced with plain line-clamp cases).
+- [ ] Owner: instagram two_factor page not loading on the laptop (loads on the desktop with -8).
+- [ ] YouTube: comments do not load (owner, 2026-12-26).
