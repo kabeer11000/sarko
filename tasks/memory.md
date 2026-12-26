@@ -60,3 +60,19 @@ region map per phase (vmmap.py). The exe needs its .map beside it.
   in three later runs.
 - Suspend delay on resume is not measured (URL sources reopen over HTTP).
 - chromium-gap item 4 (repeated shrinking GC) not started.
+
+## 2026-12-26: D3D11 trim on player suspend
+
+The sheet above is stale: in gate run 2026-12-26T04-41-09 (private ws) sarko is below Edge idle
+on all 11 sites (panes 297/311, youtube 392/473); after scroll only panes (493/400) and guardian
+(317/290) are over, and guardian reran at 298.
+
+media/player.rs: suspend now flushes and calls IDXGIDevice3::Trim on the video device.
+panes, 10 s after scroll, 3 alternated runs, median: commit 1122 -> 890 MB, private ws
+340 -> 329 MB (within noise). Right after the scroll private ws does not improve (players are
+not suspended yet). --media 20/0; gate panes: cross-process revive identical, scroll p95 18 ms,
+after scroll 421 MB against Edge's 400 (one run; earlier today 469-493).
+
+Arena freed pages: not changed. The panes arena and pinned stacks are about 47 MB of 330 MB
+private ws, so releasing freed pages in revived views cannot be a large win there.
+Probe: C:/sarko-build/lead-scratch/mem/probe.mjs <label> [settle_ms] [site], wsmap.py.

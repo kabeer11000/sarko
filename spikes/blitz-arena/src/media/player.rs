@@ -636,7 +636,10 @@ impl Decoder {
                 self.parked.push((video, f));
             }
         }
-        (self.next, self.out, self.staging, self.vp, self.dxgi) = (None, None, None, None, None);
+        (self.next, self.out, self.staging, self.vp) = (None, None, None, None);
+        if let Some(d) = self.dxgi.take() {
+            d.trim();
+        }
         (self.audio_clock, self.video_idle, self.suspended) = (false, false, true);
         self.sh.lock().unwrap().next_due = f64::NAN;
         self.shrink_frame();
@@ -962,6 +965,23 @@ struct Device(IMFDXGIDeviceManager, ID3D11Device);
 // MTA), and `new_device` turns on the device context's multithread protection.
 unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
+
+impl Device {
+    /// Ask the driver to free what it keeps for surfaces already released (other players
+    /// may keep the device alive for the rest of the page's life).
+    fn trim(&self) {
+        // SAFETY: the device is live and its immediate context is multithread protected.
+        // Flush first: D3D11 defers the destruction of released objects until then.
+        unsafe {
+            if let Ok(c) = self.1.GetImmediateContext() {
+                c.Flush();
+            }
+            if let Ok(d) = self.1.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
+                d.Trim();
+            }
+        }
+    }
+}
 
 fn d3d_manager() -> Option<Arc<Device>> {
     static DEVICE: Mutex<Weak<Device>> = Mutex::new(Weak::new());
