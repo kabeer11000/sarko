@@ -1605,7 +1605,10 @@ fn determine_container_main_size(
 
                             // Else compute the min- or -max content size and apply the full formula for computing the
                             // min- or max- content contribution
-                            _ if item.is_scroll_container() => item.flex_basis + margin_sum,
+                            // sarko patch: block axis only. In a row a scroll container contributes
+                            // its content like any item (Chrome, Firefox): with `flex: 1 1 0` the
+                            // flex basis made a shrink-to-fit parent give it no width at all.
+                            _ if !constants.is_row && item.is_scroll_container() => item.flex_basis + margin_sum,
 
                             // If the item has a definite preferred main size then that is its content
                             // contribution (an inherent-size measure of the item would return it), floored

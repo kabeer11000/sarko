@@ -693,18 +693,22 @@ function changeState(state, url, replace) {
   states.set(i, s);
   stateVal = s;
 }
+// pushState / replaceState act on their `this`: a page may borrow them from another window
+// (YouTube calls a fresh iframe's history.pushState on window.history).
+const CHANGE = Symbol.for('sarko.history');
 const history = {
   get length() { return N(OP.histInfo)[1]; },
   get state() { return stateVal; },
   scrollRestoration: 'auto',
-  pushState(state, _title, url) { changeState(state, url, false); },
-  replaceState(state, _title, url) { changeState(state, url, true); },
+  pushState(state, _title, url) { (this?.[CHANGE] || changeState)(state, url, false); },
+  replaceState(state, _title, url) { (this?.[CHANGE] || changeState)(state, url, true); },
   back() { N(OP.go, -1); },
   forward() { N(OP.go, 1); },
   go(n = undefined) { N(OP.go, Number(n) | 0); },
 };
 globalThis.History = Object.hasOwn(globalThis, 'History') ? globalThis.History : function History() {};
 Object.setPrototypeOf(history, globalThis.History.prototype);
+Object.defineProperty(history, CHANGE, { value: changeState });
 try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {}, configurable: true }); } catch (e) { globalThis.history = history; }
 
 // ---------------------------------------------------------------------------- location

@@ -85,6 +85,21 @@ body { font-family: sans-serif; margin: 20px }
     check('shadowRoot.adoptedStyleSheets: applies, no child, replaceSync, removal (' + [applied, hidden, replaced, removed] + ')', applied && hidden && replaced && removed);
   }
   grid.firstElementChild.classList.add('first');
+  // A shrink-to-fit flex row counts a growing scroll-container item at its content width, not
+  // its near-zero flex-basis (YouTube's channel name and subscriber count were 0 wide).
+  const owner = document.body.appendChild(document.createElement('div'));
+  owner.style.display = 'flex';
+  owner.innerHTML = '<div style="display:flex"><i style="width:40px"></i><div style="flex:1 1 1e-9px;overflow:hidden;white-space:nowrap">Channel name</div></div>';
+  const nameWidth = owner.firstChild.lastChild.offsetWidth;
+  check('flex: max-content of a row includes a growing overflow:hidden item (' + nameWidth + ')', nameWidth > 40);
+  owner.remove();
+  // history methods act on their this: YouTube calls an iframe's pristine pushState on its own history.
+  const realm = document.body.appendChild(document.createElement('iframe'));
+  const beforePush = location.href;
+  realm.contentWindow.history.pushState.call(history, null, '', '#otherRealm');
+  check('history.pushState borrowed from an iframe changes this window (' + location.hash + ')', location.hash === '#otherRealm');
+  history.replaceState(null, '', beforePush);
+  realm.remove();
   // Unloaded images keep their width/height ratio (no reflow when the pixels arrive).
   const sized = document.body.appendChild(document.createElement('img'));
   sized.width = 200; sized.height = 100; sized.style.cssText = 'display:block;width:100px;height:auto';

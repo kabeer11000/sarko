@@ -88,4 +88,10 @@ Where the time goes (not fixed):
 - Seen once with `SARKO_FORCED_LOG` on the home page: access violation in Stylo calc resolution
   under `resolve_transforms` / `round_layout` (stale calc pointer after a style-only resolve is a
   guess; `getComputedStyle` takes that path without the log).
-- The watch page shows no channel name or subscriber count next to Subscribe (Edge does).
+- Fixed (2026-12-26): no channel name or subscriber count on the watch page. taffy counted a
+  growing `overflow:hidden` item as its flex basis (about 0) in a shrink-to-fit row.
+- Fixed (2026-12-26): after an in-page navigation the URL stayed on the previous page. YouTube
+  calls an iframe's `history.pushState` on `window.history`; ours ignored `this`.
+- Comments not loading (owner): not reproduced logged out on desktop (direct load, search to
+  watch, watch to watch, wheel, early scroll, CPU renderer: 20-40 threads load). Needed: the
+  laptop log, how the video was opened, signed in or not.
