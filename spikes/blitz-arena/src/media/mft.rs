@@ -409,12 +409,22 @@ fn decoder(video: bool, subtype: windows::core::GUID) -> Option<IMFTransform> {
     decoders(video, subtype).into_iter().find_map(|a| unsafe { a.ActivateObject::<IMFTransform>().ok() })
 }
 
+static FOUND: std::sync::OnceLock<[bool; 3]> = std::sync::OnceLock::new();
+
+/// Take another process's answer as this one's ([`installed`]).
+pub fn preset(found: [bool; 3]) {
+    let _ = FOUND.set(found);
+}
+
 /// Which of VP9, AV1 and Opus have a decoder here (VP9 and AV1 come from Store extensions, so
-/// canPlayType/isTypeSupported must ask). Probed once per process, outside arenas.
+/// canPlayType/isTypeSupported must ask). Probed once per process, outside arenas. A sandboxed
+/// content process cannot probe (COM does not load there): the shell passes its answer in
+/// ([`preset`], ipc/content.rs).
 pub fn installed() -> [bool; 3] {
-    use std::sync::OnceLock;
-    static FOUND: OnceLock<[bool; 3]> = OnceLock::new();
     *FOUND.get_or_init(|| {
+        if crate::ipc::os::com_blocked() {
+            return [false; 3];
+        }
         crate::arena::outside(|| {
             // On a thread of its own: enumeration needs COM and Media Foundation started, which
             // the page thread asking does not have.

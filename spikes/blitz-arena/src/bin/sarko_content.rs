@@ -1,6 +1,6 @@
 //! sarko_content: one tab per process (tasks/process-model.md).
 //!
-//!   sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>
+//!   sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes> <decoders>
 //!       content process (spawned by a broker; handles are inherited): ipc::content
 //!   sarko_content --selftest [--sandbox none|restricted|appcontainer] [--data DIR]
 //!       broker harness: 3 tabs as 3 processes, hibernate = process exit, revive into a new

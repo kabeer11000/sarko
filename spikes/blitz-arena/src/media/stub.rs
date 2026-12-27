@@ -18,3 +18,7 @@ pub fn on_close(_slot: usize) {}
 
 /// No decoders to probe here (media/mod.rs `warm`).
 pub fn warm() {}
+pub fn installed_mask() -> u64 {
+    0
+}
+pub fn preset_installed(_: u64) {}

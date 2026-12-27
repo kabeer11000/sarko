@@ -1035,6 +1035,7 @@ fn lock_profile(dir: &std::path::Path, wait: Duration) {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    blitz_arena::telemetry::stage("lock wait", t0.elapsed());
     match locked {
         Some(f) => std::mem::forget(f),
         None => {
@@ -1311,6 +1312,7 @@ fn run() {
         let (pw, ph) = window.get_size();
         let mut r = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Cpu, pw as u32, ph as u32);
         if !gpu_guard.disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
+            blitz_arena::telemetry::stage("before gpu", Duration::from_secs_f64(common::since_process_start_ms() / 1e3));
             pending_gpu = blitz_arena::render::Renderer::open_window_async(&window, pw as u32, ph as u32);
         }
         scale = os_win::dpi_scale(hwnd as isize);
@@ -1389,6 +1391,7 @@ fn run() {
                     let gpu = app.renderer.as_ref().map_or("", |r| r.backend());
                     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
                     let ready = common::since_process_start_ms();
+                    blitz_arena::telemetry::stages_done();
                     blitz_arena::telemetry::event("session", Some(ready), None, Some(&format!("{gpu} {threads}t")));
                     blitz_arena::telemetry::event("session", Some(ready), None, Some(&format!("window {}x{} s{:.2}", window.get_size().0, window.get_size().1, app.scale())));
                 }

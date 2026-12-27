@@ -102,6 +102,11 @@ impl Gpu {
         }
         // Outside: WebGPU device creation (gpu/device.rs) may run from page code in a tab arena.
         let p = PATH.get_or_init(|| arena::outside(Self::dxc_file)).clone()?;
+        // Compiled shaders kept between launches (vendor/wgpu-hal patch); SARKO_SHADER_CACHE=0: off.
+        #[cfg(windows)]
+        if std::env::var("SARKO_SHADER_CACHE").as_deref() != Ok("0") {
+            arena::outside(|| wgpu::hal::dx12::sarko_set_shader_cache_dir(crate::engine::data_dir().join("shader-cache")));
+        }
         Some(wgpu::Dx12Compiler::DynamicDxc { dxc_path: p })
     }
 
@@ -154,6 +159,7 @@ impl Gpu {
                 backend_options,
             });
             trace("instance", t0);
+            crate::telemetry::stage("instance", t0.elapsed());
             let surf = match surface.map(|f| f(&instance)).transpose() {
                 Ok(s) => s,
                 Err(e) => {
@@ -187,6 +193,7 @@ impl Gpu {
                 }
             };
             trace("adapter + device", t0);
+            crate::telemetry::stage("adapter and device", t0.elapsed());
             return Ok((GpuDevice { instance, adapter, device, queue }, surf));
         }
         Err(err)
@@ -242,6 +249,7 @@ impl Gpu {
             vello.dynamic_sizes = Some(vello::low_level::vello_encoding::BumpAllocators { failed: 0, binning: k, ptcl: 8 * k, tile: k, seg_counts: k, segments: k, blend: k, lines: k });
         }
         trace("vello pipelines", t0);
+        crate::telemetry::stage("vello pipelines", t0.elapsed());
         let info = adapter.get_info();
         let mode = match target {
             Target::Surface { .. } => "",

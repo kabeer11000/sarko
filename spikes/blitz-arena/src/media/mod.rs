@@ -36,6 +36,16 @@ pub fn warm() {
     });
 }
 
+/// [`mft::installed`] as bits, for the content processes' command line (ipc/broker.rs).
+pub fn installed_mask() -> u64 {
+    mft::installed().iter().enumerate().map(|(i, &b)| (b as u64) << i).sum()
+}
+
+/// The shell's [`installed_mask`], in a content process.
+pub fn preset_installed(mask: u64) {
+    mft::preset(std::array::from_fn(|i| mask >> i & 1 != 0));
+}
+
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};

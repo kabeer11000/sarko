@@ -4,8 +4,8 @@
 //! that would visibly change it right after are in: its render-blocking stylesheets (head
 //! `<link>`s whose media matches, as Blitz tracks them, plus their `@import` chains, which
 //! Blitz does not track) and the web fonts the sheets request whose unicode-range covers Latin
-//! letters, each for its `font-display` block period (auto/block 3 s, swap/fallback/optional
-//! 100 ms). Body stylesheets and other subsets do not hold it (browsers render the content
+//! letters, each for its `font-display` block period (auto/block 3 s, fallback/optional
+//! 100 ms, swap none, as in Chrome). Body stylesheets and other subsets do not hold it (browsers render the content
 //! above a body stylesheet; Blitz fetches every @font-face, used or not, so holding for all of
 //! them would wait for fonts no text uses). `FIRST_PAINT_DEADLINE` after the commit the gate
 //! opens whatever is still missing. Meanwhile the tab keeps showing the previous page
@@ -38,7 +38,7 @@ pub fn legacy() -> bool {
 pub const FIRST_PAINT_DEADLINE: Duration = Duration::from_secs(5);
 /// Block period of font-display auto/block (and swap period of fallback).
 const LONG_BLOCK: Duration = Duration::from_secs(3);
-/// The "extremely small" block period of swap/fallback/optional.
+/// The "extremely small" block period of fallback/optional.
 const SHORT_BLOCK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,7 +64,8 @@ impl Display {
     fn block(self) -> Duration {
         match self {
             Display::Auto | Display::Block => LONG_BLOCK,
-            Display::Swap | Display::Fallback | Display::Optional => SHORT_BLOCK,
+            Display::Fallback | Display::Optional => SHORT_BLOCK,
+            Display::Swap => Duration::ZERO,
         }
     }
 }
@@ -239,8 +240,17 @@ impl Load {
         self.preloads.values().filter(|p| matches!(p, Preload::Flight(_))).count()
     }
 
-    pub fn is_font(&self, req: u32) -> bool {
-        matches!(self.reqs.get(&req), Some((Kind::Font { .. }, _)))
+    /// Which responses a pump handles first (`App::pump_network` works in time slices).
+    /// While first paint is held: fonts, as one left for a later slice misses the gate and
+    /// visibly swaps in. Then images: cheap (the header is read, pixels wait for paint) and
+    /// visible, and a queue of unused font subsets or scripts would hold them for frames.
+    /// The rest (0 aside) keeps its arrival order, scripts included.
+    pub fn rank(&self, req: u32) -> u8 {
+        match self.reqs.get(&req) {
+            Some((Kind::Font { .. }, _)) if self.gate.is_some() => 0,
+            Some((Kind::Image, _)) => 1,
+            _ => 2,
+        }
     }
 
     /// No stylesheet request is on the wire.

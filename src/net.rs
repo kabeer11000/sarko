@@ -1029,6 +1029,11 @@ impl Fetcher {
                 if !data.is_empty() {
                     let _ = parts.send((tab, req, Part::Data(data.to_vec())));
                 }
+                // Each part, not only the end: an idle UI thread would otherwise read the
+                // whole body in one pump (stream.rs would never see a prefix).
+                if let Some(w) = &wake {
+                    w();
+                }
                 true
             };
             let Some(ic) = ic else {

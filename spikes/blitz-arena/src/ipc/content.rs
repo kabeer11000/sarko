@@ -131,7 +131,7 @@ struct Proc {
     scene_too_big: bool,
 }
 
-/// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes>`
+/// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes> <decoders>`
 pub fn main(a: &[String]) {
     let t0 = Instant::now();
     os::quiet_crashes();
@@ -150,6 +150,10 @@ pub fn main(a: &[String]) {
         std::process::exit(2)
     });
 
+    // The shell's decoder probe (media::installed_mask); absent from an older broker.
+    if let Some(mask) = a.get(7).and_then(|s| s.parse().ok()) {
+        crate::media::preset_installed(mask);
+    }
     string_cache::set_dynamic_set_locator(atom_locator);
     assert!(foldhash::set_global_seed(num(5)), "hash seed already set");
     let files = common::pack::map();

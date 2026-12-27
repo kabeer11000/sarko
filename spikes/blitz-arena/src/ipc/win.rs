@@ -128,6 +128,21 @@ pub fn quiet_crashes() {
     unsafe { SetErrorMode(0x0001 | 0x0002 | 0x8000) };
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetProcessMitigationPolicy(p: Handle, policy: u32, buf: *mut u32, len: usize) -> i32;
+}
+
+/// Whether this process runs under the win32k lockdown. COM (ole32 needs user32 and gdi32)
+/// cannot load there: the delay-load faults and ends the process.
+pub fn com_blocked() -> bool {
+    const PROCESS_SYSTEM_CALL_DISABLE_POLICY: u32 = 4;
+    let mut flags = 0u32;
+    // Safety: the pseudo handle -1 is this process; the policy is one DWORD of flags.
+    let ok = unsafe { GetProcessMitigationPolicy(-1isize as Handle, PROCESS_SYSTEM_CALL_DISABLE_POLICY, &mut flags, 4) };
+    ok != 0 && flags & 1 != 0
+}
+
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(p: Handle, access: u32, t: *mut Handle) -> i32;

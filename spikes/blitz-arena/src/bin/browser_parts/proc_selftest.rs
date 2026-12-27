@@ -224,6 +224,15 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
     tabs.send(bf, &blitz_arena::ipc::Msg::Go { delta: -1 });
     let back = wait_title(&mut tabs, bf, "bf|true");
     check(&format!("bfcache: back revives the kept page in a sandboxed process ({first}; {second}; {back})"), first == "bf|false" && back == "bf|true");
+    // Decoders: probing needs COM, which the sandbox refuses; the answer comes from the broker
+    // (media::installed_mask).
+    #[cfg(windows)]
+    {
+        let m = tabs.open(&format!("{base}/media"));
+        let mt = wait_title(&mut tabs, m, "m|");
+        let want = format!("m|{}", blitz_arena::media::can_play("video/webm; codecs=\"vp9\""));
+        check(&format!("media: canPlayType in a sandboxed process matches the broker ({mt}, want {want})"), mt == want);
+    }
     let b = tabs.open(&format!("{base}/bench"));
     let bt = wait_title(&mut tabs, b, "b|");
     let us: Vec<&str> = bt.split('|').skip(1).collect();
@@ -403,6 +412,7 @@ fn serve(mut s: TcpStream) {
         "/f" => ("200 OK", "text/html", "", FEATURES.to_string()),
         "/spin" => ("200 OK", "text/html", "", "<!doctype html><title>spin</title><script>document.title = 'spin|'; setTimeout(function loop() { setTimeout(loop, 0); for (;;) {} }, 200);</script>".to_string()),
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
+        "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
         "/auth" if signed_in => ("200 OK", "text/html", "", "<!doctype html><title>a|ok</title>".to_string()),
         "/auth" => ("401 Unauthorized", "text/html", "WWW-Authenticate: Basic realm=\"sarko\"\r\n", "<!doctype html><title>denied</title>".to_string()),

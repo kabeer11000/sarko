@@ -153,6 +153,31 @@ fn clean_tag(t: &str) -> String {
     t.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-:/ ".contains(*c)).take(64).collect()
 }
 
+static STAGES: Mutex<Vec<(&str, f64)>> = Mutex::new(Vec::new());
+
+/// Time one start-up stage took; the first report of a name counts.
+pub fn stage(name: &'static str, took: Duration) {
+    crate::arena::outside(|| {
+        if let Ok(mut s) = STAGES.lock()
+            && s.len() < 8
+            && s.iter().all(|(n, _)| *n != name)
+        {
+            s.push((name, took.as_secs_f64() * 1e3));
+        }
+    });
+}
+
+/// Start-up is over (GPU ready): log the stages and queue one `session` event for each.
+pub fn stages_done() {
+    crate::arena::outside(|| {
+        let Ok(stages) = STAGES.lock().map(|s| s.clone()) else { return };
+        for (name, ms) in &stages {
+            log::info!(target: "startup", "stage {name}: {ms:.0} ms");
+            event("session", Some(*ms), None, Some(&format!("stage {name}")));
+        }
+    });
+}
+
 /// Post the queued events and log signatures now, waiting at most `timeout` per request
 /// (helper thread; at exit with a short one so closing never hangs offline).
 pub fn send(timeout: Duration) {

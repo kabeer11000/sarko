@@ -116,6 +116,12 @@ impl Player {
         std::thread::Builder::new()
             .name("sarko-media".into())
             .spawn(move || {
+                // ponytail: no playback in a sandboxed content process until media is brokered
+                // (tasks/process2.md section 5); COM would fault there.
+                if crate::ipc::os::com_blocked() {
+                    sh.lock().unwrap().error = 4;
+                    return;
+                }
                 let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
                 if unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_err() {
                     sh.lock().unwrap().error = 4;

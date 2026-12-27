@@ -526,6 +526,9 @@ fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
 unsafe fn wic_frame(bytes: &[u8]) -> Option<(IWICImagingFactory, windows::Win32::Graphics::Imaging::IWICBitmapFrameDecode)> {
     // Safety: plain COM calls on this thread; the caller drops every interface before `bytes`.
     unsafe {
+        if crate::ipc::os::com_blocked() {
+            return None; // sandboxed content process: WIC formats stay undecoded
+        }
         // S_FALSE / RPC_E_CHANGED_MODE (already initialised, maybe as STA) are fine: WIC works
         // in either apartment.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

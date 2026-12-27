@@ -245,6 +245,19 @@ body { font-family: sans-serif; margin: 20px }
     d.dispatchEvent(new Event('load')); d.dispatchEvent(new Event('error'));
     removeEventListener('load', onWin, true); document.removeEventListener('load', onDoc, true); d.remove();
     check('element load events do not reach window (DOM get-the-parent)', win === 0 && docHit === 1 && el === 1);
+    { // form / fieldset :valid come from one pass over the controls, not one per form
+      const box = document.body.appendChild(document.createElement('div'));
+      box.innerHTML = '<form id="vf"><fieldset><fieldset><input required></fieldset></fieldset></form><form></form><input form="vo" required><form id="vo"></form><form><input type="checkbox"></form>'
+        + ('<form>' + '<div><div><button></button></div></div>'.repeat(100) + '</form>').repeat(8);
+      const bad = () => [...box.querySelectorAll(':invalid')].filter((e) => e.localName !== 'input').map((e) => e.localName + (e.id && '#' + e.id)).join();
+      const before = bad();
+      box.querySelectorAll('input[required]').forEach((e) => { e.value = 'x'; });
+      const after = bad(), t = performance.now();
+      for (let i = 0; i < 5; i++) { box.setAttribute('data-i', i); box.matches(':valid'); }
+      const ms = Math.round(performance.now() - t);
+      check('form and fieldset validity states (' + [before, after, ms + 'ms'] + ')', before === 'form#vf,fieldset,fieldset,form#vo' && after === '' && ms < 1000);
+      box.remove();
+    }
   })();
   check('<noscript> content is text while scripting', document.getElementById('nojs') === null && /nojs/.test(document.querySelector('noscript').textContent));
   // classList works on the attribute even when a page shadows className (Polymer: its

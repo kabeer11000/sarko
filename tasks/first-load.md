@@ -368,3 +368,14 @@ so three big compiles at once would delay those; give compiles their own thread 
 Checks (SARKO_OT_MIN=16384 so test pages take the path): `--selftest`, `--jstest`, `--jsrevive`
 pass, SpiderMonkey world audit 0 hits. Arena audit heap hits vary 3-76 between runs both with
 and without off-thread compile.
+
+## GPU start-up: shader disk cache (2026-12-27)
+wgpu 30 has no D3D12 pipeline cache, so vendor/wgpu-hal keeps the DXIL in
+`<data>/shader-cache` (src/dx12/sarko_cache.rs; 33 files, 640 KB, cap 32 MB;
+`SARKO_SHADER_CACHE=0` turns it off). Start-up stages are logged (`stage <name>: N ms`) and sent
+as `session` events. GTX 1070, VM release build with dxcompiler.dll beside the exe, medians of 5:
+GPU ready off 1358 ms, cold 1373 ms, warm 603 ms; vello pipelines 574 / 612 / 39 ms.
+Remaining: adapter and device ~450 ms. Lazy dxcompiler loading is not worth it (instance 27 ms).
+Test: `rustc --edition 2021 --test vendor/wgpu-hal/src/dx12/sarko_cache.rs -o t && ./t`.
+Note: VM cross builds find no Windows SDK dxcompiler.dll (build.rs), so they embed none and run
+on Vulkan unless `DXC_DLL` is set or the DLL sits beside the exe.

@@ -1081,9 +1081,8 @@ impl App {
             done.extend(t.load.ready.drain(..).map(|(req, res)| (t.id, req, res)));
         }
         done.extend(self.fetcher.poll());
-        // Fonts first (stable sort, so script order is kept): registering one is cheap, and one
-        // left for a later slice misses the first-paint gate and visibly swaps in.
-        done.sort_by_key(|(tab, req, _)| !self.tabs.iter().any(|t| t.id == *tab && t.load.is_font(*req)));
+        // Stable sort, so script order is kept (loading.rs `rank`).
+        done.sort_by_key(|(tab, req, _)| self.tabs.iter().find(|t| t.id == *tab).map_or(2, |t| t.load.rank(*req)));
         // Like TIMER_SLICE: a burst of responses (scripts, a page of thumbnails) is handled in
         // slices with input and a frame between them.
         let started = Instant::now();

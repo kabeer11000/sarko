@@ -52,7 +52,7 @@ impl Content {
         let args: Vec<String> = ["--content".to_string()]
             .into_iter()
             .chain([to_r.0 as usize, from_w.0 as usize, section.handle.0 as usize].map(|h| h.to_string()))
-            .chain([o.w as u64, o.h as u64, o.seed, bytes as u64].map(|v| v.to_string()))
+            .chain([o.w as u64, o.h as u64, o.seed, bytes as u64, crate::media::installed_mask()].map(|v| v.to_string()))
             .collect();
         let child = Arc::new(os::spawn(o.exe, &args, &[to_r.0, from_w.0, section.handle.0], o.sandbox, o.memory_limit)?);
         drop((to_r, from_w)); // the child's ends; our copies would keep EOF from arriving

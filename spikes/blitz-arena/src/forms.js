@@ -508,10 +508,6 @@ const userValid = new WeakSet();
 const RANGED = ['number', 'range', 'date', 'month', 'week', 'time', 'datetime-local'];
 function stateBits(el) {
   const tag = el.localName;
-  if (tag === 'form' || tag === 'fieldset') {
-    const list = tag === 'form' ? Array.from(el.elements) : Array.from(el.querySelectorAll(CONTROLS));
-    return list.some((c) => willValidate(c) && !validity(c).valid) ? 2 : 1;
-  }
   if (tag === 'progress') return el.hasAttribute('value') ? 0 : 64;
   const t = typeOf(el);
   let bits = 0;
@@ -531,14 +527,30 @@ function stateBits(el) {
 }
 const CONTROLS = 'input,select,textarea,button,fieldset';
 const STATEFUL = CONTROLS + ',form,progress';
-const setStates = (el) => N(1199, el.__sarko_id, stateBits(el));
+// A form or fieldset is :invalid when one of its controls is: one pass over the controls marks
+// the owners. Asking each form for its elements instead costs forms x controls (seconds on a
+// page with hundreds of controls).
+function syncStates(els) {
+  const invalid = new Set(), groups = [];
+  for (const el of els) {
+    const tag = el.localName;
+    if (tag === 'form' || tag === 'fieldset') { groups.push(el); continue; }
+    const bits = stateBits(el);
+    N(1199, el.__sarko_id, bits);
+    if (!(bits & 2)) continue;
+    if (!(tag === 'input' && typeOf(el) === 'image')) invalid.add(el.form);
+    for (let e = el.parentNode; e && e.nodeType === 1; e = e.parentNode) if (e.localName === 'fieldset') invalid.add(e);
+  }
+  for (const el of groups) N(1199, el.__sarko_id, invalid.has(el) ? 2 : 1);
+}
 const statesStale = () => N(1199);
 globalThis.__sarko_states = (from) => {
-  document.querySelectorAll(STATEFUL).forEach(setStates);
+  syncStates(document.querySelectorAll(STATEFUL));
   if (from && !from.isConnected) {
     const top = from.getRootNode();
-    if (top.matches && top.matches(STATEFUL)) setStates(top);
-    if (top.querySelectorAll) top.querySelectorAll(STATEFUL).forEach(setStates);
+    const els = top.querySelectorAll ? Array.from(top.querySelectorAll(STATEFUL)) : [];
+    if (top.matches && top.matches(STATEFUL)) els.unshift(top);
+    syncStates(els);
   }
 };
 // "User validity": a value the user committed, or a submission attempt.

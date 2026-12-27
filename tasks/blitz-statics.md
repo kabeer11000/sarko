@@ -327,3 +327,7 @@ Also: the "mapped" hits on system font files (about 250) are presumably the pinn
 
 Reading the audit: a raw heap count is not comparable between runs or builds. Count distinct
 values, and treat one value repeated across unrelated types as stack residue.
+
+## wgpu-hal shader disk cache (2026-12-27)
+`sarko_cache::DIR` (OnceLock<PathBuf>, vendor/wgpu-hal/src/dx12) is set once from `Gpu::dxc`
+inside `arena::outside`, so it never captures arena memory. Cache reads and writes keep no state.
