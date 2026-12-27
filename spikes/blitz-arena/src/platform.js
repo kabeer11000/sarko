@@ -42,7 +42,7 @@
   // 41 custom-element candidates in a subtree, 42 createComment, 43 clone, 44 template
   // contents, 45 attachShadow, 46 host/shadow-root link, 47 isConnected, 48 tree navigation,
   // 49 composed event path, 50 inert (inside template contents).
-  const { D, N, OP, B, wrap, idOf, hooks, ClassList } = globalThis.__sarko_dom;
+  const { D, N, OP, B, dropHandler, wrap, idOf, hooks, ClassList } = globalThis.__sarko_dom;
   delete globalThis.__sarko_dom;
   // A child frame's window.frameElement is this document's element, wrapped by this realm.
   Object.defineProperty(globalThis, '__sarko_wrap', { value: wrap });
@@ -705,9 +705,8 @@
   });
   class SVGElement extends Element {}
   globalThis.SVGElement = SVGElement;
-  // Legacy alias (https://dom.spec.whatwg.org/#dom-element-webkitmatchesselector), the same
-  // function. On the element classes, not Element.prototype, which the document inherits here.
-  for (const P of [HTMLElement.prototype, SVGElement.prototype]) Object.defineProperty(P, "webkitMatchesSelector", { value: Element.prototype.matches, writable: true, enumerable: true, configurable: true });
+  // Legacy alias (https://dom.spec.whatwg.org/#dom-element-webkitmatchesselector), the same function.
+  Object.defineProperty(Element.prototype, "webkitMatchesSelector", { value: Element.prototype.matches, writable: true, enumerable: true, configurable: true });
   globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; } };
   // SVG 2 geometry interfaces: SVGGraphicsElement > SVGGeometryElement > basic shapes.
   // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGeometryElement; path measurement is
@@ -769,7 +768,7 @@
       // their interface, unknown SVG ones SVGElement.
       // ponytail: MathML and other namespaces stay HTMLElement (style, dataset) until MathMLElement exists.
       let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
-      if (C === undefined || svgClass[tag] !== undefined) C = N(63, id) === SVG_NS ? svgClass[tag] || SVGElement : C || HTMLElement;
+      if (C === undefined || svgClass[tag] !== undefined) { const ns = N(63, id); C = ns === SVG_NS ? svgClass[tag] || SVGElement : C || (ns === 'http://www.w3.org/1999/xhtml' || ns === 'http://www.w3.org/1998/Math/MathML' ? HTMLElement : Element); }
       o = B.reflect(id, C.prototype);
       if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; noAttr(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
@@ -864,10 +863,12 @@
     hookPoint('Node.appendChild', NP, 'appendChild', false, function (c) { return table.get('Node.insertBefore').chain.call(this, c, null); });
     hookPoint('Node.removeChild', NP, 'removeChild', false, function (c) { return arguments.length === 1 ? B.raw(rm, this, c) : B.raw(rm, this, ...arguments); });
     hookPoint('Node.textContent', NP, 'textContent', true, function (v) { B.raw(text, this, v); });
-    hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
+    // Changes of `on<type>` attributes always come here (hooks.rs `needs`).
+    const handlerAttr = (el, k, set) => { if (typeof k === 'string' && /^on/i.test(k)) dropHandler(el, k, set); };
+    hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { handlerAttr(this, k, true); return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
     D.attrWatched = B.watched;
     D.fastSetAttr = table.get('Element.setAttribute').fast; // webstd/dom.js inline style native path
-    hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
+    hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { handlerAttr(this, k, false); return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
     hookPoint('Element.id', EP, 'id', true, function (v) { this.setAttribute('id', v); });
     hookPoint('Element.className', EP, 'className', true, function (v) { this.setAttribute('class', v); });
     hookPoint('Element.innerHTML', EP, 'innerHTML', true); // boot JS (prelude.js)
@@ -1069,7 +1070,16 @@
   // ElementCreationOptions { is }: the is value of a customized built-in.
   const isOpt = (o) => (o !== null && typeof o === 'object' && o.is !== undefined ? String(o.is) : null);
   document.createElement = (t, o) => { pendingIs = isOpt(o); try { return created(N(OP.create, String(t))); } finally { pendingIs = null; } };
-  document.createElementNS = (ns, t, o) => { pendingIs = ns === 'http://www.w3.org/1999/xhtml' ? isOpt(o) : null; // definitions are HTML-only
+  // https://dom.spec.whatwg.org/#validate-and-extract (element names)
+  const XMLNS = 'http://www.w3.org/2000/xmlns/';
+  const validName = /^(?:[A-Za-z][^\0\t\n\f\r />]*|[:_\u0080-\u{10ffff}][A-Za-z0-9\-.:_\u0080-\u{10ffff}]*)$/u;
+  const checkName = (ns, name) => {
+    const colon = name.indexOf(':'), prefix = colon < 0 ? null : name.slice(0, colon);
+    if ((prefix !== null && !/^[^\0\t\n\f\r />]+$/.test(prefix)) || !validName.test(name.slice(colon + 1))) throw new DOMException("'" + name + "' is not a valid qualified name.", 'InvalidCharacterError');
+    const xmlns = prefix === 'xmlns' || name === 'xmlns';
+    if ((prefix !== null && !ns) || (prefix === 'xml' && ns !== 'http://www.w3.org/XML/1998/namespace') || xmlns !== (ns === XMLNS)) throw new DOMException("'" + name + "' does not fit the namespace '" + ns + "'.", 'NamespaceError');
+  };
+  document.createElementNS = (ns, t, o) => { checkName(ns == null ? '' : String(ns), String(t)); pendingIs = ns === 'http://www.w3.org/1999/xhtml' ? isOpt(o) : null; // definitions are HTML-only
     try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
@@ -1504,7 +1514,8 @@
     if (!C) return;
     for (const [p, d] of Object.entries(props)) if (!Object.getOwnPropertyDescriptor(C.prototype, p)) Object.defineProperty(C.prototype, p, typeof d === 'function' ? { value: d, writable: true, configurable: true } : Object.assign({ configurable: true }, d));
   };
-  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), slot: S('slot'), translate: S('translate'), draggable: S('draggable'), contentEditable: CE, isContentEditable: { get() { return isCE(this); } }, accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
+  refl('Element', { slot: S('slot') });
+  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), translate: S('translate'), draggable: S('draggable'), contentEditable: CE, isContentEditable: { get() { return isCE(this); } }, accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
   // HTML 4.12.1: the script types this UA supports (exact, case-sensitive match).
   if (globalThis.HTMLScriptElement) globalThis.HTMLScriptElement.supports = (type) => type === 'classic' || type === 'module' || type === 'importmap';
   refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = v; } } });

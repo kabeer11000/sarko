@@ -217,3 +217,15 @@ Reading it:
 Archive hygiene (2026-12-15): all index.json headers and all 1931 bodies scanned for Microsoft
 account hosts, Authorization headers, MSA/AAD cookies (ESTSAUTH, MSPAuth, RPSSecAuth, _U) and
 the owner's addresses: none.
+
+## Stability stress (2026-12-27)
+
+`node scripts/stress/stress.mjs --exe <browser.exe> --mode <mode> --seed <n> --secs <n> --tabs <n>` drives an off-screen
+GPU window over CDP and checks its pixels; runs land in .verify/stress, `node scripts/stress/sum.mjs [filter]`
+lists them, `python scripts/stress/sym.py <map> <log>` names the frames of a `CRASH fault` line.
+- `click` (4 tabs): clicks while the shown page stalls the engine. alpha-20261227-3: 48 and 14 wrong
+  frames in 100 s; now 0 in 3 runs.
+- `evict` (8 tabs): a sleeping tab is activated while four others go to sleep. Never woke in 18 of 19;
+  now 0 of 168 activations.
+- `wake`, `insta`: big sites asleep and awake as fast as they allow. Open: tasks/backlog.md, a full slot.
+`scripts/gate/tab-mix.sh <browser.exe>`: tasks/gpu-render.md, "Tab mixing".

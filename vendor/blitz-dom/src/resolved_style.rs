@@ -741,7 +741,29 @@ impl BaseDocument {
                             return format_used_px(used);
                         }
                     }
-                    // `static` and `sticky` boxes resolve to the computed value
+                    // sarko patch: percentages of a sticky box are of its scrollport; `auto` stays
+                    Position::Sticky => {
+                        let mut ancestor = node.parent_node();
+                        while let Some(scroller) = ancestor.filter(|n| !n.is_scroll_container()) {
+                            ancestor = scroller.parent_node();
+                        }
+                        if let Some(scroller) = ancestor {
+                            let l = scroller.final_layout();
+                            let width = l.size.width - l.border.left - l.border.right;
+                            let height = l.size.height - l.border.top - l.border.bottom;
+                            let pos_styles = styles.get_position();
+                            let used = match property_name {
+                                "top" => resolve_inset(&pos_styles.top, height),
+                                "bottom" => resolve_inset(&pos_styles.bottom, height),
+                                "left" => resolve_inset(&pos_styles.left, width),
+                                _ => resolve_inset(&pos_styles.right, width),
+                            };
+                            if let Some(used) = used {
+                                return format_used_px(used);
+                            }
+                        }
+                    }
+                    // `static` boxes resolve to the computed value
                     _ => {}
                 }
             }

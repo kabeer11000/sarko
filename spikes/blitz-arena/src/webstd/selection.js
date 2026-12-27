@@ -739,8 +739,22 @@
     }
     return d;
   };
+  const XMLDocument = class XMLDocument extends globalThis.Document {};
+  // ParentNode members: a made document is a fragment natively, so they come from there.
+  for (const k of ['querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'children', 'firstElementChild', 'lastElementChild', 'childElementCount', 'getElementsByClassName', 'getElementsByTagNameNS']) {
+    let P = globalThis.DocumentFragment.prototype, p;
+    while (P && !(p = Object.getOwnPropertyDescriptor(P, k))) P = Object.getPrototypeOf(P);
+    if (p && !(k in XMLDocument.prototype)) Object.defineProperty(XMLDocument.prototype, k, p);
+  }
+  Object.defineProperty(globalThis, 'XMLDocument', { value: XMLDocument, writable: true, configurable: true });
   impl.createDocument = function (ns, qname, doctype) {
-    const d = asDocument(origXML.call(this, ''), 'application/xml');
+    // Its type follows the namespace, and only HTML ones make HTML elements; names keep their case.
+    const kind = { 'http://www.w3.org/1999/xhtml': 'application/xhtml+xml', 'http://www.w3.org/2000/svg': 'image/svg+xml' }[ns] || 'application/xml';
+    const d = asDocument(origXML.call(this, ''), kind);
+    Object.setPrototypeOf(d, XMLDocument.prototype);
+    const create = d.createElement, createNS = d.createElementNS;
+    // ponytail: a name with a colon takes the HTML path (createElement does not split it).
+    d.createElement = (name) => (String(name).includes(':') ? create(name) : createNS(kind === 'application/xhtml+xml' ? ns : null, name));
     d.removeChild(d.documentElement);
     if (doctype) d.appendChild(doctype);
     if (qname) d.appendChild(d.createElementNS(ns, String(qname)));

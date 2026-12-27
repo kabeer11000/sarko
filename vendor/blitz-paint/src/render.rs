@@ -7,6 +7,7 @@ mod columns; // sarko patch
 mod form_controls;
 pub(crate) mod inline_box; // sarko patch
 mod mask;
+mod table_borders; // sarko patch
 
 use blitz_dom::CopyStyleGetters;
 use std::cell::RefCell;
@@ -195,7 +196,12 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 });
             // sarko patch: a body does not propagate past containment (css-contain-2 section 2)
             let contained = |s: &style::properties::ComputedValues| !s.get_box().slow_clone_contain().is_empty();
-            if *color == GenericColor::TRANSPARENT_BLACK && !styles.as_deref().is_some_and(|s| contained(s)) {
+            // sarko patch: a root with a background image keeps it
+            let image = styles.as_deref().is_some_and(|s| {
+                let images = &s.get_background().background_image.0;
+                images.iter().any(|image| !matches!(image, style::values::computed::Image::None))
+            });
+            if *color == GenericColor::TRANSPARENT_BLACK && !image && !styles.as_deref().is_some_and(|s| contained(s)) {
                 root.children.iter().find_map(|id| {
                     dom.get_node(*id)
                         .filter(|node| node.data.is_element_with_tag_name(&local_name!("body")))
@@ -456,6 +462,11 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         );
     }
 
+    /// sarko patch: the part of the scene painted now, in scene coordinates
+    pub(crate) fn view_rect(&self) -> Rect {
+        self.cull.unwrap_or(Rect::new(0.0, 0.0, self.width as f64, self.height as f64)) + Vec2::new(self.initial_x, self.initial_y)
+    }
+
     fn node_transform(&self, node: &Node, parent: Affine) -> Affine {
         let location = node.final_layout().location;
         parent
@@ -553,7 +564,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         let clip = if cx.text_input.is_some() {
             cx.frame.text_input_clip_shape()
         } else {
-            overflow_clip_shape(&cx.frame, clipped_axes)
+            overflow_clip_shape(&cx.frame, &cx.style, cx.scale, clipped_axes)
         };
         let pushed = self.layer_manager.maybe_push_layer(
             scene,
@@ -572,24 +583,26 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 let x = (layout_box.padding.left + layout_box.border.left) as f64
                     - node.scroll_offset().x;
                 let y = (layout_box.padding.top + layout_box.border.top) as f64
-                    - node.scroll_offset().y
-                    + layout.block_offset as f64;
-                let text_transform =
-                    transform * Affine::translate((x * self.scale, y * self.scale));
-                crate::text::stroke_text(
-                    scene,
-                    // sarko patch: the mask follows the painted text (line-clamp, text-overflow)
-                    layout.layout.lines().take(layout.clamped_lines.unwrap_or(usize::MAX)),
-                    self.dom,
-                    text_transform,
-                    TextPaintOptions {
-                        scale: self.scale,
-                        brush_override: Some(Color::BLACK),
-                    },
-                    node.id,
-                    &mut self.draw_text_context.borrow_mut(),
-                    cx.line_markers(layout),
-                );
+                    - node.scroll_offset().y;
+                let base = transform * Affine::translate((x * self.scale, y * self.scale));
+                // sarko patch: the mask follows the painted text (line-clamp, text-overflow)
+                let kept_lines = layout.clamped_lines.unwrap_or(usize::MAX).min(layout.layout.len());
+                for (lines, turn) in line_groups(node, layout, kept_lines, self.scale as f32) {
+                    crate::text::stroke_text(
+                        scene,
+                        layout.layout.lines().skip(lines.start).take(lines.len()),
+                        self.dom,
+                        base * turn,
+                        TextPaintOptions {
+                            scale: self.scale,
+                            brush_override: Some(Color::BLACK),
+                            turned: node.vertical_lines().is_some(),
+                        },
+                        node.id,
+                        &mut self.draw_text_context.borrow_mut(),
+                        cx.line_markers(layout, lines.start),
+                    );
+                }
             }
         }
         if let Some(children) = &*node.layout_children.borrow() {
@@ -777,7 +790,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             let clip_box = if is_text_input {
                 cx.frame.text_input_clip_shape()
             } else {
-                overflow_clip_shape(&cx.frame, clipped_axes)
+                overflow_clip_shape(&cx.frame, &cx.style, cx.scale, clipped_axes)
             };
             clip_rect.intersect(screen_transform.transform_rect_bbox(clip_box.bounding_box()))
         } else {
@@ -842,7 +855,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
         // sarko patch: with a software filter these are part of the filtered image.
         if !soft_filter {
-            cx.draw_outline(scene);
+            // sarko patch: one with a negative offset is inside the box, over its background.
+            if !cx.outline_is_inside() {
+                cx.draw_outline(scene);
+            }
             if paints_own_box {
                 cx.draw_outset_box_shadow(scene);
             }
@@ -929,13 +945,18 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                         };
                         if paints_own_box {
                             cx.draw_positioned_row_background(scene);
-                            cx.draw_background(scene);
-                            cx.draw_inset_box_shadow(scene);
+                            cx.draw_background_and_shadow(scene);
                         }
                         cx.draw_table_row_backgrounds(scene);
-                        cx.draw_table_borders(scene);
+                        if cx.node.flags.is_table_root() {
+                            let table_transform = whole.as_ref().map_or(cx.transform, |w| w.1);
+                            cx.draw_collapsed_borders(scene, table_transform, clip_rect);
+                        }
                         if paints_own_box {
                             cx.draw_border(scene);
+                        }
+                        if cx.outline_is_inside() {
+                            cx.draw_outline(scene);
                         }
                         if let Some((frame, transform)) = whole {
                             cx.frame = frame;
@@ -947,7 +968,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                         let clip = if is_text_input {
                             &cx.frame.text_input_clip_shape()
                         } else {
-                            &overflow_clip_shape(&cx.frame, clipped_axes)
+                            &overflow_clip_shape(&cx.frame, &cx.style, cx.scale, clipped_axes)
                         };
 
                         // Clip layer if box requires clipping. Opacity set to 1.0
@@ -1101,6 +1122,31 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
     }
 }
 
+/// sarko patch: the first `kept` lines of an inline root in groups that share a transform to its
+/// content box (device px): all of them, except in `vertical-lr`, where each line has its own.
+fn line_groups(
+    node: &Node,
+    text: &blitz_dom::node::TextLayout,
+    kept: usize,
+    scale: f32,
+) -> smallvec::SmallVec<[(std::ops::Range<usize>, Affine); 1]> {
+    let Some(vertical) = node.vertical_lines() else {
+        let offset = Affine::translate((0.0, text.block_offset as f64 * scale as f64));
+        return smallvec::smallvec![(0..kept, offset)];
+    };
+    if !vertical.per_line {
+        return smallvec::smallvec![(0..kept, vertical.transform(0.0, 0.0, text.block_offset, scale))];
+    }
+    let lines = text.layout.lines().take(kept).enumerate();
+    lines
+        .map(|(index, line)| {
+            let m = line.metrics();
+            let turn = vertical.transform(m.block_min_coord, m.block_max_coord, text.block_offset, scale);
+            (index..index + 1, turn)
+        })
+        .collect()
+}
+
 fn to_image_quality(image_rendering: ImageRendering) -> peniko::ImageQuality {
     match image_rendering {
         ImageRendering::Auto => peniko::ImageQuality::Medium,
@@ -1114,6 +1160,14 @@ fn to_image_quality(image_rendering: ImageRendering) -> peniko::ImageQuality {
 fn svg_viewport_affine(svg: &blitz_dom::node::SvgImageData, width: f32, height: f32) -> Affine {
     let t = svg.viewport_transform(width, height);
     Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from))
+}
+
+/// sarko patch: the root background of an SVG image, over its `viewport`.
+#[cfg(feature = "svg")]
+fn fill_svg_background(scene: &mut impl PaintScene, svg: &blitz_dom::node::SvgImageData, transform: Affine, viewport: &Rect) {
+    if let Some([r, g, b, a]) = svg.background {
+        scene.fill(Fill::NonZero, transform, Color::from_rgba8(r, g, b, a), None, viewport, AntiAliasing::Enabled);
+    }
 }
 
 /// sarko patch: a brush from `RasterImageData::pixels` (blob, width, height, premultiplied).
@@ -1300,11 +1354,12 @@ impl ElementCx<'_, '_> {
     /// sarko patch: the `text-overflow` and `line-clamp` markers of an inline root's lines.
     /// `text-overflow` applies when the block container (an anonymous block's parent) clips in
     /// the inline axis, and not while its text is being edited.
-    fn line_markers<'b>(&self, text_layout: &'b blitz_dom::node::TextLayout) -> Option<crate::text::LineMarkers<'b>> {
+    /// `first` is the index of the first line painted with them.
+    fn line_markers<'b>(&self, text_layout: &'b blitz_dom::node::TextLayout, first: usize) -> Option<crate::text::LineMarkers<'b>> {
         let block_ellipsis = text_layout
             .block_ellipsis_marker
             .as_deref()
-            .zip(text_layout.clamped_lines.map(|lines| lines - 1));
+            .zip(text_layout.clamped_lines.and_then(|lines| (lines - 1).checked_sub(first)));
         let text_overflow = text_layout.text_overflow_marker.as_deref();
         if block_ellipsis.is_none() && text_overflow.is_none() {
             return None;
@@ -1320,7 +1375,12 @@ impl ElementCx<'_, '_> {
         let editing = self.context.dom.caret.is_some_and(|(id, _)| id == self.node.id)
             || (self.context.dom.get_focussed_node_id() == Some(self.node.id)
                 && self.node.attr(local_name!("contenteditable")).is_some_and(|v| !v.eq_ignore_ascii_case("false")));
-        let clips = !matches!(container.get_box().overflow_x, Overflow::Visible);
+        let vertical = self.node.vertical_lines();
+        let overflow = match vertical {
+            Some(_) => container.get_box().overflow_y,
+            None => container.get_box().overflow_x,
+        };
+        let clips = !matches!(overflow, Overflow::Visible);
         let layout = self.node.unrounded_layout();
         Some(crate::text::LineMarkers {
             text_overflow: text_overflow.filter(|_| clips && !editing),
@@ -1328,14 +1388,14 @@ impl ElementCx<'_, '_> {
             // The end of the scrollport: scrolling reveals the clipped content. The width is the
             // unrounded one the lines were broken in: snapping the box to pixels can narrow it by
             // up to a pixel, which is not an overflow (a shrink-to-fit button label).
-            edge: (((layout.size.width
+            edge: vertical.map(|v| ((v.size.height as f64 + self.node.scroll_offset().y) * self.scale) as f32).unwrap_or((((layout.size.width
                 - layout.border.left
                 - layout.border.right
                 - layout.padding.left
                 - layout.padding.right
                 - layout.scrollbar_size.width) as f64
                 + self.node.scroll_offset().x)
-                * self.scale) as f32,
+                * self.scale) as f32),
             color: container.get_inherited_text().color.as_srgb_color(),
         })
     }
@@ -1349,71 +1409,69 @@ impl ElementCx<'_, '_> {
                     panic!("Tried to render node marked as inline root that does not have an inline layout: {:?}", self.node);
                 });
 
-            // Text keeps its unrounded position; only box edges are snapped to whole pixels.
-            let subpixel_offset = text_layout.content_box_subpixel_offset;
-            let pos = Point {
-                x: pos.x + subpixel_offset.x as f64,
-                y: pos.y + subpixel_offset.y as f64 + text_layout.block_offset as f64,
+            let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX).min(text_layout.layout.len());
+            let base = self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
+            // sarko patch: vertical writing modes turn the lines (blitz-dom layout/writing_mode.rs).
+            for (lines, turn) in line_groups(self.node, text_layout, kept_lines, self.scale as f32) {
+                self.draw_lines(scene, text_layout, lines, base, turn);
+            }
+        }
+    }
+
+    /// sarko patch: the lines `lines` of this inline root. `base` maps the content box (device px)
+    /// to the scene, `turn` the lines to the content box.
+    fn draw_lines(
+        &self,
+        scene: &mut impl PaintScene,
+        text_layout: &blitz_dom::node::TextLayout,
+        lines: std::ops::Range<usize>,
+        base: Affine,
+        turn: Affine,
+    ) {
+        let transform = base * turn;
+        let layout_lines = || text_layout.layout.lines().skip(lines.start).take(lines.len());
+
+        // Render inline box backgrounds and borders (e.g. `<span style="background: ...">`)
+        // behind the text and selection highlight (sarko patch: render/inline_box.rs).
+        if text_layout.has_inline_edges {
+            self.draw_inline_boxes(scene, layout_lines(), base, turn);
+        } else {
+            crate::text::draw_inline_backgrounds(scene, layout_lines(), self.context.dom, transform, self.node.id);
+        }
+
+        // Render text selection highlight (if any) using cached selection ranges
+        if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {
+            crate::text::draw_text_selection(scene, &text_layout.layout, transform, sel_start, sel_end, &lines);
+        }
+
+        // Render text
+        let mut draw_text_context = self.context.draw_text_context.borrow_mut();
+        crate::text::stroke_text(
+            scene,
+            layout_lines(),
+            self.context.dom,
+            transform,
+            TextPaintOptions {
+                scale: self.scale,
+                brush_override: None,
+                turned: self.node.vertical_lines().is_some(),
+            },
+            self.node.id,
+            &mut draw_text_context,
+            self.line_markers(text_layout, lines.start),
+        );
+
+        // sarko patch: the caret of an editing host (contenteditable).
+        if let Some((id, index)) = self.context.dom.caret
+            && id == self.node.id
+            && !crate::SARKO_CARET_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let color = self.style.get_inherited_text().color;
+            let caret = match &self.style.get_inherited_ui().caret_color.0 {
+                ColorOrAuto::Auto => color,
+                ColorOrAuto::Color(c) => c.resolve_to_absolute(&color),
             };
-            let transform =
-                self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
-
-            // sarko patch: lines hidden by `line-clamp` are not painted
-            let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX);
-
-            // Render inline box backgrounds and borders (e.g. `<span style="background: ...">`)
-            // behind the text and selection highlight (sarko patch: render/inline_box.rs).
-            if text_layout.has_inline_edges {
-                self.draw_inline_boxes(scene, text_layout.layout.lines().take(kept_lines), transform);
-            } else {
-                crate::text::draw_inline_backgrounds(
-                    scene,
-                    text_layout.layout.lines().take(kept_lines),
-                    self.context.dom,
-                    transform,
-                    self.node.id,
-                );
-            }
-
-            // Render text selection highlight (if any) using cached selection ranges
-            if let Some(&(sel_start, sel_end)) = self.context.selection_ranges.get(&self.node.id) {
-                crate::text::draw_text_selection(
-                    scene,
-                    &text_layout.layout,
-                    transform,
-                    sel_start,
-                    sel_end,
-                );
-            }
-
-            // Render text
-            let mut draw_text_context = self.context.draw_text_context.borrow_mut();
-            crate::text::stroke_text(
-                scene,
-                text_layout.layout.lines().take(kept_lines),
-                self.context.dom,
-                transform,
-                TextPaintOptions {
-                    scale: self.scale,
-                    brush_override: None,
-                },
-                self.node.id,
-                &mut draw_text_context,
-                self.line_markers(text_layout),
-            );
-
-            // sarko patch: the caret of an editing host (contenteditable).
-            if let Some((id, index)) = self.context.dom.caret
-                && id == self.node.id
-                && !crate::SARKO_CARET_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
-            {
-                let color = self.style.get_inherited_text().color;
-                let caret = match &self.style.get_inherited_ui().caret_color.0 {
-                    ColorOrAuto::Auto => color,
-                    ColorOrAuto::Color(c) => c.resolve_to_absolute(&color),
-                };
-                crate::text::draw_caret(scene, &text_layout.layout, transform, index, caret.as_srgb_color());
-            }
+            crate::text::draw_caret(scene, &text_layout.layout, transform, index, caret.as_srgb_color(), &lines);
         }
     }
 
@@ -1486,6 +1544,7 @@ impl ElementCx<'_, '_> {
                     TextPaintOptions {
                         scale: self.scale,
                         brush_override: Some(color.as_srgb_color()),
+                        turned: false,
                     },
                     self.node.id,
                     &mut draw_text_context,
@@ -1513,6 +1572,7 @@ impl ElementCx<'_, '_> {
                 TextPaintOptions {
                     scale: self.scale,
                     brush_override: None,
+                    turned: false,
                 },
                 self.node.id,
                 &mut draw_text_context,
@@ -1574,6 +1634,7 @@ impl ElementCx<'_, '_> {
                 TextPaintOptions {
                     scale: self.scale,
                     brush_override: None,
+                    turned: false,
                 },
                 self.node.id,
                 &mut draw_text_context,
@@ -1734,12 +1795,22 @@ impl ElementCx<'_, '_> {
         let x = x + x_offset.px() as f64;
         let y = y + y_offset.px() as f64;
 
-        let viewport = svg_viewport_affine(svg, paint_size.width, paint_size.height);
+        // sarko patch: without a `viewBox` user units are CSS pixels whatever size CSS gives the
+        // viewport; only an image that declares both dimensions is stretched as if they were its
+        // `viewBox`. ponytail: nor is an inline one that declares neither, whose percentages usvg
+        // resolves against its own default size.
+        let inline = self.node.data.is_element_with_tag_name(&local_name!("svg"));
+        let declared = svg.intrinsic_width().is_some() as u8 + svg.intrinsic_height().is_some() as u8;
+        let unscaled = svg.viewbox_aspect_ratio().is_none() && (declared == 1 || declared == 2 && inline);
+        let viewport = match unscaled {
+            true => Affine::scale(self.scale * self.style.effective_zoom.value() as f64),
+            false => svg_viewport_affine(svg, paint_size.width, paint_size.height),
+        };
         let transform = (self.transform * viewport).then_translate(Vec2 { x, y });
 
         // An inline `<svg>`'s `transform` attribute is applied inside the tree, so its
         // viewport clip is left to `overflow`.
-        if self.node.data.is_element_with_tag_name(&local_name!("svg")) {
+        if inline {
             self.with_replaced_content_clip(
                 scene,
                 container_size,
@@ -1773,6 +1844,8 @@ impl ElementCx<'_, '_> {
             None,
             None,
             |scene| {
+                let viewport = Rect::from_origin_size((x, y), (paint_size.width as f64, paint_size.height as f64));
+                fill_svg_background(scene, svg, self.transform, &viewport);
                 self.draw_svg_image(scene, &svg.tree, transform);
             },
         );
@@ -2015,33 +2088,46 @@ fn create_css_rect(style: &ComputedValues, layout: &Layout, scale: f64) -> CssBo
 /// that f32 path coordinates keep the clipped edges exact.
 const UNCLIPPED_REACH: f64 = 1.0e6;
 
-/// The overflow clip shape of a frame: its padding box, opened out along any axis
-/// that does not clip. (sarko patch: a `CssShape`, the padding contour when shaped.)
+/// The overflow clip shape of a frame: its padding box, or what `overflow-clip-margin` makes of
+/// it, opened out along any axis that does not clip. (sarko patch: a `CssShape`, the padding
+/// contour when shaped.)
 fn overflow_clip_shape(
     frame: &CssBox,
+    style: &ComputedValues,
+    scale: f64,
     clipped_axes: BlitzPoint<bool>,
 ) -> crate::kurbo_css::CssShape {
-    match clipped_axes {
-        BlitzPoint { x: true, y: false } => {
-            let rect = frame.padding_box();
-            Rect::new(
-                rect.x0,
-                rect.y0 - UNCLIPPED_REACH,
-                rect.x1,
-                rect.y1 + UNCLIPPED_REACH,
-            )
-            .into()
+    use style::values::generics::box_::OverflowClipMarginBox as VisualBox;
+    let margin = &style.get_margin().overflow_clip_margin;
+    let offset = margin.offset.0.px() as f64;
+    // The margin does not apply to scroll containers.
+    let clips = |overflow| matches!(overflow, Overflow::Visible | Overflow::Clip);
+    let has_margin = (offset != 0.0 || margin.visual_box != VisualBox::PaddingBox)
+        && clips(style.clone_overflow_x())
+        && clips(style.clone_overflow_y());
+    let shape = if has_margin {
+        let shape = match margin.visual_box {
+            VisualBox::ContentBox => frame.content_box_shape(),
+            VisualBox::PaddingBox => frame.padding_box_shape(),
+            VisualBox::BorderBox => frame.border_box_shape(),
+        };
+        // ponytail: a shaped corner (`corner-shape`) does not follow the offset.
+        match shape {
+            crate::kurbo_css::CssShape::Rounded(rounded) => rounded.spread(offset * scale).into(),
+            shaped => shaped,
         }
-        BlitzPoint { x: false, y: true } => {
-            let rect = frame.padding_box();
-            Rect::new(
-                rect.x0 - UNCLIPPED_REACH,
-                rect.y0,
-                rect.x1 + UNCLIPPED_REACH,
-                rect.y1,
-            )
-            .into()
-        }
-        _ => frame.padding_box_shape(),
+    } else {
+        frame.padding_box_shape()
+    };
+    if clipped_axes.x && clipped_axes.y {
+        return shape;
     }
+    let mut rect = shape.bounding_box();
+    if !clipped_axes.x {
+        rect = rect.inflate(UNCLIPPED_REACH, 0.0);
+    }
+    if !clipped_axes.y {
+        rect = rect.inflate(0.0, UNCLIPPED_REACH);
+    }
+    rect.into()
 }

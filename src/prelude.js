@@ -130,21 +130,41 @@
   // chain on every read of an unset handler, and for window that ends in the named-access
   // proxy (webstd/dom.js), a document query per read.
   const handlerMaps = new WeakMap();
+  // The handler of an `on<type>` content attribute as the IDL attribute returns it; the same
+  // function until the attribute changes.
+  const attrHandlers = new WeakMap();
+  function attrHandler(el, key) {
+    // An inert document's handlers (op 50) are not compiled.
+    const code = typeof el.__sarko_id === 'number' && el.nodeType === 1 && !N(50, el.__sarko_id) ? N(OP.getAttr, el.__sarko_id, key) : null;
+    if (typeof code !== 'string') return null;
+    let m = attrHandlers.get(el);
+    if (!m) attrHandlers.set(el, (m = new Map()));
+    let r = m.get(key);
+    if (!r || r.code !== code) {
+      let fn = null;
+      try { fn = new Function('event', code); Object.defineProperty(fn, 'name', { value: key }); } catch (e) { report(e); }
+      m.set(key, (r = { code, fn }));
+    }
+    return r.fn;
+  }
+  // attrOf: the element whose content attribute was set after the IDL attribute (dropHandler).
+  const handlerOf = (r, key) => r.attrOf ? attrHandler(r.attrOf, key) : r.value;
   function defineHandlers(o, names) {
     for (const h of names) {
       const key = 'on' + h;
       // Computed accessor keys name the functions "get onclick" / "set onclick" (WebIDL).
       const acc = Object.getOwnPropertyDescriptor({
-        get [key]() { const m = handlerMaps.get(this); const r = m && m.get(h); return r ? r.value : null; },
+        get [key]() { const m = handlerMaps.get(this); const r = m && m.get(h); return r ? handlerOf(r, key) : this !== window && N(922) ? attrHandler(this, key) : null; },
         set [key](v) {
           v = typeof v === 'function' || (v !== null && typeof v === 'object') ? v : null;
           let m = handlerMaps.get(this);
           if (!m) handlerMaps.set(this, (m = new Map()));
           let r = m.get(h);
-          if (!r) m.set(h, (r = { value: null, fn: null }));
+          if (!r) m.set(h, (r = { value: null, attrOf: null, fn: null }));
           r.value = v;
+          r.attrOf = null;
           if (v && !r.fn) {
-            r.fn = function (ev) { runHandler(this, ev, r.value); };
+            r.fn = function (ev) { runHandler(this, ev, handlerOf(r, key)); };
             r.fn[HANDLER] = true;
             this.addEventListener(h, r.fn);
           } else if (!v && r.fn) {
@@ -154,6 +174,22 @@
         },
       }, key);
       Object.defineProperty(o, key, { get: acc.get, set: acc.set, enumerable: true, configurable: true });
+    }
+  }
+  // An `on<type>` content attribute of `el` is being set (`set`) or removed: the handler is the
+  // attribute's from now on, whatever the IDL attribute was set to; an active one keeps its
+  // place among the listeners. Removing an attribute that is not there changes nothing. (bindings/hooks.rs `needs`
+  // sends every such change through platform.js's attribute hooks, which call this.)
+  function dropHandler(el, name, set) {
+    if (!set && typeof N(OP.getAttr, el.__sarko_id, String(name).toLowerCase()) !== 'string') return;
+    const h = String(name).slice(2).toLowerCase();
+    // The body's handlers for window events are the window's.
+    for (const t of el === document.body && BODY_FWD.has(h) ? [el, window] : [el]) {
+      const m = handlerMaps.get(t), r = m && m.get(h);
+      if (!r) continue;
+      if (set && r.fn) { r.attrOf = el; continue; }
+      if (r.fn) t.removeEventListener(h, r.fn);
+      m.delete(h);
     }
   }
   Object.defineProperty(globalThis, '__sarko_handlers', { value: defineHandlers, configurable: true });
@@ -208,7 +244,9 @@
       if (!(l && l.some((x) => x.fn[HANDLER]))) try { runHandler(target, ev, prop); } catch (e) { report(e); }
     } else if ((typeof key === 'number' && inline) || (key === 'window' && BODY_FWD.has(ev.type) && document.body)) {
       // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
-      const code = N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + ev.type);
+      // The IDL attribute, once set, replaces the content attribute's handler.
+      const set = handlerMaps.get(target);
+      const code = typeof key === 'number' && set && set.has(ev.type) ? null : N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + ev.type);
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
         catch (e) { report(e); }
@@ -565,11 +603,12 @@
   }
 
   const document = B.reflect(0, Element.prototype);
+  const frameset = () => { const h = document.documentElement; for (let e = h && h.firstChild; e; e = e.nextSibling) if (e.localName === 'frameset') return e; return null; };
   // Configurable: conform-last.js moves them onto Document.prototype (location stays, unforgeable).
   Object.defineProperties(document, {
     documentElement: { get: () => wrap(N(OP.docNode, 3)), configurable: true },
     head: { get: () => wrap(N(OP.docNode, 2)), configurable: true },
-    body: { get: () => wrap(N(OP.docNode, 1)), configurable: true },
+    body: { get: () => wrap(N(OP.docNode, 1)) || frameset(), configurable: true },
     title: { get: () => N(OP.title), set: (v) => N(OP.setTitle, String(v)), configurable: true },
     readyState: { get: () => readyState, configurable: true },
     location: { get: () => location },
@@ -786,7 +825,7 @@
   // hooks: one object shared by every copy of this handle, for boot scripts that plug into each
   // other (webstd/perf.js: frameTime, rt, renderSteps).
   const hooks = {};
-  globalThis.__sarko_dom = { D, N, OP, B, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, listens: (key) => { const m = lmap(key, false); return !!m && Array.from(m.values()).some((l) => l.length > 0); }, addListener, removeListener, task, report, hooks, ClassList };
+  globalThis.__sarko_dom = { D, N, OP, B, dropHandler, wrap, idOf, dispatch, dispatchFlat, invoke, listeners, listens: (key) => { const m = lmap(key, false); return !!m && Array.from(m.values()).some((l) => l.length > 0); }, addListener, removeListener, task, report, hooks, ClassList };
   // Entry points called from Rust.
   // Script execution nests (DOM-inserted scripts run inside a running one): -2 restores the
   // previous currentScript, any other id saves it and sets the node (-1: null, shadow trees).

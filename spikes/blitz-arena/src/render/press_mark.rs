@@ -17,11 +17,18 @@ const KEPT: usize = 8;
 
 #[derive(Default)]
 pub(super) struct Tabs {
-    /// The tab `shown` holds.
-    now: u64,
+    /// The tab `shown` holds, and its URL then.
+    now: (u64, String),
     /// Least recently left first.
-    kept: Vec<(u64, wgpu::Texture)>,
+    kept: Vec<Picture>,
     text: field_text::Text,
+}
+
+/// A tab's page as it was last shown. Drawn only while the tab is still at `url`.
+struct Picture {
+    tab: u64,
+    url: String,
+    page: wgpu::Texture,
 }
 
 /// What goes into one rectangle.
@@ -33,8 +40,21 @@ enum Paint {
 impl GpuRender {
     /// A new frame shows `tab`: keep the page of the one it replaces.
     pub(super) fn keep_tab(&mut self, tab: u64) {
-        let was = std::mem::replace(&mut self.tabs.now, tab);
-        if was == tab || was == 0 {
+        if self.tabs.now.0 == tab {
+            blocked::url(tab, &mut self.tabs.now.1);
+            return;
+        }
+        let mut now = (tab, String::new());
+        blocked::url(tab, &mut now.1);
+        let (was, url) = std::mem::replace(&mut self.tabs.now, now);
+        self.tabs.kept.retain(|k| k.tab != was);
+        if was == 0 {
+            return;
+        }
+        // `shown` holds the last frame that passed the guard: maybe the tab before `was`. Its
+        // counters tell; waiting for them once a switch is a frame at most.
+        self.repaint |= self.overflowed(true);
+        if !self.guard.clean() || self.blank {
             return;
         }
         let size = self.shown.texture().size();
@@ -43,11 +63,11 @@ impl GpuRender {
             return;
         }
         let page = self.save((0, top, size.width, size.height - top));
-        self.tabs.kept.retain(|k| k.0 != was && k.1.width() == size.width);
+        self.tabs.kept.retain(|k| k.page.width() == size.width);
         if self.tabs.kept.len() == KEPT {
             self.tabs.kept.remove(0);
         }
-        self.tabs.kept.push((was, page));
+        self.tabs.kept.push(Picture { tab: was, url, page });
     }
 
     /// A copy of `rect` of the shown frame.
@@ -95,7 +115,7 @@ impl GpuRender {
 
     /// What to draw now, in order, and a key that changes when it does.
     fn overlay(&mut self) -> (u64, Vec<(Rect, Paint)>, Shell, View) {
-        let (shell, view) = blocked::view(self.acked);
+        let (shell, view) = blocked::view(self.acked, self.tabs.now.0, self.marked.is_some());
         let size = self.shown.texture().size();
         let mut out = Vec::new();
         let outline = crate::press::outline(self.acked);
@@ -104,10 +124,12 @@ impl GpuRender {
         }
         let mut h = DefaultHasher::new();
         (outline.as_ref().map(|o| o.0), view.tab, &view.field, view.hover, view.bar).hash(&mut h);
-        if let Some(tab) = view.tab
-            && let Some((_, page)) = self.tabs.kept.iter().find(|k| k.0 == tab && k.1.width() == size.width && k.1.height() + shell.page_top == size.height)
-        {
-            out.push(((0, shell.page_top, size.width, page.height()), Paint::Copy(page.clone())));
+        if let Some(tab) = view.tab {
+            let url = shell.tabs.iter().find(|t| t.id == tab).map(|t| t.url.as_str());
+            let page = self.tabs.kept.iter().find(|k| k.tab == tab && Some(k.url.as_str()) == url && k.page.width() == size.width && k.page.height() + shell.page_top == size.height);
+            // No picture: a blank page, never the one of the tab left behind.
+            let paint = page.map_or(Paint::Solid(0xffffff), |k| Paint::Copy(k.page.clone()));
+            out.push(((0, shell.page_top, size.width, size.height.saturating_sub(shell.page_top)), paint));
         }
         if let Some((text, caret)) = &view.field
             && let Some(tex) = self.tabs.text.render(&self.device, &self.queue, &mut self.vello, &shell, text, *caret)
@@ -185,7 +207,7 @@ impl GpuRender {
 
     /// How long the render thread may sleep before looking again; None: until a message.
     pub(super) fn overlay_wait(&self) -> Option<Duration> {
-        let loading = blocked::view(self.acked).0.bar.is_some();
+        let loading = blocked::view(self.acked, 0, false).0.bar.is_some();
         if !blocked::in_turn() && !loading {
             return self.marked.is_some().then_some(Duration::from_millis(16));
         }

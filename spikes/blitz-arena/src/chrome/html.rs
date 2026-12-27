@@ -39,7 +39,6 @@ fn path(name: &str) -> &'static str {
         "info" => "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 7.3v3.8M8 5v.2",
         "file" => "M4.5 2.5h4.8l2.7 2.7v8.3H4.5zM9.3 2.5v2.7H12",
         "dots" => "M3.4 8h.2M7.9 8h.2M12.4 8h.2",
-        "pulse" => "M1.8 8.5h2.6l1.8-4.6 3 8.2 1.9-3.6h3.1",
         "search" => "M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM10.2 10.2 13.5 13.5",
         "up" => "M4 10l4-4 4 4",
         "down" => "M4 6l4 4 4-4",
@@ -426,7 +425,7 @@ body {{ background: var(--strip); }}
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
 <div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
-{dl}{update}<span class="btn{hib_hov}" id="hib">{moon}</span><span class="btn{panel_on}{panel_hov}" id="panel">{pulse}</span><span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
+{dl}{update}<span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
 </div>
 {info}
 </body></html>"#,
@@ -444,11 +443,6 @@ body {{ background: var(--strip); }}
         rl_id = reload.0,
         rl = icon(reload.1, text, 16),
         sicon = icon(sicon, colour(sh, scol), 14),
-        hib_hov = hov("hib"),
-        moon = icon("moon", text, 16),
-        panel_on = if sh.panel { " on" } else { "" },
-        panel_hov = hov("panel"),
-        pulse = icon("pulse", text, 16),
         menu_on = if sh.menu.is_some_and(|m| m.kind == MenuKind::Main) { " on" } else { "" },
         menu_hov = hov("menu"),
         dots = icon("dots", text, 16),
@@ -498,11 +492,8 @@ body {{ border: 1px solid var(--line); border-top: 0; box-sizing: border-box; di
 pub fn tooltip(app: &App, i: usize) -> String {
     let t = &app.tabs[i];
     let state = match &t.state {
-        State::Live(a) => format!("Live, arena {}", mb(a.used())),
-        State::Asleep(h) => {
-            let snap = std::fs::metadata(app.snap_path(h.slot())).map(|m| mb(m.len() as usize)).unwrap_or_default();
-            format!("Hibernated, snapshot {snap}")
-        }
+        State::Live(_) => String::new(),
+        State::Asleep(_) => "Inactive tab".into(),
         State::Blank => "Not loaded".into(),
     };
     format!(

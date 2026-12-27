@@ -55,6 +55,8 @@ pub struct TaffyStyloStyle<T: Deref<Target = ComputedValues>> {
     pub style: T,
     /// Extra node-derived flags that are not part of the stylo style
     pub flags: StyleFlags,
+    /// sarko patch: physical border widths that replace the style's (collapsed table borders)
+    pub collapsed_border: Option<taffy::Rect<f32>>,
     /// The writing mode of the algorithm laying this box out, whose inline/block axes the Taffy
     /// getters are expressed in (see [`crate::writing_mode`]). Defaults to the style's own.
     #[cfg(feature = "writing-mode")]
@@ -91,6 +93,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
         Self {
             style,
             flags,
+            collapsed_border: None,
             #[cfg(feature = "writing-mode")]
             layout_wm,
             #[cfg(feature = "writing-mode")]
@@ -107,6 +110,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
         Self {
             style,
             flags,
+            collapsed_border: None,
             #[cfg(feature = "writing-mode")]
             layout_wm,
             #[cfg(feature = "writing-mode")]
@@ -273,10 +277,16 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
             return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
         }
         let position_styles = self.style.get_position();
-        self.size(taffy::Size {
+        let mut size = self.size(taffy::Size {
             width: convert::dimension(&position_styles.width),
             height: convert::dimension(&position_styles.height),
-        })
+        });
+        // sarko patch: a cell's `width` sizes its column (blitz-dom layout/table.rs), which may
+        // get less in a narrow table; what the cell itself needs is its content and `min-width`.
+        if self.style.get_box().display.inside() == stylo::DisplayInside::TableCell {
+            size.width = taffy::style_helpers::auto();
+        }
+        size
     }
 
     #[inline]
@@ -330,6 +340,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
             let zero = taffy::LengthPercentage::length(0.0);
             return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
         }
+        // sarko patch: a collapsed table has no padding (CSS 2.2 section 17.6.2)
+        if self.collapsed_border.is_some() && convert::is_table(self.style.clone_display()) {
+            return taffy::Rect::ZERO.map(taffy::LengthPercentage::length);
+        }
         let padding_styles = self.style.get_padding();
         if let Some(basis) = self.percent_basis() {
             let resolve = |value: &stylo::LengthPercentage| {
@@ -358,6 +372,9 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
         if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
             let zero = taffy::LengthPercentage::length(0.0);
             return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
+        }
+        if let Some(border) = self.collapsed_border {
+            return self.rect(border.map(taffy::LengthPercentage::length));
         }
         let border_styles = self.style.get_border();
         self.rect(taffy::Rect {

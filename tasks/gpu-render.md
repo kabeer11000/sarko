@@ -101,6 +101,26 @@ On the CPU, regions keep their pixels between frames.
 7. embed/mod.rs (child-HWND views) can use the same `Renderer::new(&child_hwnd_wrapper, ..)`.
    Any `HasWindowHandle + HasDisplayHandle` works.
 
+## Tab mixing (2026-12-27, owner report P1): one tab's page under another tab's selection
+
+Causes and fixes:
+- vello never flags an overflow of its `segments` buffer, and a frame that overflowed left old pixels in
+  the reused page texture. The guard's fold pass checks `segments` itself; a failed frame sets a
+  poison flag on the GPU (render_guard.rs) that holds back every later frame until one draws
+  everything again (`render_layers::State::reset`). The direct path is off while it is set.
+- The render thread slept with a guard result still on its way, so a failed frame was repaired
+  only by the next input. It polls while `guard.pending()` and wakes the window (render/thread.rs).
+- Layers and `Frame.tab` followed the chrome's active tab, not the painted one: `Renderer::set_tab`.
+- Pictures shown while the engine is blocked (render/press_mark.rs): not taken from a failed
+  frame, kept with their URL, white when the tab has none. They stay until the clicked tab's own
+  frame is shown (`blocked::view`: compared with the tab on screen, not with the chrome's).
+
+Left: a switch whose first frame overflows while the engine then blocks keeps the frame before it,
+whole (strip and page agree), until the engine is free.
+
+Checks: `scripts/gate/tab-mix.sh <browser.exe>` (10 checks; 6 fail on alpha-20261227-3), unit tests
+render/tab_check.rs, render_guard.rs, blocked.rs; `scripts/stress/stress.mjs --mode click`.
+
 ## Open
 
 - `Paint::Pattern` scenes pass through without mirroring. blitz-paint never emits them today

@@ -109,6 +109,8 @@ pub(crate) struct DrawTextContext {
 pub(crate) struct TextPaintOptions {
     pub scale: f64,
     pub brush_override: Option<Color>,
+    /// sarko patch: the lines are turned a quarter (a vertical writing mode)
+    pub turned: bool,
 }
 
 /// sarko patch: end-of-line markers, laid out in the container's style. `text-overflow` (CSS
@@ -140,6 +142,7 @@ pub(crate) fn stroke_text<'a>(
     let TextPaintOptions {
         scale,
         brush_override,
+        turned,
     } = options;
     let DrawTextContext {
         stack,
@@ -341,6 +344,16 @@ pub(crate) fn stroke_text<'a>(
             }
         }
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
+            // sarko patch: horizontal glyphs snap to the pixel grid, turned ones do not: centre them
+            // in their content area of whole pixels.
+            let transform = match turned {
+                true => {
+                    let m = glyph_run.run().font_metrics();
+                    let shift = (m.ascent.round() - m.descent.round()) - (m.ascent - m.descent);
+                    transform * Affine::translate((0.0, shift as f64 / 2.0))
+                }
+                false => transform,
+            };
             kept_end = kept_end.max(draw_glyph_run_until(scene, &glyph_run, record.fill_color, transform, limit));
         }
         if let Some((marker, markers)) = overflow {
@@ -498,12 +511,16 @@ pub(crate) fn draw_text_selection(
     transform: Affine,
     selection_start: usize,
     selection_end: usize,
+    lines: &std::ops::Range<usize>,
 ) {
     let anchor = Cursor::from_byte_index(layout, selection_start, Affinity::Downstream);
     let focus = Cursor::from_byte_index(layout, selection_end, Affinity::Downstream);
     let selection = Selection::new(anchor, focus);
 
-    selection.geometry_with(layout, |rect, _line_idx| {
+    selection.geometry_with(layout, |rect, line_idx| {
+        if !lines.contains(&line_idx) {
+            return;
+        }
         let rect = kurbo::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         scene.fill(
             Fill::NonZero,
@@ -517,9 +534,17 @@ pub(crate) fn draw_text_selection(
 }
 
 /// sarko patch: the caret of an editing host (BaseDocument::caret) at byte `index`.
-pub(crate) fn draw_caret(scene: &mut impl PaintScene, layout: &Layout<TextBrush>, transform: Affine, index: usize, color: Color) {
+pub(crate) fn draw_caret(scene: &mut impl PaintScene, layout: &Layout<TextBrush>, transform: Affine, index: usize, color: Color, lines: &std::ops::Range<usize>) {
     let b = Cursor::from_byte_index(layout, index, Affinity::Downstream).geometry(layout, 1.5);
     let rect = kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1);
+    // Lines painted one at a time (`vertical-lr`): only with the caret's own line
+    let on_line = |line: Line<'_, TextBrush>| {
+        let m = line.metrics();
+        rect.center().y >= m.block_min_coord as f64 && rect.center().y < m.block_max_coord as f64
+    };
+    if lines.len() < layout.len() && !layout.lines().skip(lines.start).take(lines.len()).any(on_line) {
+        return;
+    }
     scene.fill(Fill::NonZero, transform, color, None, &rect, AntiAliasing::Enabled);
 }
 

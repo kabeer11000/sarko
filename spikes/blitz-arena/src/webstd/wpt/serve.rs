@@ -193,8 +193,13 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
         _ if path.ends_with('/') => format!("{path}index.html"),
         _ => path,
     };
+    let target = line.split_whitespace().nth(1).unwrap_or("");
+    // dom/nodes/encoding.py: an empty document in the encoding its `label` names.
+    let label = target.split_once("/dom/nodes/encoding.py?label=").map(|(_, label)| label);
     let body: Option<Vec<u8>> = if path.contains("..") {
         None
+    } else if let Some(label) = label {
+        Some(format!("<!DOCTYPE html><meta charset=\"{label}\">").into_bytes())
     } else if let Some(js) = path.strip_suffix(".any.html").map(|p| format!("{p}.any.js")).or_else(|| path.strip_suffix(".window.html").map(|p| format!("{p}.window.js"))) {
         wrapper(root, &js).map(String::into_bytes)
     } else {
@@ -203,7 +208,8 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     };
     match body {
         Some(b) => {
-            let (status, headers) = pipes(root, &path, line.split_whitespace().nth(1).unwrap_or(""));
+            let (status, mut headers) = pipes(root, &path, target);
+            headers.extend(label.map(|_| ("content-type".to_string(), "text/html".to_string())));
             let mut v = format!("HTTP/1.1 {status} {}\r\n", if status == 200 { "OK" } else { "X" });
             if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
                 v.push_str(&format!("content-type: {}\r\n", content_type(&path)));

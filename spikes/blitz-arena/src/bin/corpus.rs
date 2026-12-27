@@ -117,6 +117,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
         idle_after: Duration::from_secs(3600),
         visible: true,
         shown_views: Vec::new(),
+        waking: None,
         dir,
     };
     (app, statics)

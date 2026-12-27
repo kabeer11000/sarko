@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>root background of an SVG image, and an SVG background image that repeats over the canvas</title>
+<link rel="match" href="svg-image-background-ref.html">
+<style>
+html { margin: 20px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' style='background: blue'><rect width='20' height='40' fill='lime'/></svg>") repeat-x; }
+body { margin: 0; padding-top: 60px; }
+</style>
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50' style='background: green'/>">

@@ -57,11 +57,20 @@ fn install_id(dir: &Path) -> String {
     id
 }
 
-/// Short tag for a crash.log line "<unix time> <what>": "panic src/x.rs:12", "exception 0xc0000005".
+/// Short tag for a crash.log line "<unix time> <what>": "panic src/x.rs:12", "exception 0xc0000005
+/// at browser.exe+0x1242130" (logging/fault.rs).
 fn crash_tag(line: &str) -> Option<String> {
     let what = line.split_once(' ')?.1.trim();
     let tag = match (what.strip_prefix("exception "), what.strip_prefix("panic ")) {
-        (Some(rest), _) => format!("exception {}", rest.split_whitespace().next()?),
+        (Some(rest), _) => {
+            let mut words = rest.split_whitespace();
+            let code = words.next()?;
+            // An absolute address (older lines) differs in every run.
+            match words.nth(1).filter(|place| !place.starts_with("0x")) {
+                Some(place) => format!("exception {code} at {place}"),
+                None => format!("exception {code}"),
+            }
+        }
         // Panic locations of dependencies are absolute build-machine paths: keep the last two
         // components ("src/x.rs:12").
         (_, Some(at)) => {
@@ -71,7 +80,7 @@ fn crash_tag(line: &str) -> Option<String> {
         }
         _ => what.to_string(),
     };
-    let tag: String = tag.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-:/ ".contains(*c)).take(64).collect();
+    let tag: String = tag.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-:/+ ".contains(*c)).take(64).collect();
     (!tag.is_empty()).then_some(tag)
 }
 
@@ -186,6 +195,7 @@ mod tests {
         assert_eq!(super::crash_tag("1798025273 panic src\\x.rs:12").as_deref(), Some("panic src/x.rs:12"));
         assert_eq!(super::crash_tag("1 panic C:\\Users\\me\\.cargo\\registry\\src\\a\\lib.rs:3").as_deref(), Some("panic a/lib.rs:3"));
         assert_eq!(super::crash_tag("1798025273 exception 0xc0000005 at 0x7ff612345678").as_deref(), Some("exception 0xc0000005"));
+        assert_eq!(super::crash_tag("1798025273 exception 0xc0000005 at browser.exe+0x1242130").as_deref(), Some("exception 0xc0000005 at browser.exe+0x1242130"));
         assert_eq!(super::crash_tag("garbage"), None);
         assert_eq!(super::clean_tag("gpu: Intel(R) UHD [Dx12] 8t"), "gpu: IntelR UHD Dx12 8t");
         let id = super::new_install_id();

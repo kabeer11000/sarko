@@ -1374,6 +1374,21 @@ impl<'a, B: Brush> BreakLines<'a, B> {
         let run_count = self.layout.data.runs.len();
         while self.state.run_idx < run_count {
             let run_idx = self.state.run_idx;
+            // sarko patch: a tab reaches to the next stop, but where lines wrap not past the end
+            // of the line, where it would hang.
+            if let Some(index) = self.layout.data.tab_of_run(run_idx) {
+                let data = &mut self.layout.data;
+                // Stops count from the edge of the block, not from a float beside the line.
+                let float = if data.base_level.is_rtl() { 0.0 } else { self.state.line_x };
+                let x = self.state.line.x + line_indent + float;
+                let mut advance = data.tab_advance(x);
+                let style = &data.styles[data.inline_boxes[index].parent_style_index as usize];
+                if style.text_wrap_mode == TextWrapMode::Wrap {
+                    advance = advance.min((fit_max_advance - self.state.line.x).max(0.0));
+                }
+                data.inline_boxes[index].inline_box.width = advance;
+                data.place_inline_object(index);
+            }
             let run = Run::new(self.layout, 0, 0, run_idx, None);
             let slice = run.line_slice();
 

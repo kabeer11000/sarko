@@ -8,7 +8,6 @@ use blitz_dom::node::{ImageData, ImageResourceData, SpecialElementData};
 use kurbo::{self, Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{self, BlendMode, Compose, Fill, Mix};
 use style::{
-    computed_values::border_collapse::T as BorderCollapse,
     properties::{
         generated::longhands::{
             background_attachment::single_value::computed_value::T as StyloBackgroundAttachment,
@@ -181,14 +180,17 @@ impl ElementCx<'_, '_> {
             if layer_paints_nothing(&layer) {
                 continue;
             }
-            let background_clip_path = self.box_path(layer.clip);
+            let (background_clip_path, clip_transform) = match self.canvas_area(layer.origin) {
+                Some((_, canvas, transform)) => (canvas.into(), transform),
+                None => (self.box_path(layer.clip), self.transform),
+            };
 
             self.context.layer_manager.maybe_with_layer(
                 scene,
                 true,
                 peniko::BlendMode::default(),
                 1.0,
-                self.transform,
+                clip_transform,
                 &background_clip_path,
                 None,
                 None,
@@ -362,25 +364,6 @@ impl ElementCx<'_, '_> {
             ))
         };
 
-        // In the collapsed borders model the borders are laid out as gutters between the
-        // cells, but a cell's border box (and so its background) extends to the middle of
-        // the borders around it. The gutter is split on a whole pixel so that the
-        // backgrounds of adjacent cells tile exactly.
-        let collapsed = table.border_collapse == BorderCollapse::Collapse;
-        let (gutter, bounds) = if collapsed {
-            let gap = table.style.gap.map(|gap| gap.into_raw().value() as f64);
-            let bounds = table
-                .cells
-                .iter()
-                .filter_map(|cell| cell_rect(cell.node_id))
-                .reduce(|a, b| a.union(b));
-            (Size::new(gap.width, gap.height), bounds)
-        } else {
-            (Size::ZERO, None)
-        };
-        let before = Size::new((gutter.width / 2.0).ceil(), (gutter.height / 2.0).ceil());
-        let after = gutter - before;
-
         for cell in &table.cells {
             // sarko patch: those cells paint their row's background themselves.
             let positioned = self.context.dom.get_node(cell.node_id).is_some_and(|n| n.in_positioned_row());
@@ -393,18 +376,9 @@ impl ElementCx<'_, '_> {
             if colors.peek().is_none() {
                 continue;
             }
-            let Some(mut rect) = cell_rect(cell.node_id) else {
+            let Some(rect) = cell_rect(cell.node_id) else {
                 continue;
             };
-            if let Some(bounds) = bounds {
-                rect = Rect::new(
-                    rect.x0 - before.width,
-                    rect.y0 - before.height,
-                    rect.x1 + after.width,
-                    rect.y1 + after.height,
-                )
-                .intersect(bounds);
-            }
 
             let shape = rect.scale_from_origin(self.scale);
             for color in colors {
@@ -484,6 +458,52 @@ impl ElementCx<'_, '_> {
         (viewport_rect, transform)
     }
 
+    /// sarko patch: the background positioning area of `layer`, the area it is painted in and the
+    /// transform from their coordinate space to the scene.
+    fn layer_area(&self, layer: &ImageLayerStyles) -> (Rect, Rect, Affine) {
+        if self.layer_is_fixed(layer) {
+            let (viewport, transform) = self.fixed_positioning_area();
+            return (viewport, viewport, transform);
+        }
+        self.canvas_area(layer.origin)
+            .unwrap_or_else(|| (self.box_rect(layer.origin), self.box_rect(layer.clip), self.transform))
+    }
+
+    /// sarko patch: if this element's background is the canvas's (css-backgrounds-3 section 2.11),
+    /// the `origin` box of the root element, which it is positioned in, and the canvas, which it
+    /// covers, in the root's coordinate space without its transform (css-transforms-1 section 3:
+    /// a transform of the root element does not apply to the canvas background).
+    fn canvas_area(&self, origin: BoxModelBox) -> Option<(Rect, Rect, Affine)> {
+        if self.context.canvas_background_node_id != Some(self.node.id) {
+            return None;
+        }
+        let root = self.context.dom.try_root_element()?;
+        let layout = root.final_layout();
+        let mut from_root = root.transform().as_deref().copied().unwrap_or_default();
+        if self.node.id != root.id {
+            from_root = self.context.node_transform(self.node, from_root);
+        }
+        if from_root.determinant() == 0.0 {
+            return None;
+        }
+        let inset = |edges: taffy::Rect<f32>| {
+            kurbo::Insets::new(edges.left as f64, edges.top as f64, edges.right as f64, edges.bottom as f64) * self.scale
+        };
+        let size = kurbo::Size::new(layout.size.width as f64, layout.size.height as f64) * self.scale;
+        let border_box = Rect::from_origin_size(kurbo::Point::ZERO, size);
+        let positioned = match origin {
+            BoxModelBox::BorderBox => border_box,
+            BoxModelBox::PaddingBox => border_box - inset(layout.border),
+            BoxModelBox::ContentBox => border_box - inset(layout.border) - inset(layout.padding),
+        };
+        let document = kurbo::Point::new(-layout.location.x as f64 * self.scale, -layout.location.y as f64 * self.scale);
+        let viewport = kurbo::Size::new(self.context.width as f64, self.context.height as f64);
+        let canvas = border_box
+            .union(*root.scrollable_overflow())
+            .union(Rect::from_origin_size(document, viewport));
+        Some((positioned, canvas, self.transform * from_root.inverse()))
+    }
+
     /// Whether this element or any of its ancestors has a CSS transform
     ///
     /// TODO: this misses transformed elements whose resolved transform is the
@@ -515,11 +535,7 @@ impl ElementCx<'_, '_> {
             return;
         }
 
-        let (origin_rect, base_transform) = if self.layer_is_fixed(layer) {
-            self.fixed_positioning_area()
-        } else {
-            (self.box_rect(layer.origin), self.transform)
-        };
+        let (origin_rect, clip_rect, base_transform) = self.layer_area(layer);
 
         let frame_w = (origin_rect.width() / self.scale) as f32;
         let frame_h = (origin_rect.height() / self.scale) as f32;
@@ -537,10 +553,10 @@ impl ElementCx<'_, '_> {
         }
         .filter(|r| r.is_finite() && *r > 0.0);
 
-        let bg_size = compute_layer_size(
+        let (bg_pos, bg_size) = compute_layer_position_and_size(
             layer,
-            frame_w,
-            frame_h,
+            frame_w as f64,
+            frame_h as f64,
             BackgroundSizeComputeMode::Intrinsic {
                 width: intrinsic_width,
                 height: intrinsic_height,
@@ -552,26 +568,68 @@ impl ElementCx<'_, '_> {
             return;
         }
 
-        let viewport = super::svg_viewport_affine(
-            svg,
-            (bg_size.width * self.scale) as f32,
-            (bg_size.height * self.scale) as f32,
+        let bg_size = bg_size * self.scale;
+        let viewport = super::svg_viewport_affine(svg, bg_size.width as f32, bg_size.height as f32);
+        // sarko patch: tiles, as a gradient's: a vector tree can't repeat by its brush.
+        let BackgroundRepeat(repeat_x, repeat_y) = layer.repeat;
+        let mut x = gradient_axis_tiling(
+            *repeat_x,
+            origin_rect.x0,
+            origin_rect.width(),
+            clip_rect.x0,
+            clip_rect.width(),
+            bg_pos.x * self.scale,
+            bg_size.width,
         );
-
-        let bg_pos = compute_layer_position(
-            layer,
-            frame_w - bg_size.width as f32,
-            frame_h - bg_size.height as f32,
+        let mut y = gradient_axis_tiling(
+            *repeat_y,
+            origin_rect.y0,
+            origin_rect.height(),
+            clip_rect.y0,
+            clip_rect.height(),
+            bg_pos.y * self.scale,
+            bg_size.height,
         );
-
-        let transform = base_transform
-            * kurbo::Affine::translate((
-                origin_rect.x0 + bg_pos.x * self.scale,
-                origin_rect.y0 + bg_pos.y * self.scale,
-            ))
-            * viewport;
-
-        self.context.draw_svg_image(scene, &svg.tree, transform);
+        // Only the tiles in view
+        if base_transform.determinant() == 0.0 {
+            return;
+        }
+        let view = self.context.view_rect();
+        let visible = base_transform.inverse().transform_rect_bbox(view).intersect(clip_rect);
+        x.keep_visible(visible.x0, visible.x1);
+        y.keep_visible(visible.y0, visible.y1);
+        // ponytail: more vector tiles than a frame has time for leave the bottom empty; the
+        // upgrade is one raster tile with a repeating brush.
+        const MAX_TILES: u32 = 10_000;
+        if x.count == 0 || y.count == 0 {
+            return;
+        }
+        x.count = x.count.min(MAX_TILES);
+        y.count = y.count.min((MAX_TILES / x.count).max(1));
+        // One isolated group for all: tiles do not overlap.
+        self.context.layer_manager.maybe_with_layer(
+            scene,
+            true,
+            peniko::BlendMode::default(),
+            ALMOST_OPAQUE,
+            kurbo::Affine::IDENTITY,
+            &view,
+            None,
+            None,
+            |scene| {
+                for row in 0..y.count {
+                    for column in 0..x.count {
+                        let tile = base_transform
+                            * kurbo::Affine::translate((
+                                x.translate + column as f64 * x.stride,
+                                y.translate + row as f64 * y.stride,
+                            ));
+                        super::fill_svg_background(scene, svg, tile, &Rect::from_origin_size((0.0, 0.0), bg_size));
+                        anyrender_svg::render_svg_tree(scene, &svg.tree, tile * viewport);
+                    }
+                }
+            },
+        );
     }
 
     fn draw_raster_image_layer(&self, scene: &mut impl PaintScene, layer: &ImageLayerStyles) {
@@ -585,11 +643,7 @@ impl ElementCx<'_, '_> {
         let image_rendering = self.style.clone_image_rendering();
         let quality = to_image_quality(image_rendering);
 
-        let (origin_rect, base_transform) = if self.layer_is_fixed(layer) {
-            self.fixed_positioning_area()
-        } else {
-            (self.box_rect(layer.origin), self.transform)
-        };
+        let (origin_rect, clip_rect, base_transform) = self.layer_area(layer);
 
         let image_width = image_data.width as f64;
         let image_height = image_data.height as f64;
@@ -613,6 +667,8 @@ impl ElementCx<'_, '_> {
             *repeat_x,
             origin_rect.x0,
             origin_rect.width(),
+            clip_rect.x0,
+            clip_rect.width(),
             bg_pos.x,
             bg_size.width,
             image_width,
@@ -622,6 +678,8 @@ impl ElementCx<'_, '_> {
             *repeat_y,
             origin_rect.y0,
             origin_rect.height(),
+            clip_rect.y0,
+            clip_rect.height(),
             bg_pos.y,
             bg_size.height,
             image_height,
@@ -663,19 +721,7 @@ impl ElementCx<'_, '_> {
         gradient: &StyloGradient,
         layer: &ImageLayerStyles,
     ) {
-        // For a fixed layer the positioning area (the viewport) already covers
-        // everything visible, so it also serves as the clip rect (no extension
-        // towards the clip box is needed).
-        let (origin_rect, base_transform, clip_rect) = if self.layer_is_fixed(layer) {
-            let (viewport_rect, transform) = self.fixed_positioning_area();
-            (viewport_rect, transform, viewport_rect)
-        } else {
-            (
-                self.box_rect(layer.origin),
-                self.transform,
-                self.box_rect(layer.clip),
-            )
-        };
+        let (origin_rect, clip_rect, base_transform) = self.layer_area(layer);
 
         let (bg_pos, bg_size) = compute_layer_position_and_size(
             layer,
@@ -966,6 +1012,8 @@ fn raster_axis_tiling(
     repeat: BackgroundRepeatKeyword,
     origin_start: f64,
     origin_len: f64,
+    clip_start: f64,
+    clip_len: f64,
     bg_pos: f64,
     tile_len: f64,
     image_len: f64,
@@ -975,10 +1023,12 @@ fn raster_axis_tiling(
 
     match repeat {
         Repeat | Round => {
-            let extend_len = extend(bg_pos, tile_len);
+            // sarko patch: over the whole clip box, as gradient_axis_tiling
+            let (area_start, area_len) = tiled_area(origin_start, origin_len, clip_start, clip_len);
+            let extend_len = extend((origin_start - area_start) + bg_pos, tile_len);
             AxisTiling {
-                translate: origin_start - extend_len,
-                rect_len: (origin_len + extend_len) / ratio,
+                translate: area_start - extend_len,
+                rect_len: (area_len + extend_len) / ratio,
                 count: 1,
                 stride: 0.0,
             }
@@ -1001,6 +1051,16 @@ fn raster_axis_tiling(
     }
 }
 
+/// The outer one of the clip and origin boxes along an axis. They are nested, so the clip box
+/// extends beyond the origin box iff it does so at either end.
+fn tiled_area(origin_start: f64, origin_len: f64, clip_start: f64, clip_len: f64) -> (f64, f64) {
+    if clip_start < origin_start || clip_start + clip_len > origin_start + origin_len {
+        (clip_start, clip_len)
+    } else {
+        (origin_start, origin_len)
+    }
+}
+
 /// Per-axis placement and tiling for a gradient layer. Unlike raster images,
 /// gradients cannot rely on brush repetition, so `Repeat`/`Round` also produce
 /// explicit tiles. When the clip box extends beyond the origin box, tiling
@@ -1018,15 +1078,7 @@ fn gradient_axis_tiling(
 
     match repeat {
         Repeat | Round => {
-            // The clip and origin boxes are nested, so the clip box extends
-            // beyond the origin box iff it does so at either end
-            let clip_is_outer =
-                clip_start < origin_start || clip_start + clip_len > origin_start + origin_len;
-            let (area_start, area_len) = if clip_is_outer {
-                (clip_start, clip_len)
-            } else {
-                (origin_start, origin_len)
-            };
+            let (area_start, area_len) = tiled_area(origin_start, origin_len, clip_start, clip_len);
             let extend_len = extend((origin_start - area_start) + bg_pos, tile_len);
             let count = ((area_len + extend_len) / tile_len).ceil() as u32;
             AxisTiling {
@@ -1051,6 +1103,40 @@ fn gradient_axis_tiling(
             count: 1,
             stride: 0.0,
         },
+    }
+}
+
+impl AxisTiling {
+    /// sarko patch: drop the tiles that do not reach into `low..high`
+    fn keep_visible(&mut self, low: f64, high: f64) {
+        if self.stride <= 0.0 {
+            return;
+        }
+        let first = ((low - self.translate - self.rect_len) / self.stride).floor() + 1.0;
+        let end = ((high - self.translate) / self.stride).ceil().clamp(0.0, self.count as f64);
+        let first = first.clamp(0.0, end);
+        self.translate += first * self.stride;
+        self.count = (end - first) as u32;
+    }
+}
+
+#[cfg(test)]
+mod tiling_tests {
+    use super::AxisTiling;
+
+    #[test]
+    fn only_visible_tiles_are_kept() {
+        let kept = |low, high| {
+            let mut t = AxisTiling { translate: -5.0, rect_len: 10.0, count: 1_000_000, stride: 10.0 };
+            t.keep_visible(low, high);
+            (t.translate, t.count)
+        };
+        assert_eq!(kept(0.0, 100.0), (-5.0, 11));
+        assert_eq!(kept(5000.0, 5020.0), (4995.0, 3));
+        assert_eq!(kept(5.0, 15.0), (5.0, 1));
+        assert_eq!(kept(-100.0, -50.0).1, 0);
+        // Past the last tile
+        assert_eq!(kept(2e7, 3e7).1, 0);
     }
 }
 

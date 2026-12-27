@@ -324,7 +324,7 @@
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=closed	OK	0/4	passes
 /selection/selection-range-in-shadow-after-the-shadow-removed.tentative.html?mode=open	OK	0/4	passes
 /selection/setBaseAndExtent.html	OK	120/120
-/selection/shadow-dom/cross-shadow-boundary-extend.html	OK	0/1	passes
+/selection/shadow-dom/cross-shadow-boundary-extend.html	OK	1/1
 /selection/shadow-dom/selection-at-nodes-not-part-of-flattened-tree.html	OK	12/24
 	FAIL	Collapse selection to end of the default text
 	FAIL	Extend selection from end of the default span to start of the default span
@@ -346,14 +346,14 @@
 	PASS	Slotted node, setBaseAndExtent(slottedText, 5, slottedText, 1): anchor is (slottedText, 5), focus is (slottedText, 1)
 	PASS	Slotted nodes in reverse order, setBaseAndExtent(outerAText, 1, outerBText, 3): anchor is (outerAText, 1), focus is (outerBText, 3)
 	PASS	Slotted nodes in reverse order, setBaseAndExtent(outerBText, 3, outerAText, 1): anchor is (outerBText, 3), focus is (outerAText, 1)
-/selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	2/4
-	FAIL	collapse can set selection to a node inside a shadow tree
-	FAIL	extend can set selection to a node inside a shadow tree
-/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	33/33
-/selection/shadow-dom/tentative/Selection-direction.html	OK	3/7	passes
-	PASS	direction returns "backward" when there is a backward-direction selection in the document tree
-	PASS	direction returns "forward" when there is a forward-direction selection in the document tree
-	PASS	direction returns "none" when there is no selection
+/selection/shadow-dom/tentative/Selection-collapse-and-extend.html	OK	4/4
+/selection/shadow-dom/tentative/Selection-deleteFromDocument-around-shadow.html	OK	29/33
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
+	FAIL	Selection.deleteFromDocument() when "<div><shadow-root><span>Inner[Text</span></shadow-root><span>UnassignedText</span></div><p>abc]def</p>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the parent DOM
+	FAIL	Selection.deleteFromDocument() when "<p>abc[def</p><div><shadow-root><span>Inner]Text</span></shadow-root><span>UnassignedText</span></div>": getSelection().deleteFromDocument() shouldn't delete the content in the shadow
+/selection/shadow-dom/tentative/Selection-direction.html	OK	6/7
+	FAIL	direction returns "forward" when there is a forward selection that crosses shadow boundaries
 /selection/shadow-dom/tentative/Selection-getComposedRanges-collapsed.html	OK	0/1	passes
 /selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=closed	OK	2/6	passes
 	PASS	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
@@ -361,18 +361,23 @@
 /selection/shadow-dom/tentative/Selection-getComposedRanges-dom-mutations-removal.html?mode=open	OK	2/6	passes
 	PASS	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
 	PASS	Range is in light DOM. Removing startContainer rescopes new composed range to its parent.
-/selection/shadow-dom/tentative/Selection-getComposedRanges-range-update.html	OK	3/9	passes
-	PASS	If selection crosses shadow boundaries, getRangeAt(0) should throw an IndexSizeError because the end is not in the document tree.
-	PASS	modify getRangeAt() range: collapse() collapses all ranges.
-	PASS	modify getRangeAt() range: setStart() to disconnected node will collapse and remove the live range from the selection.
+/selection/shadow-dom/tentative/Selection-getComposedRanges-range-update.html	OK	5/9
+	FAIL	If selection crosses shadow boundaries, getRangeAt(0) should throw an IndexSizeError because the end is not in the document tree.
+	FAIL	modify createRange() range: added to selection before setStart/setEnd calls.
+	FAIL	modify getRangeAt() range: setEnd() crosses shadow boundary into the shadow DOM and after start, which collapses live range. Composed selection range is not collapsed.
+	FAIL	modify getRangeAt() range: setStart() crosses shadow boundary into the shadow DOM and before end, which collapses live range. Composed selection range is not collapsed.
 /selection/shadow-dom/tentative/Selection-getComposedRanges-slot.html	OK	1/3	passes
 	PASS	Setting the range to start and end on slotted content, should follow DOM tree order.
-/selection/shadow-dom/tentative/Selection-getComposedRanges.html	OK	3/12	passes
-	PASS	getComposedRanges returns a sequence with a static range when there is a backward-direction selection in the document tree
-	PASS	getComposedRanges returns a sequence with a static range when there is a forward-direction selection in the document tree
-	PASS	getComposedRanges returns an empty sequence when there is no selection
-/selection/shadow-dom/tentative/Selection-isCollapsed.html	OK	1/4	passes
-	PASS	Selection in light tree is not collapsed
+/selection/shadow-dom/tentative/Selection-getComposedRanges.html	OK	6/12
+	FAIL	getComposedRanges a sequence with a static range pointing to the shadow host when there is a forward selection that crosses shadow boundaries and the shadow tree is not specified as an argument
+	FAIL	getComposedRanges a sequence with a static range that crosses shadow boundaries when there is a forward selection that crosses shadow boundaries and the shadow tree is specified as an argument
+	FAIL	getComposedRanges returns a sequence with a static range pointing to the outer shadow host when there is a selection in an inner shadow tree and no shadow tree is specified as an argument
+	FAIL	getComposedRanges returns a sequence with a static range pointing to the outer shadow tree when there is a selection in an inner shadow tree and the outer shadow tree is specified as an argument
+	FAIL	getComposedRanges returns a sequence with a static range pointing to the shadow host when there is a selection in a shadow tree and the shadow tree is not specified as an argument
+	FAIL	getComposedRanges should fail if argument is not a shadow root
+/selection/shadow-dom/tentative/Selection-isCollapsed.html	OK	2/4
+	FAIL	Selection between light and shadow tree is not valid and is collapsed. Composed range is not collapsed
+	FAIL	Selection between two shadow trees is not valid and is collapsed. Composed range is not collapsed
 /selection/shadow-dom/tentative/Selection-later-become-slotted-content.html	OK	1/1
 /selection/stringifier.tentative.html	OK	1/1
 /selection/stringifier_editable_element.tentative.html	ERROR	1/12	passes

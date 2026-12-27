@@ -30,7 +30,7 @@ use anyrender_vello::VelloScenePainter;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::BaseDocument;
 use vello::kurbo::{Affine, Rect};
-use vello::peniko::{Blob, Color, Fill, ImageAlphaType, ImageBrushRef, ImageData, ImageFormat};
+use vello::peniko::{Color, Fill};
 use vello::wgpu;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
@@ -44,7 +44,13 @@ pub(crate) mod video_share;
 pub(crate) mod scroll;
 #[cfg(test)]
 mod scroll_check;
+#[cfg(test)]
+mod tab_check;
 pub use device::{instance_order, GpuDevice, PendingGpu};
+mod drag;
+mod stats;
+pub(crate) use stats::trace_on;
+pub use stats::{FrameStats, process_memory, stats_line, trace};
 mod last;
 pub use last::LastState;
 
@@ -56,50 +62,6 @@ pub enum Want {
     Gpu,
     /// GPU raster without readback (`present()` waits for the GPU, returns None).
     GpuNoReadback,
-}
-
-/// Phase times of one frame in ms. `scene` is blitz-paint's walk (building the vello scene, or
-/// vello_cpu's command list) without `effects` (software filters, measured separately);
-/// `raster` is the backend raster plus present/blit. `resolve` (style + layout) is filled in by
-/// the caller (engine::App::render_content).
-#[derive(Clone, Copy, Default, Debug)]
-pub struct FrameStats {
-    pub resolve: f64,
-    pub scene: f64,
-    pub effects: f64,
-    pub raster: f64,
-}
-
-impl FrameStats {
-    pub fn total(&self) -> f64 {
-        self.resolve + self.scene + self.effects + self.raster
-    }
-}
-
-/// One line of medians over `frames` ((ms since the previous painted frame, phases)), for the
-/// browser's `SARKO_FRAME_STATS=1` overlay. Gaps over 100 ms (idle, no repaint) are left out
-/// of the interval median.
-pub fn stats_line(frames: &[(f64, FrameStats)]) -> String {
-    let med = |f: &dyn Fn(&(f64, FrameStats)) -> f64| {
-        let mut v: Vec<f64> = frames.iter().map(f).filter(|x| x.is_finite()).collect();
-        v.sort_by(|a, b| a.total_cmp(b));
-        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
-    };
-    let worst = frames.iter().map(|f| f.1.total()).fold(0.0, f64::max);
-    let gaps = || frames.iter().map(|f| f.0).filter(|&g| g <= 100.0);
-    let interval = med(&|f| if f.0 > 100.0 { f64::NAN } else { f.0 });
-    format!(
-        "frame {:.1} ms (worst {:.1}): resolve {:.1} scene {:.1} fx {:.1} raster {:.1} | interval {:.1} ms, max {:.1}, {} long",
-        med(&|f| f.1.total()),
-        worst,
-        med(&|f| f.1.resolve),
-        med(&|f| f.1.scene),
-        med(&|f| f.1.effects),
-        med(&|f| f.1.raster),
-        interval,
-        gaps().fold(0.0, f64::max),
-        gaps().filter(|&g| g > interval * 1.5).count(),
-    )
 }
 
 pub struct Renderer {
@@ -169,6 +131,9 @@ struct Gpu {
     /// For gpu_report (wgpu devices are shared handles).
     device: wgpu::Device,
     link: Link,
+    /// The tab being painted (`set_tab`), and whether the last presented frame showed another.
+    tab: u64,
+    switched: bool,
     /// For the next presented frame (`set_scroll_page`).
     scroll_page: Option<crate::offthread::Page>,
 }
@@ -176,6 +141,16 @@ struct Gpu {
 enum Link {
     Inline(Box<GpuRender>),
     Thread(RenderThread),
+}
+
+impl Link {
+    /// The render side shows nothing until a whole frame comes (render_guard.rs).
+    fn poisoned(&self) -> bool {
+        match self {
+            Link::Inline(r) => r.guard.poisoned(),
+            Link::Thread(t) => t.poisoned(),
+        }
+    }
 }
 
 struct Cpu {
@@ -303,11 +278,37 @@ impl Renderer {
                     Link::Thread(t) => t.take_repaint(),
                 };
                 if repaint {
-                    g.layer_state.reset(); // an overflowed render may sit in an item texture
+                    // An overflowed render may sit in an item texture or a filtered image.
+                    g.layer_state.reset();
+                    *self.fx.get_mut() = Default::default();
                 }
                 repaint
             }
             Backend::Cpu(_) | Backend::Scene(_) => false,
+        }
+    }
+
+    /// A frame was hidden and the caller may not have asked (`take_repaint`): paint everything.
+    /// True if so.
+    fn forget_failed(&mut self) -> bool {
+        let Backend::Gpu(g) = &mut self.backend else { return false };
+        if !g.link.poisoned() {
+            return false;
+        }
+        g.layer_state.reset();
+        *self.fx.get_mut() = Default::default();
+        true
+    }
+
+    /// The tab (or view) whose page the frame being painted shows; call before painting it.
+    /// Nothing of another tab's page is kept for it.
+    pub fn set_tab(&mut self, tab: u64) {
+        if let Backend::Gpu(g) = &mut self.backend
+            && std::mem::replace(&mut g.tab, tab) != tab
+        {
+            g.layer_state.reset();
+            g.anim_rect = None;
+            g.switched = true;
         }
     }
 
@@ -416,6 +417,7 @@ impl Renderer {
         if w == 0 || h == 0 {
             return;
         }
+        self.forget_failed();
         // Debug builds only: used() walks the slot's pages with VirtualQuery (4-10% of the main
         // thread on animated pages when it ran in release).
         #[cfg(debug_assertions)]
@@ -501,6 +503,9 @@ impl Renderer {
                 c.by_size[i].1.render(
                     |s| {
                         let t = std::time::Instant::now();
+                        // The base is white under everything: blended here, text on a page without a
+                        // background rounds once, as text over an opaque white box does.
+                        s.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::Disabled);
                         blitz_paint::paint_scene_cached(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0, fx);
                         walk = t.elapsed();
                     },
@@ -569,65 +574,6 @@ impl Renderer {
         })
     }
 
-    /// Raster the page area `rect` (page CSS px: x, y, width, height) of `doc` on the CPU, at
-    /// the document's scale and faded to `alpha`: the dnd drag image (src/dnd). Style and layout
-    /// must be current. Premultiplied RGBA on the system heap, at most 1024 px a side.
-    pub fn snapshot(&mut self, doc: &BaseDocument, rect: (f64, f64, f64, f64), alpha: f32) -> Option<ImageData> {
-        let scale = doc.viewport().scale_f64();
-        let side = |v: f64| ((v * scale).ceil() as u32).min(1024);
-        let (w, h) = (side(rect.2), side(rect.3));
-        if w == 0 || h == 0 {
-            return None;
-        }
-        arena::outside(|| {
-            let mut r = VelloCpuImageRenderer::new(w, h);
-            let mut rgba = vec![0u8; (w * h * 4) as usize];
-            let (mirror, fx) = (&self.mirror, &self.fx);
-            let scroll = Some(blitz_dom::Point { x: rect.0, y: rect.1 });
-            // Fixed backgrounds sit against the document's own viewport (device px tall).
-            let view_h = doc.viewport().window_size.1;
-            r.render(|s| blitz_paint::paint_scene_scrolled(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0, fx, scroll, view_h), &mut rgba);
-            for c in &mut rgba {
-                *c = (*c as f32 * alpha) as u8;
-            }
-            Some(ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::AlphaPremultiplied, width: w, height: h })
-        })
-    }
-
-    /// Draw a premultiplied RGBA image (from `snapshot`) with its top-left corner at device
-    /// pixel (x, y), over everything painted so far this frame (the dnd drag image).
-    pub fn draw_image(&mut self, img: &ImageData, x: f64, y: f64) {
-        let (x, y) = (x.round(), y.round());
-        let (fw, fh) = (self.w as i64, self.h as i64);
-        arena::outside(|| match &mut self.backend {
-            Backend::Gpu(g) => {
-                let rect = (x.max(0.0) as u32, y.max(0.0) as u32, img.width, img.height);
-                g.frame.list.overlay_scene(rect).draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y)))
-            }
-            Backend::Scene(s) => s.draw_image(ImageBrushRef { image: img, sampler: Default::default() }, Affine::translate((x, y))),
-            Backend::Cpu(_) => {
-                let (iw, d) = (img.width as i64, img.data.data());
-                for row in 0..img.height as i64 {
-                    let fy = y as i64 + row;
-                    if fy < 0 || fy >= fh {
-                        continue;
-                    }
-                    for col in 0..iw {
-                        let fx = x as i64 + col;
-                        if fx < 0 || fx >= fw {
-                            continue;
-                        }
-                        let p = &d[((row * iw + col) * 4) as usize..][..4];
-                        let keep = 255 - p[3] as u32;
-                        let dst = &mut self.frame[(fy * fw + fx) as usize];
-                        let ch = |shift: u32, c: u8| (((*dst >> shift) & 255) * keep / 255 + c as u32).min(255) << shift;
-                        *dst = ch(16, p[0]) | ch(8, p[1]) | ch(0, p[2]);
-                    }
-                }
-            }
-        })
-    }
-
     /// The 0RGB frame `present()` last returned (CPU, GPU readback); empty elsewhere.
     pub fn pixels(&self) -> &[u32] {
         &self.frame
@@ -645,10 +591,13 @@ impl Renderer {
     pub fn paint_document_partial(&mut self, doc: &mut BaseDocument, region: (u32, u32, u32, u32), damage: [f64; 4]) -> bool {
         let (x, y, w, h) = self.device(region);
         let scale = doc.viewport().scale_f64();
+        if self.forget_failed() {
+            return false;
+        }
         let Backend::Gpu(g) = &mut self.backend else { return false };
         // ponytail: a partial repaint drops the video from the render thread's composite until
         // the next whole frame, so pages playing video repaint whole.
-        if w == 0 || h == 0 || !g.painted.is_empty() || video::any_live() {
+        if w == 0 || h == 0 || g.switched || !g.painted.is_empty() || video::any_live() {
             return false;
         }
         // Device px relative to the region, a pixel of margin, inside the region.
@@ -752,7 +701,8 @@ impl Renderer {
                 g.painted.clear();
                 g.frame.scroll = g.scroll_page.take();
                 g.frame.press_acked = crate::press::taken();
-                g.frame.tab = crate::blocked::active().0;
+                g.frame.tab = g.tab;
+                g.switched = false;
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);
@@ -799,8 +749,6 @@ impl Renderer {
     }
 }
 
-/// `SARKO_RENDER_TRACE=1`: print elapsed time and process memory after a GPU init stage.
-/// SARKO_RENDER_TRACE is set.
 /// Limits of the renderer's device (shared with WebGPU, gpu/device.rs): WebGPU's defaults
 /// with a 64k-descriptor view heap. wgpu sizes D3D12's shader-visible CBV/SRV/UAV heap (and
 /// its CPU copy) by `max_non_sampler_bindings`, default 1M; a native-only limit pages cannot
@@ -815,36 +763,6 @@ pub fn device_limits() -> wgpu::Limits {
 pub fn memory_hints() -> wgpu::MemoryHints {
     const MB: u64 = 1 << 20;
     wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..64 * MB }
-}
-
-/// Read once: asked many times a frame.
-pub(crate) fn trace_on() -> bool {
-    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("SARKO_RENDER_TRACE").is_some());
-    *ON
-}
-
-pub fn trace(stage: &str, t0: std::time::Instant) {
-    if !trace_on() {
-        return;
-    }
-    let (private, ws) = process_memory();
-    log::info!(target: "render", "{stage:<22} {:6.0} ms  private {:6.1} MB  ws {:6.1} MB", t0.elapsed().as_secs_f64() * 1e3, private as f64 / 1048576.0, ws as f64 / 1048576.0);
-}
-
-/// (private bytes, working set) of this process.
-#[cfg(windows)]
-pub fn process_memory() -> (usize, usize) {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut c = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
-    // SAFETY: c is a correctly sized PROCESS_MEMORY_COUNTERS_EX; the pseudo handle needs no close.
-    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
-    (c.PrivateUsage, c.WorkingSetSize)
-}
-
-#[cfg(not(windows))]
-pub fn process_memory() -> (usize, usize) {
-    (0, 0)
 }
 
 /// Copy a premultiplied RGBA region onto the 0RGB frame at (x, y), composited over white.

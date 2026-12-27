@@ -240,10 +240,29 @@ impl<Id: Copy + Ord> Collapser<Id> {
         style: SpanStyle,
         inline_box: InlineBox,
     ) -> usize {
-        if inline_box.kind == InlineBoxKind::EndEdge {
+        let mut char = [0; 4];
+        let end = inline_box.kind == InlineBoxKind::EndEdge;
+        let index = self.push_mark(runs, style, INLINE_BOX_CHAR.encode_utf8(&mut char), end);
+        runs.push_inline_box(InlineBox {
+            index,
+            ..inline_box
+        });
+        index
+    }
+
+    /// sarko patch: pushes characters that stand at the start or `end` of an inline box without
+    /// being its content (an edge, bidi controls), see [`Self::push_edge`]; returns their offset.
+    pub(crate) fn push_mark(
+        &mut self,
+        runs: &mut StyleRunBuilder<'_, impl Brush>,
+        style: SpanStyle,
+        mark: &str,
+        end: bool,
+    ) -> usize {
+        if end {
             // The pending run is resolved after the edge.
             if let Some(pending) = &self.pending {
-                self.map.shift(pending.kept_unit, INLINE_BOX_CHAR.len_utf8());
+                self.map.shift(pending.kept_unit, mark.len());
             }
         } else {
             let kept_space = self.pending.is_some() && !self.text.is_empty() && !self.ends_with_break;
@@ -251,12 +270,8 @@ impl<Id: Copy + Ord> Collapser<Id> {
             self.collapse_after_edge |= kept_space || !self.has_content || self.ends_with_break;
         }
         let index = self.text.len();
-        self.text.push(INLINE_BOX_CHAR);
+        self.text.push_str(mark);
         runs.push_style_run(style.style, index..self.text.len());
-        runs.push_inline_box(InlineBox {
-            index,
-            ..inline_box
-        });
         index
     }
 
@@ -287,14 +302,33 @@ impl<Id: Copy + Ord> Collapser<Id> {
                 self.pending = None;
             }
             self.flush(runs);
-            self.commit(
-                runs,
-                style,
-                text,
-                changes,
-                0..text.len(),
-                UnitKind::Identity,
-            );
+            // sarko patch: each tab is a box that reaches to the next tab stop.
+            let mut start = 0;
+            for tab in text.bytes().enumerate().filter(|&(_, b)| b == b'\t').map(|(at, _)| at) {
+                if start < tab {
+                    self.commit(runs, style, text, changes, start..tab, UnitKind::Identity);
+                }
+                self.map.push(UnitKind::Variable, source_at(changes, tab), self.text.len());
+                let index = self.text.len();
+                self.text.push(INLINE_BOX_CHAR);
+                runs.push_style_run(style.style, index..self.text.len());
+                runs.push_inline_box(InlineBox {
+                    id: 0,
+                    index,
+                    width: 0.0,
+                    height: 0.0,
+                    baseline: None,
+                    vertical_align: Default::default(),
+                    kind: InlineBoxKind::Tab,
+                });
+                self.ends_with_break = false;
+                self.has_content = true;
+                self.collapse_after_edge = false;
+                start = tab + 1;
+            }
+            if start < text.len() || start == 0 {
+                self.commit(runs, style, text, changes, start..text.len(), UnitKind::Identity);
+            }
             return;
         }
 

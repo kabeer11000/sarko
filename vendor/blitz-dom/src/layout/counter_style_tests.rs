@@ -63,7 +63,7 @@ fn build(doc: &mut BaseDocument, parent: NodeId, html: &str) {
 }
 
 /// Element ids under `id` in document order.
-fn elements(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
+pub(crate) fn elements(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
     out.push(id);
     for &c in &doc.nodes[id].children {
         elements(doc, c, out);
@@ -72,7 +72,7 @@ fn elements(doc: &BaseDocument, id: NodeId, out: &mut Vec<NodeId>) {
 
 /// A document with the default UA sheet plus `css`, styled once so the Stylist has
 /// collected its `@counter-style` rules.
-fn doc_with(css: &str, html_body: &str) -> BaseDocument {
+pub(crate) fn doc_with(css: &str, html_body: &str) -> BaseDocument {
     let mut doc = BaseDocument::new(DocumentConfig {
         viewport: Some(Viewport::new(400, 300, 1.0, ColorScheme::Light)),
         ..Default::default()

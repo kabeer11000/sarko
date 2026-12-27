@@ -42,7 +42,7 @@
 	PASS	getBoxQuads() returns quads for exposed CSSPseudoElement objects
 /css/cssom-view/cssom-geometryutils-fragmentation.html	OK	0/4	passes
 /css/cssom-view/cssom-geometryutils-getBoxQuads-options.html	OK	0/17	passes
-/css/cssom-view/cssom-geometryutils-lifecycle.html	TIMEOUT	0/4	passes
+/css/cssom-view/cssom-geometryutils-lifecycle.html	OK	0/4	passes
 /css/cssom-view/cssom-geometryutils-same-origin-iframe.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-shadow-dom.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-text.html	OK	0/2	passes
@@ -108,8 +108,8 @@
 /css/cssom-view/elementsFromPoint-inline-nested.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-self-painting.html	OK	4/4
 /css/cssom-view/elementsFromPoint-inline-vlr-ltr.html	OK	1/1
-/css/cssom-view/elementsFromPoint-inline-vlr-rtl.html	OK	0/1	passes
-/css/cssom-view/elementsFromPoint-inline-vrl-ltr.html	OK	0/1	passes
+/css/cssom-view/elementsFromPoint-inline-vlr-rtl.html	OK	1/1
+/css/cssom-view/elementsFromPoint-inline-vrl-ltr.html	OK	1/1
 /css/cssom-view/elementsFromPoint-inline-vrl-rtl.html	OK	1/1
 /css/cssom-view/elementsFromPoint-invalid-cases.html	OK	3/3
 /css/cssom-view/elementsFromPoint-shadowroot.html	OK	1/3	passes
@@ -124,19 +124,15 @@
 	FAIL	transformed element at x,y
 /css/cssom-view/focused-text-field-resize-does-not-scroll-viewport.html	OK	1/2
 	FAIL	Changing the document direction while a text field is focused does not scroll the viewport to reveal it
-/css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	2/4
-	FAIL	assert_not_equals(rectRoot.height, 0, "root rect height should not be zero")
-	FAIL	assert_not_equals(rectRoot.width, 0, "root rect width should not be zero")
+/css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	0/4	passes
 /css/cssom-view/getBoundingClientRect-empty-inline-002.html	OK	2/4
 	FAIL	x
 	FAIL	y
 /css/cssom-view/getBoundingClientRect-empty-inline.html	OK	0/1	passes
 /css/cssom-view/getBoundingClientRect-newline.html	OK	0/1	passes
 /css/cssom-view/getBoundingClientRect-scroll.html	OK	6/6
-/css/cssom-view/getBoundingClientRect-shy.html	OK	3/12	passes
+/css/cssom-view/getBoundingClientRect-shy.html	OK	1/12	passes
 	PASS	Collapsed soft-hyphen in a span should be 0 width.
-	PASS	Range 0-5 should not include the hyphen.
-	PASS	Range 1-6 should not include the hyphen.
 /css/cssom-view/getBoundingClientRect-svg.html	OK	3/3
 /css/cssom-view/getBoundingClientRect-zoom.html	OK	5/5
 /css/cssom-view/getClientRects-br-htb-ltr.html	OK	0/1	passes
@@ -360,7 +356,7 @@
 /css/cssom-view/resize-event-on-initial-layout-001.html	OK	1/1
 /css/cssom-view/resize-event-on-initial-layout-002.html	OK	1/1
 /css/cssom-view/resizeTo-negative.html	OK	0/1	passes
-/css/cssom-view/screen-detached-frame.html	OK	1/1
+/css/cssom-view/screen-detached-frame.html	OK	0/1	passes
 /css/cssom-view/screenLeftTop.html	OK	2/2
 /css/cssom-view/scroll-back-to-initial-position.html	OK	2/2
 /css/cssom-view/scroll-behavior-default-css.html	OK	2/3
@@ -423,8 +419,38 @@
 /css/cssom-view/scroll-behavior-smooth-positions.html	OK	23/23
 /css/cssom-view/scroll-behavior-smooth.html	OK	1/3	passes
 	PASS	BODY element scroll-behavior should not propagate to viewport
-/css/cssom-view/scroll-behavior-subframe-root.html	TIMEOUT	0/1	passes
-/css/cssom-view/scroll-behavior-subframe-window.html	TIMEOUT	0/1	passes
+/css/cssom-view/scroll-behavior-subframe-root.html	OK	22/40
+	FAIL	Subframe setting scrollLeft with smooth scroll-behavior
+	FAIL	Subframe setting scrollTop with smooth scroll-behavior
+	FAIL	Subframe with auto scroll-behavior ; scroll() with smooth behavior
+	FAIL	Subframe with auto scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Subframe with auto scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Subframe with auto scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Subframe with smooth scroll-behavior ; scroll() with auto behavior
+	FAIL	Subframe with smooth scroll-behavior ; scroll() with default behavior
+	FAIL	Subframe with smooth scroll-behavior ; scroll() with smooth behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollBy() with auto behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollBy() with default behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollIntoView() with auto behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollIntoView() with default behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollIntoView() with smooth behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollTo() with auto behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollTo() with default behavior
+	FAIL	Subframe with smooth scroll-behavior ; scrollTo() with smooth behavior
+/css/cssom-view/scroll-behavior-subframe-window.html	OK	16/28
+	FAIL	Main frame with auto scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with auto scroll-behavior ; scrollTo() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scroll() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollBy() with smooth behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with auto behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with default behavior
+	FAIL	Main frame with smooth scroll-behavior ; scrollTo() with smooth behavior
 /css/cssom-view/scroll-clamp-after-transform-shrinks-overflow.html	OK	0/1	passes
 /css/cssom-view/scroll-no-layout-box.html	OK	1/1
 /css/cssom-view/scroll-offsets-fractional-zoom.html	OK	72/72
@@ -439,16 +465,17 @@
 /css/cssom-view/scrollIntoView-align-scrollport-covering-child.html	OK	1/1
 /css/cssom-view/scrollIntoView-container.html	OK	4/5
 	FAIL	scrollIntoView({container: 'nearest'}) only scrolls nearest scroll container
-/css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-fixed.html	OK	1/4	passes
-	PASS	[Box A] scrollIntoView from unscrollable position:fixed
+/css/cssom-view/scrollIntoView-fixed-outside-of-viewport.html	TIMEOUT	0/1	passes
+/css/cssom-view/scrollIntoView-fixed.html	OK	0/4	passes
 /css/cssom-view/scrollIntoView-horizontal-partially-visible.html	OK	1/1
 /css/cssom-view/scrollIntoView-horizontal-tb-writing-mode-and-rtl-direction.html	OK	3/9	passes
 	PASS	scrollIntoView({"block":"center","inline":"center"})
 	PASS	scrollIntoView({"block":"end","inline":"center"})
 	PASS	scrollIntoView({"block":"start","inline":"center"})
 /css/cssom-view/scrollIntoView-horizontal-tb-writing-mode.html	OK	9/9
-/css/cssom-view/scrollIntoView-iframes.html	TIMEOUT	0/4	passes
+/css/cssom-view/scrollIntoView-iframes.html	OK	2/4
+	FAIL	scrollIntoView in same-origin iframe can scroll in inner window
+	FAIL	scrollIntoView in same-origin iframe can scroll in parent window
 /css/cssom-view/scrollIntoView-inline-image.html	OK	1/1
 /css/cssom-view/scrollIntoView-multiple-nested.html	TIMEOUT	0/4	passes
 /css/cssom-view/scrollIntoView-multiple.html	TIMEOUT	0/4	passes
@@ -462,10 +489,14 @@
 /css/cssom-view/scrollIntoView-shadow.html	OK	1/1
 /css/cssom-view/scrollIntoView-sideways-lr-writing-mode-and-rtl-direction.html	OK	0/9	passes
 /css/cssom-view/scrollIntoView-sideways-lr-writing-mode.html	OK	0/9	passes
-/css/cssom-view/scrollIntoView-sideways-rl-writing-mode-and-rtl-direction.html	OK	0/9	passes
-/css/cssom-view/scrollIntoView-sideways-rl-writing-mode.html	OK	0/9	passes
+/css/cssom-view/scrollIntoView-sideways-rl-writing-mode-and-rtl-direction.html	OK	3/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
+	PASS	scrollIntoView({"block":"end","inline":"start"})
+	PASS	scrollIntoView({"block":"start","inline":"end"})
+/css/cssom-view/scrollIntoView-sideways-rl-writing-mode.html	OK	1/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
 /css/cssom-view/scrollIntoView-smooth.html	TIMEOUT	0/4	passes
-/css/cssom-view/scrollIntoView-stuck.tentative.html	OK	1/1
+/css/cssom-view/scrollIntoView-stuck.tentative.html	OK	0/1	passes
 /css/cssom-view/scrollIntoView-svg-container.html	OK	4/8
 	FAIL	scrollIntoView on an SVG container element, group
 	FAIL	scrollIntoView on an SVG container element, nested
@@ -473,17 +504,16 @@
 	FAIL	scrollIntoView on an SVG container element, use
 /css/cssom-view/scrollIntoView-svg-shape.html	OK	0/3	passes
 /css/cssom-view/scrollIntoView-then-scrollBy.html	OK	0/1	passes
-/css/cssom-view/scrollIntoView-vertical-lr-writing-mode-and-rtl-direction.html	OK	0/9	passes
+/css/cssom-view/scrollIntoView-vertical-lr-writing-mode-and-rtl-direction.html	OK	1/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
 /css/cssom-view/scrollIntoView-vertical-lr-writing-mode.html	OK	3/9	passes
 	PASS	scrollIntoView({"block":"center","inline":"center"})
 	PASS	scrollIntoView({"block":"end","inline":"end"})
 	PASS	scrollIntoView({"block":"start","inline":"start"})
-/css/cssom-view/scrollIntoView-vertical-rl-writing-mode.html	OK	0/9	passes
+/css/cssom-view/scrollIntoView-vertical-rl-writing-mode.html	OK	1/9	passes
+	PASS	scrollIntoView({"block":"center","inline":"center"})
 /css/cssom-view/scrollLeft-of-scroller-with-wider-scrollbar.html	OK	1/1
-/css/cssom-view/scrollLeftTop.html	OK	3/6
-	FAIL	writing-mode:vertical-lr; direction:rtl
-	FAIL	writing-mode:vertical-rl; direction:ltr
-	FAIL	writing-mode:vertical-rl; direction:rtl
+/css/cssom-view/scrollLeftTop.html	OK	6/6
 /css/cssom-view/scrollParent-quirks-mode.html	OK	0/1	passes
 /css/cssom-view/scrollParent-shadow-tree.html	OK	0/4	passes
 /css/cssom-view/scrollParent.html	OK	0/12	passes
@@ -492,7 +522,7 @@
 /css/cssom-view/scrollWidthHeight-contain-layout.html	OK	128/128
 /css/cssom-view/scrollWidthHeight-flex-column-padding-001.html	OK	2/2
 /css/cssom-view/scrollWidthHeight-negative-margin-001.html	OK	4/4
-/css/cssom-view/scrollWidthHeight-negative-margin-002.html	OK	200/200
+/css/cssom-view/scrollWidthHeight-negative-margin-002.html	OK	600/600
 /css/cssom-view/scrollWidthHeight-not-scrollable-fractional-zoom.html	OK	5/5
 /css/cssom-view/scrollWidthHeight-overflow-visible-margin-collapsing.html	OK	140/140
 /css/cssom-view/scrollWidthHeight-overflow-visible-negative-margins.html	OK	50/50
@@ -501,7 +531,7 @@
 /css/cssom-view/scrolling-quirks-vs-nonquirks.html	ERROR	0/2	passes
 /css/cssom-view/scrollingElement.html	OK	0/8	passes
 /css/cssom-view/scrollintoview-containingblock-chain.html	OK	1/1
-/css/cssom-view/scrollintoview-zero-height-item.html	OK	0/1	passes
+/css/cssom-view/scrollintoview-zero-height-item.html	OK	1/1
 /css/cssom-view/scrollintoview.html	OK	40/40
 /css/cssom-view/smooth-scroll-in-load-event.html	OK	0/1	passes
 /css/cssom-view/smooth-scroll-nonstop.html	TIMEOUT	1/2
@@ -521,13 +551,12 @@
 	PASS	Table and wider caption
 	PASS	Table with padding
 	PASS	Table with padding and content-box sizing
-/css/cssom-view/table-offset-props.html	OK	7/13
+/css/cssom-view/table-offset-props.html	OK	8/13
 	FAIL	Basic caption
 	FAIL	Bottom caption
 	FAIL	Caption with border
 	FAIL	Caption with margin
 	FAIL	Caption with padding
-	FAIL	Table with collapsed border
 /css/cssom-view/table-scroll-props.html	OK	6/13	passes
 	PASS	Basic table
 	PASS	Overall test to make sure there are no exceptions
@@ -607,7 +636,8 @@
 	FAIL	CSSPageRule.type is PAGE_RULE (6)
 	FAIL	CSSScopeRule.type is 0 (no constant defined)
 /css/cssom/CSSRuleList.html	OK	1/1
-/css/cssom/CSSStyleDeclaration-indexed-properties.html	OK	5/6
+/css/cssom/CSSStyleDeclaration-indexed-properties.html	OK	4/6
+	FAIL	in operator works for indexed properties
 	FAIL	indexed properties are enumerable
 /css/cssom/CSSStyleDeclaration-iterator.html	OK	1/1
 /css/cssom/CSSStyleRule-selectorText-setter.html	OK	7/7
@@ -620,7 +650,9 @@
 /css/cssom/CSSStyleSheet-constructable-cssRules.html	OK	0/1	passes
 /css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html	OK	1/1
 /css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html	OK	0/4	passes
-/css/cssom/CSSStyleSheet-constructable-duplicate.html	OK	4/4
+/css/cssom/CSSStyleSheet-constructable-duplicate.html	OK	2/4
+	FAIL	Appending duplicate stylesheets yields the correct cascade position in the ShadowRoot
+	FAIL	Duplicate stylesheets have the right cascade position in the ShadowRoot
 /css/cssom/CSSStyleSheet-constructable-invalidation.html	OK	3/3
 /css/cssom/CSSStyleSheet-constructable-replace-cssRules.html	OK	0/2	passes
 /css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html	OK	0/3	passes
@@ -678,7 +710,10 @@
 /css/cssom/StyleSheetList-constructable-with-style-recalc.html	OK	0/1	passes
 /css/cssom/StyleSheetList-constructable.html	OK	0/1	passes
 /css/cssom/StyleSheetList.html	OK	1/1
-/css/cssom/adoptedstylesheets-cascade-order.html	OK	13/13
+/css/cssom/adoptedstylesheets-cascade-order.html	OK	10/13
+	FAIL	Reordering a shadowRoot.adoptedStyleSheets suffix after a replacement updates cascade order
+	FAIL	Reordering shadowRoot.adoptedStyleSheets updates cascade order
+	FAIL	Rotating shadowRoot.adoptedStyleSheets updates cascade order
 /css/cssom/adoptedstylesheets-modify-array-and-sheet.html	OK	3/3
 /css/cssom/adoptedstylesheets-observablearray-removal.html	OK	8/12
 	FAIL	Document: setting length to 0 removes the adopted styles
@@ -689,7 +724,7 @@
 	PASS	adoptedStyleSheets should not expose its backing object via prototype
 	PASS	adoptedStyleSheets should return true for isArray()
 /css/cssom/at-namespace.html	OK	1/1
-/css/cssom/base-uri.html	OK	0/3	passes
+/css/cssom/base-uri.html	OK	3/3
 /css/cssom/border-shorthand-serialization.html	OK	3/3
 /css/cssom/caretPositionFromPoint-audioVideo.html	OK	1/2
 	FAIL	document.caretPositionFromPoint() should return a CaretPosition over audio elements
@@ -697,8 +732,10 @@
 /css/cssom/caretPositionFromPoint-svg-text-scaled.html	OK	0/2	passes
 /css/cssom/caretPositionFromPoint-textarea.html	OK	0/4	passes
 /css/cssom/caretPositionFromPoint-with-transformation.html	OK	1/1
-/css/cssom/caretPositionFromPoint.html	OK	1/7	passes
-	PASS	document.caretPositionFromPoint() throws when called without the correct parameters
+/css/cssom/caretPositionFromPoint.html	OK	3/7	passes
+	PASS	document.caretPositionFromPoint() should return a CaretPosition at the specified location
+	PASS	document.caretPositionFromPoint() should return a CaretPosition over elements with `user-select: none`
+	PASS	document.caretPositionFromPoint() should return null if given coordinates outside of the viewport
 /css/cssom/caretRangeFromPoint-replace-document.tentative.html	OK	0/1	passes
 /css/cssom/caretRangeFromPoint-textarea-transform.tentative.html	OK	0/2	passes
 /css/cssom/caretRangeFromPoint.tentative.html	OK	3/8	passes
@@ -786,44 +823,8 @@
 /css/cssom/getComputedStyle-important.html	OK	2/2
 /css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html	OK	0/2	passes
 /css/cssom/getComputedStyle-insets-absolute-roundtrip.html	OK	4/4
-/css/cssom/getComputedStyle-insets-absolute.html	OK	306/324
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-/css/cssom/getComputedStyle-insets-fixed.html	OK	306/324
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-lr rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl ltr inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-lr rtl - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-rl ltr - If opposite sides are 'auto', they resolve to used value
-	FAIL	vertical-rl rtl inside vertical-rl rtl - If opposite sides are 'auto', they resolve to used value
+/css/cssom/getComputedStyle-insets-absolute.html	OK	324/324
+/css/cssom/getComputedStyle-insets-fixed.html	OK	324/324
 /css/cssom/getComputedStyle-insets-grid.html	OK	0/5	passes
 /css/cssom/getComputedStyle-insets-nobox.html	OK	216/216
 /css/cssom/getComputedStyle-insets-relative.html	OK	252/252
@@ -1026,7 +1027,7 @@
 	FAIL	Resolved width of a block-level ruby is the used value
 /css/cssom/getComputedStyle-shadow-host.html	OK	1/1
 /css/cssom/getComputedStyle-shadow-inherit.html	OK	2/2
-/css/cssom/getComputedStyle-sticky-pos-percent.html	OK	0/1	passes
+/css/cssom/getComputedStyle-sticky-pos-percent.html	OK	1/1
 /css/cssom/getComputedStyle-style-element-updates.html	OK	4/4
 /css/cssom/getComputedStyle-visibility-nominal-case.html	OK	2/2
 /css/cssom/getComputedStyle-visibility-override.html	OK	2/2
@@ -1034,7 +1035,7 @@
 /css/cssom/getComputedStyle-width-scroll.tentative.html	OK	1/1
 /css/cssom/grouping-rule-no-nested-declarations.html	OK	5/5
 /css/cssom/historical.html	OK	20/20
-/css/cssom/idlharness.html	OK	266/497
+/css/cssom/idlharness.html	OK	268/497
 	FAIL	CSSGroupingRule interface: attribute cssRules
 	FAIL	CSSGroupingRule interface: calling deleteRule(unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
 	FAIL	CSSGroupingRule interface: calling insertRule(CSSOMString, optional unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
@@ -1223,8 +1224,6 @@
 	FAIL	CSSStyleSheet interface: operation replaceSync(USVString)
 	FAIL	Document interface: attribute adoptedStyleSheets
 	FAIL	Document interface: attribute styleSheets
-	FAIL	Document interface: new Document() must inherit property "adoptedStyleSheets" with the proper type
-	FAIL	Document interface: new Document() must inherit property "styleSheets" with the proper type
 	FAIL	HTMLElement interface: attribute style
 	FAIL	HTMLLinkElement interface: attribute sheet
 	FAIL	HTMLStyleElement interface: attribute sheet

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::FloatedBox;
-use crate::inline_box::LayoutInlineBox;
+use crate::inline_box::{InlineBoxKind, LayoutInlineBox, inline_object_box_index};
 use crate::layout::spacing::{Gaps, Justification, Spacing};
 use crate::layout::style_metrics::{BoxMetrics, StyleMetrics, inline_box_placement};
 use crate::layout::whitespace::whitespace_hangs;
@@ -216,6 +216,9 @@ pub(crate) struct LayoutData<B: Brush> {
     pub(crate) styles: Vec<Style<B>>,
     pub(crate) style_metrics: Vec<StyleMetrics>,
     pub(crate) inline_boxes: Vec<LayoutInlineBox>,
+    /// sarko patch: the distance between tab stops, and how close to one a tab goes on to the
+    /// next. Zero without tabs.
+    pub(crate) tab_stops: (f32, f32),
     pub(crate) floated_boxes: Vec<FloatedBox>,
 
     // Output of shaping (input to line breaking)
@@ -272,6 +275,7 @@ impl<B: Brush> Default for LayoutData<B> {
             styles: Vec::new(),
             style_metrics: Vec::new(),
             inline_boxes: Vec::new(),
+            tab_stops: (0.0, 0.0),
             floated_boxes: Vec::new(),
             shaped_text: ShapedText::new(),
             runs: Vec::new(),
@@ -305,6 +309,7 @@ impl<B: Brush> LayoutData<B> {
         self.styles.clear();
         self.style_metrics.clear();
         self.inline_boxes.clear();
+        self.tab_stops = (0.0, 0.0);
         self.floated_boxes.clear();
         self.shaped_text.clear();
         self.runs.clear();
@@ -333,6 +338,25 @@ impl<B: Brush> LayoutData<B> {
             self.shaped_text
                 .set_inline_object_advance(cluster, layout_box.inline_box.width);
         }
+    }
+
+    /// sarko patch: the inline box of run `run_idx` if it is a tab.
+    pub(crate) fn tab_of_run(&self, run_idx: usize) -> Option<usize> {
+        if self.tab_stops.0 <= 0.0 {
+            return None;
+        }
+        let slice = self.shaped_text.run_slice(run_idx as u32);
+        let object = slice.shaped_clusters().first().is_some_and(|cluster| cluster.is_inline_object());
+        let at = slice.characters().first().filter(|_| object)?.text_byte_start as usize;
+        let index = inline_object_box_index(&self.inline_boxes, at);
+        (self.inline_boxes[index].inline_box.kind == InlineBoxKind::Tab).then_some(index)
+    }
+
+    /// sarko patch: how far a tab at `x` reaches (css-text-3 section 4.2).
+    pub(crate) fn tab_advance(&self, x: f32) -> f32 {
+        let (interval, threshold) = self.tab_stops;
+        let stop = (((x + threshold) / interval).floor() + 1.0) * interval;
+        stop - x
     }
 
     /// Processes a shaped run into [`RunData`].
@@ -524,11 +548,23 @@ impl ContentWidthsMeasurer {
         for (run_idx, run) in layout_data.runs.iter().enumerate() {
             let slice = layout_data.shaped_text.run_slice(run_idx as u32);
             let run_spacing = run.spacing;
+            // sarko patch: a tab's advance depends on where it is.
+            let tab = layout_data.tab_of_run(run_idx).map(|index| {
+                let advance = layout_data.inline_boxes[index].inline_box.width;
+                (
+                    layout_data.tab_advance(self.running_min_width) - advance,
+                    layout_data.tab_advance(self.running_max_width) - advance,
+                )
+            });
 
             if run_spacing.is_zero() {
                 self.measure_text_run::<B, false>(&layout_data.styles, slice, run_spacing);
             } else {
                 self.measure_text_run::<B, true>(&layout_data.styles, slice, run_spacing);
+            }
+            if let Some((min, max)) = tab {
+                self.running_min_width += min;
+                self.running_max_width += max;
             }
         }
 

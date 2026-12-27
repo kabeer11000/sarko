@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<title>A long table with collapsed borders, scrolled: rows and lines out of view are not painted, those in view are whole</title>
+<link rel="match" href="collapsed-table-scrolled-ref.html">
+<style>
+div { width: 300px; height: 200px; overflow: hidden; }
+table { border-collapse: collapse; }
+td { box-sizing: border-box; width: 60px; height: 22px; padding: 0; border: 2px solid green; background: #ccf; }
+</style>
+<div><table></table></div>
+<script>
+const table = document.querySelector('table');
+for (let i = 0; i < 400; i++) { const row = table.insertRow(); for (let j = 0; j < 4; j++) row.insertCell(); }
+document.querySelector('div').scrollTop = table.rows[300].offsetTop + 5;
+</script>

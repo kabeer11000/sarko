@@ -195,6 +195,7 @@ pub fn main(a: &[String]) {
         idle_after: Duration::from_secs(u64::MAX / 4),
         visible: true,
         shown_views: Vec::new(),
+        waking: None,
         exiting: false,
         shell: Default::default(),
     };

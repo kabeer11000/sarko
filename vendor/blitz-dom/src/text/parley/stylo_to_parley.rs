@@ -329,6 +329,27 @@ pub(crate) fn font_features(font_styles: &stylo::Font) -> Vec<parley::FontFeatur
     features
 }
 
+/// sarko patch: the control characters that open and close the bidi embedding, isolate or override
+/// of an inline box (css-writing-modes-4 section 2.4.3), None for `unicode-bidi: normal`.
+pub(crate) fn bidi_controls(
+    direction: stylo::Direction,
+    unicode_bidi: stylo::UnicodeBidi,
+) -> Option<(&'static str, &'static str)> {
+    let rtl = direction == stylo::Direction::Rtl;
+    Some(match (unicode_bidi, rtl) {
+        (stylo::UnicodeBidi::Normal, _) => return None,
+        (stylo::UnicodeBidi::Embed, false) => ("\u{202A}", "\u{202C}"),
+        (stylo::UnicodeBidi::Embed, true) => ("\u{202B}", "\u{202C}"),
+        (stylo::UnicodeBidi::Isolate, false) => ("\u{2066}", "\u{2069}"),
+        (stylo::UnicodeBidi::Isolate, true) => ("\u{2067}", "\u{2069}"),
+        (stylo::UnicodeBidi::BidiOverride, false) => ("\u{202D}", "\u{202C}"),
+        (stylo::UnicodeBidi::BidiOverride, true) => ("\u{202E}", "\u{202C}"),
+        (stylo::UnicodeBidi::IsolateOverride, false) => ("\u{2066}\u{202D}", "\u{202C}\u{2069}"),
+        (stylo::UnicodeBidi::IsolateOverride, true) => ("\u{2067}\u{202E}", "\u{202C}\u{2069}"),
+        (stylo::UnicodeBidi::Plaintext, _) => ("\u{2068}", "\u{2069}"),
+    })
+}
+
 pub(crate) fn base_direction(
     direction: stylo::Direction,
     unicode_bidi: stylo::UnicodeBidi,

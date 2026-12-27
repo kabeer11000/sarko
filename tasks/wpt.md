@@ -1,5 +1,91 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Vertical text, collapsed borders, tab stops, bidi, canvas images; DOM reflection (2026-12-27, not committed)
+
+| | HEAD 9ef04d72 | now | gained | lost |
+|---|---|---|---|---|
+| css/ and html/ reftests (18965) | 14009 | **14531** (76.6%) | 561 | 39 |
+| testharness subtests, 24 directories (194119; `css/` only cssom, cssom-view) | 168248 | **173510** (89.4%) | 5575 | 313 |
+
+Full runs at 7 jobs, HEAD built and run the same day. After the full runs only the directories a
+later fix touched ran again (transforms, zoom, backgrounds, tables, cssom-view), and their results
+replace the older ones. Of the 313 subtests, 200 are only renamed (scrollWidthHeight-negative-margin-002, now
+600/600) and 83 are request-bad-port, a timeout under load that passes alone.
+
+Layout and paint:
+
+- Vertical writing modes: blitz-dom's `writing-mode` feature is on. A document gets the vertical
+  paths only once it has a vertical box (`sarko_vertical`, layout/writing_mode.rs), so horizontal
+  pages lay out as before. Lines are laid out horizontally and turned a quarter when painted
+  (`VerticalLines`). Not done: `text-orientation: upright`, `text-combine-upright`, orthogonal
+  grid/subgrid items, vertical textareas.
+- Collapsed borders follow CSS 2.2 section 17.6.2: per edge, widest wins, then style, then element
+  (layout/table_borders.rs), half in each cell; painted in blitz-paint render/table_borders.rs.
+  Before, every cell drew the border of the first cell.
+- Automatic table columns: `minmax(min-content, width)` from any row, percentages against a
+  definite table width, spanning first-row cells of a fixed table shared out, `rowspan=0`, row
+  spans end with their row group. table.rs was split (table_collect.rs).
+- Tab stops (css-text-3 section 4.2): tabs painted as a missing glyph. A preserved tab is an inline
+  box of kind `Tab` whose width the line breaker sets. ponytail: not a bidi segment separator,
+  justified lines stretch before the last tab, not in textareas (they use the parley editor).
+- `unicode-bidi`: embeddings, isolates and overrides are control characters in the layout text,
+  only in contexts that have right-to-left text or an override (built twice then).
+- Decorations of a block reach the text of the in-flow blocks inside it (`<a><div>text</div></a>`
+  had no underline), stopping at floats, absolute boxes and atomic inlines.
+- The canvas background image covers the canvas, positioned in the root box, without the root's transform; a body's stopped at
+  the body box. SVG backgrounds repeat (up to 500 tiles), a raster repeats under the border, and an
+  SVG image paints the background colour of its root's `style`.
+- Outlines: on inline boxes too, and one with a negative offset over the background.
+  `overflow-clip-margin` works. An SVG with one dimension and no `viewBox` has no ratio.
+- The CPU renderer blends a page over opaque white from the start: text rounds once, as in a box
+  with a background.
+
+DOM:
+
+- bindings/reflect.js: the generated reflection table replaces hand-written accessors it is better
+  than; `autocomplete`, `formAction`, `writingSuggestions`, document colours.
+- `createElementNS`/`createDocument`/`createAttribute` validate names; XMLDocument; elements in
+  other namespaces are `Element`. Event handler attributes: window handlers on body and frameset,
+  null in template contents (not in `DOMParser` documents, whose nodes report the page as owner), the IDL getter compiles the attribute.
+- Frames: `.xhtml`/`.xml` parse as XML, the frame's encoding is its `characterSet`.
+
+Lost on purpose or accepted: tab tests that passed because both sides painted the same box
+(bidi-tab, tab-bidi, text-align-justify-tabs, tab-stop-with-float rtl), hanging-punctuation (the
+reference uses a negative margin, which works now), ruby-bidi, notch outlines, orthogonal
+grid/subgrid and vertical multicol static positions (they passed while vertical text was ignored).
+
+Next, by size: `::marker` styles and `content` (nothing of the pseudo-element is used; about 30
+tests and Tailwind's `marker:`), row baselines of table cells (needs a second pass after the grid;
+9 + inline-table), negative end margins of inline boxes (the breaker wraps before them), table text
+at fractional positions (table-anonymous-objects, 55), borders of `visibility: collapse` rows,
+row/column background images, grid-lanes subgrid, `word-space-transform`, canvas p3, processing
+instruction attributes (about 1100 subtests, new spec).
+
+Review fixes (same day): `<col span>` capped at 1000 and a table at 10000 columns, no collapsed
+borders above a few million edges; a cell's `width` sizes its column only (`stylo_taffy`
+wrapper: a cell is laid out at auto width), so narrow tables shrink; SVG tiles are cut to the
+visible clip before the 500-tile limit; srcdoc frames of an XHTML page are HTML; an `on<type>`
+attribute replaces the handler set from script and keeps its place (prelude.js `dropHandler`).
+Rerun of the directories these touch (tables, borders, backgrounds, multicol, writing-modes, transforms;
+3026 reftests): 2383 -> 2387 passes, none lost; scripting/events and cssom-view: +1 subtest, none lost.
+
+Own checks: sarko-layout/tabs-decorations.html, svg-image-background.html, collapsed-table-scrolled.html.
+
+Gates on the final build: `--selftest`, `--jstest` (134 PASS), `--forms` 53, `--anim` 37,
+`--interaction` 46, own suite 10/10, `--jsrevive` 6 of 7 runs (one crash, HEAD 7 of
+7: tasks/backlog.md); after the review fixes `--jstest` 137, `--faults` 6, `--media` 27, `--process` 29,
+`--jsrevive` 10 of 10. On the build before the last two fixes (clientWidth of collapsed tables,
+culling of their borders): `--pagestate`, `--media` 27, `--process` 29 (needs SARKO_PROCESS=1 and
+sarko_content), `sarko-host --selftest`. Earlier in the day: `cargo test` of sarko 53 and
+blitz-dom 146; blitz-paint 28 on the final code. Not run: parley and parley_web unit tests (not workspace members),
+`bench` memory, idle CPU and network suites.
+
+`bench --quick --no-net --only hib,load,js` against HEAD: snapshots +1 to 3%, JS +1%; arena +1 to 5%,
+timers page +9%. The table page, which has collapsed borders, painted 73% slower at first, because every cell
+and border was painted, in view or not. With culling, warm paint is 7.6 -> 9.0 and 7.9 -> 8.6 ms (+18%,
++10%): the budget is 15%. Then only the rows in view are looked at (`partition_point`): warm paint is
+14% and 10% under HEAD (minimum of 8 runs, loaded machine).
+
 ## Ellipsis on shrink-to-fit labels, split-inline edges, atomic breaks, canvas background (2026-12-26, not committed)
 
 css/ + html/ reftests: 13959 -> 14004 measured (css 13703/18478, html 301/487); 64 new passes.
@@ -16,8 +102,7 @@ css/ + html/ reftests: 13959 -> 14004 measured (css 13703/18478, html 301/487); 
 Not run (cut short for a crash report): `--selftest` and the other selftests, `bench`, `cargo test`.
 The animation reftests and two corner-shape variants vary with load; kept as PASS.
 
-Found: the `writing-mode` feature of blitz-dom is off in the browser, so vertical writing modes do
-nothing. Turning it on needs vertical text painting first.
+Found: the `writing-mode` feature of blitz-dom was off in the browser (on since 2026-12-27).
 
 ## line-clamp over block children, empty list item markers (2026-12-26, not committed)
 

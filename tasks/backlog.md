@@ -10,8 +10,7 @@ linked task files; this file is the index.
   opened, other renderer. Check: `scripts/crash-loop-test.sh <browser.exe>`.
 - [todo] `update::apply_now` has no run: needs a tagged build.
 - [todo] P1 a snapshot with a damaged body passes validation and faults on revive (no data
-  checksum). SpiderMonkey's exception filter replaces browser.rs on_fatal, so crash.log gets
-  only "unclean exit" for access violations.
+  checksum). Such a fault is in crash.log now (logging/fault.rs).
 - [todo] Process mode (SARKO_PROCESS=1) is not covered by the guard.
 
 ## Owner reports, 2026-12-23 (next round starts here; plan: tasks/next-round.md)
@@ -213,6 +212,18 @@ Measured with the bench + corpus, not by feel:
   ES6-Complex): compare per-struct Arcs first; (3) restyle breadth on class toggles.
 - [done] P1 Speedometer suites that never finished (TodoMVC-React-Complex-DOM, TodoMVC-React-Redux,
   NewsSite-Next, Perf-Dashboard): all 20 suites finish (sp-react stream, speedometer.md).
+- [todo] P1 `--jsrevive` crashed once in the revived child (2026-12-27, 1 of 7 runs with the
+  layout/DOM batch, 0 of 7 at 9ef04d72; not reproduced): access violation reading the tab arena
+  address 0x100200292130 in `js::jit::MaybeEnterJit` <- `RunScript` <- `JS_CallFunctionValue`, right
+  after the WebAssembly check, before the next check printed. Next: loop the gate, 20+ runs per build.
+  10 of 10 passed on two later builds of 2026-12-27; the next crash logs the state of its address
+  (logging/fault.rs). If that is a decommitted JIT pool page, try without pool decommit.
+- [todo] P1 one tab can fill its 4 GiB arena slot, which aborts the browser (2026-12-27; also in
+  alpha-20261227-3: stress insta-s49). `scripts/stress/stress.mjs --mode wake --seed 47`: 2 of 3 runs, after
+  about 2.5 minutes of sleeping and waking big sites; the log says `CRASH out of memory at arena: 704 bytes`,
+  slot full, no commit error. Next: log each tab's `used()` and `alloc_stats` per wake to see what
+  grows (live heap, free large blocks, or address space carved with `reserve_in`), then unload the
+  tab instead of aborting.
 - [todo] P2 jsrevive's "selector queries add no heap pointers" audit is flaky (base fails 1 of
   3 under load; any blitz-dom code change shifts it): node ThinVecs on the system heap
   (speedometer.md, sp-react "What remains").
@@ -396,3 +407,5 @@ three.js demo and Google, console output:
   off-thread tasks before running jobs and the stream's bytes arrive through jobs. So the whole
   body is read before compiling. `SharedArrayBuffer` is still absent (no cross-origin isolation),
   so threaded wasm cannot run.
+
+- Idle CPU check (2026-12-27, release after alpha-20261227-3): A/B vs -3 on a busy machine read panes 585/478/415 vs 462/418/387 ms/s, icon-kitchen 103/39/23 vs 21/21/29. Re-measure on a quiet machine; suspect the guard polling while a slot is busy (render_gpu.rs).

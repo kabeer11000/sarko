@@ -15,6 +15,7 @@ use blitz_arena::arena::{self, Arena};
 use blitz_arena::common;
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
+use blitz_arena::logging::fault;
 use blitz_arena::net;
 use minifb::{CursorStyle, Key, MouseButton, MouseMode, WindowOptions};
 // Windows: the window has its own thread and this is its proxy (same methods). Elsewhere the
@@ -417,6 +418,9 @@ fn selftest_run(app: &mut App, child: bool) {
         let ok = blitz_arena::jsrevive::run(app, child, &url);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if std::env::args().any(|a| a == "--faults") {
+        std::process::exit(if blitz_arena::fault_selftest::run(app, child) { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--pagestate") {
         let path = blitz_arena::tests_dir().join("pagestate.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
@@ -452,6 +456,15 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("hibernated {} in {ms:.1} ms", mb(bytes));
         let ms = app.wake(0).expect("revive");
         println!("revived in {ms:.2} ms; title still: {}", app.tabs[0].title);
+        // CSSOM View: the viewport's size in whole CSS px at a fractional scale (1008 x 637
+        // device px at 125% are 806.4 x 509.6).
+        if let (Some(a), Some(root)) = (app.tabs[0].arena(), app.tabs[0].root()) {
+            a.enter(|| root.doc.set_viewport(blitz_traits::shell::Viewport::new(1008, 637, 1.25, blitz_traits::shell::ColorScheme::Light)));
+        }
+        let _ = blitz_arena::embed::page::eval(&app.tabs[0], "{ const d = document.documentElement; document.title = [innerWidth, outerWidth, d.clientWidth, screen.width, innerHeight, outerHeight, d.clientHeight, screen.height].join() }");
+        app.refresh_title(0);
+        let sizes = &app.tabs[0].title;
+        println!("  {} whole viewport sizes at 125%: {sizes}", if sizes == "806,806,806,806,510,510,510,510" { "PASS" } else { "FAIL" });
         // Hidden-tab throttling (tasks/tab-economy.md): a 10 ms interval in a background tab
         // runs at most once a second; the same tab shown again runs at full rate.
         // The page also logs its visibility: the state it booted with, then each visibilitychange.
@@ -578,6 +591,16 @@ fn selftest_run(app: &mut App, child: bool) {
             let live = app.tabs[k].arena().is_some() && px(app) == before;
             let ok = !before.is_empty() && shown == before && asleep && live;
             println!("  {} last frame on wake: shown before the revive {}, tab asleep then {asleep}, live and identical after the next tick {live}", if ok { "PASS" } else { "FAIL" }, shown == before);
+            // The kept frame gone before it was drawn (four other tabs hibernated in that turn).
+            app.active = 0;
+            app.sleep(k).expect("sleep");
+            app.activate(k);
+            let waits = app.tabs[k].arena().is_none();
+            let id = app.tabs[k].id;
+            app.renderer.as_mut().unwrap().drop_last(id);
+            app.tick_js();
+            let live = app.tabs[k].arena().is_some();
+            println!("  {} a tab whose last frame was dropped before it was shown wakes too (asleep at first {waits}, live after a tick {live})", if waits && live { "PASS" } else { "FAIL" });
             app.renderer = old;
         } else {
             println!("  (last frame on wake: no GPU adapter, skipped)");
@@ -839,6 +862,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         idle_after,
         visible: true,
         shown_views: Vec::new(),
+        waking: None,
         dir,
     }
 }
@@ -902,7 +926,7 @@ impl GpuGuard {
             let strikes = if std::fs::read_to_string(&off).is_ok_and(|s| s.trim().starts_with(&format!("{build} "))) { 2 } else { 1 };
             let _ = std::fs::write(&off, format!("{build} {strikes}"));
             log::error!(target: "gpu", "the previous run ended during GPU start-up (driver crash?), {strikes} in a row; at 2 this build uses the CPU renderer (delete gpu-disabled to retry)");
-            crash_summary(&dir.join("crash.log"), "gpu startup");
+            fault::summary(&dir.join("crash.log"), "gpu startup");
         }
         let disabled = std::fs::read_to_string(&off).is_ok_and(|s| s.trim() == format!("{build} 2"));
         if !disabled && std::env::var("SARKO_RENDER").as_deref() != Ok("cpu") {
@@ -954,10 +978,12 @@ fn first_run_of_build(dir: &std::path::Path) -> bool {
 #[cfg_attr(not(windows), allow(unused_variables))] // gui, shown: the Win32 message box
 fn install_crash_report(dir: &std::path::Path) {
     let log = dir.join("crash.log");
+    let _ = fault::CRASH_LOG.set(log.clone());
+    blitz_arena::arena::stats::set_failed(fault::out_of_memory);
     let gui = !std::env::args().any(|a| a.starts_with("--selftest") || a == "--headless");
     let shown = std::sync::atomic::AtomicBool::new(false);
     if gui && blitz_arena::logging::watch_exit(dir) {
-        crash_summary(&log, "unclean exit");
+        fault::summary(&log, "unclean exit");
     }
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -967,7 +993,7 @@ fn install_crash_report(dir: &std::path::Path) {
             let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
             blitz_arena::logging::crash_line(&format!("panic at {at} (thread {thread}): {msg}"));
             blitz_arena::logging::crash_line(&blitz_arena::logging::short_backtrace());
-            crash_summary(&log, &format!("panic {at}"));
+            fault::summary(&log, &format!("panic {at}"));
             #[cfg(windows)]
             if gui && !shown.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 let logs = blitz_arena::logging::log_dir().unwrap_or_else(|| log.clone());
@@ -987,29 +1013,15 @@ Details were saved to:
     {
         // Hard faults (access violations, C++ aborts in SpiderMonkey or a driver) skip the panic
         // hook: the unhandled-exception filter records their code and address.
-        let _ = CRASH_LOG.set((log_path_wide(&dir.join("crash.log")), gui));
-        // SAFETY: installs a process-wide filter; the callback only reads CRASH_LOG.
+        CRASH_BOX.store(gui, std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: installs a process-wide filter; the callback only reads statics.
         unsafe { windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(on_fatal)) };
     }
 }
 
-/// One line per crash in crash.log: "<unix time> <what>", e.g. "1798025273 panic src/x.rs:12".
-fn crash_summary(log: &std::path::Path, what: &str) {
-    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
-        use std::io::Write;
-        let _ = writeln!(f, "{when} {what}");
-    }
-}
-
+/// Whether a fatal fault shows a message box (a run with a window).
 #[cfg(windows)]
-static CRASH_LOG: std::sync::OnceLock<(Vec<u16>, bool)> = std::sync::OnceLock::new();
-
-#[cfg(windows)]
-fn log_path_wide(p: &std::path::Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    p.as_os_str().encode_wide().chain([0]).collect()
-}
+static CRASH_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// One browser per profile: session.txt and slot-N.snap are keyed by slot, so a second process
 /// on the same folder would overwrite the first one's tabs. The lock is held until exit.
@@ -1068,14 +1080,12 @@ fn set_window_icon(_hwnd: usize) {}
 #[cfg(windows)]
 unsafe extern "system" fn on_fatal(ep: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
     // SAFETY: the OS passes valid exception pointers to the filter.
-    let (code, addr) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize)) };
-    if let Some((path, gui)) = CRASH_LOG.get() {
-        let path = String::from_utf16_lossy(&path[..path.len() - 1]);
-        blitz_arena::logging::crash_line(&format!("fatal exception {code:#010x} at {addr:#x} (see browser.map for the symbol)"));
+    let (code, addr, info) = unsafe { ep.as_ref().and_then(|e| e.ExceptionRecord.as_ref()).map_or((0, 0, [0; 15]), |r| (r.ExceptionCode as u32, r.ExceptionAddress as usize, r.ExceptionInformation)) };
+    blitz_arena::arena::outside(|| {
+        fault::record(&format!("{code:#010x}"), addr, fault::Access::of(code, info[0]), info[1]);
         blitz_arena::logging::crash_line(&blitz_arena::logging::short_backtrace());
-        crash_summary(std::path::Path::new(&path), &format!("exception {code:#010x} at {addr:#x}"));
-        if *gui {
-            let logs = blitz_arena::logging::log_dir().map_or(path.clone(), |d| d.display().to_string());
+        if CRASH_BOX.load(std::sync::atomic::Ordering::Relaxed) {
+            let logs = blitz_arena::logging::log_dir().map_or_else(|| "logs".to_string(), |d| d.display().to_string());
             let msg: Vec<u16> = format!("sarko crashed (exception {code:#010x} at {addr:#x}).
 
 Details were saved to:
@@ -1084,7 +1094,7 @@ Details were saved to:
             // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR) };
         }
-    }
+    });
     0 // EXCEPTION_CONTINUE_SEARCH: let Windows end the process as before
 }
 
@@ -1359,6 +1369,7 @@ fn run() {
     // Window client size in device pixels; app.w / app.h are CSS pixels (device / scale).
     let mut device = (0usize, 0usize);
     let mut had_overlays = false; // chrome popups shown last painted frame
+    let mut painted_tab = u64::MAX;
     let mut throttle = blitz_arena::anim::throttle::Throttle::default();
     let mut covered = false;
     let mut first_frame = false; // startup timing logged
@@ -1706,6 +1717,12 @@ fn run() {
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
+            (app.content_dirty, app.chrome_dirty) = (true, true);
+        }
+        // Whatever made another tab active: the window must not keep the last one's page (a
+        // renderer that retains regions repaints only what is dirty).
+        let tab = app.tabs[app.active].id;
+        if std::mem::replace(&mut painted_tab, tab) != tab {
             (app.content_dirty, app.chrome_dirty) = (true, true);
         }
         // A frame due only to running CSS animations: nothing to paint while they are out of

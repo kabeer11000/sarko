@@ -7,3 +7,6 @@
 /sarko-layout/clamp.html		{"refs":[["/sarko-layout/clamp-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/ellipsis-subpixel.html		{"refs":[["/sarko-layout/ellipsis-subpixel-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/split-edges.html		{"refs":[["/sarko-layout/split-edges-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/tabs-decorations.html		{"refs":[["/sarko-layout/tabs-decorations-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/svg-image-background.html		{"refs":[["/sarko-layout/svg-image-background-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/collapsed-table-scrolled.html		{"refs":[["/sarko-layout/collapsed-table-scrolled-ref.html","=="]],"fuzzy":[]}

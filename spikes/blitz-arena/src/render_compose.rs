@@ -262,7 +262,9 @@ impl Compositor {
                             None => self.held.push(held),
                         }
                     }
-                    let _ = guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params(th), Part::Items);
+                    if guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params(th), Part::Items).is_err() {
+                        guard.fail();
+                    }
                 }
                 Draw::Rows(rows) if same => {
                     if self.scratch.as_ref().is_none_or(|t| t.width() != w || t.height() < th) {
@@ -284,6 +286,8 @@ impl Compositor {
                                 }
                             }
                             queue.submit([enc.finish()]);
+                        } else {
+                            guard.fail();
                         }
                     }
                 }

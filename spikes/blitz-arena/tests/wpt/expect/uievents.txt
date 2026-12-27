@@ -19,7 +19,7 @@
 	FAIL	TextEvent interface: operation initTextEvent(DOMString, optional boolean, optional boolean, optional Window?, optional DOMString)
 /uievents/interface/click-event.htm	OK	1/1
 /uievents/interface/keyboard-accesskey-click-event.html	TIMEOUT	0/3	passes
-/uievents/interface/keyboard-click-event.html	OK	4/4
+/uievents/interface/keyboard-click-event.html	OK	0/4	passes
 /uievents/keyboard/keyboardevent-composed.html	OK	3/3
 /uievents/keyboard/keyboardevent-legacy.html	OK	1/1
 /uievents/keyboard/keydown-input-events.html	OK	2/2
@@ -35,7 +35,8 @@
 /uievents/legacy/Event-subclasses-init.html	OK	4/4
 /uievents/mouse/attributes.html	OK	1/1
 /uievents/mouse/cancel-mousedown-in-subframe.html	TIMEOUT	0/2	passes
-/uievents/mouse/layer-coords-transform.html	OK	0/2	passes
+/uievents/mouse/layer-coords-transform.html	OK	1/2
+	FAIL	layer-coords-transform
 /uievents/mouse/layout_change_should_fire_mouseover.html	OK	1/1
 /uievents/mouse/mouse_boundary_events_after_reappending_last_over_target.tentative.html	OK	2/11	passes
 	PASS	After re-appending the last over element to outside the deepest mouseenter target after mouseover, mouse boundary events should be fired only on the element under the cursor
@@ -58,8 +59,10 @@
 /uievents/mouse/mouseenter-mouseleave-on-drag.html	OK	1/3	passes
 	PASS	Test dragging across inner div
 /uievents/mouse/mouseevent-constructor-button-range.html	OK	59/59
-/uievents/mouse/mouseevent-pagexy-with-crossorigin-view.tentative.html	OK	1/7	passes
-	PASS	Mutating click via initUIEvent during input does not fire dblclick or leak cross-origin scroll offset
+/uievents/mouse/mouseevent-pagexy-with-crossorigin-view.tentative.html	OK	4/7
+	FAIL	Cross-origin child cannot leak parent scroll offset using window.parent as view
+	FAIL	Same-origin iframe view still adjusts pageX/pageY by scroll offset
+	FAIL	Same-site cross-origin (different subdomain) iframe view does not leak scroll offset
 /uievents/mouse/mouseevent_move_button.html	OK	1/1
 /uievents/mouse/mousemove-action-interpolation.html	OK	0/1	passes
 /uievents/mouse/mousemove_after_mouseover_target_removed.html	OK	0/4	passes

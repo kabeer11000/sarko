@@ -196,6 +196,9 @@ pub struct LayoutData {
     pub writing_mode: stylo_taffy::WritingMode,
     /// sarko patch: the column slices of a multi-column box (layout/multicol.rs).
     pub multicol: Option<Box<crate::layout::multicol::Multicol>>,
+    /// sarko patch: the physical border widths of a collapsed table or a cell of one, which
+    /// replace its own (layout/table_borders.rs). Read through `Node::collapsed_border`.
+    pub collapsed_border: Option<taffy::Rect<f32>>,
 }
 
 impl LayoutData {
@@ -209,6 +212,7 @@ impl LayoutData {
             #[cfg(feature = "writing-mode")]
             writing_mode: stylo_taffy::WritingMode::empty(),
             multicol: None,
+            collapsed_border: None,
         }
     }
 }

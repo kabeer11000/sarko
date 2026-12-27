@@ -331,14 +331,16 @@ unsafe extern "system" fn log_page_fault(p: *const Fault) -> i32 {
     static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     const CONTINUE_SEARCH: i32 = 0;
     // Safety: the OS passes valid exception pointers; CONTEXT.Rsp is at 0x98 on x64.
-    let (code, addr, info, rsp) = unsafe {
+    let (code, addr, access, info, rsp) = unsafe {
         let r = *(*p).record;
-        (r[0] as u32, r[2], r[5], *(*p).context.add(0x98).cast::<usize>())
+        (r[0] as u32, r[2], r[4], r[5], *(*p).context.add(0x98).cast::<usize>())
     };
-    // Access violation, illegal instruction, divide by zero, stack overflow.
-    if !matches!(code, 0xc000_0005 | 0xc000_001d | 0xc000_0094 | 0xc000_00fd) || !(PAGE_STACK - (64 << 10)..PAGE_STACK + (32 << 20)).contains(&rsp) || SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 4 {
+    // Access violation, unreadable file page, illegal instruction, divide by zero, stack
+    // overflow, breakpoint (a release assert).
+    if !matches!(code, 0xc000_0005 | 0xc000_0006 | 0x8000_0003 | 0xc000_001d | 0xc000_0094 | 0xc000_00fd) || !(PAGE_STACK - (64 << 10)..PAGE_STACK + (32 << 20)).contains(&rsp) || SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 4 {
         return CONTINUE_SEARCH;
     }
+    crate::logging::fault::record(&format!("{code:#010x}"), addr, crate::logging::fault::Access::of(code, access), info);
     crate::arena::outside(|| {
         // Return addresses into the exe, for the linker map (release builds have no PDB).
         let img = crate::arena::image();
@@ -346,7 +348,7 @@ unsafe extern "system" fn log_page_fault(p: *const Fault) -> i32 {
         // Safety: the live part of the page stack, from the faulting rsp towards its top.
         let words = unsafe { std::slice::from_raw_parts(rsp.max(PAGE_STACK) as *const usize, top.min(512)) };
         let code_words: Vec<String> = words.iter().filter(|&&w| (img.0..img.1).contains(&w)).take(32).map(|w| format!("{w:#x}")).collect();
-        crate::logging::crash_line(&format!("CRASH fault {code:#x} at {addr:#x}, reading {info:#x}, image {:#x}, stack {}", img.0, code_words.join(" ")));
+        crate::logging::crash_line(&format!("CRASH fault {code:#x} at {addr:#x}, address {info:#x}, image {:#x}, stack {}", img.0, code_words.join(" ")));
     });
     CONTINUE_SEARCH
 }

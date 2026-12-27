@@ -173,6 +173,7 @@ fn present_gpu(window: &mut Window, app: &mut App, tabs: &Tabs, chrome_changed: 
     let region = (0, CHROME_H as u32, w, h - CHROME_H as u32);
     let t = &tabs.tabs[tabs.active];
     let r = app.renderer.as_mut().expect("gpu renderer");
+    r.set_tab(t.id);
     match &t.scene {
         Some(s) => r.paint_scene(s, region),
         // A process that fell back to pixels (scene too big for its section).

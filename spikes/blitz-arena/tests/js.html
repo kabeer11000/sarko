@@ -208,6 +208,27 @@ body { font-family: sans-serif; margin: 20px }
     e.onclick = h; e.setAttributeNS(ns, 'onclick', 'after');
     const attr = document.createAttributeNS(ns, 'onclick'); attr.value = 'after'; e.setAttributeNodeNS(attr);
     check('a foreign-namespace on* attribute is not an event handler', e.onclick === h && e.getAttributeNS(ns, 'onclick') === 'after' && !e.hasAttribute('onclick'));
+    check('setting or removing an on* attribute replaces the handler set from script', (() => {
+      const b = document.createElement('button'); let own = 0; window.__attrRuns = 0;
+      const click = () => { own = 0; window.__attrRuns = 0; b.dispatchEvent(new Event('click')); return own + ',' + window.__attrRuns; };
+      b.setAttribute('onclick', 'window.__attrRuns++');
+      const got = [click()];
+      b.onclick = null; got.push(click());
+      b.setAttribute('onclick', 'window.__attrRuns++'); got.push(click()); // the same text again
+      b.onclick = () => { own++; }; got.push(click());
+      b.setAttribute('on' + 'Click', 'window.__attrRuns++'); got.push(click());
+      b.onclick = () => { own++; }; b.removeAttribute('onclick'); got.push(click(), String(b.onclick));
+      b.setAttribute('onclick', 'window.__attrRuns++'); got.push(click());
+      // The attribute takes the place of the script's handler; removing one that is not there does nothing.
+      const c = document.createElement('button'), order = window.__attrRuns = [];
+      c.onclick = {}; c.addEventListener('click', () => order.push('b')); c.setAttribute('onclick', 'window.__attrRuns.push("a")');
+      c.click(); c.onclick = () => order.push('c'); c.removeAttribute('onclick'); c.click();
+      c.onclick = () => order.push('d'); c.removeAttribute('onclick'); c.click();
+      got.push(order.join(''));
+      delete window.__attrRuns;
+      if (got.join(' ') !== '0,1 0,0 0,1 1,0 0,1 0,0 null 0,1 abbbd') console.log('on* attribute: ' + got.join(' '));
+      return got.join(' ') === '0,1 0,0 0,1 1,0 0,1 0,0 null 0,1 abbbd';
+    })());
     const host = document.createElement('div'); host.innerHTML = ' <b></b> '; host.attachShadow({ mode: 'open' });
     const kids = host.childNodes, els = host.children, before = kids.length + els.length;
     host.removeChild(kids[0]); host.removeChild(host.querySelector('b'));

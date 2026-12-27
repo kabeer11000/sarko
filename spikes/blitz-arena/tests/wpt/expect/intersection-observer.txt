@@ -2,7 +2,8 @@
 /intersection-observer/animating.html	OK	0/1	passes
 /intersection-observer/bounding-box.html	OK	5/5
 /intersection-observer/callback-cross-realm-report-exception.html	TIMEOUT	0/1
-/intersection-observer/client-rect.html	TIMEOUT	0/1
+/intersection-observer/client-rect.html	OK	1/2
+	FAIL	First rAF should generate notification.
 /intersection-observer/clip-path-animation.html	OK	0/1	passes
 /intersection-observer/clip-path.html	OK	0/1	passes
 /intersection-observer/containing-block.html	OK	5/5
@@ -16,7 +17,8 @@
 /intersection-observer/empty-root-margin.html	OK	1/1
 /intersection-observer/explicit-root-different-document.html	OK	1/1
 /intersection-observer/fixed-position-child-scroll.html	OK	3/3
-/intersection-observer/fixed-position-iframe-scroll.html	TIMEOUT	0/1
+/intersection-observer/fixed-position-iframe-scroll.html	OK	1/3	passes
+	PASS	Fixed-position intersection observer on scroll
 /intersection-observer/fixed-position-scroll.html	OK	3/3
 /intersection-observer/grow-height-and-scrolled.html	OK	3/3
 /intersection-observer/hidden-iframe-target-crash.html	TIMEOUT	0/1
@@ -50,8 +52,8 @@
 /intersection-observer/observer-exceptions.html	OK	9/9
 /intersection-observer/observer-in-iframe.html	TIMEOUT	0/1
 /intersection-observer/observer-without-js-reference.html	OK	3/3
-/intersection-observer/offset-iframe-cross-origin.html	OK	0/1	passes
-/intersection-observer/offset-iframe-same-origin.html	OK	0/1	passes
+/intersection-observer/offset-iframe-cross-origin.html	OK	1/1
+/intersection-observer/offset-iframe-same-origin.html	OK	1/1
 /intersection-observer/padding-clip.html	OK	1/1
 /intersection-observer/reinsert-element.html	OK	1/1
 /intersection-observer/remove-element.html	OK	5/6
@@ -65,8 +67,7 @@
 /intersection-observer/root-margin.html	OK	2/5	passes
 	PASS	Root margin tests
 	PASS	document.scrollingElement.scrollTop = document.documentElement.clientHeight + 200
-/intersection-observer/root-vertical-rl.html	OK	1/3	passes
-	PASS	IntersectionObserver vertical-rl root.
+/intersection-observer/root-vertical-rl.html	OK	3/3
 /intersection-observer/rtl-clipped-root.html	OK	2/2
 /intersection-observer/same-document-no-root.html	OK	4/4
 /intersection-observer/same-document-root.html	OK	7/7
@@ -199,7 +200,7 @@
 /intersection-observer/v2/text-shadow.html	OK	2/4
 	FAIL	occluder.style.textShadow = ""
 	FAIL	occluder.style.textShadow = "none"
-/intersection-observer/v2/z-index-changes.html	TIMEOUT	0/1	passes
+/intersection-observer/v2/z-index-changes.html	OK	0/1	passes
 /intersection-observer/visibility-hidden.html	OK	3/3
 /intersection-observer/zero-area-element-hidden.html	OK	2/2
 /intersection-observer/zero-area-element-visible.html	OK	2/2

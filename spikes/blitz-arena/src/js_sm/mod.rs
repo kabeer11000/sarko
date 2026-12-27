@@ -17,7 +17,7 @@ mod statics;
 mod wasm_stream;
 pub(crate) mod stencil;
 mod watchdog;
-mod world;
+pub(crate) mod world;
 
 use crate::arena;
 use crate::js::{self, Arg, Context, Ret};

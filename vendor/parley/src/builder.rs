@@ -657,6 +657,8 @@ fn build_into_layout<B: Brush>(
                 InlineBoxKind::Atomic => continue,
                 InlineBoxKind::StartEdge => "\u{2011}",
                 InlineBoxKind::EndEdge => "\u{FE00}",
+                // THIN SPACE: a tab's line breaking class (BA) in three bytes.
+                InlineBoxKind::Tab => "\u{2009}",
             };
             let index = inline_box.inline_box.index;
             analysis_text.replace_range(index..index + '\u{FFFC}'.len_utf8(), edge);

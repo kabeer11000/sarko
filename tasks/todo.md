@@ -141,3 +141,28 @@ Probably also behind "Gmail does not work" (not confirmed).
 ## Owner direction 2026-12-26 16:57
 Experiment, be creative: beat Edge on performance and memory. WPT stays the same or better, rendering pixel-identical.
 Every experiment: measured gain vs Edge, pixel compare, no lost WPT pass; otherwise drop. Workers first.
+
+## Owner report 2026-12-27 12:53 (P1, privacy)
+- [ ] Switching tabs under heavy load sometimes shows one site's content in another site's active tab (latest release, -20261227-3).
+- [ ] (13:02) Waking a big tab (Instagram) sometimes crashes the whole browser. Telemetry shows only "unclean exit":
+  SpiderMonkey's exception filter replaces on_fatal, so crash.log misses access violations (backlog P1). Fix that first.
+- [ ] (12:58) YouTube comments still do not load.
+
+## Owner 2026-12-27 13:05: "work on performance and stability a lot"
+Order: stability (tab content bleed, wake crash, crash logging), then a stress test as a release gate
+(many heavy tabs, fast switching, sleep/wake for hours; crash and wrong-content checks), then
+performance (visible first paint, process per tab). No new web features until stability is closed.
+
+## Queue after the stability fixes (2026-12-27 14:15)
+YouTube (measurements in C:/sarko-build/lead-scratch/paint-an; live watch page, this PC):
+- [ ] IDL placement, correct anyway and visible to scripts: `History.prototype` empty (members on the
+      instance); `offset*` and `innerText` on `Element` instead of `HTMLElement`; no `Location`
+      interface; `innerWidth`/`scrollY` family non-configurable with no setter. Then re-check the
+      30 s stall (attestation refused, `0803`; signal unknown, no promise this fixes it).
+- [ ] Sidebar thumbnails about 1.1 s after the title (Edge 0.5 s): find the delay (`pump_network`, image decode).
+- [ ] Early scan fires only sometimes (`SARKO_STREAM`); make it reliable, then preload (0.15-0.4 s first paint).
+- [ ] One 1.4-1.7 s load task freezes page and input: cut GC, compile, hooks, forced layout.
+Start-up:
+- [ ] Per-stage start-up telemetry (lock wait separate), then an on-disk shader cache (vendored wgpu-hal).
+Process per tab (before making it default): codec probe crash in the sandbox (`media/mft.rs`
+`installed()`), and the 10 s script kill in `forms.js` `formOf` seen in all 10-tab runs.

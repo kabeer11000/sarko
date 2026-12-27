@@ -649,7 +649,8 @@ impl Node {
 
     /// sarko patch: the last node of the ancestor walk from a text run of this inline formatting
     /// context: this node, or for an anonymous block the block container around it (above any
-    /// split inlines), whose decorations reach the block's text.
+    /// split inlines). Its decorations and those of the in-flow boxes around it reach the text
+    /// (css-text-decor-3 section 2.1), so the walk goes on to the outermost box that has one.
     pub fn inline_ancestry_stop(&self) -> NodeId {
         let anonymous = self
             .primary_styles()
@@ -662,6 +663,27 @@ impl Node {
                     break;
                 }
             }
+        }
+        use style::computed_value_flags::ComputedValueFlags;
+        let mut at = stop;
+        loop {
+            let node = self.with(at);
+            let Some(style) = node.primary_styles() else { break };
+            // The flag is inherited: without it neither this box nor any around it has a line.
+            if !style.flags.contains(ComputedValueFlags::HAS_TEXT_DECORATION_LINES) {
+                break;
+            }
+            if !style.get_text().text_decoration_line.is_empty() {
+                stop = at;
+            }
+            let display = style.clone_display();
+            let atomic = display.outside() == DisplayOutside::Inline
+                && display.inside() != DisplayInside::Flow;
+            if atomic || style.clone_float().is_floating() || style.clone_position().is_absolutely_positioned() {
+                break;
+            }
+            let Some(parent) = node.parent else { break };
+            at = parent;
         }
         stop
     }
@@ -1368,17 +1390,42 @@ impl Node {
         if self.is_split_inline() {
             flags |= stylo_taffy::StyleFlags::IS_SPLIT_INLINE;
         }
+        let collapsed_border = self.collapsed_border();
 
         #[cfg(feature = "writing-mode")]
         {
             // Own-layout_wm by default: the node's own algorithm reads its style in its own axes
             let layout_wm = styles.writing_mode;
-            stylo_taffy::TaffyStyloStyle::new_in(styles, flags, layout_wm)
+            let mut style = stylo_taffy::TaffyStyloStyle::new_in(styles, flags, layout_wm);
+            style.collapsed_border = collapsed_border;
+            style
         }
         #[cfg(not(feature = "writing-mode"))]
         {
-            stylo_taffy::TaffyStyloStyle::new(styles, flags)
+            let mut style = stylo_taffy::TaffyStyloStyle::new(styles, flags);
+            style.collapsed_border = collapsed_border;
+            style
         }
+    }
+
+    /// sarko patch: the border widths (physical, CSS px) this table or cell has in the collapsed
+    /// borders model, where the table paints the borders.
+    pub fn collapsed_border(&self) -> Option<taffy::Rect<f32>> {
+        // The widths outlive the box they were set for if it stops being a table part
+        self.element_data()?.layout_data().collapsed_border.filter(|_| {
+            self.display_style()
+                .is_some_and(|d| matches!(d.inside(), DisplayInside::Table | DisplayInside::TableCell))
+        })
+    }
+
+    /// sarko patch: whether a collapsed table paints this cell's background itself, below its
+    /// borders: only for cells that paint in tree order.
+    pub fn table_paints_background(&self) -> bool {
+        !self.flags.is_table_root()
+            && self.collapsed_border().is_some()
+            && !self.is_stacking_context_root(false)
+            && !self.is_in_flow_positioned()
+            && !self.in_positioned_row()
     }
 
     /// Whether this node is the HTML root's first `<body>` child and the root is
@@ -1861,6 +1908,8 @@ impl Node {
             if let Some(ild) = element_data.inline_layout_data.as_ref() {
                 let layout = &ild.layout;
                 let scale = layout.scale();
+                #[cfg(feature = "writing-mode")]
+                let (x, y) = self.vertical_lines().map_or((x, y), |v| v.to_line_point(ild, x, y));
                 let y = y - ild.block_offset;
 
                 if !clips_point
@@ -1923,6 +1972,8 @@ impl Node {
         let inline_layout = element_data.inline_layout_data.as_ref()?;
         let layout = &inline_layout.layout;
         let scale = layout.scale();
+        #[cfg(feature = "writing-mode")]
+        let (x, y) = self.vertical_lines().map_or((x, y), |v| v.to_line_point(inline_layout, x, y));
         let y = y - inline_layout.block_offset;
 
         // Use Parley's cluster hit testing (from_point is more forgiving than from_point_exact)
@@ -2099,6 +2150,15 @@ impl Node {
             }
         };
 
+        #[cfg(feature = "writing-mode")]
+        let vertical = inline_root.vertical_lines();
+        // sarko patch: the unrounded layout of a box in a vertical parent is not physical
+        #[cfg(feature = "writing-mode")]
+        let root_layout = match vertical {
+            Some(_) => inline_root.final_layout(),
+            None => inline_root.unrounded_layout(),
+        };
+        #[cfg(not(feature = "writing-mode"))]
         let root_layout = inline_root.unrounded_layout();
         let content_box_inset = root_layout.padding + root_layout.border;
         let origin_x = content_box_inset.left;
@@ -2160,6 +2220,21 @@ impl Node {
                 }
             }
 
+            #[cfg(feature = "writing-mode")]
+            if let Some(vertical) = vertical {
+                let (min, max) = (line_metrics.block_min_coord, line_metrics.block_max_coord);
+                let to_physical = vertical.transform(min, max, inline_layout.block_offset, scale);
+                return line_rect.map(|r| {
+                    let r = kurbo::Rect::new(r.left as f64, r.top as f64, r.right as f64, r.bottom as f64);
+                    let r = to_physical.transform_rect_bbox(r);
+                    taffy::Rect {
+                        left: content_box_inset.left + r.x0 as f32 / scale,
+                        top: content_box_inset.top + r.y0 as f32 / scale,
+                        right: content_box_inset.left + r.x1 as f32 / scale,
+                        bottom: content_box_inset.top + r.y1 as f32 / scale,
+                    }
+                });
+            }
             line_rect.map(|rect| taffy::Rect {
                 left: origin_x + rect.left / scale,
                 top: origin_y + rect.top / scale,

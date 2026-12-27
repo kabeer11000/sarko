@@ -69,6 +69,8 @@ default-features = false
 
 [dependencies.blitz-dom]
 version = "=0.3.0-beta.7"
+# sarko patch: vertical writing modes (blitz-dom layout/writing_mode.rs)
+features = ["writing-mode"]
 default-features = false
 
 [dependencies.blitz-traits]

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>tab stops in preserved text; decorations of a block around blocks; bidi override; outline inside a box</title>
+<link rel="match" href="tabs-decorations-ref.html">
+<style>
+pre { font: 16px/20px monospace; margin: 0; width: 60ch; }
+.u { text-decoration: underline; }
+.u p, p { margin: 0; font: 16px/20px sans-serif; }
+.o { width: 60px; height: 60px; background: red; outline: 30px solid green; outline-offset: -30px; }
+</style>
+<pre>a&#9;b&#9;&#9;c</pre>
+<pre style="tab-size: 3">abc&#9;d</pre>
+<pre>x <span style="unicode-bidi: bidi-override; direction: rtl">abc</span> y</pre>
+<div class="u"><div><p>underlined through two blocks</p></div></div>
+<div class="u"><div style="float: left"><p>not through a float</p></div></div>
+<div class="o" style="clear: both"></div>

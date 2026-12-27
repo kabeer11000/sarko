@@ -10,14 +10,18 @@ probe/selftest/test code. Still over:
 | File | Lines (2026-12-24) | Proposed split |
 |---|---|---|
 | spikes/blitz-arena/src/jsdom.rs | 1775 | state + scripts / timers + events / native op dispatcher / modules |
-| spikes/blitz-arena/src/bin/browser.rs | 1598 | probe + selftest modes to bin/browser_modes/ / window loop / input glue |
+| spikes/blitz-arena/src/bin/browser.rs | 1963 (2026-12-27) | probe + selftest modes to bin/browser_modes/ / window loop / input glue |
 | spikes/blitz-arena/src/platform.js | 1458 | interface tables (HTML/SVG classes) to platform/interfaces.js / element ops / document |
-| spikes/blitz-arena/src/engine.rs | 1436 | tabs + navigation / network glue / chrome UI / data_dir + profile |
+| src/arena.rs | 868 (2026-12-27) | Router + scopes / slot allocator / Arena |
+| spikes/blitz-arena/src/engine.rs | 1794 (2026-12-27) | tabs + navigation / network glue / chrome UI / data_dir + profile |
 | spikes/blitz-arena/src/js_sm/mod.rs | 1104 | runtime setup / native op glue / GC + trim |
 | src/net.rs | 989 | client + TLS / cookies glue / streaming bodies / tests.rs |
 | spikes/blitz-arena/src/frames/mod.rs | 959 | frame tree / messaging / navigation |
 | spikes/blitz-arena/src/media/player.rs | 879 | decode thread / clock + sync / element state |
 | spikes/blitz-arena/src/html/popover.js | 808 | popover / dialog |
+| vendor/blitz-paint/src/render.rs | 2128 (2026-12-27) | canvas + layers / element paint / replaced content (image, svg) / text |
+| vendor/blitz-paint/src/render/background.rs | 1122 (2026-12-27) | layers + painting / size, position and tiling math |
+| vendor/blitz-dom/src/layout/inline/layout.rs | 1509 (2026-12-27) | measuring / line breaking with floats / placing boxes |
 | src/layout.rs, src/style.rs, src/main.rs | 900-934 | legacy engine; split only if it is kept |
 
 ## Duplication

@@ -524,4 +524,4 @@ fn ethiopic(v: u64) -> String {
 
 #[cfg(test)]
 #[path = "counter_style_tests.rs"]
-mod tests;
+pub(super) mod tests;

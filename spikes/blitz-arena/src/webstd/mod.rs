@@ -174,9 +174,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let parent = n.offset_parent().map_or(-1.0, |x| x.id.as_u64() as f64);
             let l = n.final_layout();
             let sc = n.scroll_offset();
+            // The borders of a collapsed table are its cells': its client area is the whole box,
+            // as in other engines.
+            let collapsed = matches!(n.element_data().map(|e| &e.special_data), Some(blitz_dom::node::SpecialElementData::TableRoot(t)) if t.collapsed.is_some());
+            let client = if collapsed { (l.size.width, l.size.height) } else { (n.client_width(), n.client_height()) };
             Ret::List(vec![
                 off.0, off.1, off.2, off.3, parent,
-                l.border.left as f64, l.border.top as f64, n.client_width() as f64, n.client_height() as f64,
+                l.border.left as f64, l.border.top as f64, client.0 as f64, client.1 as f64,
                 n.scroll_width() as f64, n.scroll_height() as f64, sc.x, sc.y,
                 l.padding.left as f64, l.padding.top as f64, l.padding.right as f64, l.padding.bottom as f64,
             ])

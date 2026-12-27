@@ -21,6 +21,7 @@
 //! system heap; every call formats and stores under `arena::outside`, so a log call from page
 //! code inside a tab arena never allocates there.
 
+pub mod fault;
 pub mod summary;
 pub mod tidy;
 
@@ -296,10 +297,13 @@ static RUNNING: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// Deaths the crash handlers never see (stack overflow, failed allocation, fail-fast, a kill).
 /// Rust reports the first two on stderr, which a GUI process does not have, so it goes to
 /// `logs/stderr.log`; the `running` marker catches the rest. True when the previous run left
-/// the marker behind, i.e. never reached `clean_exit`.
+/// the marker behind, i.e. never reached `clean_exit`, and crash.log has no line of its own for it.
 pub fn watch_exit(dir: &Path) -> bool {
     let marker = dir.join("running");
     let unclean = marker.exists();
+    // The marker is written once, at the start: a newer crash.log holds that run's crash.
+    let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let known = unclean && written(&dir.join("crash.log")) > written(&marker);
     if unclean {
         log::error!(target: "crash", "the previous run did not exit cleanly (it crashed or was ended); see logs/stderr.log");
     }
@@ -314,7 +318,7 @@ pub fn watch_exit(dir: &Path) -> bool {
             unsafe { SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle() as _) };
         }
     }
-    unclean
+    unclean && !known
 }
 
 /// The run is ending normally: the next start reports nothing.

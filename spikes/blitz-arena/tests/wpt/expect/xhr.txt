@@ -1,32 +1,31 @@
 # WPT baseline for xhr/ (scripts/wpt/report.py update; format in its docstring).
-/xhr/abort-after-receive.any.html	OK	0/1	passes
+/xhr/abort-after-receive.any.html	OK	1/1
 /xhr/abort-after-send.any.html	OK	0/1	passes
-/xhr/abort-after-timeout.any.html	OK	0/1	passes
-/xhr/abort-during-done.window.html	OK	0/3	passes
+/xhr/abort-after-timeout.any.html	OK	1/1
+/xhr/abort-during-done.window.html	OK	3/3
 /xhr/abort-during-headers-received.window.html	OK	0/1	passes
 /xhr/abort-during-loading.window.html	OK	0/1	passes
-/xhr/abort-during-navigation.window.html	TIMEOUT	0/1	passes
-/xhr/abort-during-open.any.html	OK	0/1	passes
-/xhr/abort-during-readystatechange.any.html	TIMEOUT	0/1	passes
-/xhr/abort-during-unsent.any.html	OK	0/1	passes
+/xhr/abort-during-navigation.window.html	OK	0/1	passes
+/xhr/abort-during-open.any.html	OK	1/1
+/xhr/abort-during-readystatechange.any.html	OK	1/1
+/xhr/abort-during-unsent.any.html	OK	1/1
 /xhr/abort-event-listeners.any.html	OK	1/1
-/xhr/abort-progress-events.any.html	OK	0/2	passes
-/xhr/abort-with-error.any.html	TIMEOUT	0/1	passes
+/xhr/abort-progress-events.any.html	OK	2/2
+/xhr/abort-with-error.any.html	OK	1/1
 /xhr/access-control-response-with-exposed-headers.htm	OK	0/1	passes
-/xhr/access-control-sandboxed-iframe-allow-origin-null.htm	OK	0/1	passes
-/xhr/access-control-sandboxed-iframe-allow.htm	OK	0/1	passes
+/xhr/access-control-sandboxed-iframe-allow-origin-null.htm	OK	1/1
+/xhr/access-control-sandboxed-iframe-allow.htm	OK	1/1
 /xhr/access-control-sandboxed-iframe-denied-without-wildcard.htm	TIMEOUT	0/2	passes
-/xhr/access-control-sandboxed-iframe-denied.htm	OK	1/2
-	FAIL	Sandboxed iframe is denied access to path
+/xhr/access-control-sandboxed-iframe-denied.htm	OK	2/2
 /xhr/blob-range.any.html	OK	0/27	passes
-/xhr/close-worker-with-xhr-in-progress.html	TIMEOUT	0/1	passes
+/xhr/close-worker-with-xhr-in-progress.html	OK	1/1
 /xhr/data-uri.htm	OK	9/10
 	FAIL	XHR method HEAD with MIME type text/plain
-/xhr/event-abort.any.html	OK	0/1	passes
-/xhr/event-load.any.html	OK	0/1	passes
-/xhr/event-loadend.any.html	OK	0/1	passes
-/xhr/event-loadstart.any.html	OK	0/1	passes
-/xhr/event-readystate-sync-open.any.html	OK	0/2	passes
+/xhr/event-abort.any.html	OK	1/1
+/xhr/event-load.any.html	OK	1/1
+/xhr/event-loadend.any.html	OK	1/1
+/xhr/event-loadstart.any.html	OK	1/1
+/xhr/event-readystate-sync-open.any.html	OK	2/2
 /xhr/formdata/append-formelement.html	OK	6/8
 	FAIL	testFormDataAppendToFormString
 	FAIL	testFormDataAppendToFormWrongPlatformObject
@@ -53,92 +52,92 @@
 /xhr/formdata/set.any.html	OK	7/7
 /xhr/formdata/submitter-coordinate-value.html	OK	0/1	passes
 /xhr/getallresponseheaders-after-reuse.html	OK	0/1	passes
-/xhr/getallresponseheaders.htm	OK	0/7	passes
+/xhr/getallresponseheaders.htm	OK	1/7	passes
+	PASS	XMLHttpRequest: getAllResponseHeaders() 1
 /xhr/getresponseheader-error-state.htm	OK	0/1	passes
 /xhr/getresponseheader.any.html	OK	1/6	passes
 	PASS	getResponseHeader('content-length') expects 0
-/xhr/historical.html	OK	0/3	passes
-/xhr/idlharness.any.html	OK	60/196	passes
-	PASS	Document includes DocumentOrShadowRoot: member names are unique
-	PASS	Document includes GlobalEventHandlers: member names are unique
-	PASS	Document includes NonElementParentNode: member names are unique
-	PASS	Document includes ParentNode: member names are unique
-	PASS	Document includes XPathEvaluatorBase: member names are unique
-	PASS	FormData interface object name
-	PASS	FormData interface: existence and properties of interface prototype object
-	PASS	FormData interface: existence and properties of interface prototype object's "constructor" property
-	PASS	FormData interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	FormData interface: new FormData() must inherit property "append(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "append(USVString, USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "delete(USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "get(USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "getAll(USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "has(USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "set(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData() must inherit property "set(USVString, USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "append(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "append(USVString, USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "delete(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "get(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "getAll(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "has(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "set(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData(form) must inherit property "set(USVString, USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "append(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "append(USVString, USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "delete(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "get(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "getAll(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "has(USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "set(USVString, Blob, optional USVString)" with the proper type
-	PASS	FormData interface: new FormData(form, submitter) must inherit property "set(USVString, USVString)" with the proper type
-	PASS	FormData must be primary interface of new FormData()
-	PASS	FormData must be primary interface of new FormData(form)
-	PASS	FormData must be primary interface of new FormData(form, submitter)
-	PASS	Partial interface Document: member names are unique
-	PASS	Partial interface Document[2]: member names are unique
-	PASS	ProgressEvent interface object name
-	PASS	ProgressEvent interface: existence and properties of interface prototype object
-	PASS	ProgressEvent interface: existence and properties of interface prototype object's "constructor" property
-	PASS	ProgressEvent interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	ProgressEvent must be primary interface of new ProgressEvent("type")
-	PASS	Stringification of new XMLHttpRequest()
-	PASS	XMLHttpRequest interface object length
-	PASS	XMLHttpRequest interface object name
-	PASS	XMLHttpRequest interface: calling send(optional (Document or XMLHttpRequestBodyInit)?) on new XMLHttpRequest() with too few arguments must throw TypeError
-	PASS	XMLHttpRequest interface: existence and properties of interface prototype object's "constructor" property
-	PASS	XMLHttpRequest interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "abort()" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "getAllResponseHeaders()" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "getResponseHeader(ByteString)" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "open(ByteString, USVString)" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "open(ByteString, USVString, boolean, optional USVString?, optional USVString?)" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "overrideMimeType(DOMString)" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "send(optional (Document or XMLHttpRequestBodyInit)?)" with the proper type
-	PASS	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "setRequestHeader(ByteString, ByteString)" with the proper type
-	PASS	XMLHttpRequest must be primary interface of new XMLHttpRequest()
-	PASS	idl_test setup
-	PASS	idl_test validation
-/xhr/json.any.html	TIMEOUT	1/6	passes
-	PASS	Ensure the correct JSON parser is used
-/xhr/loadstart-and-state.html	TIMEOUT	0/2	passes
-/xhr/open-after-abort.htm	OK	0/1	passes
-/xhr/open-after-stop.window.html	OK	0/1	passes
-/xhr/open-during-abort.htm	OK	0/1	passes
-/xhr/open-method-bogus.htm	OK	0/27	passes
-/xhr/open-method-insecure.htm	OK	0/9	passes
-/xhr/open-method-responsetype-set-sync.htm	OK	0/5	passes
-/xhr/open-open-send.htm	OK	0/1	passes
-/xhr/open-open-sync-send.htm	OK	0/1	passes
-/xhr/open-parameters-toString.htm	OK	0/1	passes
-/xhr/open-send-during-abort.htm	OK	0/1	passes
+/xhr/historical.html	OK	3/3
+/xhr/idlharness.any.html	OK	137/196
+	FAIL	FormData interface object length
+	FAIL	FormData interface: calling append(USVString, Blob, optional USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling append(USVString, Blob, optional USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling append(USVString, Blob, optional USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling append(USVString, USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling append(USVString, USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling append(USVString, USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling delete(USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling delete(USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling delete(USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling get(USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling get(USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling get(USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling getAll(USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling getAll(USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling getAll(USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling has(USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling has(USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling has(USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, Blob, optional USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, Blob, optional USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, Blob, optional USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, USVString) on new FormData() with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, USVString) on new FormData(form) with too few arguments must throw TypeError
+	FAIL	FormData interface: calling set(USVString, USVString) on new FormData(form, submitter) with too few arguments must throw TypeError
+	FAIL	FormData interface: iterable<USVString, FormDataEntryValue>
+	FAIL	FormData interface: operation append(USVString, Blob, optional USVString)
+	FAIL	FormData interface: operation append(USVString, USVString)
+	FAIL	FormData interface: operation delete(USVString)
+	FAIL	FormData interface: operation get(USVString)
+	FAIL	FormData interface: operation getAll(USVString)
+	FAIL	FormData interface: operation has(USVString)
+	FAIL	FormData interface: operation set(USVString, Blob, optional USVString)
+	FAIL	FormData interface: operation set(USVString, USVString)
+	FAIL	XMLHttpRequest interface: attribute onreadystatechange
+	FAIL	XMLHttpRequest interface: new XMLHttpRequest() must inherit property "onreadystatechange" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onabort" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onerror" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onload" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onloadend" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onloadstart" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "onprogress" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: (new XMLHttpRequest()).upload must inherit property "ontimeout" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: attribute onabort
+	FAIL	XMLHttpRequestEventTarget interface: attribute onerror
+	FAIL	XMLHttpRequestEventTarget interface: attribute onload
+	FAIL	XMLHttpRequestEventTarget interface: attribute onloadend
+	FAIL	XMLHttpRequestEventTarget interface: attribute onloadstart
+	FAIL	XMLHttpRequestEventTarget interface: attribute onprogress
+	FAIL	XMLHttpRequestEventTarget interface: attribute ontimeout
+	FAIL	XMLHttpRequestEventTarget interface: existence and properties of interface object
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onabort" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onerror" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onload" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onloadend" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onloadstart" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "onprogress" with the proper type
+	FAIL	XMLHttpRequestEventTarget interface: new XMLHttpRequest() must inherit property "ontimeout" with the proper type
+	FAIL	XMLHttpRequestUpload interface: existence and properties of interface object
+/xhr/json.any.html	OK	5/6
+	FAIL	Ensure UTF-16 results in an error
+/xhr/loadstart-and-state.html	OK	2/2
+/xhr/open-after-abort.htm	OK	1/1
+/xhr/open-after-stop.window.html	OK	1/1
+/xhr/open-during-abort.htm	OK	1/1
+/xhr/open-method-bogus.htm	OK	27/27
+/xhr/open-method-insecure.htm	OK	9/9
+/xhr/open-method-responsetype-set-sync.htm	OK	5/5
+/xhr/open-open-send.htm	OK	1/1
+/xhr/open-open-sync-send.htm	OK	1/1
+/xhr/open-parameters-toString.htm	OK	1/1
+/xhr/open-send-during-abort.htm	OK	1/1
 /xhr/open-send-during-error.any.html	OK	2/2
-/xhr/open-send-open.htm	OK	0/1	passes
-/xhr/open-sync-open-send.htm	OK	0/1	passes
-/xhr/open-url-about-blank-window.htm	OK	0/1	passes
-/xhr/open-url-base-inserted-after-open.htm	OK	0/1	passes
-/xhr/open-url-base-inserted.htm	OK	0/1	passes
-/xhr/open-url-base.htm	OK	0/1	passes
+/xhr/open-send-open.htm	OK	1/1
+/xhr/open-sync-open-send.htm	OK	1/1
+/xhr/open-url-about-blank-window.htm	OK	1/1
+/xhr/open-url-base-inserted-after-open.htm	OK	1/1
+/xhr/open-url-base-inserted.htm	OK	1/1
+/xhr/open-url-base.htm	OK	1/1
 /xhr/open-url-bogus.htm	OK	5/5
 /xhr/open-url-javascript-window-2.htm	TIMEOUT	0/1	passes
 /xhr/open-url-javascript-window.htm	TIMEOUT	0/1	passes
@@ -148,61 +147,65 @@
 /xhr/open-url-multi-window-5.htm	OK	0/1	passes
 /xhr/open-url-multi-window-6.htm	TIMEOUT	0/1	passes
 /xhr/open-url-multi-window.htm	OK	1/1
-/xhr/open-url-worker-origin.htm	TIMEOUT	0/1
-/xhr/open-url-worker-simple.htm	TIMEOUT	0/1	passes
+/xhr/open-url-worker-origin.htm	OK	0/3	passes
+/xhr/open-url-worker-simple.htm	OK	1/1
 /xhr/open-user-password-non-same-origin.htm	OK	1/1
 /xhr/over-1-meg.any.html	OK	1/1
-/xhr/progress-events-response-data-gzip.htm	OK	0/1	passes
+/xhr/progress-events-response-data-gzip.htm	OK	1/1
 /xhr/progressevent-constructor.any.html	OK	9/10
 	FAIL	ECMAScript value conversion test.
-/xhr/progressevent-interface.html	OK	2/7	passes
-	PASS	Should be able to delete ProgressEvent.
-	PASS	interface prototype object
-/xhr/response-invalid-responsetype.htm	OK	0/5	passes
-/xhr/responseType-document-in-worker.html	TIMEOUT	0/1
-/xhr/responseXML-unavailable-in-worker.html	TIMEOUT	0/1
+/xhr/progressevent-interface.html	OK	7/7
+/xhr/response-invalid-responsetype.htm	OK	5/5
+/xhr/responseType-document-in-worker.html	OK	1/1
+/xhr/responseXML-unavailable-in-worker.html	OK	1/1
 /xhr/responseXML-xml-scripting-support-disabled.html	OK	0/5	passes
-/xhr/responsetype.any.html	TIMEOUT	13/50	passes
-	PASS	Initial value of responseType
-	PASS	Set responseType to "" when readyState is OPENED.
-	PASS	Set responseType to "" when readyState is UNSENT.
-	PASS	Set responseType to "arraybuffer" when readyState is OPENED.
-	PASS	Set responseType to "arraybuffer" when readyState is UNSENT.
-	PASS	Set responseType to "blob" when readyState is OPENED.
-	PASS	Set responseType to "blob" when readyState is UNSENT.
-	PASS	Set responseType to "document" when readyState is OPENED.
-	PASS	Set responseType to "document" when readyState is UNSENT.
-	PASS	Set responseType to "json" when readyState is OPENED.
-	PASS	Set responseType to "json" when readyState is UNSENT.
-	PASS	Set responseType to "text" when readyState is OPENED.
-	PASS	Set responseType to "text" when readyState is UNSENT.
-/xhr/responseurl-after-abort.any.html	OK	0/5	passes
-/xhr/responsexml-get-twice.htm	OK	2/4
-	FAIL	Getting response, then responseXML
-	FAIL	Getting responseXML, then response
-/xhr/responsexml-invalid-type.html	TIMEOUT	0/1	passes
-/xhr/responsexml-non-document-types.htm	OK	0/5	passes
-/xhr/send-after-setting-document-domain.htm	TIMEOUT	0/1
-/xhr/send-non-same-origin.htm	OK	0/7	passes
-/xhr/send-send.any.html	OK	0/1	passes
+/xhr/responsetype.any.html	TIMEOUT	36/50
+	FAIL	Set responseType to "" when readyState is DONE.
+	TIMEOUT	Set responseType to "" when readyState is LOADING.
+	FAIL	Set responseType to "arraybuffer" when readyState is DONE.
+	TIMEOUT	Set responseType to "arraybuffer" when readyState is LOADING.
+	FAIL	Set responseType to "blob" when readyState is DONE.
+	TIMEOUT	Set responseType to "blob" when readyState is LOADING.
+	FAIL	Set responseType to "document" when readyState is DONE.
+	TIMEOUT	Set responseType to "document" when readyState is LOADING.
+	FAIL	Set responseType to "json" when readyState is DONE.
+	TIMEOUT	Set responseType to "json" when readyState is LOADING.
+	FAIL	Set responseType to "nosuchtype" when readyState is DONE.
+	TIMEOUT	Set responseType to "nosuchtype" when readyState is LOADING.
+	FAIL	Set responseType to "text" when readyState is DONE.
+	TIMEOUT	Set responseType to "text" when readyState is LOADING.
+/xhr/responseurl-after-abort.any.html	OK	5/5
+/xhr/responsexml-get-twice.htm	OK	4/4
+/xhr/responsexml-invalid-type.html	OK	1/1
+/xhr/responsexml-non-document-types.htm	OK	5/5
+/xhr/send-after-setting-document-domain.htm	ERROR	0/1
+/xhr/send-non-same-origin.htm	OK	4/7
+	FAIL	XMLHttpRequest: send() - non same-origin (about:blank)
+	FAIL	XMLHttpRequest: send() - non same-origin (folder.txt)
+	FAIL	XMLHttpRequest: send() - non same-origin (http://www1.127.0.0.1:50772)
+/xhr/send-send.any.html	OK	1/1
 /xhr/send-sync-timeout.htm	OK	1/1
-/xhr/setrequestheader-before-open.htm	OK	0/1	passes
-/xhr/setrequestheader-bogus-name.htm	OK	0/71	passes
-/xhr/setrequestheader-bogus-value.htm	OK	0/5	passes
+/xhr/setrequestheader-before-open.htm	OK	1/1
+/xhr/setrequestheader-bogus-name.htm	OK	69/71
+	FAIL	setRequestHeader should throw with header name "X-ﾃｽﾄ".
+	FAIL	setRequestHeader should throw with header name "ﾃｽﾄ".
+/xhr/setrequestheader-bogus-value.htm	OK	4/5
+	FAIL	XMLHttpRequest: setRequestHeader() value argument checks 3
 /xhr/sync-xhr-and-window-onload.html	OK	1/1
 /xhr/sync-xhr-supported-by-permissions-policy.tentative.html	OK	0/1	passes
-/xhr/template-element.html	OK	0/3	passes
-/xhr/thrown-error-in-events.html	TIMEOUT	0/2	passes
-/xhr/timeout-sync.htm	OK	0/2	passes
-/xhr/xmlhttprequest-basic.htm	OK	0/1	passes
+/xhr/template-element.html	OK	2/3
+	FAIL	XMLHttpRequest: template element parsing
+/xhr/thrown-error-in-events.html	OK	2/2
+/xhr/timeout-sync.htm	OK	2/2
+/xhr/xmlhttprequest-basic.htm	OK	1/1
 /xhr/xmlhttprequest-eventtarget.htm	OK	0/1	passes
 /xhr/xmlhttprequest-sync-block-defer-scripts.html	OK	1/1
 /xhr/xmlhttprequest-sync-block-scripts.html	OK	1/1
 /xhr/xmlhttprequest-sync-not-hang-scriptloader.html	OK	1/1
-/xhr/xmlhttprequest-timeout-aborted.html?aborted immediately after send()	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-aborted.html?aborted immediately after send()	OK	1/1
 /xhr/xmlhttprequest-timeout-aborted.html?call abort() after TIME_NORMAL_LOAD	OK	0/1	passes
 /xhr/xmlhttprequest-timeout-aborted.html?only open()ed, not aborted	OK	1/1
-/xhr/xmlhttprequest-timeout-abortedonmain.html?abort() from a 0ms timeout	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-abortedonmain.html?abort() from a 0ms timeout	OK	1/1
 /xhr/xmlhttprequest-timeout-abortedonmain.html?aborted after TIME_DELAY	OK	0/1	passes
 /xhr/xmlhttprequest-timeout-overrides.html?timeout disabled after initially set	OK	1/1
 /xhr/xmlhttprequest-timeout-overrides.html?timeout enabled after initially disabled	OK	1/1
@@ -213,27 +216,33 @@
 /xhr/xmlhttprequest-timeout-simple.html?load fires normally	OK	1/1
 /xhr/xmlhttprequest-timeout-simple.html?no time out scheduled, load fires normally	OK	1/1
 /xhr/xmlhttprequest-timeout-simple.html?timeout hit before load	OK	0/1	passes
-/xhr/xmlhttprequest-timeout-synconmain.html?timeout after open	OK	0/1	passes
-/xhr/xmlhttprequest-timeout-synconmain.html?timeout before open	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-synconmain.html?timeout after open	OK	1/1
+/xhr/xmlhttprequest-timeout-synconmain.html?timeout before open	OK	1/1
 /xhr/xmlhttprequest-timeout-twice.html?load fires normally with no timeout set, twice	OK	1/1
 /xhr/xmlhttprequest-timeout-twice.html?load fires normally with same timeout set twice	OK	1/1
 /xhr/xmlhttprequest-timeout-twice.html?timeout fires normally with same timeout set twice	OK	0/1	passes
-/xhr/xmlhttprequest-timeout-worker-aborted.html?aborted immediately after send()	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-aborted.html?call abort() after TIME_NORMAL_LOAD	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-aborted.html?only open()ed, not aborted	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout disabled after initially set	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout enabled after initially disabled	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout overrides load after a delay	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expired value before load fires	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expiring value after load fires	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to non-expiring value after timeout fires	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-simple.html?load fires normally	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-simple.html?no time out scheduled, load fires normally	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-simple.html?timeout hit before load	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-synconworker.html?load fires normally	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-synconworker.html?no time out scheduled, load fires normally	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-synconworker.html?timeout hit before load	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with no timeout set, twice	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with same timeout set twice	TIMEOUT	0/1
-/xhr/xmlhttprequest-timeout-worker-twice.html?timeout fires normally with same timeout set twice	TIMEOUT	0/1
-/xhr/xmlhttprequest-unsent.htm	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-worker-aborted.html?aborted immediately after send()	OK	2/3
+	FAIL	Timeout test: time to abort is 5000, timeout set at 2000
+/xhr/xmlhttprequest-timeout-worker-aborted.html?call abort() after TIME_NORMAL_LOAD	OK	2/3
+	FAIL	Timeout test: time to abort is 5000, timeout set at 2000
+/xhr/xmlhttprequest-timeout-worker-aborted.html?only open()ed, not aborted	OK	2/3
+	FAIL	Timeout test: time to abort is 5000, timeout set at 2000
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout disabled after initially set	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout enabled after initially disabled	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-overrides.html?timeout overrides load after a delay	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expired value before load fires	OK	1/3	passes
+	PASS	Timeout test: timeout set to expiring value after load fires, original timeout at 5000, reset at 4000 to 1000
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to expiring value after load fires	OK	1/3	passes
+	PASS	Timeout test: timeout set to expiring value after load fires, original timeout at 5000, reset at 4000 to 1000
+/xhr/xmlhttprequest-timeout-worker-overridesexpires.html?timeout set to non-expiring value after timeout fires	OK	1/3	passes
+	PASS	Timeout test: timeout set to expiring value after load fires, original timeout at 5000, reset at 4000 to 1000
+/xhr/xmlhttprequest-timeout-worker-simple.html?load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-simple.html?no time out scheduled, load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-simple.html?timeout hit before load	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?no time out scheduled, load fires normally	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-synconworker.html?timeout hit before load	OK	0/1	passes
+/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with no timeout set, twice	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-twice.html?load fires normally with same timeout set twice	OK	1/1
+/xhr/xmlhttprequest-timeout-worker-twice.html?timeout fires normally with same timeout set twice	OK	0/1	passes
+/xhr/xmlhttprequest-unsent.htm	OK	1/1

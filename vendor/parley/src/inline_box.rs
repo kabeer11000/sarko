@@ -56,6 +56,9 @@ pub enum InlineBoxKind {
     StartEdge,
     /// The inline-end edge of an inline box.
     EndEdge,
+    /// A preserved tab: it reaches to the next tab stop (see [`crate::Layout::set_tab_stops`]),
+    /// which line breaking knows, and breaks lines as U+0009 does.
+    Tab,
 }
 
 /// A box outside of the inline flow, which the caller positions during line breaking.

@@ -70,7 +70,7 @@ impl GpuRender {
                 let mut ops = vec![crate::render_guard::Op::Over(s.rect, &view)];
                 ops.extend(s.fills.iter().map(|&(r, rgb)| crate::render_guard::Op::Fill(r, rgb, &view)));
                 let mut enc = self.device.create_command_encoder(&Default::default());
-                self.guard.finish(&self.device, &self.queue, &mut enc, &self.shown, s.size, &ops);
+                self.guard.finish(&self.device, &self.queue, &mut enc, &self.shown, s.size, &ops, false);
                 self.queue.submit([enc.finish()]);
                 self.guard.submitted();
                 drop(ops);

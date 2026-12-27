@@ -26,9 +26,9 @@
 /streams/readable-byte-streams/bad-buffers-and-views.any.html	OK	24/24
 /streams/readable-byte-streams/construct-byob-request.any.html	OK	16/16
 /streams/readable-byte-streams/crashtests/tee-locked-stream.any.html	OK	1/1
-/streams/readable-byte-streams/enqueue-with-detached-buffer.any.html	OK	0/1	passes
+/streams/readable-byte-streams/enqueue-with-detached-buffer.any.html	OK	1/1
 /streams/readable-byte-streams/general.any.html	OK	101/101
-/streams/readable-byte-streams/non-transferable-buffers.any.html	OK	0/4	passes
+/streams/readable-byte-streams/non-transferable-buffers.any.html	OK	4/4
 /streams/readable-byte-streams/patched-global.any.html	OK	1/1
 /streams/readable-byte-streams/read-min.any.html	OK	24/24
 /streams/readable-byte-streams/respond-after-enqueue.any.html	OK	3/3
@@ -60,14 +60,22 @@
 /streams/readable-streams/templated.any.html	OK	91/91
 /streams/transferable/deserialize-error.window.html	TIMEOUT	0/1
 /streams/transferable/readable-stream.html	OK	0/16	passes
-/streams/transferable/reason.html	OK	0/26	passes
-/streams/transferable/shared-worker.html	TIMEOUT	0/2	passes
-/streams/transferable/transfer-with-messageport.window.html	OK	0/10	passes
-/streams/transferable/transform-stream-members.any.html	OK	0/4	passes
-/streams/transferable/transform-stream.html	OK	0/5	passes
+/streams/transferable/reason.html	OK	2/26	passes
+	PASS	reason with a type of 'function' should be rejected and error the stream
+	PASS	reason with a type of 'symbol' should be rejected and error the stream
+/streams/transferable/shared-worker.html	OK	0/2	passes
+/streams/transferable/transfer-with-messageport.window.html	OK	3/10	passes
+	PASS	ReadableStream must not be serializable
+	PASS	TransformStream must not be serializable
+	PASS	WritableStream must not be serializable
+/streams/transferable/transform-stream-members.any.html	OK	4/4
+/streams/transferable/transform-stream.html	OK	3/5
+	FAIL	piping through transferred transforms should work
+	FAIL	window.postMessage should be able to transfer a TransformStream
 /streams/transferable/window.html	OK	0/4	passes
-/streams/transferable/worker.html	OK	0/3	passes
-/streams/transferable/writable-stream.html	TIMEOUT	0/8	passes
+/streams/transferable/worker.html	ERROR	0/3	passes
+/streams/transferable/writable-stream.html	OK	1/8	passes
+	PASS	a locked WritableStream should not be transferable
 /streams/transform-streams/backpressure.any.html	OK	14/14
 /streams/transform-streams/cancel.any.html	OK	11/11
 /streams/transform-streams/errors.any.html	OK	21/21

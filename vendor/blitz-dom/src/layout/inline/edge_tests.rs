@@ -47,6 +47,23 @@ fn edge(id: u64, kind: parley::InlineBoxKind, width: f32) -> InlineBox {
 }
 
 #[test]
+fn tabs_reach_the_next_stop() {
+    let pre = || TextStyle { white_space_collapse: WhiteSpaceCollapse::Preserve, ..TextStyle::default() };
+    let (text, mut layout) = build(|b| {
+        b.push_span(pre(), CaseTransform::NONE);
+        b.push_text(1, "a\t\tb");
+        b.pop_span();
+    });
+    assert_eq!(text, "a\u{FFFC}\u{FFFC}b");
+    layout.set_tab_stops(100.0, 4.0);
+    layout.break_all_lines(None);
+    let boxes: Vec<_> = layout.inline_boxes().map(|b| b.width).collect();
+    assert!(boxes[0] > 50.0 && boxes[0] < 100.0 && boxes[1] == 100.0, "{boxes:?}");
+    let widths = layout.calculate_content_widths();
+    assert!(widths.max > 200.0 && widths.max < 250.0, "{}", widths.max);
+}
+
+#[test]
 fn white_space_collapses_across_edges() {
     use parley::InlineBoxKind::{EndEdge, StartEdge};
     const E: char = '\u{FFFC}';

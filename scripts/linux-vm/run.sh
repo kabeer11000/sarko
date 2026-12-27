@@ -85,6 +85,9 @@ command -v sccache >/dev/null && export SARKO_INNER_WRAPPER=sccache SCCACHE_DIR=
 chmod +x scripts/linux-vm/rustc-host.sh; export RUSTC_WRAPPER="$PWD/scripts/linux-vm/rustc-host.sh"
 # cargo-xwin: Microsoft's CRT/SDK, licence accepted by the lead for build use (tasks/build-vm.md).
 export XWIN_ACCEPT_LICENSE=1 XWIN_CACHE_DIR="$B/xwin" XWIN_ARCH=x86_64
+# dxcompiler.dll is not in the xwin SDK; without it a VM-built exe silently runs on Vulkan.
+# Copy it once: scp "<Windows SDK>/bin/<ver>/x64/dxcompiler.dll" sarko-linux:
+[ -f "$HOME/dxcompiler.dll" ] && export DXC_DLL="$HOME/dxcompiler.dll"
 # The SDK is on a case-sensitive file system; mozjs asks for "Dbghelp.lib".
 um="$B/xwin/xwin/sdk/lib/um/x86_64"
 # A fresh NVMe has no SDK yet: let cargo-xwin download it before the build needs the alias.

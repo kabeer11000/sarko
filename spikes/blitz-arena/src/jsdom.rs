@@ -1738,9 +1738,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         32 => {
             let vp = doc.viewport();
             Ret::Num(match arg(0).int() {
-                // CSS pixels: window_size is device pixels.
-                0 => vp.window_size.0 as f64 / vp.scale_f64(),
-                1 => vp.window_size.1 as f64 / vp.scale_f64(),
+                // CSS pixels: window_size is device pixels. CSSOM View: whole numbers (YouTube
+                // refuses its own requests, e.g. comments, when the height is fractional).
+                0 => (vp.window_size.0 as f64 / vp.scale_f64()).round(),
+                1 => (vp.window_size.1 as f64 / vp.scale_f64()).round(),
                 3 => doc.viewport_scroll().x,
                 4 => vp.scale_f64(), // devicePixelRatio
                 _ => r.scroll,

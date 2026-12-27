@@ -223,7 +223,7 @@ kbd { background: #e9ebf1; border-radius: 4px; padding: 1px 6px; font-family: mo
 </style></head><body><div class="wrap">
 <h1>sarko on Blitz</h1>
 <p>Every tab is one memory arena: Stylo styles, Taffy and Parley lay out, Vello paints, SpiderMonkey
-runs scripts. Press <kbd>Ctrl+Alt+H</kbd> (or the moon button) to hibernate a tab to disk and revive
+runs scripts. Press <kbd>Ctrl+Alt+H</kbd> to hibernate a tab to disk and revive
 it, or close the window and start again: tabs come back from their snapshots.</p>
 <div class="sites">
 <a href="https://example.com/">example.com<span>simple</span></a>
@@ -277,8 +277,20 @@ pub struct App {
     /// Tabs (ids) an embedder shows on screen besides the active one (split views).
     pub shown_views: Vec<u64>,
     pub exiting: bool,
+    /// Tab (id) `activate` left asleep to show its last frame first; `tick_js` wakes it.
+    pub waking: Option<u64>,
     /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
     pub shell: crate::chrome::Shell,
+}
+
+impl Drop for App {
+    /// Sub-resource handlers live in their tabs' arenas, which go first (`tabs`): never drop them
+    /// (as `forget_handlers`; it crashed when closing the browser during a load).
+    fn drop(&mut self) {
+        for (_, w) in self.handlers.drain() {
+            std::mem::forget(w.handler);
+        }
+    }
 }
 
 impl App {
@@ -792,6 +804,7 @@ impl App {
             if matches!(self.tabs[i].state, State::Asleep(_)) && self.renderer.as_mut().and_then(|r| r.last_state(id, (0, 0, vw, vh))).is_some() {
                 self.tabs[i].last_active = Instant::now();
                 (self.content_dirty, self.chrome_dirty) = (true, true);
+                self.waking = Some(id);
                 return;
             }
             self.ensure_live();
@@ -1157,11 +1170,11 @@ impl App {
                     // encoding stream: an iframe document is sniffed like the top one (BOM, charset,
                     // <meta>, then the parent's encoding) and handed on as UTF-8 behind a BOM, which
                     // vendor/blitz-dom's DocumentSrcHandler removes (a second U+FEFF stays content).
-                    // ponytail: the frame's document.characterSet still reports UTF-8.
                     // A frame shows an HTTP error page like any document (and fires `load`).
                     Ok(r) if initiator == "iframe" => {
                         let ct = r.content_type.to_ascii_lowercase();
-                        let (text, _) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
+                        let (text, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
+                        crate::frames::PARSING_ENCODING.set(Some(enc));
                         handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
                     }
                     // (an image: the request URL, and where a redirect led; net.rs ImageHandler)
@@ -1171,6 +1184,7 @@ impl App {
                     Err(e) => handler.error(req_url.clone(), e.clone()),
                 }
                 root.doc.handle_messages();
+                crate::frames::PARSING_ENCODING.set(None);
                 // webstd: load/error events for <link> elements (CSS chunk loaders wait for them).
                 if let Ok(r) = &res {
                     crate::webstd::observe::resource(root as *mut Root, r, initiator, t0); // Resource Timing
@@ -1239,11 +1253,16 @@ impl App {
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
         }
-        // The active tab's last frame was shown (activate): wake it now.
+        // The active tab's last frame was shown (activate): wake it now. Also when that frame is
+        // gone before it was drawn (render/last.rs keeps a few, of one size): nothing would draw it.
         let (vw, vh) = self.view();
         let (i, id) = (self.active, self.tabs.get(self.active).map_or(0, |t| t.id));
-        if i < self.tabs.len() && matches!(self.tabs[i].state, State::Asleep(_)) && self.renderer.as_mut().and_then(|r| r.last_state(id, (0, 0, vw, vh))) == Some(crate::render::LastState::Shown) {
-            self.ensure_live();
+        if i < self.tabs.len() && matches!(self.tabs[i].state, State::Asleep(_)) {
+            let last = self.renderer.as_mut().and_then(|r| r.last_state(id, (0, 0, vw, vh)));
+            if last == Some(crate::render::LastState::Shown) || (last.is_none() && self.waking == Some(id)) {
+                self.waking = None;
+                self.ensure_live();
+            }
         }
         let now = crate::jsdom::now_ms();
         // last_active = when the tab was last visible: hidden-tab throttling and auto_sleep
@@ -1422,6 +1441,9 @@ impl App {
         // partially repaint animation frames measure every paint (`last`).
         let mut partial = self.anim_frames.partial.take().filter(|_| open);
         let measure = self.anim_frames.split;
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_tab(tab_id);
+        }
         match target {
             Some((a, root)) => {
                 if open {

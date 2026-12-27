@@ -20,9 +20,6 @@ use crate::render_fx::{FxJob, GpuFx};
 use crate::render_guard::FrameGuard;
 use crate::render_layers::LayerFrame;
 use crate::render_list::{self, Held, LayerList, Step};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc;
 use vello::peniko::Color;
 use vello::wgpu;
 
@@ -31,6 +28,9 @@ mod press_mark;
 #[path = "render/redraw.rs"]
 mod redraw;
 use redraw::Scrollable;
+#[path = "render/thread.rs"]
+mod thread;
+pub(crate) use thread::RenderThread;
 
 /// One painted frame for the render side.
 #[derive(Default)]
@@ -283,6 +283,14 @@ impl GpuRender {
         r
     }
 
+    /// While the guard hides frames, nothing they drew is in the shown one.
+    fn forget_hidden(&mut self) {
+        if self.guard.poisoned() {
+            self.held.clear();
+            self.anim.dirty();
+        }
+    }
+
     /// A frame identical to the shown one: nothing to do.
     fn skipped(&self) -> bool {
         match &self.target {
@@ -302,12 +310,18 @@ impl GpuRender {
         // Grow before this frame renders, and keep ring slots free for callers that never ask
         // take_repaint (bench, probes).
         self.repaint |= self.overflowed(false);
+        self.forget_hidden();
         crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
         f.times = RenderTimes::default();
         let t = std::time::Instant::now();
         let jobs = !f.jobs.is_empty(); // a filter's image may change under its id
+        // Every item, filtered image and scene comes with this frame (render_guard.rs `finish`).
+        let resent = f.partial.is_none()
+            && f.anim.is_none()
+            && f.layers.as_ref().is_none_or(|l| l.items.iter().all(|i| matches!(i.draw, crate::render_layers::Draw::Full(_))))
+            && f.keeps.iter().all(|k| f.jobs.iter().any(|j| j.image.data.id() == *k));
         // Filtered regions first: the frame's scene and the layer items draw their images
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).
         if let Some(fx) = &mut self.fx {
@@ -331,6 +345,7 @@ impl GpuRender {
         let marked = self.marked.is_some(); // drawn over the shown frame: that one must go
         self.unmark();
         self.keep_tab(f.tab);
+        self.forget_hidden(); // it may have waited for counters
         self.acked = f.press_acked;
         // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
         // now, if it may move alone.
@@ -423,6 +438,7 @@ impl GpuRender {
             }
         };
         let mut steps = Vec::new();
+        let mut all_drawn = false; // nothing left as it is in `shown`
         // No wait for the GPU here (render_guard.rs): vello's work for this frame, then the
         // guard writes the shown frame unless a render overflowed.
         let rendered = if let Some(a) = &anim {
@@ -438,6 +454,7 @@ impl GpuRender {
                 log::info!(target: "render", "list {rects:?}: {} rendered (far {:?}), {} steps", plan.render.len(), plan.far, plan.steps.len());
             }
             steps = plan.steps;
+            all_drawn = plan.kept == 0;
             let scene = |i: usize| match &f.list.layers[i].content {
                 render_list::Content::Scene(s) => Some(s),
                 _ => None,
@@ -471,12 +488,16 @@ impl GpuRender {
             self.combined.reset();
             f.list.combine(&mut self.combined, page.as_ref().map(|(image, _)| image));
             self.held.after_combined(&f.list, (w, h), f.partial);
+            all_drawn = f.partial.is_none();
             let rect = f.partial.unwrap_or((0, 0, w, h));
             steps.push(Step::View(rect));
             trace(&self.combined, "scene");
             let (rw, rh) = f.partial.map_or((w, h), |(x, y, pw, ph)| ((x + pw).min(w), (y + ph).min(h)));
             self.guard.render(&mut self.vello, device, queue, &self.combined, view, &params(rw, rh), crate::render_guard::Part::Frame)
         };
+        if rendered.is_err() {
+            self.guard.fail();
+        }
         self.scrollable = scrollable;
         if self.threaded {
             offthread::set_hint(self.scrollable.as_ref().and_then(Scrollable::hint));
@@ -504,7 +525,7 @@ impl GpuRender {
             self.anim.composite(a, &mut enc, if direct { &self.shown } else { view }, device, queue);
         }
         if !direct {
-            self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops);
+            self.guard.finish(device, queue, &mut enc, &self.shown, (w, h), &ops, resent && all_drawn);
         }
         // A composited animation frame's blit rides in the same submission: acquire first.
         let mut early = None;
@@ -541,7 +562,7 @@ impl GpuRender {
         }
         // Readback (probes, tests): the pixels are needed now, so wait for the counters and
         // report an overflowed frame as not shown.
-        if matches!(self.target, Target::Offscreen { readback: Some(_), .. }) && self.overflowed(true) {
+        if matches!(self.target, Target::Offscreen { readback: Some(_), .. }) && (self.overflowed(true) || self.guard.poisoned()) {
             self.repaint = true;
             return false;
         }
@@ -639,166 +660,6 @@ impl GpuRender {
                 }
             }
             Target::Offscreen { .. } => {}
-        }
-    }
-}
-
-enum Msg {
-    Frame(Frame),
-    Resize(u32, u32),
-    Trim,
-    /// The wheel moved or a press landed (src/offthread.rs, src/press.rs).
-    Wake,
-}
-
-/// What the render thread reports back without blocking the main thread.
-#[derive(Default)]
-struct Shared {
-    repaint: AtomicBool,
-    /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
-    gpu_ms: AtomicU64,
-    gpu_parts: [AtomicU64; 4],
-}
-
-/// `GpuRender` on its own thread.
-pub(crate) struct RenderThread {
-    tx: Option<mpsc::Sender<Msg>>,
-    /// The render thread took the frame sent.
-    taken: mpsc::Receiver<()>,
-    /// Rendered frames come back for reuse (scene and job vectors keep their capacity).
-    back: mpsc::Receiver<Frame>,
-    shared: Arc<Shared>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl RenderThread {
-    pub(crate) fn spawn(mut r: GpuRender) -> RenderThread {
-        // Sending a frame completes when the render thread takes it (`taken`), so at most one
-        // frame waits while another renders (the main thread is never more than a frame ahead).
-        // The channel itself never blocks: the window thread sends scroll wakes through it.
-        let (tx, rx) = mpsc::channel::<Msg>();
-        let (took, taken) = mpsc::channel();
-        let wake = std::sync::Mutex::new(tx.clone());
-        offthread::set_wake(Some(Box::new(move || {
-            let _ = wake.lock().map(|tx| tx.send(Msg::Wake));
-        })));
-        r.threaded = true;
-        let (back_tx, back) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
-        let sh = shared.clone();
-        let handle = std::thread::Builder::new()
-            .name("sarko-render".into())
-            .spawn(move || {
-                // SARKO_PROF_RENDER=<file>: sample this thread (src/prof.rs) for SARKO_PROF_SECS
-                // (default 20) s, then write the samples (scripts/perf/prof.py, tasks/gpu-cost.md).
-                let secs = std::env::var("SARKO_PROF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(20u64);
-                let mut prof = std::env::var_os("SARKO_PROF_RENDER").and_then(|p| Some((crate::prof::Prof::start()?, std::path::PathBuf::from(p), std::time::Instant::now() + std::time::Duration::from_secs(secs))));
-                // A message read while collapsing wakes.
-                let mut held_back = None;
-                loop {
-                    if prof.as_ref().is_some_and(|(_, _, end)| std::time::Instant::now() >= *end)
-                        && let Some((p, path, _)) = prof.take()
-                    {
-                        let _ = p.finish(&path);
-                    }
-                    // While frames are in flight, still read their counters: a held-back frame
-                    // must be repainted even if nothing else changes. With none in flight
-                    // (idle) wait for the next message without waking.
-                    let msg = if let Some(m) = held_back.take() {
-                        Ok(m)
-                    } else if r.scrolling() {
-                        // Present paces the steps; a new frame or resize goes first.
-                        rx.try_recv().map_err(|e| match e {
-                            mpsc::TryRecvError::Empty => {
-                                r.redraw();
-                                mpsc::RecvTimeoutError::Timeout
-                            }
-                            mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
-                        })
-                    } else if let Some(wait) = r.overlay_wait() {
-                        rx.recv_timeout(wait)
-                    } else if r.in_flight.is_empty() {
-                        rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
-                    } else {
-                        rx.recv_timeout(std::time::Duration::from_millis(16))
-                    };
-                    match msg {
-                        Ok(Msg::Wake) => {
-                            held_back = std::iter::from_fn(|| rx.try_recv().ok()).find(|m| !matches!(m, Msg::Wake));
-                            r.press_tick();
-                            r.redraw();
-                        }
-                        Ok(Msg::Frame(mut f)) => {
-                            let _ = took.send(());
-                            r.frame(&mut f, &mut []);
-                            let _ = back_tx.send(f);
-                        }
-                        Ok(Msg::Resize(w, h)) => r.resize(w, h),
-                        Ok(Msg::Trim) => r.trim(),
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            r.press_tick();
-                            if !r.scrolling() {
-                                r.redraw();
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                    if r.take_repaint() {
-                        sh.repaint.store(true, Ordering::Release);
-                    }
-                    sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
-                    for (a, v) in sh.gpu_parts.iter().zip(r.guard.gpu_parts) {
-                        a.store(v.to_bits(), Ordering::Relaxed);
-                    }
-                }
-            })
-            .expect("spawn render thread");
-        RenderThread { tx: Some(tx), taken, back, shared, handle: Some(handle) }
-    }
-
-    /// A frame to paint into: one the render thread finished with, or a new one.
-    pub(crate) fn recycled(&self) -> Option<Frame> {
-        self.back.try_recv().ok()
-    }
-
-    /// Hand `f` over; false if the render thread is gone.
-    pub(crate) fn send(&self, f: Frame) -> bool {
-        self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Frame(f)).is_ok() && self.taken.recv().is_ok())
-    }
-
-    pub(crate) fn resize(&self, w: u32, h: u32) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Msg::Resize(w, h));
-        }
-    }
-
-    pub(crate) fn trim(&self) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Msg::Trim);
-        }
-    }
-
-    pub(crate) fn take_repaint(&self) -> bool {
-        self.shared.repaint.swap(false, Ordering::AcqRel)
-    }
-
-    pub(crate) fn gpu_ms(&self) -> f64 {
-        f64::from_bits(self.shared.gpu_ms.load(Ordering::Relaxed))
-    }
-
-    pub(crate) fn gpu_parts(&self) -> [f64; 4] {
-        self.shared.gpu_parts.each_ref().map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
-    }
-}
-
-impl Drop for RenderThread {
-    /// Stop the thread and wait for it: the surface it owns must go before the window.
-    fn drop(&mut self) {
-        offthread::set_wake(None); // holds a sender
-        offthread::set_hint(None);
-        self.tx = None;
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
         }
     }
 }

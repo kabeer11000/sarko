@@ -4,7 +4,7 @@
 /custom-elements/CustomElementRegistry-getName.html	OK	2/4
 	FAIL	customElements.getName must throw when the element interface is not a constructor
 	FAIL	customElements.getName returns the name of the entry with the given constructor when there is a matching entry.
-/custom-elements/CustomElementRegistry.html	TIMEOUT	28/46
+/custom-elements/CustomElementRegistry.html	ERROR	28/46
 	FAIL	A promise returned by customElements.whenDefined must be resolved by "define"
 	FAIL	Custom Elements: CustomElementRegistry interface
 	FAIL	CustomElementRegistry interface must have define as a method
@@ -23,8 +23,7 @@
 	FAIL	customElements.define must throw when there is already a custom element of the same name
 	FAIL	customElements.define must validate the custom element name before checking the element definition is running flag
 	FAIL	customElements.whenDefined must return the same promise each time invoked for a valid custom element name which has not been defined
-/custom-elements/Document-createElement-customized-builtins.html	OK	3/4
-	FAIL	document.createElement must report an exception thrown by a custom built-in element constructor
+/custom-elements/Document-createElement-customized-builtins.html	OK	4/4
 /custom-elements/Document-createElement.html	TIMEOUT	10/36	passes
 	PASS	document.createElement must create an instance of custom elements
 	PASS	document.createElement must not report a NotSupportedError when an element child is added and removed during construction
@@ -39,8 +38,7 @@
 /custom-elements/Document-createElementNS-customized-builtins.html	OK	3/3
 /custom-elements/Document-createElementNS-prefix-timing.html	OK	1/3	passes
 	PASS	Nested createElementNS calls do not corrupt prefix state
-/custom-elements/Document-createElementNS.html	OK	3/4
-	FAIL	autonomous: document.createElementNS should check namespaces.
+/custom-elements/Document-createElementNS.html	OK	4/4
 /custom-elements/ElementInternals-accessibility-values.html	OK	42/49
 	FAIL	ariaControlsElements
 	FAIL	ariaDescribedByElements
@@ -59,7 +57,7 @@
 	FAIL	Custom element constructor must throw TypeError when it does not extend the proper element interface
 	FAIL	HTMLElement constructor must throw a TypeError when NewTarget is equal to itself
 	FAIL	HTMLElement constructor must throw a TypeError when NewTarget is equal to itself via a Proxy object
-/custom-elements/adopted-callback.html	ERROR	1/71	passes
+/custom-elements/adopted-callback.html	TIMEOUT	1/71	passes
 	PASS	Inserting a custom element into the owner document must not enqueue and invoke adoptedCallback
 /custom-elements/append-children-to-new-parent-cycle.html	OK	1/1
 /custom-elements/attribute-changed-callback.html	OK	10/13
@@ -68,9 +66,11 @@
 	FAIL	setAttributeNode and removeAttributeNS must enqueue and invoke attributeChangedCallback for an SVG attribute
 /custom-elements/builtin-coverage.html	OK	444/444
 /custom-elements/connected-callback-before-insertion-steps.html	OK	0/1	passes
-/custom-elements/connected-callbacks-html-fragment-parsing.html	ERROR	0/8	passes
+/custom-elements/connected-callbacks-html-fragment-parsing.html	TIMEOUT	6/8
+	NOTRUN	Inserting a custom element into an HTML document fetched by XHR using HTML fragment parsing must enqueue a custom element upgrade reaction, not synchronously invoke its constructor
+	TIMEOUT	Inserting a custom element into the document of an iframe using HTML fragment parsing must enqueue a custom element upgrade reaction, not synchronously invoke its constructor
 /custom-elements/connected-callbacks-template.html	OK	1/1
-/custom-elements/connected-callbacks.html	ERROR	14/40	passes
+/custom-elements/connected-callbacks.html	TIMEOUT	14/40	passes
 	PASS	Inserting a custom element into a cloned document must enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to a cloned document must not enqueue and invoke connectedCallback
 	PASS	Inserting a custom element into a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke connectedCallback
@@ -92,7 +92,7 @@
 	PASS	Mutating a undefined custom element while upgrading a custom element must not enqueue or invoke reactions on the mutated element
 	PASS	Upgrading a custom element must invoke attributeChangedCallback and connectedCallback before start upgrading another element
 /custom-elements/customized-built-in-constructor-exceptions.html	OK	5/5
-/custom-elements/disconnected-callbacks.html	ERROR	14/40	passes
+/custom-elements/disconnected-callbacks.html	TIMEOUT	14/40	passes
 	PASS	Removing a custom element from a cloned document must enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to a cloned document must not enqueue and invoke disconnectedCallback
 	PASS	Removing a custom element from a detached shadow tree that belongs to a document created by createHTMLDocument must not enqueue and invoke disconnectedCallback
@@ -126,17 +126,16 @@
 	FAIL	Disconnecting an element with disconnectedCallback while it has a connectedCallback in its custom element reaction queue must result in connectedCallback getting invoked before the removal completes
 	FAIL	Setting an observed attribute on an element with attributeChangedCallback while it has a connectedCallback in its custom element reaction queue must result in connectedCallback getting invoked before the attribute change completes
 /custom-elements/form-associated/ElementInternals-NotSupportedError.html	OK	1/1
-/custom-elements/form-associated/ElementInternals-behavior-accessibility.tentative.html	ERROR	0/10	passes
+/custom-elements/form-associated/ElementInternals-behavior-accessibility.tentative.html	ERROR	0/1
 /custom-elements/form-associated/ElementInternals-form.html	OK	2/2
 /custom-elements/form-associated/ElementInternals-labels.html	OK	1/3	passes
 	PASS	ElementInternals.labels should throw NotSupportedError if the target element is not a form-associated custom element
 /custom-elements/form-associated/ElementInternals-setFormValue-nullish-value.html	OK	2/2
 /custom-elements/form-associated/ElementInternals-setValidity-normalize-newlines.html	OK	2/2
 /custom-elements/form-associated/ElementInternals-submit-behavior-default-invalidation.tentative.html	OK	0/3	passes
-/custom-elements/form-associated/ElementInternals-submit-behavior-dialog.tentative.html	ERROR	0/3	passes
+/custom-elements/form-associated/ElementInternals-submit-behavior-dialog.tentative.html	ERROR	0/1
 /custom-elements/form-associated/ElementInternals-target-element-is-held-strongly.html	OK	1/1
-/custom-elements/form-associated/ElementInternals-validation.html	OK	11/14
-	FAIL	"anchor" argument of setValidity()
+/custom-elements/form-associated/ElementInternals-validation.html	OK	12/14
 	FAIL	Custom control affects :valid :invalid for FORM and FIELDSET
 	FAIL	Custom control affects validation at the owner form
 /custom-elements/form-associated/disabled-delegatesFocus.html	OK	0/1	passes
@@ -213,19 +212,16 @@
 	FAIL	replaceWith on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 /custom-elements/reactions/DOMStringMap.html	OK	8/8
 /custom-elements/reactions/DOMTokenList.html	OK	19/19
-/custom-elements/reactions/Document.html	OK	2/12	passes
+/custom-elements/reactions/Document.html	OK	3/12	passes
 	PASS	importNode on Document must construct a new custom element when importing a custom element from a template
 	PASS	importNode on Document must not construct a new custom element when importing a custom element into a window-less document
-/custom-elements/reactions/Element.html	OK	44/47
+	PASS	open on Document must enqueue disconnectedCallback when removing a custom element
+/custom-elements/reactions/Element.html	OK	45/47
 	FAIL	innerHTML on Element must enqueue a attributeChanged reaction for a newly constructed custom element
-	FAIL	innerHTML on Element must enqueue a connected reaction for a newly constructed custom element
 	FAIL	insertAdjacentElement on Element must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 /custom-elements/reactions/ElementContentEditable.html	OK	2/2
 /custom-elements/reactions/HTMLAnchorElement.html	OK	0/1	passes
-/custom-elements/reactions/HTMLElement.html	OK	17/22
-	FAIL	outerText on HTMLElement must enqueue a disconnected reaction
-	FAIL	spellcheck on HTMLElement must enqueue an attributeChanged reaction when adding spellcheck content attribute
-	FAIL	spellcheck on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
+/custom-elements/reactions/HTMLElement.html	OK	20/22
 	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when adding translate content attribute
 	FAIL	translate on HTMLElement must enqueue an attributeChanged reaction when replacing an existing attribute
 /custom-elements/reactions/HTMLOptionElement.html	OK	0/2	passes
@@ -261,11 +257,10 @@
 /custom-elements/reactions/ParentNode.html	OK	2/4
 	FAIL	append on ParentNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	prepend on ParentNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
-/custom-elements/reactions/Range.html	OK	2/10	passes
-	PASS	insertNode on Range must enqueue a connected reaction
-	PASS	surroundContents on Range must enqueue a connected reaction
+/custom-elements/reactions/Range.html	OK	0/10	passes
 /custom-elements/reactions/Selection.html	OK	0/1	passes
-/custom-elements/reactions/ShadowRoot.html	OK	0/3	passes
+/custom-elements/reactions/ShadowRoot.html	OK	2/3
+	FAIL	innerHTML on ShadowRoot must upgrade a custom element
 /custom-elements/reactions/customized-builtins/HTMLAreaElement.html	OK	16/16
 /custom-elements/reactions/customized-builtins/HTMLBaseElement.html	OK	4/4
 /custom-elements/reactions/customized-builtins/HTMLButtonElement.html	OK	20/20
@@ -342,8 +337,9 @@
 /custom-elements/registries/global.window.html	OK	0/5	passes
 /custom-elements/registries/initial-about-blank.window.html	OK	0/4	passes
 /custom-elements/registries/parser-scoped-registry-will-execute-script.html	OK	0/3	passes
-/custom-elements/registries/per-document.html	OK	1/4	passes
-	PASS	Discarding the browsing context must not change window.customElements
+/custom-elements/registries/per-document.html	OK	2/4
+	FAIL	Navigating from the initial about:blank must replace window.customElements
+	FAIL	Navigating from the transient about:blank must replace window.customElements
 /custom-elements/registries/pseudo-class-defined.window.html	OK	0/3	passes
 /custom-elements/registries/scoped-custom-element-registry-customelementregistry-attribute-keep-null.html	OK	1/19	passes
 	PASS	Element and global shadow root registry boundaries serialize independently
@@ -353,7 +349,8 @@
 	PASS	Nested template serialization uses the template contents registry
 	PASS	Serialization does not repeat the attribute through a null registry subtree
 	PASS	Serialization preserves an existing non-empty attribute value
-/custom-elements/registries/scoped-custom-element-registry-xml-serialization.html	OK	4/26	passes
+/custom-elements/registries/scoped-custom-element-registry-xml-serialization.html	OK	5/26	passes
+	PASS	XML serialization preserves an existing registry attribute without duplicating it
 	PASS	XMLSerializer handles a global registry child of a null registry parent
 	PASS	XMLSerializer handles a global registry child of a scoped registry parent
 	PASS	XMLSerializer handles a null registry child of a null registry parent
@@ -375,7 +372,8 @@
 /custom-elements/registries/valid-custom-element-names.html	OK	2369/2371
 	FAIL	attachShadow() succeeds for a valid custom element name
 	FAIL	document.createElement() creates an HTMLElement for a valid custom element name
-/custom-elements/shadow-descendant-lifecycle-order.html	OK	0/2	passes
+/custom-elements/shadow-descendant-lifecycle-order.html	OK	1/2
+	FAIL	Upgrade, connection, removal, and adoption visit closed and nested shadow trees before light children
 /custom-elements/state/ElementInternals-states.html	OK	4/4
 /custom-elements/state/custom-state-set-strong-ref.html	OK	1/1
 /custom-elements/state/state-css-selector-invalidation.html	OK	0/6	passes
@@ -414,30 +412,27 @@
 	FAIL	document.open() must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
 	FAIL	document.write must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
 	FAIL	document.writeln must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
-/custom-elements/upgrading.html	TIMEOUT	15/28
+/custom-elements/upgrading.html	TIMEOUT	18/28
 	NOTRUN	"define" in the document of an iframe must enqueue a custom element upgrade reaction on a connected unresolved custom element
 	NOTRUN	"define" in the document of an iframe must not enqueue a custom element upgrade reaction on a disconnected unresolved custom element
 	NOTRUN	Adopting (and leaving disconnceted) an unresolved custom element into the document of an iframe must not enqueue a custom element upgrade reaction
 	NOTRUN	Adopting and inserting an unresolved custom element into the document of an iframe must enqueue a custom element upgrade reaction
 	FAIL	Creating an element in a cloned document and inserting into the document must not enqueue a custom element upgrade reaction
 	FAIL	Creating an element in a cloned document must not enqueue a custom element upgrade reaction because the document does not have a browsing context
-	FAIL	Creating an element in an HTML document fetched by XHR and adopting back to a document with browsing context must enqueue a custom element upgrade reaction
 	FAIL	Creating an element in an HTML document fetched by XHR and inserting into the document must not enqueue a custom element upgrade reaction
-	FAIL	Creating an element in an HTML document fetched by XHR must not enqueue a custom element upgrade reaction because the document does not have a browsing context
 	NOTRUN	Creating an element in the document of an iframe must enqueue a custom element upgrade reaction if there is a matching definition
 	TIMEOUT	Creating an element in the document of an iframe must not enqueue a custom element upgrade reaction if there is no matching definition
-	FAIL	If definition's disable shadow is true and element's shadow root is non-null, then throw a "NotSupportedError" DOMException.
 	NOTRUN	Inserting an unresolved custom element into the document of an iframe must enqueue a custom element upgrade reaction
 /custom-elements/upgrading/Document-importNode-customized-builtins.html	OK	0/2	passes
 /custom-elements/upgrading/Document-importNode.html	OK	0/2	passes
 /custom-elements/upgrading/Node-cloneNode-customized-builtins.html	OK	1/1
-/custom-elements/upgrading/Node-cloneNode.html	OK	6/13	passes
-	PASS	Node.prototype.cloneNode(false) must be able to clone a custom element
-	PASS	Node.prototype.cloneNode(false) must be able to clone a custom element inside an iframe
-	PASS	Node.prototype.cloneNode(false) must be able to clone as a autonomous custom element when it contains is attribute
-	PASS	Node.prototype.cloneNode(false) must preserve the namespace prefix of a custom element
-	PASS	Node.prototype.cloneNode(true) must be able to clone a descendent custom element
-	PASS	Node.prototype.cloneNode(true) must set parentNode, previousSibling, and nextSibling before upgrading custom elements
+/custom-elements/upgrading/Node-cloneNode.html	OK	7/13
+	FAIL	HTMLElement constructor must throw an TypeError when the top of the construction stack is marked AlreadyConstructed due to a custom element constructor constructing itself after super() call
+	FAIL	HTMLElement constructor must throw an TypeError when the top of the construction stack is marked AlreadyConstructed due to a custom element constructor constructing itself before super() call
+	FAIL	Node.prototype.cloneNode must create an upgradable HTMLElement when cloning an element whose custom element constructor threw
+	FAIL	Node.prototype.cloneNode must keep HTMLUnknownElement when cloning an unknown element whose is value matches its local name
+	FAIL	Node.prototype.cloneNode must keep HTMLUnknownElement when cloning an unknown element with an is value
+	FAIL	Upgrading a custom element must throw TypeError when the custom element's constructor returns another element
 /custom-elements/upgrading/upgrade-custom-element-error-event.html	TIMEOUT	0/4	passes
 /custom-elements/upgrading/upgrading-enqueue-reactions.html	OK	3/5
 	FAIL	Upgrading a custom element must enqueue attributeChangedCallback before connectedCallback

@@ -82,6 +82,7 @@ impl Engine {
             idle_after,
             visible: true,
             shown_views: Vec::new(),
+            waking: None,
             exiting: false,
             shell: Default::default(),
         };

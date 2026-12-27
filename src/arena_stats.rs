@@ -24,6 +24,28 @@ struct Rec {
 
 static RECS: [Rec; RECORDS] = [const { Rec { ptr: AtomicUsize::new(0), size: AtomicUsize::new(0), frames: [const { AtomicUsize::new(0) }; FRAMES] } }; RECORDS];
 
+static FAILED: std::sync::OnceLock<fn(Option<usize>, usize)> = std::sync::OnceLock::new();
+
+/// Call `f(slot, size)` when an allocation fails (slot None: the system heap), no lock held.
+#[allow(dead_code)] // used by the engine crates
+pub fn set_failed(f: fn(Option<usize>, usize)) {
+    let _ = FAILED.set(f);
+}
+
+#[cold]
+pub(super) fn failed(slot: Option<usize>, size: usize) {
+    if let Some(f) = FAILED.get() {
+        f(slot, size);
+    }
+}
+
+/// Bytes of a mapped slot in use, up to its top (crash reports: no lock taken).
+#[allow(dead_code)]
+pub fn used(slot: usize) -> usize {
+    // Safety: the caller's allocation just failed in this slot, so it is mapped.
+    unsafe { super::header(slot) }.top
+}
+
 /// Start counting (call before any tab exists).
 pub fn enable() {
     ON.store(true, Relaxed);

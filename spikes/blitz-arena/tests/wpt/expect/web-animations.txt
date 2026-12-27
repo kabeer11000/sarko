@@ -1,11 +1,11 @@
 # WPT baseline for web-animations/ (scripts/wpt/report.py update; format in its docstring).
-/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	301/306
+/web-animations/animation-model/animation-types/accumulation-per-property-001.html	OK	317/322
 	FAIL	background-attachment: "local" onto "fixed"
 	FAIL	dominant-baseline: "alphabetic" onto "ideographic"
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
 	FAIL	font-variation-settings with composite type accumulate
-/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	245/270
+/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	257/282
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
@@ -31,13 +31,13 @@
 	FAIL	transform: translate on rotate
 	FAIL	translate
 	FAIL	translate with transform
-/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	301/306
+/web-animations/animation-model/animation-types/addition-per-property-001.html	OK	317/322
 	FAIL	background-attachment: "local" onto "fixed"
 	FAIL	dominant-baseline: "alphabetic" onto "ideographic"
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
 	FAIL	font-variation-settings with composite type add
-/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	238/266
+/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	250/278
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
@@ -69,7 +69,7 @@
 /web-animations/animation-model/animation-types/clamping-001.tentative.html	OK	0/2	passes
 /web-animations/animation-model/animation-types/discrete.html	OK	5/5
 /web-animations/animation-model/animation-types/display.tentative.html	OK	0/1	passes
-/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	374/384
+/web-animations/animation-model/animation-types/interpolation-per-property-001.html	OK	392/402
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with effect easing
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with keyframe easing
 	FAIL	background-attachment uses discrete animation when animating between "fixed" and "local" with linear easing
@@ -80,7 +80,7 @@
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with effect easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with keyframe easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with linear easing
-/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	320/333
+/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	336/349
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with effect easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with keyframe easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with linear easing
@@ -189,10 +189,7 @@
 	FAIL	animate() with a non-null invalid pseudoElement '::abc' throws a SyntaxError
 /web-animations/interfaces/Animatable/getAnimations-iframe.html	OK	0/2	passes
 /web-animations/interfaces/Animatable/getAnimations-pseudoElement-option-on-view-transition.html	OK	0/1	passes
-/web-animations/interfaces/Animatable/getAnimations.html	TIMEOUT	22/34
-	NOTRUN	Finished animation with fill: both is not lost after yielding to event loop
-	NOTRUN	Finished animation with fill: both on disconnected element is not lost after yielding to event loop
-	NOTRUN	Finished animation with fill: none is not returned
+/web-animations/interfaces/Animatable/getAnimations.html	OK	26/34
 	FAIL	Returns animations on functional pseudo-element when it is specified
 	FAIL	Returns animations on pseudo-element when it is specified
 	FAIL	Returns animations on pseudo-element when it is specified with subtree: true
@@ -201,7 +198,6 @@
 	FAIL	The legacy Selectors Level 2 single-colon selectors can be used
 	FAIL	Throws SyntaxError for an empty selector
 	FAIL	Throws SyntaxError for an invalid pseudo-element selector
-	TIMEOUT	Triggers a style change event
 /web-animations/interfaces/Animation/animation-range-invalid.html	OK	0/11	passes
 /web-animations/interfaces/Animation/cancel-event-on-element-removal.html	OK	0/1	passes
 /web-animations/interfaces/Animation/cancel.html	OK	4/4
@@ -230,9 +226,14 @@
 /web-animations/interfaces/Animation/ready.html	OK	4/4
 /web-animations/interfaces/Animation/scroll-timeline-overallProgress.tentative.html	OK	0/4	passes
 /web-animations/interfaces/Animation/startTime.html	OK	6/6
-/web-animations/interfaces/Animation/style-change-events.html	OK	23/25
-	FAIL	All property keys are recognized
-	FAIL	Animation.commitStyles produces expected style change events
+/web-animations/interfaces/Animation/style-change-events.html	OK	7/25	passes
+	PASS	Animation.effect produces expected style change events
+	PASS	Animation.finish produces expected style change events
+	PASS	Animation.id produces expected style change events
+	PASS	Animation.onremove produces expected style change events
+	PASS	Animation.pause produces expected style change events
+	PASS	Animation.play produces expected style change events
+	PASS	Animation.timeline produces expected style change events
 /web-animations/interfaces/AnimationEffect/getComputedTiming.html	OK	41/41
 /web-animations/interfaces/AnimationEffect/updateTiming.html	OK	68/68
 /web-animations/interfaces/AnimationPlaybackEvent/constructor.html	OK	2/2
@@ -259,14 +260,16 @@
 /web-animations/interfaces/KeyframeEffect/processing-a-keyframes-argument-002.html	OK	7/7
 /web-animations/interfaces/KeyframeEffect/setKeyframes.html	OK	82/83
 	FAIL	Keyframes can be replaced with a single keyframe sequence with a single calc() offset
-/web-animations/interfaces/KeyframeEffect/style-change-events.html	OK	12/19
-	FAIL	KeyframeEffect.after does NOT trigger a style change event
-	FAIL	KeyframeEffect.before does NOT trigger a style change event
-	FAIL	KeyframeEffect.nextSibling does NOT trigger a style change event
-	FAIL	KeyframeEffect.parent does NOT trigger a style change event
-	FAIL	KeyframeEffect.previousSibling does NOT trigger a style change event
-	FAIL	KeyframeEffect.remove does NOT trigger a style change event
-	FAIL	KeyframeEffect.replace does NOT trigger a style change event
+/web-animations/interfaces/KeyframeEffect/style-change-events.html	OK	9/19	passes
+	PASS	All property keys are recognized
+	PASS	KeyframeEffect.KeyframeEffect copy constructor does NOT trigger a style change event
+	PASS	KeyframeEffect.getComputedTiming does NOT trigger a style change event
+	PASS	KeyframeEffect.getTiming does NOT trigger a style change event
+	PASS	KeyframeEffect.iterationComposite does NOT trigger a style change event
+	PASS	KeyframeEffect.pseudoElement does NOT trigger a style change event
+	PASS	KeyframeEffect.setKeyframes does NOT trigger a style change event
+	PASS	KeyframeEffect.target does NOT trigger a style change event
+	PASS	KeyframeEffect.updateTiming does NOT trigger a style change event
 /web-animations/interfaces/KeyframeEffect/target.html	OK	11/28	passes
 	PASS	Change target from an existing pseudo-element to the originating element.
 	PASS	Changing pseudoElement to ::highlight(camelCase) preserves custom-ident case as ::highlight(camelCase)
@@ -361,7 +364,7 @@
 	FAIL	Validate different value types that can be used to set start time
 /web-animations/timing-model/animations/setting-the-target-effect-of-an-animation.html	OK	7/7
 /web-animations/timing-model/animations/setting-the-timeline-of-an-animation.html	OK	16/16
-/web-animations/timing-model/animations/start-time-compat.html	TIMEOUT	0/1	passes
+/web-animations/timing-model/animations/start-time-compat.html	ERROR	0/1	passes
 /web-animations/timing-model/animations/the-current-time-of-an-animation.html	OK	5/5
 /web-animations/timing-model/animations/updating-the-finished-state.html	OK	26/27
 	FAIL	Updating the finished state when seeking a reversed animation exactly to zero

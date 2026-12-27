@@ -195,12 +195,37 @@ unsafe fn ctx_of(obj: HandleObject) -> *mut SmCtx {
     unsafe { slot(obj.get(), SLOT_CTX).to_private() as *mut SmCtx }
 }
 
+/// Whether an attribute name starts with "on". Names are nearly always flat strings (literals);
+/// another kind says yes, and the hook looks itself.
+unsafe fn is_handler_name(name: Value) -> bool {
+    unsafe {
+        if !name.is_string() {
+            return false;
+        }
+        let s = name.to_string();
+        if mozjs::jsapi::JS_GetStringLength(s) < 3 {
+            return false;
+        }
+        if !mozjs::jsapi::JS_StringIsLinear(s) {
+            return true;
+        }
+        // Safety: a linear string of at least 3 units.
+        let at = |i| mozjs::jsapi::glue::GetLinearStringCharAt(s as *mut mozjs::jsapi::JSLinearString, i) | 32;
+        at(0) == b'o' as u16 && at(1) == b'n' as u16
+    }
+}
+
 /// Hook points: does a custom element reaction or a MutationObserver record depend on this
-/// change of reflector `obj`? `arg`: the node inserted or removed. Runs no JS.
+/// change of reflector `obj`? `arg`: the node inserted or removed, or the attribute's name (an
+/// `on<type>` one replaces the event handler set from script, prelude.js `dropHandler`). Runs
+/// no JS.
 pub unsafe fn needs(obj: HandleObject, h: Hook, arg: Value) -> bool {
     unsafe {
         let ctx = ctx_of(obj);
         let w = &(*ctx).dom.watch;
+        if h == Hook::Attr && is_handler_name(arg) {
+            return true;
+        }
         let observers = w.all != 0 || !w.marks.is_empty();
         if !(w.custom || observers) || (*ctx).host.is_null() {
             return false;

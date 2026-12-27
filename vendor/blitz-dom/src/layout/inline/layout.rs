@@ -113,11 +113,13 @@ const FIT_TOLERANCE: f32 = 0.001;
 
 /// Lay out the next line into `slot` (content-box relative, in CSS px)
 #[cfg(feature = "floats")]
-fn set_line_slot(state: &mut BreakerState, slot: &ContentSlot, scale: f32, slack: f32) {
+fn set_line_slot(state: &mut BreakerState, slot: &ContentSlot, scale: f32, slack: f32, flip_in: Option<f32>) {
     // With huge insets, f32 rounding can make the slot slightly wider than the layout
     let max_advance = (slot.width * scale + slack).min(state.layout_max_advance());
     state.set_line_max_advance(max_advance);
-    state.set_line_x(slot.x * scale);
+    // sarko patch: `flip_in` is the content width when lines run from Taffy's right (`flip_inline`)
+    let x = flip_in.map_or(slot.x, |width| width - slot.x - slot.width);
+    state.set_line_x(x * scale);
     state.set_line_y((slot.y * scale) as f64);
 }
 
@@ -520,6 +522,19 @@ impl LayoutPassState<'_> {
             ..inputs
         };
 
+        // sarko patch: how this box's lines run against Taffy's axes (layout/writing_mode.rs):
+        // `flip_lines` mirrors each line in the block axis (`vertical-lr`), `flip_inline` runs
+        // lines from Taffy's right (`sideways-lr`).
+        #[cfg(feature = "writing-mode")]
+        let (flip_lines, flip_inline) = {
+            use stylo_taffy::WritingModeExt as _;
+            let wm = self.layout_wm;
+            let sideways_lr = wm.line_left_is_bottom();
+            (wm.is_vertical() && wm.is_vertical_lr() && !sideways_lr, sideways_lr)
+        };
+        #[cfg(not(feature = "writing-mode"))]
+        let (flip_lines, flip_inline) = (false, false);
+
         // Update inline boxes
         let inline_box_count = inline_layout.layout.inline_boxes().len();
         for index in 0..inline_box_count {
@@ -577,7 +592,10 @@ impl LayoutPassState<'_> {
                         } else {
                             baseline
                         };
-                        (margin.top + baseline) * scale
+                        match flip_lines {
+                            true => (margin.bottom + output.size.height - baseline) * scale,
+                            false => (margin.top + baseline) * scale,
+                        }
                     })
                 } else {
                     None
@@ -839,13 +857,14 @@ impl LayoutPassState<'_> {
             let wraps = self.nodes[node_id].primary_styles().is_none_or(|s| {
                 s.clone_text_wrap_mode() == stylo_to_parley::stylo::TextWrapMode::Wrap
             });
+            let flip_in = flip_inline.then_some(width);
             let mut breaker = inline_layout.layout.break_lines();
             let mut line_slot = block_ctx.find_content_slot(0.0, 0.0, Clear::None, None);
             let mut has_active_floats = line_slot.segment_id.is_some();
             let mut pending_floats: Vec<PendingFloat> = Vec::new();
             let state = breaker.state_mut();
             state.set_layout_max_advance(max_advance);
-            set_line_slot(state, &line_slot, scale, slack);
+            set_line_slot(state, &line_slot, scale, slack, flip_in);
 
             // The state at the start of the current line, which is reverted to when the line
             // needs to be retried lower down (or narrower) to avoid floats.
@@ -870,7 +889,7 @@ impl LayoutPassState<'_> {
                             line_slot = retry_slot;
                             has_active_floats = line_slot.segment_id.is_some();
                             breaker.revert_to(saved_state);
-                            set_line_slot(breaker.state_mut(), &line_slot, scale, slack);
+                            set_line_slot(breaker.state_mut(), &line_slot, scale, slack, flip_in);
                             line_start_state = has_active_floats.then(|| breaker.state().clone());
                             continue;
                         }
@@ -898,7 +917,7 @@ impl LayoutPassState<'_> {
                             line_slot =
                                 block_ctx.find_content_slot(min_y as f32, 0.0, Clear::None, None);
                             has_active_floats = line_slot.segment_id.is_some();
-                            set_line_slot(state, &line_slot, scale, slack);
+                            set_line_slot(state, &line_slot, scale, slack, flip_in);
                         } else {
                             state.set_line_x(0.0);
                             state.set_line_max_advance(max_advance);
@@ -969,7 +988,7 @@ impl LayoutPassState<'_> {
                             line_slot =
                                 block_ctx.find_content_slot(min_y as f32, 0.0, Clear::None, None);
                             has_active_floats = line_slot.segment_id.is_some();
-                            set_line_slot(state, &line_slot, scale, slack);
+                            set_line_slot(state, &line_slot, scale, slack, flip_in);
 
                             // The float can't be unplaced, so the line can no longer be retried
                             line_start_state = None;
@@ -1231,12 +1250,25 @@ impl LayoutPassState<'_> {
                     let layout = node.unrounded_layout_mut();
                     layout.size = size;
                     layout.scrollable_overflow_rect = output.scrollable_overflow_rect;
+                    // sarko patch: the margin box in Taffy's axes (`flip_lines`, `flip_inline`)
+                    let ibox_x = match flip_inline {
+                        true => width - (ibox.x + ibox.width) / scale,
+                        false => ibox.x / scale,
+                    };
+                    let ibox_y = match flip_lines {
+                        true => {
+                            let line = line.metrics();
+                            (line.block_min_coord + line.block_max_coord - ibox.y) / scale
+                                - (margin.top + size.height + margin.bottom)
+                        }
+                        false => ibox.y / scale,
+                    };
                     layout.location.x =
-                        (ibox.x / scale) + margin.left + container_pb.left + inset_offset.x;
+                        ibox_x + margin.left + container_pb.left + inset_offset.x;
                     // Parley positions the margin box; offset to the border box even
                     // when a negative top margin makes it extend above the margin box.
                     layout.location.y =
-                        (ibox.y / scale) + margin.top + line_box_top + inset_offset.y;
+                        ibox_y + margin.top + line_box_top + inset_offset.y;
                     layout.padding = padding; //.map(|p| p / scale);
                     layout.border = border; //.map(|p| p / scale);
                     layout.margin = margin;
@@ -1323,7 +1355,10 @@ impl LayoutPassState<'_> {
             let line_top = (line_metrics.block_min_coord / scale) + line_box_top;
             let line_bottom = (line_metrics.block_max_coord / scale) + line_box_top;
             let (inline_area, block_area) = if is_inline_level {
-                let x = (caret_x / scale) + container_pb.left;
+                let x = match flip_inline {
+                    true => width - caret_x / scale,
+                    false => caret_x / scale,
+                } + container_pb.left;
                 (
                     taffy::Line { start: x, end: x },
                     taffy::Line {
@@ -1379,8 +1414,14 @@ impl LayoutPassState<'_> {
         // println!("known_dimensions: w: {:?} h: {:?}", inputs.known_dimensions.width, inputs.known_dimensions.height);
         // println!("\n");
 
-        let line_baseline =
-            |line: parley::Line<'_, _>| (line.metrics().baseline / scale) + line_box_top;
+        let line_baseline = |line: parley::Line<'_, _>| {
+            let m = line.metrics();
+            let baseline = match flip_lines {
+                true => m.block_min_coord + m.block_max_coord - m.baseline,
+                false => m.baseline,
+            };
+            (baseline / scale) + line_box_top
+        };
         let exports_baseline = has_inline_content && !suppresses_baseline;
         let first_baseline = exports_baseline
             .then(|| inline_layout.layout.lines().next().map(line_baseline))

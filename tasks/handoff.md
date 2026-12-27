@@ -50,9 +50,9 @@
 - FIXED, reddit sidebars at 1200px: shadow sheets matched the page's slotted content.
 - FIXED, the crash it exposed (0xc0000005): devtools::wake() sent on the CDP channel from page
   code, so a new channel block could land in a tab arena (12/12 reddit runs clean after).
-- OPEN: SpiderMonkey's process-wide wasm code map (sThreadSafeCodeBlockMap) is allocated in a tab
-  arena. Any access violation after that arena is gone faults again inside WasmTrapHandler and the
-  dump shows only the second fault (read the handler's EXCEPTION_POINTERS for the first).
+- FIXED 2026-12-27: SpiderMonkey's process-wide wasm code map (sThreadSafeCodeBlockMap) is allocated in
+  a tab arena, so an access violation after that arena was gone faulted again inside WasmTrapHandler.
+  js_sm/world.rs loads the pristine statics when a world is frozen or its arena goes (`unload`).
 - Gate: Edge references regenerated at viewport 1200x762.4 (the visual check had been skipped on
   every site); old ones in C:/sarko-build/lead-scratch/edge-refs-751. 7 pass, 4 over, 0 regressed.
 - Released alpha-20261225-2 (edc6331b, master pushed). Also fixed for it: live childNodes/children
@@ -775,3 +775,8 @@ Running: one agent on known bugs (double connectedCallback, iframe script order,
 origin-clean, Gmail signed-out errors, page errors to local log). Then: review, check.sh, release.
 Speed still behind Edge: first paint, long tasks, worst scroll stall. Owner to send: Gmail console,
 Instagram glitch screenshot. Gate panes/bing flags: always A/B against the released exe first.
+
+## 2026-12-27 09:50 checkpoint
+Released -20261227-3 (9ef04d72: canvas origin-clean, script order, CE reactions, one-byte rebase hole).
+Running: one WPT agent (writing-mode first). Then review, check.sh, release.
+Gate notes: bing-images idle CPU is noise (compare with the released exe).

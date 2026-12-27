@@ -167,14 +167,26 @@ impl<B: Brush> Layout<B> {
     /// sarko patch: whether the text has more than one bidi level, i.e. bidi reordering moves
     /// some of it (blitz-dom then lays out inline box edges differently).
     pub fn has_mixed_bidi_levels(&self) -> bool {
-        let mut levels = self.data.shaped_text.runs().iter().map(|run| run.bidi_level);
-        let first = levels.next();
-        levels.any(|level| Some(level) != first)
+        // Levels that are all even (an isolate in left-to-right text) leave the order alone.
+        let levels = || self.data.shaped_text.runs().iter().map(|run| run.bidi_level);
+        levels().any(|level| level.is_rtl()) && levels().any(|level| Some(level) != levels().next())
+    }
+
+    /// sarko patch: whether any of the text runs right to left.
+    pub fn has_rtl_runs(&self) -> bool {
+        self.data.shaped_text.runs().iter().any(|run| run.bidi_level.is_rtl())
     }
 
     /// Iterator over inline boxes in text index order.
     pub fn inline_boxes(&self) -> impl ExactSizeIterator<Item = &InlineBox> + '_ {
         self.data.inline_boxes.iter().map(|b| &b.inline_box)
+    }
+
+    /// sarko patch: places the tab stops of the layout's tabs ([`crate::InlineBoxKind::Tab`]):
+    /// every `interval`, a tab closer than `threshold` to one going on to the next. Set it before
+    /// measuring and breaking lines.
+    pub fn set_tab_stops(&mut self, interval: f32, threshold: f32) {
+        self.data.tab_stops = (interval, threshold);
     }
 
     /// Edit the inline box at `index` in [`Self::inline_boxes`] with `edit`.

@@ -82,7 +82,7 @@
 /html/dom/elements/global-attributes/dir_auto-input-script-N-L.html	PASS	1/1
 /html/dom/elements/global-attributes/dir_auto-input-script-N-R.html	PASS	1/1
 /html/dom/elements/global-attributes/dir_auto-input-script-R.html	PASS	1/1
-/html/dom/elements/global-attributes/dir_auto-isolate.html	FAIL	0/1
+/html/dom/elements/global-attributes/dir_auto-isolate.html	PASS	1/1
 /html/dom/elements/global-attributes/dir_auto-pre-N-EN.html	PASS	1/1
 /html/dom/elements/global-attributes/dir_auto-pre-N-between-Rs.html	FAIL	0/1
 /html/dom/elements/global-attributes/dir_auto-pre-mixed.html	FAIL	0/1
@@ -96,7 +96,7 @@
 /html/editing/the-hidden-attribute/hidden-until-found-004.html	FAIL	0/1
 /html/editing/the-hidden-attribute/hidden-until-found-005.html	FAIL	0/1
 /html/editing/the-hidden-attribute/hidden-until-found-007.html	PASS	1/1
-/html/rendering/bidi-rendering/slot-no-isolate-001.html	FAIL	0/1
+/html/rendering/bidi-rendering/slot-no-isolate-001.html	PASS	1/1
 /html/rendering/bindings/the-button-element/button-type-menu-historical.html	PASS	1/1
 /html/rendering/bindings/the-input-element-as-a-text-entry-widget/unrecognized-type-should-fallback-as-text-type.html	FAIL	0/1
 /html/rendering/bindings/the-select-element-0/listbox-abspos-descendant.html	FAIL	0/1
@@ -170,10 +170,10 @@
 /html/rendering/non-replaced-elements/tables/table-cell-width-s.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-cell-width.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-column-width.html	PASS	1/1
-/html/rendering/non-replaced-elements/tables/table-direction.html	FAIL	0/1
+/html/rendering/non-replaced-elements/tables/table-direction.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-layout.html	PASS	1/1
-/html/rendering/non-replaced-elements/tables/table-row-direction.html	FAIL	0/1
-/html/rendering/non-replaced-elements/tables/table-row-group-direction.html	FAIL	0/1
+/html/rendering/non-replaced-elements/tables/table-row-direction.html	PASS	1/1
+/html/rendering/non-replaced-elements/tables/table-row-group-direction.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-row-group-height.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-row-height.html	PASS	1/1
 /html/rendering/non-replaced-elements/tables/table-rules-none-rendering.html	FAIL	0/1
@@ -327,10 +327,10 @@
 /html/rendering/replaced-elements/the-select-element/select-setting-value-from-js-updates-visible-state.html	PASS	1/1
 /html/rendering/replaced-elements/the-select-element/select-text-decoration.html	PASS	1/1
 /html/rendering/replaced-elements/the-textarea-element/caret-visibility-after-creation-in-script.html	PASS	1/1
-/html/rendering/replaced-elements/the-textarea-element/textarea-padding-bend-overlaps-content-001.tentative.html	PASS	1/1
+/html/rendering/replaced-elements/the-textarea-element/textarea-padding-bend-overlaps-content-001.tentative.html	FAIL	0/1
 /html/rendering/replaced-elements/the-textarea-element/textarea-padding-bstart-moves-content-001.tentative.html	PASS	1/1
 /html/rendering/replaced-elements/the-textarea-element/textarea-padding-iend-overlaps-content-001.tentative.html	FAIL	0/1
-/html/rendering/replaced-elements/the-textarea-element/textarea-padding-istart-moves-content-001.tentative.html	PASS	1/1
+/html/rendering/replaced-elements/the-textarea-element/textarea-padding-istart-moves-content-001.tentative.html	FAIL	0/1
 /html/rendering/sections/headingoffset-and-headingreset.html	FAIL	0/1
 /html/rendering/the-css-user-agent-style-sheet-and-presentational-hints/body-bgcolor-attribute-change.html	PASS	1/1
 /html/rendering/the-css-user-agent-style-sheet-and-presentational-hints/pre-margin-block.html	PASS	1/1
@@ -374,7 +374,7 @@
 /html/rendering/widgets/button-layout/input-type-button-newline-2.html	PASS	1/1
 /html/rendering/widgets/button-layout/input-type-button-newline.html	PASS	1/1
 /html/rendering/widgets/button-layout/overflow-hidden-block-child-baseline.html	FAIL	0/1
-/html/rendering/widgets/button-layout/propagate-text-decoration.html	FAIL	0/1
+/html/rendering/widgets/button-layout/propagate-text-decoration.html	PASS	1/1
 /html/rendering/widgets/button-layout/scrollable-button-centering.html	PASS	1/1
 /html/rendering/widgets/button-layout/scrollbars.html	FAIL	0/1
 /html/rendering/widgets/field-sizing-input-number-relayout.html	PASS	1/1
@@ -452,7 +452,7 @@
 /html/semantics/interactive-elements/the-dialog-element/backdrop-stacking-order.html	FAIL	0/1
 /html/semantics/interactive-elements/the-dialog-element/dialogs-with-no-backdrop.html	PASS	1/1
 /html/semantics/interactive-elements/the-dialog-element/dont-share-style-to-top-layer.html	FAIL	0/1
-/html/semantics/interactive-elements/the-dialog-element/element-removed-from-top-layer-has-original-position.html	FAIL	0/1
+/html/semantics/interactive-elements/the-dialog-element/element-removed-from-top-layer-has-original-position.html	PASS	1/1
 /html/semantics/interactive-elements/the-dialog-element/inert-node-is-not-highlighted.html	PASS	1/1
 /html/semantics/interactive-elements/the-dialog-element/modal-dialog-backdrop.html	FAIL	0/1
 /html/semantics/interactive-elements/the-dialog-element/modal-dialog-display-contents.html	FAIL	0/1
@@ -485,4 +485,4 @@
 /html/semantics/popovers/popover-inside-display-none.html	PASS	1/1
 /html/semantics/popovers/popover-open-display.html	FAIL	0/1
 /html/semantics/popovers/popover-stacking-context.html	PASS	1/1
-/html/semantics/text-level-semantics/the-bdi-element/bdi-auto-dir-default.html	FAIL	0/1
+/html/semantics/text-level-semantics/the-bdi-element/bdi-auto-dir-default.html	PASS	1/1

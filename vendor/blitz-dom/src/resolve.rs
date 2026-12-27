@@ -617,9 +617,6 @@ impl BaseDocument {
             }
             taffy::compute_root_layout(&mut state, root_element_id, available_space);
         }
-        #[cfg(feature = "writing-mode")]
-        state.physicalise_and_round_layout(root_element_id);
-        #[cfg(not(feature = "writing-mode"))]
         {
             // sarko patch: round to device pixels, not CSS px (see `LayoutPassState::round_k`).
             let k = state.stylist.device().device_pixel_ratio().get();
@@ -629,6 +626,13 @@ impl BaseDocument {
             // most hovers) at the same scale, every final layout is what the last rounding made.
             if state.touched || k != rounded_k {
                 state.round_k = k;
+                #[cfg(feature = "writing-mode")]
+                if state.sarko_vertical {
+                    state.physicalise_and_round_layout(root_element_id);
+                } else {
+                    taffy::round_layout(&mut state, root_element_id);
+                }
+                #[cfg(not(feature = "writing-mode"))]
                 taffy::round_layout(&mut state, root_element_id);
                 state.round_k = 1.0;
                 state.sarko_rounded_k = k;

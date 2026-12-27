@@ -60,7 +60,8 @@
 /url/historical.any.html	OK	6/8
 	FAIL	URL: no structured serialize/deserialize support
 	FAIL	URLSearchParams: no structured serialize/deserialize support
-/url/idlharness.any.html	OK	75/77
+/url/idlharness.any.html	OK	74/77
+	FAIL	URL interface: legacy window alias
 	FAIL	URL interface: stringifier
 	FAIL	URLSearchParams interface: stringifier
 /url/javascript-urls.window.html	OK	2/6	passes

@@ -289,6 +289,9 @@ pub struct BaseDocument {
     /// sarko patch: the device scale of the last `round_layout`; 0 before the first. A layout
     /// pass that laid out nothing at the same scale skips rounding (see `resolve_layout`).
     pub(crate) sarko_rounded_k: f32,
+    /// sarko patch: a box with a vertical `writing-mode` was laid out in this document. Until then
+    /// layout, rounding and geometry take the horizontal-only path.
+    pub(crate) sarko_vertical: bool,
     /// sarko patch: applied `line-clamp` points and the containers to find them for (layout/clamp.rs)
     pub(crate) sarko_clamps: Vec<crate::layout::clamp::Clamp>,
     pub(crate) sarko_clamp_seen: Vec<NodeId>,
@@ -673,6 +676,7 @@ impl BaseDocument {
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
             sarko_rounded_k: 0.0,
+            sarko_vertical: false,
             sarko_clamps: Vec::new(),
             sarko_clamp_seen: Vec::new(),
             sarko_positioned: Default::default(),
@@ -3547,10 +3551,14 @@ impl BaseDocument {
         (pos, *self.nodes[node_id].unrounded_layout())
     }
 
+    #[cfg(not(feature = "writing-mode"))]
+    pub(crate) fn placed_vertically(&self, _node_id: NodeId) -> bool {
+        false
+    }
+
     /// sarko patch: the document position of the point `(x, y)` of `node_id`'s border box,
     /// through the column slices of multi-column ancestors.
-    #[cfg(not(feature = "writing-mode"))]
-    fn unrounded_point(&self, node_id: NodeId, x: f32, y: f32) -> crate::util::Point<f32> {
+    pub(crate) fn unrounded_point(&self, node_id: NodeId, x: f32, y: f32) -> crate::util::Point<f32> {
         let mut pos = crate::util::Point { x, y };
         let mut current = Some(node_id);
         while let Some(id) = current {
@@ -3796,12 +3804,11 @@ impl BaseDocument {
 
         Some(fragments.map(move |rect| {
             // sarko patch: each line's box is in its own column.
-            #[cfg(not(feature = "writing-mode"))]
-            let at = self.unrounded_point(root, rect.left, rect.top);
-            #[cfg(feature = "writing-mode")]
-            let at = {
+            let at = if self.placed_vertically(root) {
                 let (pos, _) = self.physical_unrounded_geometry(root);
                 crate::util::Point { x: pos.x + rect.left, y: pos.y + rect.top }
+            } else {
+                self.unrounded_point(root, rect.left, rect.top)
             };
             BoundingRect {
                 x: snap_to_layout_unit(at.x as f64 - scroll.x),

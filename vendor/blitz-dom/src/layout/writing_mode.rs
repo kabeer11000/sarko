@@ -76,6 +76,8 @@ impl LayoutPassState<'_> {
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
         let node_wm = self.layout_wm_of(dom_node_id(node_id));
+        // sarko patch: see `BaseDocument::sarko_vertical`
+        self.doc.sarko_vertical |= node_wm.is_vertical();
         let parent_wm = core::mem::replace(&mut self.layout_wm, node_wm);
         // Set by `dispatch_child_layout` when the node turns out to be a column flex container.
         let parent_align_axis_is_inline =
@@ -156,6 +158,8 @@ impl LayoutPassState<'_> {
         {
             inputs.known_dimensions.height = None;
             inputs.known_dimensions_are_definite.height = false;
+            // sarko patch: nor is the space beside it, which is not a limit in its block axis
+            inputs.available_space.height = AvailableSpace::MaxContent;
         }
 
         let is_intrinsic_inline_measurement = inputs.axis == taffy::RequestedAxis::Horizontal
@@ -260,18 +264,21 @@ impl LayoutPassState<'_> {
         let size = unrounded.size;
         // As in `taffy::round_layout`: the box's outer edges are rounded in absolute coordinates and
         // every inner edge is rounded relative to them, so adjacent boxes never overlap or gap.
+        // sarko patch: rounded to device pixels, as in the horizontal-only path (`round_k`).
+        let k = self.round_k;
+        let round = |v: f32| (v * k).round() / k;
         let rounded_pos = Point {
-            x: pos.x.round(),
-            y: pos.y.round(),
+            x: round(pos.x),
+            y: round(pos.y),
         };
         let rounded_end = Point {
-            x: (pos.x + size.width).round(),
-            y: (pos.y + size.height).round(),
+            x: round(pos.x + size.width),
+            y: round(pos.y + size.height),
         };
-        let from_left = |v: f32| (pos.x + v).round() - rounded_pos.x;
-        let from_top = |v: f32| (pos.y + v).round() - rounded_pos.y;
-        let from_right = |v: f32| rounded_end.x - (pos.x + size.width - v).round();
-        let from_bottom = |v: f32| rounded_end.y - (pos.y + size.height - v).round();
+        let from_left = |v: f32| round(pos.x + v) - rounded_pos.x;
+        let from_top = |v: f32| round(pos.y + v) - rounded_pos.y;
+        let from_right = |v: f32| rounded_end.x - round(pos.x + size.width - v);
+        let from_bottom = |v: f32| rounded_end.y - round(pos.y + size.height - v);
 
         let mut layout = unrounded;
         layout.location = Point {
@@ -282,7 +289,7 @@ impl LayoutPassState<'_> {
             width: rounded_end.x - rounded_pos.x,
             height: rounded_end.y - rounded_pos.y,
         };
-        layout.scrollbar_size = unrounded.scrollbar_size.map(f32::round);
+        layout.scrollbar_size = unrounded.scrollbar_size.map(round);
         layout.border = taffy::Rect {
             left: from_left(unrounded.border.left),
             right: from_right(unrounded.border.right),
@@ -306,13 +313,6 @@ impl LayoutPassState<'_> {
             unrounded.scrollable_overflow_rect.is_reversed(),
         );
 
-        let content_box_subpixel_offset = Point {
-            x: (pos.x + unrounded.border.left + unrounded.padding.left)
-                - (rounded_pos.x + layout.border.left + layout.padding.left),
-            y: (pos.y + unrounded.border.top + unrounded.padding.top)
-                - (rounded_pos.y + layout.border.top + layout.padding.top),
-        };
-
         // `unrounded_layout` is left in the placer's writing mode: Taffy's cache may skip re-placing
         // this node on a later layout, and only `final_layout` is read downstream.
         self.set_final_layout(node_id, &layout);
@@ -320,17 +320,7 @@ impl LayoutPassState<'_> {
         let wm = self.layout_wm_of(dom_node_id(node_id));
         let node = self.node_from_id_mut(node_id);
         node.layout_data_mut().writing_mode = wm;
-        if let Some(element) = node.element_data_mut() {
-            if let Some(inline_layout) = element.inline_layout_data.as_mut() {
-                inline_layout.content_box_subpixel_offset = content_box_subpixel_offset;
-            }
-            if let Some(list_item) = element.list_item_data.as_mut() {
-                list_item.content_box_subpixel_offset = content_box_subpixel_offset;
-            }
-            if let Some(text_input) = element.text_input_data_mut() {
-                text_input.content_box_subpixel_offset = content_box_subpixel_offset;
-            }
-        }
+        // sarko patch: text starts at the rounded content box, as on pages without vertical boxes.
         for index in 0..self.child_count(node_id) {
             let child = self.get_child_id(node_id, index);
             if !self.is_out_of_flow(child) {
@@ -484,6 +474,84 @@ mod tests {
     }
 }
 
+/// sarko patch: how the lines of a vertical inline root sit in its physical content box. Parley lays
+/// lines out horizontally: x runs along the line from its line-left end, y across the lines from
+/// the block-start side, with the line-over side at the smaller y.
+#[derive(Clone, Copy, Debug)]
+pub struct VerticalLines {
+    /// Quarter turn counterclockwise (`sideways-lr`); clockwise otherwise.
+    pub counterclockwise: bool,
+    /// The lines stack left to right but their over side is on the right (`vertical-lr`): each line
+    /// is mirrored in place, so each has its own transform.
+    pub per_line: bool,
+    /// Physical size of the content box (CSS px)
+    pub size: Size<f32>,
+}
+
+impl VerticalLines {
+    /// From line coordinates (device px) to the physical content box (device px), for the line
+    /// between `min` and `max` in the block axis. `block_offset` (CSS px) is `align-content`'s.
+    pub fn transform(&self, min: f32, max: f32, block_offset: f32, scale: f32) -> kurbo::Affine {
+        let (w, h) = (self.size.width as f64, self.size.height as f64);
+        let (offset, k) = (block_offset as f64, scale as f64);
+        if self.counterclockwise {
+            kurbo::Affine::new([0.0, -1.0, 1.0, 0.0, offset * k, h * k])
+        } else if self.per_line {
+            kurbo::Affine::new([0.0, 1.0, -1.0, 0.0, (min + max) as f64 + offset * k, 0.0])
+        } else {
+            kurbo::Affine::new([0.0, 1.0, -1.0, 0.0, (w - offset) * k, 0.0])
+        }
+    }
+
+    /// Sides relative to the line (left, right, over as `top`, under as `bottom`) as physical sides
+    pub fn physical_rect<T>(&self, line: taffy::Rect<T>) -> taffy::Rect<T> {
+        let (left, right, top, bottom) = match self.counterclockwise {
+            true => (line.top, line.bottom, line.right, line.left),
+            false => (line.bottom, line.top, line.left, line.right),
+        };
+        taffy::Rect { left, right, top, bottom }
+    }
+
+    /// The point `(x, y)` of the physical content box (CSS px) in the line coordinates of
+    /// `text` (CSS px, `block_offset` included).
+    pub fn to_line_point(&self, text: &crate::node::TextLayout, x: f32, y: f32) -> (f32, f32) {
+        let scale = text.layout.scale();
+        let (mut min, mut max) = (0.0, 0.0);
+        if self.per_line {
+            for line in text.layout.lines() {
+                let m = line.metrics();
+                (min, max) = (m.block_min_coord, m.block_max_coord);
+                if (x - text.block_offset) * scale < max {
+                    break;
+                }
+            }
+        }
+        let point = kurbo::Point::new((x * scale) as f64, (y * scale) as f64);
+        let point = self.transform(min, max, text.block_offset, scale).inverse() * point;
+        (point.x as f32 / scale, point.y as f32 / scale + text.block_offset)
+    }
+}
+
+impl Node {
+    /// sarko patch: see [`VerticalLines`]; `None` for a horizontal box. Valid after layout.
+    pub fn vertical_lines(&self) -> Option<VerticalLines> {
+        let wm = self.layout_data().writing_mode;
+        if !wm.is_vertical() {
+            return None;
+        }
+        let l = self.final_layout();
+        let insets = l.border + l.padding;
+        Some(VerticalLines {
+            counterclockwise: wm.line_left_is_bottom(),
+            per_line: wm.is_vertical_lr() && !wm.line_left_is_bottom(),
+            size: Size {
+                width: l.size.width - insets.left - insets.right - l.scrollbar_size.width,
+                height: l.size.height - insets.top - insets.bottom - l.scrollbar_size.height,
+            },
+        })
+    }
+}
+
 /// `logical`, written by a placing algorithm running in `placer_wm` within a box of physical size
 /// `placer_size`, in physical coordinates.
 fn physical_layout(
@@ -539,19 +607,10 @@ impl BaseDocument {
         &self,
         node_id: crate::NodeId,
     ) -> (crate::util::Point<f32>, Layout) {
-        // Without a vertical box on the containing-block chain there is nothing to physicalise.
-        let mut pos = crate::util::Point { x: 0.0, y: 0.0 };
-        let mut has_vertical = false;
-        let mut current = Some(node_id);
-        while let Some(id) = current {
-            let node = &self.nodes[id];
-            pos.x += node.unrounded_layout().location.x - node.scroll_offset().x as f32;
-            pos.y += node.unrounded_layout().location.y - node.scroll_offset().y as f32;
-            has_vertical |= node.layout_data().writing_mode.is_vertical();
-            current = node.containing_block();
-        }
-        if !has_vertical {
-            return (pos, *self.nodes[node_id].unrounded_layout());
+        // sarko patch: the horizontal path also knows columns and freed containing blocks.
+        // ponytail: columns with a vertical box above them are not looked through.
+        if !self.placed_vertically(node_id) {
+            return (self.unrounded_point(node_id, 0.0, 0.0), *self.nodes[node_id].unrounded_layout());
         }
 
         let root_id = self.try_root_element().map(|root| root.id);
@@ -569,6 +628,21 @@ impl BaseDocument {
         (pos, layout)
     }
 
+    /// sarko patch: whether a vertical box places `node_id` or a box it is in, so that its layout
+    /// has to be physicalised. (The root is placed in its own writing mode.)
+    pub(crate) fn placed_vertically(&self, node_id: crate::NodeId) -> bool {
+        if !self.sarko_vertical {
+            return false;
+        }
+        let vertical = |node: &Node| node.layout_data().writing_mode.is_vertical();
+        let root = self.try_root_element().is_some_and(|root| root.id == node_id);
+        if root {
+            return vertical(&self.nodes[node_id]);
+        }
+        let above = |node: &Node| node.containing_block().and_then(|id| self.nodes.get(id));
+        std::iter::successors(above(&self.nodes[node_id]), |node| above(node)).any(vertical)
+    }
+
     /// Document-relative position, writing mode and physical size of the box that places `node`.
     fn placer_geometry(
         &self,
@@ -576,7 +650,7 @@ impl BaseDocument {
         node_id: crate::NodeId,
         root_id: Option<crate::NodeId>,
     ) -> (crate::util::Point<f32>, WritingMode, Size<f32>) {
-        let Some(placer_id) = node.containing_block().filter(|_| Some(node_id) != root_id) else {
+        let Some(placer_id) = node.containing_block().filter(|id| Some(node_id) != root_id && self.nodes.get(*id).is_some()) else {
             let viewport = self.stylist.device().au_viewport_size();
             let viewport = Size {
                 width: viewport.width.to_f32_px(),

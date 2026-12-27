@@ -43,12 +43,22 @@ impl crate::Node {
         // sarko patch: the edges of a split inline belong to its line fragments
         style.flags.remove(stylo_taffy::StyleFlags::IS_SPLIT_INLINE);
         let resolve = crate::layout::resolve_calc_value;
-        (
-            style.margin().resolve_or_zero(cb_width, resolve),
-            style.border().resolve_or_zero(cb_width, resolve),
-            style.padding().resolve_or_zero(cb_width, resolve),
-            self.inline_flow_is_rtl(),
-        )
+        let margin = style.margin().resolve_or_zero(cb_width, resolve);
+        let border = style.border().resolve_or_zero(cb_width, resolve);
+        let padding = style.padding().resolve_or_zero(cb_width, resolve);
+        // Relative to the line: `left` is line-left, `top` line-over (layout/writing_mode.rs
+        // `VerticalLines`), where the block axis or the line runs against Taffy's axes.
+        #[cfg(feature = "writing-mode")]
+        let [margin, border, padding] = {
+            use stylo_taffy::WritingModeExt as _;
+            let wm = self.writing_mode();
+            [margin, border, padding].map(|r| match wm {
+                wm if !wm.is_vertical_lr() => r,
+                wm if wm.line_left_is_bottom() => taffy::Rect { left: r.right, right: r.left, ..r },
+                _ => taffy::Rect { top: r.bottom, bottom: r.top, ..r },
+            })
+        };
+        (margin, border, padding, self.inline_flow_is_rtl())
     }
 
     /// sarko patch: whether the inline content around this inline box runs right to left, which
@@ -75,6 +85,61 @@ impl crate::Node {
     }
 }
 
+/// sarko patch: the bidi controls (`unicode-bidi`) of the inline boxes open at a point of the
+/// text. Text that all runs left to right needs none, though the UA style sheet isolates many
+/// elements, so a layout is built without them first, noting whether they would have mattered.
+#[derive(Default)]
+struct BidiControls {
+    enabled: bool,
+    open: smallvec::SmallVec<[&'static str; 4]>,
+    /// Some were left out...
+    skipped: bool,
+    /// ... of a kind that reorders any text: right to left, or an override.
+    forced: bool,
+}
+
+impl BidiControls {
+    /// Opens the embedding, isolate or override of the box of `style`, if it has one, and returns
+    /// what closes it.
+    fn open(&mut self, builder: &mut Builder, style: &style::properties::ComputedValues) -> Option<&'static str> {
+        self.open_with(builder, style.clone_direction(), style.clone_unicode_bidi())
+    }
+
+    fn open_with(
+        &mut self,
+        builder: &mut Builder,
+        direction: style::computed_values::direction::T,
+        unicode_bidi: style::computed_values::unicode_bidi::T,
+    ) -> Option<&'static str> {
+        use style::computed_values::{direction::T as Direction, unicode_bidi::T as UnicodeBidi};
+        let (open, close) = stylo_to_parley::bidi_controls(direction, unicode_bidi)?;
+        if !self.enabled {
+            self.skipped = true;
+            self.forced |= direction == Direction::Rtl
+                || matches!(unicode_bidi, UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride);
+            return None;
+        }
+        self.open.push(open);
+        builder.push_bidi_controls(open, false);
+        Some(close)
+    }
+
+    fn close(&mut self, builder: &mut Builder, close: Option<&'static str>) {
+        if let Some(close) = close {
+            self.open.pop();
+            builder.push_bidi_controls(close, true);
+        }
+    }
+
+    /// Opens the controls again after a forced line break, which ends them all.
+    /// ponytail: not after a preserved newline (`white-space: pre`).
+    fn reopen(&self, builder: &mut Builder) {
+        for open in &self.open {
+            builder.push_bidi_controls(open, false);
+        }
+    }
+}
+
 /// sarko patch: the inline-start and inline-end edges (margin, border and padding, in CSS px) of
 /// the inline box `node`, percentages resolved against `cb_width` (the containing block width).
 pub(crate) fn inline_edges(node: &crate::Node, cb_width: Option<f32>) -> (f32, f32) {
@@ -92,17 +157,19 @@ pub(crate) fn size_edge_box(
     cb_width: Option<f32>,
     scale: f32,
 ) -> bool {
-    if ibox.kind == InlineBoxKind::Atomic {
-        return false;
+    match ibox.kind {
+        InlineBoxKind::Atomic => return false,
+        InlineBoxKind::Tab => return true, // line breaking sizes it
+        InlineBoxKind::StartEdge | InlineBoxKind::EndEdge => {}
     }
     let (start, end) = inline_edges(&nodes[NodeId::from_u64(ibox.id)], cb_width);
     let width = match ibox.kind {
         InlineBoxKind::StartEdge => start,
-        _ => end,
+        // ponytail: a negative end edge (negative margin) counts as 0: the greedy line breaker
+        // would otherwise wrap before an end edge that pulls content back.
+        _ => end.max(0.0),
     };
-    // ponytail: negative edges (negative margins) count as 0: the greedy line breaker would
-    // otherwise wrap before an end edge that pulls content back.
-    ibox.width = width.max(0.0) * scale;
+    ibox.width = width * scale;
     ibox.height = 0.0;
     ibox.baseline = None;
     true
@@ -160,6 +227,28 @@ pub(crate) fn build_inline_layout_into(
     inline_context_root_node_id: NodeId,
     edges_enabled: bool,
 ) {
+    let mut build = |bidi: bool| {
+        let id = inline_context_root_node_id;
+        build_with(nodes, layout_ctx, font_ctx, inline_scratch, text_layout, scale, id, edges_enabled, bidi)
+    };
+    if build(false) {
+        build(true);
+    }
+}
+
+/// sarko patch: [`build_inline_layout_into`] with or without bidi controls; whether a layout
+/// without them needs them.
+fn build_with(
+    nodes: &crate::NodeTree,
+    layout_ctx: &mut LayoutContext<TextBrush>,
+    font_ctx: &mut FontContext,
+    inline_scratch: &mut InlineBuilderScratch,
+    text_layout: &mut TextLayout,
+    scale: f32,
+    inline_context_root_node_id: NodeId,
+    edges_enabled: bool,
+    bidi_enabled: bool,
+) -> bool {
     // Get the inline context's root node's text styles
     let root_node = &nodes[inline_context_root_node_id];
     let root_node_style = root_node.primary_styles().or_else(|| {
@@ -196,6 +285,8 @@ pub(crate) fn build_inline_layout_into(
         ));
     }
 
+    let mut bidi = BidiControls { enabled: bidi_enabled, ..Default::default() };
+
     // Render position-inside list items
     if let Some(ListItemLayout {
         marker,
@@ -205,6 +296,11 @@ pub(crate) fn build_inline_layout_into(
         .element_data()
         .and_then(|el| el.list_item_data.as_deref())
     {
+        // sarko patch: a `::marker` is an isolate in the UA style sheet (css-lists-3 section 3.4)
+        let isolate = root_node_style.as_deref().and_then(|style| {
+            use style::computed_values::unicode_bidi::T as UnicodeBidi;
+            bidi.open_with(&mut builder, style.clone_direction(), UnicodeBidi::Isolate)
+        });
         match marker {
             // Bullet glyphs live in the bundled bullet font. The position-outside
             // path already asks for it; without the same span here a marker like
@@ -220,6 +316,7 @@ pub(crate) fn build_inline_layout_into(
             }
             Marker::String(str) => builder.push_generated_text(inline_context_root_node_id, str),
         }
+        bidi.close(&mut builder, isolate);
     };
     // The marker is a separate box, so words in the content don't continue from it.
     builder.push_word_boundary();
@@ -279,7 +376,17 @@ pub(crate) fn build_inline_layout_into(
             builder.push_edge(edge_box(id, InlineBoxKind::StartEdge));
         }
     }
-    build_inline_children(&mut builder, boxes, nodes, root_node, ctx);
+    // sarko patch: an override on the block container applies to its lines; the other values only
+    // choose the base direction, which is set above.
+    let overrides = root_node_style
+        .as_deref()
+        .filter(|style| {
+            use style::computed_values::unicode_bidi::T as UnicodeBidi;
+            matches!(style.clone_unicode_bidi(), UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride)
+        })
+        .and_then(|style| bidi.open(&mut builder, style));
+    build_inline_children(&mut builder, boxes, nodes, root_node, ctx, &mut bidi);
+    bidi.close(&mut builder, overrides);
     for &(id, _, last) in split.iter() {
         let node = &nodes[id];
         if node.primary_styles().is_none() {
@@ -318,6 +425,17 @@ pub(crate) fn build_inline_layout_into(
         Some(Box::new(layout))
     };
     let style = marker_style.as_deref();
+    // sarko patch: tab stops, measured with the block container's space (css-text-3 section 7.2)
+    if text_layout.layout.inline_boxes().any(|b| b.kind == InlineBoxKind::Tab) {
+        use style::values::generics::length::GenericLengthOrNumber;
+        let space = marker(Some("\u{A0}")).map_or(0.0, |layout| layout.full_width());
+        let interval = match style.map(|s| &s.get_inherited_text().tab_size) {
+            Some(GenericLengthOrNumber::Length(length)) => length.0.px() * scale,
+            Some(GenericLengthOrNumber::Number(number)) => number.0 * space,
+            None => 8.0 * space,
+        };
+        text_layout.layout.set_tab_stops(interval, space / 2.0);
+    }
     text_layout.text_overflow_marker = marker(style.and_then(|style| {
         use style::values::specified::text::TextOverflowSide;
         match &style.get_text().text_overflow.second {
@@ -337,7 +455,7 @@ pub(crate) fn build_inline_layout_into(
             BlockEllipsis::String(text) => Some(text.as_ref()),
         }
     }));
-    return;
+    return bidi.skipped && (bidi.forced || text_layout.layout.has_rtl_runs());
 
     fn build_inline_children(
         builder: &mut Builder,
@@ -345,15 +463,16 @@ pub(crate) fn build_inline_layout_into(
         nodes: &crate::NodeTree,
         node: &crate::Node,
         ctx: Ctx,
+        bidi: &mut BidiControls,
     ) {
         if let Some(before_id) = node.before() {
-            build_inline_layout_recursive(builder, boxes, nodes, before_id, ctx);
+            build_inline_layout_recursive(builder, boxes, nodes, before_id, ctx, bidi);
         }
         for &child_id in node.children.iter() {
-            build_inline_layout_recursive(builder, boxes, nodes, child_id, ctx);
+            build_inline_layout_recursive(builder, boxes, nodes, child_id, ctx, bidi);
         }
         if let Some(after_id) = node.after() {
-            build_inline_layout_recursive(builder, boxes, nodes, after_id, ctx);
+            build_inline_layout_recursive(builder, boxes, nodes, after_id, ctx, bidi);
         }
     }
 
@@ -363,6 +482,7 @@ pub(crate) fn build_inline_layout_into(
         nodes: &crate::NodeTree,
         node_id: NodeId,
         ctx: Ctx,
+        bidi: &mut BidiControls,
     ) {
         let node = &nodes[node_id];
 
@@ -404,7 +524,7 @@ pub(crate) fn build_inline_layout_into(
                         });
                         builder
                             .push_modified_span(properties.into_iter().flatten(), text_transform);
-                        build_inline_children(builder, boxes, nodes, node, ctx);
+                        build_inline_children(builder, boxes, nodes, node, ctx, bidi);
                         builder.pop_span();
                     }
                     (DisplayOutside::Inline, DisplayInside::Flow)
@@ -419,12 +539,14 @@ pub(crate) fn build_inline_layout_into(
                         if *tag_name == local_name!("br") {
                             // TODO: update span id for br spans
                             builder.push_line_break(node_id);
+                            bidi.reopen(builder);
                         } else if node.before().is_some()
                             || !node.children.is_empty()
                             || node.after().is_some()
                             || start_edge != 0.0
                             || end_edge != 0.0
                         {
+                            let computed = style;
                             let style = style
                                 .map(|s| stylo_to_parley::style(node.id, s))
                                 .unwrap_or_else(|| parley::TextStyle {
@@ -435,7 +557,10 @@ pub(crate) fn build_inline_layout_into(
                             if start_edge != 0.0 {
                                 builder.push_edge(edge_box(node_id, InlineBoxKind::StartEdge));
                             }
-                            build_inline_children(builder, boxes, nodes, node, ctx);
+                            // sarko patch: `unicode-bidi`, inside the box's edges
+                            let close = computed.and_then(|style| bidi.open(builder, style));
+                            build_inline_children(builder, boxes, nodes, node, ctx, bidi);
+                            bidi.close(builder, close);
                             if end_edge != 0.0 {
                                 builder.push_edge(edge_box(node_id, InlineBoxKind::EndEdge));
                             }
@@ -493,7 +618,7 @@ pub(crate) fn build_inline_layout_into(
                     .and_then(|f| Some((f.pe, data.content.get(f.len as usize..)?)));
                 match split {
                     Some((pe, rest)) => {
-                        build_inline_layout_recursive(builder, boxes, nodes, pe, Ctx { first_letter: None, ..ctx });
+                        build_inline_layout_recursive(builder, boxes, nodes, pe, Ctx { first_letter: None, ..ctx }, bidi);
                         builder.push_text(node_id, rest);
                     }
                     None => builder.push_text(node_id, &data.content),

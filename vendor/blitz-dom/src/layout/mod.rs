@@ -41,7 +41,10 @@ pub(crate) mod replaced;
 pub mod select; // sarko patch
 pub(crate) mod sticky; // sarko patch
 pub(crate) mod table;
+pub(crate) mod table_borders; // sarko patch
 mod table_caption;
+#[cfg(test)]
+mod table_tests; // sarko patch
 pub(crate) mod table_fixup;
 #[cfg(feature = "writing-mode")]
 pub(crate) mod writing_mode;
@@ -543,7 +546,11 @@ impl LayoutPassState<'_> {
                                     IntrinsicSizes {
                                         width: width.map(|w| w / density),
                                         height: height.map(|h| h / density),
-                                        ratio: Some(svg.aspect_ratio()),
+                                        // sarko patch: one dimension without a `viewBox` has no ratio
+                                        ratio: match (width, height) {
+                                            (Some(width), Some(height)) => Some(width / height),
+                                            _ => svg.viewbox_aspect_ratio(),
+                                        },
                                     },
                                     DEFAULT_OBJECT_SIZE,
                                 )
@@ -655,7 +662,32 @@ impl LayoutPassState<'_> {
                         doc: self,
                         ctx: context,
                     };
+                    // sarko patch: a table is never narrower than its min-content width, whatever
+                    // its `width` and `max-width` or the parent say (CSS 2.2 section 17.5.2.2)
+                    let mut inputs = inputs;
+                    let style = &table_wrapper.ctx.style;
+                    let constrained = inputs.known_dimensions.width.is_some()
+                        || !style.size.width.is_auto()
+                        || !style.max_size.width.is_auto();
                     let mut output = compute_grid_layout(&mut table_wrapper, node_id, inputs);
+                    if constrained && !table_wrapper.ctx.is_fixed {
+                        let measure = taffy::LayoutInput {
+                            run_mode: RunMode::ComputeSize,
+                            axis: taffy::RequestedAxis::Horizontal,
+                            sizing_mode: taffy::SizingMode::ContentSize,
+                            known_dimensions: taffy::Size::NONE,
+                            available_space: taffy::Size {
+                                width: taffy::AvailableSpace::MinContent,
+                                height: inputs.available_space.height,
+                            },
+                            ..inputs
+                        };
+                        let floor = compute_grid_layout(&mut table_wrapper, node_id, measure).size.width;
+                        if floor > output.size.width + 0.01 {
+                            inputs.known_dimensions.width = Some(floor);
+                            output = compute_grid_layout(&mut table_wrapper, node_id, inputs);
+                        }
+                    }
 
                     if !table_wrapper.ctx.captions.is_empty() {
                         let context = Arc::clone(&table_wrapper.ctx);

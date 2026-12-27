@@ -69,7 +69,7 @@ impl ElementCx<'_, '_> {
             layout.lines(),
             self.context.dom,
             self.transform * Affine::translate((content.x0 + inset, y)),
-            crate::text::TextPaintOptions { scale: self.scale, brush_override: Some(color) },
+            crate::text::TextPaintOptions { scale: self.scale, brush_override: Some(color), turned: false },
             self.node.id,
             &mut self.context.draw_text_context.borrow_mut(),
             None,

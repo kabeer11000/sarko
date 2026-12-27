@@ -1,9 +1,7 @@
 # WPT baseline for fetch/ (scripts/wpt/report.py update; format in its docstring).
-/fetch/api/abort/request.any.html	OK	4/18	passes
-	PASS	Aborting a request after calling arrayBuffer()
-	PASS	Aborting a request after calling blob()
-	PASS	Aborting a request after calling json()
-	PASS	Aborting a request after calling text()
+/fetch/api/abort/request.any.html	OK	16/18
+	FAIL	Aborting a request after calling formData()
+	FAIL	Calling formData() on an aborted request
 /fetch/api/basic/fetch-in-popup-from-iframe.html	OK	0/1	passes
 /fetch/api/basic/gc.any.html	OK	6/6
 /fetch/api/basic/header-value-combining.any.html	OK	1/6	passes
@@ -17,7 +15,8 @@
 	PASS	Fetching about:unicorn with method GET is KO
 /fetch/api/basic/scheme-data.any.html	OK	7/8
 	FAIL	Fetching [HEAD] data:,response%27s%20body is OK
-/fetch/api/basic/stream-safe-creation.any.html	ERROR	0/63	passes
+/fetch/api/basic/stream-safe-creation.any.html	ERROR	1/63	passes
+	PASS	Object.prototype.start accessor returning invalid value should not affect stream creation by 'fetch'
 /fetch/api/body/formdata.any.html	OK	1/3	passes
 	PASS	Consume multipart/form-data headers case-insensitively
 /fetch/api/body/mime-type.any.html	OK	20/20
@@ -36,12 +35,10 @@
 	PASS	[keepalive] Cross domain different port [cors mode, server forbid CORS]
 	PASS	[keepalive] Cross domain different protocol [cors mode, server forbid CORS]
 	PASS	[keepalive] Same domain different protocol different port [cors mode, server forbid CORS]
-/fetch/api/cors/data-url-iframe.html	OK	2/3
-	FAIL	fetching "top.txt" without ACAO should be rejected.
-/fetch/api/cors/data-url-shared-worker.html	TIMEOUT	0/3	passes
-/fetch/api/cors/data-url-worker.html	OK	2/3
-	FAIL	fetching "top.txt" without ACAO should be rejected.
-/fetch/api/cors/sandboxed-iframe.html	OK	0/1	passes
+/fetch/api/cors/data-url-iframe.html	OK	3/3
+/fetch/api/cors/data-url-shared-worker.html	OK	3/3
+/fetch/api/cors/data-url-worker.html	OK	3/3
+/fetch/api/cors/sandboxed-iframe.html	OK	1/1
 /fetch/api/headers/header-forbidden-compression-dictionary.tentative.any.html	OK	4/6
 	FAIL	Available-Dictionary is a forbidden request header name
 	FAIL	Dictionary-ID is a forbidden request header name
@@ -58,7 +55,7 @@
 /fetch/api/redirect/redirect-keepalive.any.html	TIMEOUT	0/6	passes
 /fetch/api/request/forbidden-method.any.html	OK	6/6
 /fetch/api/request/multi-globals/construct-in-detached-frame.window.html	OK	1/1
-/fetch/api/request/multi-globals/url-parsing.html	OK	0/1	passes
+/fetch/api/request/multi-globals/url-parsing.html	OK	1/1
 /fetch/api/request/request-bad-port.any.html	OK	83/84
 	FAIL	Request on a port that is not bad should succeed through the proxy.
 /fetch/api/request/request-cache-default-conditional.any.html	OK	0/40	passes
@@ -91,7 +88,7 @@
 /fetch/api/request/request-structure.any.html	OK	24/24
 /fetch/api/request/url-encoding.html	OK	2/2
 /fetch/api/response/json.any.html	OK	2/2
-/fetch/api/response/multi-globals/url-parsing.html	OK	0/1	passes
+/fetch/api/response/multi-globals/url-parsing.html	OK	1/1
 /fetch/api/response/response-arraybuffer-realm.window.html	OK	0/1	passes
 /fetch/api/response/response-blob-realm.any.html	OK	0/1	passes
 /fetch/api/response/response-body-read-task-handling.html	OK	2/2
@@ -99,14 +96,8 @@
 /fetch/api/response/response-consume-empty.any.html	OK	13/14
 	FAIL	Consume empty FormData response body as text
 /fetch/api/response/response-consume-stream.any.html	OK	15/15
-/fetch/api/response/response-consume.html	OK	32/40
-	FAIL	Consume response's body: from FormData to blob
-	FAIL	Consume response's body: from URLSearchParams to blob
-	FAIL	Consume response's body: from blob to blob
-	FAIL	Consume response's body: from fetch to blob
+/fetch/api/response/response-consume.html	OK	38/40
 	FAIL	Consume response's body: from multipart form data blob to formData
-	FAIL	Consume response's body: from stream to blob
-	FAIL	Consume response's body: from text to blob
 	FAIL	Consume response's body: from text with correct multipart type to formData with BOM
 /fetch/api/response/response-error-from-stream.any.html	OK	14/14
 /fetch/api/response/response-error.any.html	OK	10/10
@@ -178,25 +169,21 @@
 /fetch/local-network-access/navigate.tentative.window.html?include=from-local	ERROR	0/1
 /fetch/local-network-access/navigate.tentative.window.html?include=from-loopback	ERROR	0/1
 /fetch/local-network-access/navigate.tentative.window.html?include=from-public	ERROR	0/1
-/fetch/nosniff/importscripts.html	OK	0/1	passes
+/fetch/nosniff/importscripts.html	ERROR	0/1	passes
 /fetch/orb/tentative/hls.html	PRECONDITION_FAILED	0/1
-/fetch/range/blob.any.html	OK	25/35
-	FAIL	A blob range request with no end.
-	FAIL	A blob range request with no start.
-	FAIL	A blob range request with no type.
-	FAIL	A simple blob range request with whitespace.
-	FAIL	A simple blob range request.
-	FAIL	Blob content with short content and a large range end
-	FAIL	Blob content with short content and a range end matching content length
-	FAIL	Blob range with whitespace after hyphen
-	FAIL	Blob range with whitespace around equals sign
-	FAIL	Blob range with whitespace before and after hyphen
+/fetch/range/blob.any.html	OK	0/35	passes
 /fetch/range/data.any.html	OK	2/2
-/fetch/security/1xx-response.any.html	OK	0/4	passes
-/fetch/security/dangling-markup/dangling-markup-mitigation.tentative.html	OK	3/31	passes
-	PASS	<img id="dangling" src="/images/green-1x1.png?img=&#10;&lt;b">
-	PASS	<img id="dangling" src="/images/green-1x1.png?img=&lt;&#10;b">
-	PASS	\\n      <img id="dangling" src="/images/green-1x1.png?img=\\n        &lt;\\n        &#10;b\\n      ">\\n    
+/fetch/security/1xx-response.any.html	OK	4/4
+/fetch/security/dangling-markup/dangling-markup-mitigation.tentative.html	OK	22/31
+	FAIL	<img id="dangling" src="/images/green-1x1.png?img=&#10;&lt;b">
+	FAIL	<img id="dangling" src="/images/green-1x1.png?img=&lt;&#10;b">
+	FAIL	Fetch: /images/gre\\nen-1x1.png?img=<
+	FAIL	Fetch: /images/gre\\ren-1x1.png?img=<
+	FAIL	Fetch: /images/gre\\ten-1x1.png?img=<
+	FAIL	Fetch: /images/green-1x1.png?<\\n=block
+	FAIL	Fetch: /images/green-1x1.png?<\\r=block
+	FAIL	Fetch: /images/green-1x1.png?<\\t=block
+	FAIL	\\n      <img id="dangling" src="/images/green-1x1.png?img=\\n        &lt;\\n        &#10;b\\n      ">\\n    
 /fetch/security/dangling-markup/media.html	OK	2/4
 	FAIL	Should load audio
 	FAIL	Should load video

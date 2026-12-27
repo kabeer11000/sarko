@@ -42,7 +42,7 @@ struct Fragment {
 }
 
 /// Whether `style` is that of an inline box (not `display: contents`) that paints a background or
-/// a border.
+/// a border, or has an outline.
 fn has_box_decorations(style: &ComputedValues) -> bool {
     use style::values::computed::image::Image;
     use style::values::specified::box_::{DisplayInside, DisplayOutside};
@@ -62,7 +62,11 @@ fn has_box_decorations(style: &ComputedValues) -> bool {
     let side = |width: &style::values::computed::BorderSideWidth, style: style::values::computed::BorderStyle| {
         width.0.to_f32_px() > 0.0 && !style.none_or_hidden()
     };
-    side(&b.border_top_width, b.border_top_style)
+    let outline = style.get_outline();
+    let outlined = matches!(outline.outline_style, style::values::computed::OutlineStyle::BorderStyle(s) if !s.none_or_hidden())
+        && outline.outline_width.0.to_f64_px() > 0.0;
+    outlined
+        || side(&b.border_top_width, b.border_top_style)
         || side(&b.border_right_width, b.border_right_style)
         || side(&b.border_bottom_width, b.border_bottom_style)
         || side(&b.border_left_width, b.border_left_style)
@@ -77,12 +81,14 @@ pub(crate) fn snap_to_device(v: f64, offset: f64) -> f64 {
 
 impl ElementCx<'_, '_> {
     /// Paint the backgrounds and borders of the inline boxes in this inline formatting context
-    /// root. `transform` maps layout units (device px from the content box origin) to the scene.
+    /// root. `base` maps the content box (device px) to the scene, `turn` the lines to the content
+    /// box: a translation, or a quarter turn in vertical writing modes.
     pub(super) fn draw_inline_boxes<'a>(
         &self,
         scene: &mut impl PaintScene,
         lines: impl Iterator<Item = Line<'a, TextBrush>>,
-        transform: Affine,
+        base: Affine,
+        turn: Affine,
     ) {
         let doc = self.context.dom;
         // The boxes of an anonymous block's content are children of its parent (pseudo-elements
@@ -99,7 +105,8 @@ impl ElementCx<'_, '_> {
         }
         let scale = self.scale as f32;
         // Percentages of inline box insets resolve against the root's content width.
-        let cb_width = Some((self.frame.content_box().width() / self.scale) as f32);
+        let vertical = self.node.vertical_lines();
+        let cb_width = Some(vertical.map_or((self.frame.content_box().width() / self.scale) as f32, |v| v.size.height));
         let mut fragments: SmallVec<[Fragment; 8]> = SmallVec::new();
         // The decorated ancestors (up to the root) of the last item's node, innermost first.
         let mut chain: SmallVec<[NodeId; 8]> = SmallVec::new();
@@ -125,6 +132,12 @@ impl ElementCx<'_, '_> {
                             // An atomic inline is content of the boxes around it.
                             InlineBoxKind::Atomic => match doc.get_node(node).and_then(|n| n.parent) {
                                 Some(parent) => (parent, None),
+                                None => continue,
+                            },
+                            // A tab is content of the box the item before it is in.
+                            // ponytail: its own box, once its id names its text node.
+                            InlineBoxKind::Tab => match chain_of {
+                                Some(before) => (before, None),
                                 None => continue,
                             },
                             kind => (node, Some(kind)),
@@ -198,7 +211,7 @@ impl ElementCx<'_, '_> {
             let line_metrics = line.metrics();
             for fragment in &fragments {
                 let Some(node) = doc.get_node(fragment.node) else { continue };
-                self.draw_inline_fragment(scene, node, fragment, line_metrics.baseline, line_run, cb_width, transform);
+                self.draw_inline_fragment(scene, node, fragment, line_metrics.baseline, line_run, cb_width, base, turn, vertical);
             }
         }
     }
@@ -211,7 +224,9 @@ impl ElementCx<'_, '_> {
         line_baseline: f32,
         line_run: Option<(f32, f32, f32, f32)>,
         cb_width: Option<f32>,
-        transform: Affine,
+        base: Affine,
+        turn: Affine,
+        vertical: Option<blitz_dom::VerticalLines>,
     ) {
         let scale = self.scale as f32;
         let (_, mut border, mut padding, _) = node.inline_box_insets(cb_width);
@@ -230,10 +245,14 @@ impl ElementCx<'_, '_> {
         };
         // Box edges are snapped to device pixels, as block boxes are (text keeps its subpixel
         // position).
+        let transform = match vertical {
+            Some(_) => base,
+            None => base * turn,
+        };
         let offset = transform.translation();
         let snap = |v: f32, o: f64| snap_to_device(v as f64, o) as f32;
-        let x0 = snap(fragment.left.unwrap_or(fragment.x0), offset.x);
-        let x1 = snap(fragment.right.unwrap_or(fragment.x1), offset.x);
+        let x0 = fragment.left.unwrap_or(fragment.x0);
+        let x1 = fragment.right.unwrap_or(fragment.x1);
         // Sides without their edge on this line are sliced off.
         if fragment.left.is_none() {
             border.left = 0.0;
@@ -243,8 +262,19 @@ impl ElementCx<'_, '_> {
             border.right = 0.0;
             padding.right = 0.0;
         }
-        let top = snap(baseline - ascent - (padding.top + border.top) * scale, offset.y);
-        let bottom = snap(baseline + descent + (padding.bottom + border.bottom) * scale, offset.y);
+        let top = baseline - ascent - (padding.top + border.top) * scale;
+        let bottom = baseline + descent + (padding.bottom + border.bottom) * scale;
+        let (x0, top, x1, bottom) = match vertical {
+            None => (x0, top, x1, bottom),
+            Some(vertical) => {
+                border = vertical.physical_rect(border);
+                padding = vertical.physical_rect(padding);
+                let r = turn.transform_rect_bbox(kurbo::Rect::new(x0 as f64, top as f64, x1 as f64, bottom as f64));
+                (r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32)
+            }
+        };
+        let (x0, x1) = (snap(x0, offset.x), snap(x1, offset.x));
+        let (top, bottom) = (snap(top, offset.y), snap(bottom, offset.y));
         let layout = Layout {
             size: taffy::Size {
                 width: ((x1 - x0) / scale).max(0.0),
@@ -258,5 +288,7 @@ impl ElementCx<'_, '_> {
         let cx = self.context.element_cx(node, layout, transform, None);
         cx.draw_background(scene);
         cx.draw_border(scene);
+        // ponytail: a ring per line, not one around all the lines of the box.
+        cx.draw_outline(scene);
     }
 }

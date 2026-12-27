@@ -62,7 +62,7 @@
 	PASS	shadowrootslotassignment=named is not serialized as it's the default
 /shadow-dom/declarative/declarative-shadow-dom-slot-assignment.html	OK	8/8
 /shadow-dom/declarative/declarative-shadow-dom-write-to-iframe.html	OK	0/1	passes
-/shadow-dom/declarative/declarative-with-disabled-shadow.html	OK	0/1	passes
+/shadow-dom/declarative/declarative-with-disabled-shadow.html	ERROR	0/1
 /shadow-dom/declarative/gethtml-ordering.html	OK	1/3	passes
 	PASS	attribute position
 /shadow-dom/declarative/gethtml.html	OK	6908/6908
@@ -431,7 +431,7 @@
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-012.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-013.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-001.html	OK	2/2
-/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-004.html	OK	0/1	passes
+/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-004.html	OK	1/1
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-006.html	OK	1/2
 	FAIL	A_10_01_02_06_01_T02
 /shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	OK	0/2	passes
@@ -452,7 +452,8 @@
 /shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	TIMEOUT	0/1	passes
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html	OK	1/1
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html	OK	1/1
-/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	0/14	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	1/14	passes
+	PASS	Elements in a shadow tree should not be accessible from owner document's getElementsByTagNameNS() method.
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-002.html	OK	3/3
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-001.html	OK	0/6	passes
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-002.html	OK	0/18	passes
@@ -476,5 +477,5 @@
 /shadow-dom/untriaged/user-interaction/active-element/test-002.html	OK	1/1
 /shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	OK	3/3
 /shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	OK	0/2	passes
-/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	OK	0/2	passes
+/shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	OK	2/2
 /shadow-dom/wheel-event-related-target.html	OK	0/1	passes

@@ -44,9 +44,15 @@ Branch `release-ux`, worktree C:/sarko-wt/release-ux. One gated commit per step.
   in a release window add `SARKO_LOG=info` (or `render=info`, ...) to see them.
 - Crashes: the panic hook and the SEH filter write `panic at file:line (thread): msg` and a
   symbol-only backtrace (`logging::short_backtrace`, no paths) to the log; crash.log keeps one
-  line per crash (`<unix time> panic <file:line>` / `exception <code> at <addr>` / `gpu startup`)
-  for telemetry. SpiderMonkey's reporter (js_sm/world.rs) uses `logging::crash_line` (try_lock,
-  falls back to stderr).
+  line per crash (`<unix time> panic <file:line>` / `exception <code> at <module>+<offset>` /
+  `gpu startup`) for telemetry. SpiderMonkey's reporter (js_sm/world.rs) uses `logging::crash_line`
+  (try_lock, falls back to stderr).
+- Every fatal fault ends in logging/fault.rs, whichever handler sees it (page thread, SpiderMonkey's
+  filter, the browser's). Places are `browser.exe+0x..`, `jit+0x..` (a tab's JIT pool), `arena+0x..`.
+  The log also gets a `CRASH exception` line: read, write or execute, and the state, protection
+  and region of the address. `exception out-of-memory at arena|system`: a failed allocation; the
+  log line has its size, how full the slot was and the system error.
+  Check: `browser --selftest --faults`.
 - `browser --log-summary [days]` (default 1): errors and warnings grouped by area and message
   template (the telemetry signature), counts (repeats included), first/last time, then the 10
   slowest "N ms" timings. Works while another sarko holds the profile. Menu: "Copy diagnostics"

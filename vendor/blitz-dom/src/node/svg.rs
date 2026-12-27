@@ -80,6 +80,22 @@ pub struct SvgImageData {
     pub tree: Arc<usvg::Tree>,
     /// The dimensions declared on the root `<svg>` element.
     pub intrinsic_dimensions: SvgIntrinsicDimensions,
+    /// sarko patch: the background colour of the root's `style` attribute as sRGB bytes, which
+    /// fills the viewport of an SVG image (usvg drops it; an inline `<svg>` has a CSS box).
+    /// ponytail: a colour in the attribute only, not `<style>` rules, gradients or images.
+    pub background: Option<[u8; 4]>,
+}
+
+/// sarko patch: see [`SvgImageData::background`].
+fn root_background(style: &str) -> Option<[u8; 4]> {
+    let color = style.split(';').filter_map(|declaration| {
+        let (name, value) = declaration.split_once(':')?;
+        let name = name.trim();
+        let background = name.eq_ignore_ascii_case("background") || name.eq_ignore_ascii_case("background-color");
+        background.then(|| value.trim().parse::<svgtypes::Color>().ok())?
+    });
+    let color = color.last()?;
+    Some([color.red, color.green, color.blue, color.alpha])
 }
 
 /// sarko patch: usvg computes Group/Path bounding boxes lazily (`OnceLock<Box<..>>`) on first
@@ -142,6 +158,7 @@ impl SvgImageData {
         Ok(Self {
             tree: Arc::new(tree),
             intrinsic_dimensions: SvgIntrinsicDimensions::from_xmltree(&doc),
+            background: doc.root_element().attribute("style").and_then(root_background),
         })
     }
 
@@ -346,6 +363,13 @@ mod tests {
     }
 
     /// Identical inline SVGs share one parse; a change inside one gets its own.
+    #[test]
+    fn root_background_is_the_last_colour() {
+        assert_eq!(super::root_background("background: green"), Some([0, 128, 0, 255]));
+        assert_eq!(super::root_background("fill:red; background-color:#fff;background:blue"), Some([0, 0, 255, 255]));
+        assert_eq!(super::root_background("color: red; background: url(x)"), None);
+    }
+
     #[test]
     fn inline_svgs_with_the_same_source_share_a_parse() {
         let mut doc = BaseDocument::new(DocumentConfig {

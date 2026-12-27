@@ -1,5 +1,5 @@
 # WPT baseline for resource-timing/ (scripts/wpt/report.py update; format in its docstring).
-/resource-timing/TAO-match.html	TIMEOUT	0/1
+/resource-timing/TAO-match.html	ERROR	0/1
 /resource-timing/buffer-full-add-after-full-event.html	OK	1/1
 /resource-timing/buffer-full-add-entries-during-callback-that-drop.html	OK	1/1
 /resource-timing/buffer-full-add-entries-during-callback.html	OK	0/1	passes
@@ -20,19 +20,28 @@
 /resource-timing/document-domain-no-impact-opener.html	TIMEOUT	0/1
 /resource-timing/frameset-timing.html	TIMEOUT	0/1
 /resource-timing/idlharness.any.html	OK	79/79
-/resource-timing/iframe-non-html.html	TIMEOUT	0/4	passes
-/resource-timing/iframe-sequence-of-events.html	TIMEOUT	0/19	passes
+/resource-timing/iframe-non-html.html	OK	3/4
+	FAIL	Iframes should report resource timing for image iframes
+/resource-timing/iframe-sequence-of-events.html	OK	8/19	passes
+	PASS	Changing the src of an iframe (HTTP_NOTSAMESITE_ORIGIN->HTTP_NOTSAMESITE_ORIGIN) with TAO should result in an RT entry
+	PASS	Changing the src of an iframe (HTTP_NOTSAMESITE_ORIGIN->HTTP_NOTSAMESITE_ORIGIN) without TAO should result in an RT entry
+	PASS	Changing the src of an iframe (HTTP_NOTSAMESITE_ORIGIN->ORIGIN) with TAO should result in an RT entry
+	PASS	Changing the src of an iframe (HTTP_NOTSAMESITE_ORIGIN->ORIGIN) without TAO should result in an RT entry
+	PASS	Changing the src of an iframe (ORIGIN->HTTP_NOTSAMESITE_ORIGIN) with TAO should result in an RT entry
+	PASS	Changing the src of an iframe (ORIGIN->HTTP_NOTSAMESITE_ORIGIN) without TAO should result in an RT entry
+	PASS	Changing the src of an iframe (ORIGIN->ORIGIN) with TAO should result in an RT entry
+	PASS	Changing the src of an iframe (ORIGIN->ORIGIN) without TAO should result in an RT entry
 /resource-timing/iframe-with-download.html	OK	0/1	passes
 /resource-timing/image-sequence-of-events.html	OK	3/3
 /resource-timing/initiator-type-for-script.html	OK	1/1
 /resource-timing/initiator-type/embed.html	OK	0/1	passes
-/resource-timing/initiator-type/img-environment-change.html	OK	0/1	passes
+/resource-timing/initiator-type/img-environment-change.html	TIMEOUT	0/1	passes
 /resource-timing/initiator-type/img-lazy.html	OK	0/1	passes
-/resource-timing/initiator-type/img-srcset.html	OK	0/1	passes
+/resource-timing/initiator-type/img-srcset.html	OK	1/1
 /resource-timing/initiator-type/img.html	OK	1/1
 /resource-timing/initiator-type/input.html	OK	0/1	passes
 /resource-timing/initiator-type/picture.html	OK	4/4
-/resource-timing/initiator-type/script.html	OK	3/3
+/resource-timing/initiator-type/script.html	ERROR	3/3
 /resource-timing/initiator-type/style.html	OK	1/4	passes
 	PASS	The initiator type for '@font-face' resources must be 'css'
 /resource-timing/initiator-type/svg.html	OK	0/2	passes
@@ -45,28 +54,63 @@
 /resource-timing/nested-context-navigations-iframe.html	TIMEOUT	0/9	passes
 /resource-timing/nested-context-navigations-object.html	TIMEOUT	0/9	passes
 /resource-timing/nested-nav-fallback-timing.html	OK	0/2	passes
-/resource-timing/no-entries-for-cached-import-of-cross-origin-css.html	TIMEOUT	0/3	passes
+/resource-timing/no-entries-for-cached-import-of-cross-origin-css.html	OK	0/3	passes
 /resource-timing/queue-entry-regardless-buffer-size.html	OK	1/1
 /resource-timing/render-blocking-status-link.html	OK	0/1	passes
 /resource-timing/resource-ignore-data-url.html	OK	1/1
-/resource-timing/resource-reload-TAO.html	TIMEOUT	0/1
+/resource-timing/resource-reload-TAO.html	OK	0/1	passes
 /resource-timing/resource-timing-failed-fetch-web-bundle.tentative.html	ERROR	0/1
 /resource-timing/resource-timing-failed-fetch.html	OK	1/1
-/resource-timing/resource_connection_reuse_mixed_content.html	TIMEOUT	2/2
+/resource-timing/resource_connection_reuse_mixed_content.html	OK	2/3
+	FAIL	There should be 2 PerformanceEntries
 /resource-timing/resource_connection_reuse_mixed_content_redirect.html	OK	2/3
 	FAIL	There should be 2 PerformanceEntries
-/resource-timing/resource_dedicated_worker.html	TIMEOUT	0/1	passes
+/resource-timing/resource_dedicated_worker.html	OK	1/1
 /resource-timing/resource_reparenting.html	OK	0/1	passes
 /resource-timing/resource_subframe_self_navigation.html	TIMEOUT	0/4	passes
-/resource-timing/response-status-code.cors.html	TIMEOUT	0/1
-/resource-timing/response-status-code.no-cors.html	TIMEOUT	0/1
-/resource-timing/response-status-code.same-origin.html	TIMEOUT	6/100	passes
-	PASS	This test validates the response status of resources for Same-Origin Requests. 10
-	PASS	This test validates the response status of resources for Same-Origin Requests. 20
-	PASS	This test validates the response status of resources for Same-Origin Requests. 30
-	PASS	This test validates the response status of resources for Same-Origin Requests. 40
-	PASS	This test validates the response status of resources for Same-Origin Requests. 50
-	PASS	This test validates the response status of resources for Same-Origin Requests. 60
+/resource-timing/response-status-code.cors.html	ERROR	0/1
+/resource-timing/response-status-code.no-cors.html	ERROR	0/1
+/resource-timing/response-status-code.same-origin.html	TIMEOUT	60/100
+	FAIL	This test validates the response status of resources for Same-Origin Requests.
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 1
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 2
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 3
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 4
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 40
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 41
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 42
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 43
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 44
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 45
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 46
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 47
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 48
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 49
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 5
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 6
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 7
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 8
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 80
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 81
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 82
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 83
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 84
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 85
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 86
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 87
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 88
+	TIMEOUT	This test validates the response status of resources for Same-Origin Requests. 89
+	FAIL	This test validates the response status of resources for Same-Origin Requests. 9
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 90
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 91
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 92
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 93
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 94
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 95
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 96
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 97
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 98
+	NOTRUN	This test validates the response status of resources for Same-Origin Requests. 99
 /resource-timing/script-rt-entries.html	OK	2/2
 /resource-timing/secure-iframe-in-insecure-context.html	OK	0/2	passes
 /resource-timing/shared-worker-rt-entry.html	TIMEOUT	0/1	passes
@@ -74,7 +118,7 @@
 /resource-timing/tentative/initiator-url/dedicated-worker-script.html	TIMEOUT	0/6	passes
 /resource-timing/tentative/initiator-url/event-handler-overwritten.html	OK	0/1	passes
 /resource-timing/tentative/initiator-url/event-handler.html	OK	0/2	passes
-/resource-timing/tentative/initiator-url/external-script-in-posted-task.html	OK	0/4	passes
+/resource-timing/tentative/initiator-url/external-script-in-posted-task.html	ERROR	0/1
 /resource-timing/tentative/initiator-url/external-script.html	OK	0/4	passes
 /resource-timing/tentative/initiator-url/iframe-post-message.html	OK	0/1	passes
 /resource-timing/tentative/initiator-url/inline-document-write.html	OK	0/3	passes
@@ -83,9 +127,9 @@
 /resource-timing/tentative/initiator-url/module-script-from-dynamic-importer.html	OK	0/3	passes
 /resource-timing/tentative/initiator-url/module-script-from-static-importer.html	OK	0/4	passes
 /resource-timing/tentative/initiator-url/module-script-from-worker.html	TIMEOUT	0/2	passes
-/resource-timing/tentative/initiator-url/post-message-shared-worker.html	TIMEOUT	0/1	passes
-/resource-timing/tentative/initiator-url/post-message-worker.html	TIMEOUT	0/1	passes
-/resource-timing/tentative/initiator-url/post-task.html	TIMEOUT	0/1
+/resource-timing/tentative/initiator-url/post-message-shared-worker.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/post-message-worker.html	OK	0/1	passes
+/resource-timing/tentative/initiator-url/post-task.html	ERROR	0/1
 /resource-timing/tentative/initiator-url/promise.html	OK	0/1	passes
 /resource-timing/tentative/initiator-url/queue-microtask.html	OK	0/1	passes
 /resource-timing/tentative/initiator-url/request-animation-frame.html	OK	0/1	passes

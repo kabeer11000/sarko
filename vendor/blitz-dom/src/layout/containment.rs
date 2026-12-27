@@ -39,8 +39,7 @@ pub(crate) fn size_containment(node: &Node) -> Option<(taffy::Size<f32>, bool)> 
         || matches!(position.height, Size::LengthPercentage(_))) {
         return None;
     }
-    // ponytail: `auto <length>` does not remember the last rendered size, and the two sides are
-    // not swapped in vertical writing modes
+    // ponytail: `auto <length>` does not remember the last rendered size
     let length = |size: &ContainIntrinsicSize| match size {
         ContainIntrinsicSize::Length(length) | ContainIntrinsicSize::AutoLength(length) => {
             length.0.px()
@@ -50,6 +49,12 @@ pub(crate) fn size_containment(node: &Node) -> Option<(taffy::Size<f32>, bool)> 
     let intrinsic = taffy::Size {
         width: length(&position.contain_intrinsic_width),
         height: length(&position.contain_intrinsic_height),
+    };
+    // The box is laid out in the axes of its own writing mode
+    #[cfg(feature = "writing-mode")]
+    let intrinsic = match node.writing_mode().is_vertical() {
+        true => intrinsic.transpose(),
+        false => intrinsic,
     };
     Some((intrinsic, skipped))
 }

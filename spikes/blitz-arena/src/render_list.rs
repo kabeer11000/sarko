@@ -149,6 +149,8 @@ pub(crate) struct Plan {
     pub render: Vec<usize>,
     pub far: (u32, u32),
     pub steps: Vec<Step>,
+    /// `Scene` layers left as they are in the shown frame.
+    pub kept: usize,
 }
 
 /// Hash of what a scene draws; None when it draws an image whose pixels change under a stable
@@ -259,7 +261,7 @@ impl Held {
     pub fn plan(&mut self, list: &LayerList, size: (u32, u32)) -> Plan {
         let alone = Self::alone(list);
         let mut held = Vec::with_capacity(alone.len());
-        let mut plan = Plan { render: Vec::new(), far: (0, 0), steps: Vec::new() };
+        let mut plan = Plan { render: Vec::new(), far: (0, 0), steps: Vec::new(), kept: 0 };
         // Window area no layer covers is white, as vello's base colour made it.
         for r in uncovered(size, list.layers.iter().map(|l| l.rect)) {
             plan.steps.push(Step::Fill(r, 0xffffff));
@@ -272,6 +274,7 @@ impl Held {
                     if let Some(h) = h {
                         held.push((r, h));
                         if self.0.contains(&(r, h)) {
+                            plan.kept += 1;
                             continue; // still in the shown frame
                         }
                     }

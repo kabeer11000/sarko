@@ -135,6 +135,15 @@ pub(crate) fn active() -> (u64, u32) {
     state().as_ref().map_or((0, 0), |s| (s.shell.active, s.shell.page_top))
 }
 
+/// Set `into` to tab `id`'s URL as the chrome shows it.
+pub(crate) fn url(id: u64, into: &mut String) {
+    let s = state();
+    let url = s.as_ref().and_then(|s| s.shell.tabs.iter().find(|t| t.id == id)).map_or("", |t| t.url.as_str());
+    if into != url {
+        url.clone_into(into);
+    }
+}
+
 /// The engine: `shell` must be on the system heap.
 pub fn publish(shell: Shell) {
     let mut s = state();
@@ -164,20 +173,33 @@ fn inside(r: Rect, x: f32, y: f32) -> bool {
     x >= r.0 as f32 && x < (r.0 + r.2) as f32 && y >= r.1 as f32 && y < (r.1 + r.3) as f32
 }
 
-/// The snapshot and what to draw over a frame holding input up to `acked`, as of `blocked`.
-pub fn view(acked: u64) -> (Shell, View) {
-    let mut guard = state();
-    let Some(s) = guard.as_mut() else { return Default::default() };
-    s.input.retain(|i| i.0 > acked);
-    if !blocked() {
-        return (s.shell.clone(), View::default());
+/// The snapshot and what to draw over the shown frame, which holds input up to `acked` and tab
+/// `shown` (0: none yet), with (`marked`) or without something of ours over it. Something while
+/// the engine is blocked, and until its answer is on screen: a new turn begins before the
+/// waiting click runs, and the chrome says "active" before that tab's frame is shown. Taking
+/// the clicked tab away in between flashed the tab left behind.
+pub fn view(acked: u64, shown: u64, marked: bool) -> (Shell, View) {
+    state().as_mut().map_or_else(Default::default, |s| s.view(turn_ms(), acked, shown, marked))
+}
+
+impl State {
+    /// `turn`: how long the engine's turn has lasted, ms.
+    fn view(&mut self, turn: u64, acked: u64, shown: u64, marked: bool) -> (Shell, View) {
+        let s = self;
+        s.input.retain(|i| i.0 > acked);
+        let late = |t: Instant| t.elapsed().as_millis() as u64 >= BLOCKED_MS;
+        let waiting = s.input.first().is_some_and(|i| late(i.2));
+        let switching = shown != 0 && s.shell.active != shown && (marked || s.since.is_some_and(late));
+        if turn < BLOCKED_MS && !waiting && !switching {
+            return (s.shell.clone(), View::default());
+        }
+        let mut v = replay(&s.shell, shown, s.input.iter().map(|i| &i.1), s.pointer, s.since.map_or(0.0, |t| t.elapsed().as_secs_f32()));
+        // Not at once: a heavy animating page has long turns too.
+        if turn < 200 {
+            v.hover = None;
+        }
+        (s.shell.clone(), v)
     }
-    let mut v = replay(&s.shell, s.input.iter().map(|i| &i.1), s.pointer, s.since.map_or(0.0, |t| t.elapsed().as_secs_f32()));
-    // Not at once: a heavy animating page has long turns too.
-    if turn_ms() < 200 {
-        v.hover = None;
-    }
-    (s.shell.clone(), v)
 }
 
 /// Milliseconds since the oldest input not in a frame yet.
@@ -185,7 +207,8 @@ pub(crate) fn oldest_ms() -> f64 {
     state().as_ref().and_then(|s| s.input.first()).map_or(0.0, |i| i.2.elapsed().as_secs_f64() * 1e3)
 }
 
-fn replay<'a>(sh: &Shell, input: impl Iterator<Item = &'a Input>, pointer: (f32, f32), age: f32) -> View {
+/// `shown`: the tab of the shown frame (0: the active one).
+fn replay<'a>(sh: &Shell, shown: u64, input: impl Iterator<Item = &'a Input>, pointer: (f32, f32), age: f32) -> View {
     // (text, caret, all selected)
     let mut edit = sh.edit.clone();
     let mut tab = sh.active;
@@ -243,7 +266,8 @@ fn replay<'a>(sh: &Shell, input: impl Iterator<Item = &'a Input>, pointer: (f32,
     let hover = sh.hits.iter().rev().find(|r| inside(**r, pointer.0, pointer.1)).copied();
     // Creeps towards 90% like the engine's own bar (chrome/progress.rs).
     let bar = sh.bar.map(|(r, v)| (r, ((v + (0.9 - v).max(0.0) * (1.0 - (-age / 4.0).exp())) * r.2 as f32) as u32));
-    View { tab: (tab != sh.active).then_some(tab), field, hover, bar }
+    let shown = if shown == 0 { sh.active } else { shown };
+    View { tab: (tab != shown).then_some(tab), field, hover, bar }
 }
 
 #[cfg(test)]
@@ -254,12 +278,27 @@ mod tests {
     fn input_replays_over_the_snapshot() {
         let tab = |id, x, url: &str| Tab { id, rect: (x, 0, 100, 30), url: url.into() };
         let sh = Shell { tabs: vec![tab(1, 0, "a.com"), tab(2, 100, "b.com")], active: 1, url: (0, 40, 500, 30), ..Default::default() };
-        let run = |i: &[Input]| replay(&sh, i.iter(), (-1.0, -1.0), 0.0);
+        let run = |i: &[Input]| replay(&sh, 1, i.iter(), (-1.0, -1.0), 0.0);
         assert_eq!(run(&[]), View::default());
         assert_eq!(run(&[Input::Char('x')]).field, None); // the page's text
         let v = run(&[Input::Press(150.0, 5.0)]);
         assert_eq!((v.tab, v.field), (Some(2), Some(("b.com".into(), usize::MAX))));
         let v = run(&[Input::Press(10.0, 50.0), Input::Char('h'), Input::Char('i'), Input::Char('!'), Input::Backspace]);
         assert_eq!(v.field, Some(("hi".into(), 2)));
+    }
+
+    #[test]
+    fn a_clicked_tab_stays_until_its_frame_is_shown() {
+        let tab = |id, x| Tab { id, rect: (x, 0, 100, 30), url: "a.com".into() };
+        let shell = |active| Shell { tabs: vec![tab(1, 0), tab(2, 100)], active, ..Default::default() };
+        let mut s = State { shell: shell(1), since: Some(Instant::now()), ..Default::default() };
+        s.input.push((1, Input::Press(150.0, 5.0), Instant::now()));
+        assert_eq!(s.view(0, 0, 1, false).1.tab, None); // an engine that is not blocked gets a moment
+        std::thread::sleep(std::time::Duration::from_millis(BLOCKED_MS + 5));
+        assert_eq!(s.view(0, 0, 1, true).1.tab, Some(2)); // a new turn, the click still waits
+        (s.shell, s.since) = (shell(2), Some(Instant::now()));
+        s.input.clear(); // done (`idle`), its frame not shown yet
+        assert_eq!(s.view(0, 0, 1, true).1.tab, Some(2));
+        assert_eq!(s.view(0, 1, 2, true).1.tab, None);
     }
 }

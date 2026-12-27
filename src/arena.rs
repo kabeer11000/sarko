@@ -531,10 +531,15 @@ pub struct Router;
 
 unsafe impl GlobalAlloc for Router {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        match current() {
+        let slot = current();
+        let p = match slot {
             NONE => unsafe { System.alloc(layout) },
             slot => unsafe { shared::router_alloc(slot, layout) },
+        };
+        if p.is_null() {
+            stats::failed((slot != NONE).then_some(slot), layout.size());
         }
+        p
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         if let Some(slot) = slot_of(ptr as usize) {
@@ -546,11 +551,15 @@ unsafe impl GlobalAlloc for Router {
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // Memory stays where it was born: a system Vec grown inside an arena scope stays
         // on the system heap. Page code must build its data inside the scope.
-        if let Some(slot) = slot_of(ptr as usize) {
-            shared::locked(slot, || unsafe { arena_realloc(ptr, layout.align(), new_size) })
-        } else {
-            unsafe { System.realloc(ptr, layout, new_size) }
+        let slot = slot_of(ptr as usize);
+        let p = match slot {
+            Some(slot) => shared::locked(slot, || unsafe { arena_realloc(ptr, layout.align(), new_size) }),
+            None => unsafe { System.realloc(ptr, layout, new_size) },
+        };
+        if p.is_null() {
+            stats::failed(slot, new_size);
         }
+        p
     }
 }
 

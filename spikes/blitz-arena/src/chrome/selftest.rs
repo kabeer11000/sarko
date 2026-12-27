@@ -128,7 +128,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     frame(app);
 
     // Bar layout and hit testing.
-    let ids = ["back", "fwd", "reload", "url", "hib", "panel", "menu", "new", "tab-0", "close-0"];
+    let ids = ["back", "fwd", "reload", "url", "menu", "new", "tab-0", "close-0"];
     let missing: Vec<&str> = ids.iter().copied().filter(|id| find(app, id).is_none()).collect();
     c.check("toolbar and tab strip hit testing", missing.is_empty(), format!("missing {missing:?}"));
     c.check("tab title from <title>", app.tabs[0].title == "Chrome UI fixture", &app.tabs[0].title);

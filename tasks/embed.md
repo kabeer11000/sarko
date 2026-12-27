@@ -380,3 +380,158 @@ placeholder draws the frames on a canvas and forwards input with `send_input`. F
 7. Nice to have: `find_in_page`, `set_zoom` and `context_menu` events are what Panes maps next;
    hibernation via the idle policy already works (hidden tab -> hibernated after 60 s,
    arena 52 MB -> 0, revived on show).
+
+## Plan: the browser embeds sarko through the public API (owner decision 2026-12-27)
+Requirements: an extremely efficient zero-copy pipeline for embedders, and sarko's own chrome and
+browser use the same public API with no private path. The browser is an in-process consumer of
+`blitz_arena::api` (not the host protocol, which copies pixels every frame).
+
+Do not build the browser on today's `api::canvas::frame()`: inline rendering loses the render
+thread and off-thread scroll, and `set_output` discards retained state on every call
+(`render_gpu.rs:261`).
+
+Zero-copy means no CPU pixel copies on the GPU path. vello, the guard pass and one present or
+composite stay. Remaining copies to remove: scene append when there is one scene
+(`render_list.rs:113`), CPU renderer's three copies (`render.rs:514`, `ui_window.rs:296`, GDI),
+remote pixel fallback (`ipc` `proc_mode.rs:179`), software video upload (`render_compose.rs:175`).
+
+API shape: `Target::Window(handle)` (sarko owns swapchain and render thread; `place`, `present`);
+`Target::Texture` (one texture per view, written by the render thread, waker, `Send` scroller);
+document views (`set_html`, `hit`, no JS) for the chrome; internal pages and downloads through
+`api::policy`; `State::Remote(id)` for process-per-tab.
+
+Budgets (release, A/B medians): frame median +5%, p95 +10%; no added scroll latency; memory
++5 MB; idle CPU no increase; texture host `frame()` under 0.1 ms (today 1.0-2.2 ms).
+
+| Stage | Work | Agent hours |
+|---|---|---|
+| 0 | baselines, scroll latency bench | 3 |
+| 1 | page-relative input, zoom and viewport out of `Shell`, browser input through the API (watch `Geometry::engine_xy` assuming `CHROME_H`: bookmarks bar) | 8 |
+| 2 | tab verbs and view info; chrome stops touching tab state | 12 |
+| 3 | remove engine-to-chrome calls (`engine.rs`, `jsdom.rs`, `forms/nav.rs`) | 8 |
+| 4 | window target and document views | 16 |
+| 6 | texture target on the render thread | 20 |
+| 5 | browser in its own crate so only `api` is visible (check linker map and link settings) | 12 |
+| 7 | `State::Remote`, delete the second window loop | 24 |
+
+Defaults taken (owner may override): keep the guard pass; the compiler enforces the boundary
+(stage 5); document views are public; `sarko-host` moves off `Engine.app` later (+8 h);
+zero-copy video and texture mode are DX12-only for now. Order: 0-4, 6, 5, 7.
+
+## How Chromium does it (research)
+Researched 2026-12-27 from public docs and headers. "Unverified" marks background knowledge or
+partial sources.
+
+### Embedding layers
+- `//content` renders pages in a multi-process sandbox and calls up only through the Content
+  API; `//chrome` is one embedder, `content_shell` the minimal one; DEPS rules forbid upward
+  includes. https://chromium.googlesource.com/chromium/src/+/HEAD/content/README.md
+- `content/public` is interfaces and PODs only; embedder-implemented interfaces have empty
+  defaults; observers return void; expose only what embedders use.
+  https://chromium.googlesource.com/chromium/src/+/HEAD/content/public/README.md
+- Mojo: typed interfaces over message pipes.
+  https://chromium.googlesource.com/chromium/src/+/HEAD/docs/mojo_and_services.md
+- CEF, WebView2 and Android WebView are stable wrappers over the same engine. Android WebView
+  draws into the app's RenderThread through a draw functor (unverified: only source files and
+  old third-party posts found,
+  https://github.com/chromium/chromium/blob/main/android_webview/browser/gfx/aw_draw_fn_impl.cc).
+
+### Frame path
+- Each renderer's compositor thread submits a compositor frame (render passes of quads over GPU
+  tiles, not pixels) under a surface ID; the Viz process aggregates all surfaces, browser UI
+  included, into one screen frame.
+  https://developer.chrome.com/docs/chromium/renderingng-architecture
+  https://developer.chrome.com/docs/chromium/renderingng-data-structures
+- Frame metadata carries a BeginFrame ack, frame token (presentation feedback), referenced
+  surfaces and an activation deadline.
+  https://raw.githubusercontent.com/chromium/chromium/main/components/viz/common/quads/compositor_frame_metadata.h
+- GPU memory is shared as SharedImages (one backing, per-API views)
+  https://chromium.googlesource.com/chromium/src/+/HEAD/gpu/command_buffer/service/shared_image/README.md
+  and ordered by SyncTokens or GpuFences, not CPU waits
+  https://chromium.googlesource.com/chromium/src/+/HEAD/docs/design/gpu_synchronization.md
+- Input reaches the compositor thread first; it scrolls without the main thread except where
+  handlers or hit testing require it (the second source is old).
+  https://developer.chrome.com/docs/chromium/renderingng-architecture
+  https://developer.chrome.com/blog/inside-browser-part4
+- Video decodes into GPU textures; Viz promotes video quads to overlays or underlays and keeps
+  overlay damage separately; Windows presents them through per-layer DirectComposition swap
+  chains. Actual hardware overlay use depends on the driver (unverified).
+  https://raw.githubusercontent.com/chromium/chromium/main/components/viz/service/display/dc_layer_overlay.h
+  https://chromium.googlesource.com/chromium/src/+/HEAD/ui/gl/swap_chain_presenter.h
+- CEF `OnAcceleratedPaint`: dirty rects plus a pooled shared handle valid only during the
+  callback; no keyed mutex; the client must reopen and copy it. So it is not zero-copy.
+  https://raw.githubusercontent.com/chromiumembedded/cef/master/include/cef_render_handler.h
+  https://raw.githubusercontent.com/chromiumembedded/cef/master/include/internal/cef_types_win.h
+  It also offers `SendExternalBeginFrame` (host paces), `WasHidden`, `WasResized`.
+  https://raw.githubusercontent.com/chromiumembedded/cef/master/include/cef_browser.h
+- WebView2 never hands out the texture: the host gives a DirectComposition visual
+  (`RootVisualTarget`), forwards mouse/pointer input in visual mode and receives cursor changes.
+  https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/windowed-vs-visual-hosting
+  https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2compositioncontroller
+
+### Mapping to sarko
+Copy:
+- One public boundary the browser itself uses; the crate split is our DEPS. Embedder traits
+  have default methods, notifications return nothing. `canvas_host` is our content_shell.
+- Engine submits, a compositor owns presentation (our render thread; no Viz process needed).
+- Scrolling owned by the compositor side: a `Send` scroller fed before the engine.
+- Damage, frame id and pacing as part of every frame.
+- Window target as the best path (WebView2 style): video and overlays stay inside sarko.
+
+Do not copy: a GPU/Viz process, quad-list aggregation, a general SharedImage layer, Mojo/IDL,
+callback-scoped pooled handles that force a copy, a C ABI (no non-Rust embedder asks for one).
+
+Proposed texture API (design, not tested):
+
+    struct Frame<'a> { texture: &'a wgpu::Texture, slot: u8, seq: u64, size: (u32, u32),
+                       damage: &'a [Rect] /* since the previous acquired seq */ }
+    enum Pace { Internal /* waker */, External /* host calls begin_frame(view, deadline) */ }
+    fn acquire(view) -> Option<Frame>;  // latest complete frame, never blocks
+    fn release(view, seq);              // or on drop; the writer never takes a held slot
+
+- Same device and queue: three slots, no fence. The slot is published only after its write is
+  submitted on the shared queue, so host passes submitted later see it. State this as the
+  contract; a second host queue is unsupported.
+- Another device or process (stage 7): slots are shared-heap D3D12 textures passed as NT
+  handles once per resize, plus one shared fence per direction (`seq` as value): consumer does a
+  GPU wait on the producer fence, producer waits the release fence before reuse. No per-frame
+  handle churn and no keyed mutex.
+  https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createsharedhandle
+  `media/share.rs` and `render/video_share.rs` already do the import and producer-fence half.
+  `ALLOW_SIMULTANEOUS_ACCESS` eases cross-device state but may lose compression; measure.
+  https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_flags
+  Creating exportable textures needs wgpu-hal (heap flags; unverified in our wgpu version).
+- Pacing for the window target: a waitable swap chain at latency 1-2, render when signalled
+  rather than block in acquire (check what wgpu already does).
+  https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains
+
+### Changes to the staged plan
+1. Stage 0: also record input-to-present latency and frames dropped by the overflow guard.
+2. Stage 1: make input and scroll `Send` and compositor-first in the API signature now, even if
+   the implementation arrives in stage 4/6; retrofitting threading changes every caller.
+3. Stage 6, slot ring vs guard: the guard writes the output only when a frame did not overflow,
+   so a rotated slot would keep an older frame. Publish only after it is known good, or have the
+   guard pass copy the last published slot on overflow (rare path). Decide before coding.
+4. Stage 6, damage: "No damage rectangles" above is out of date for the render path:
+   `Frame::partial` (render_gpu.rs) and `Tree::damage` (render/dcomp.rs) exist. Expose them.
+   With a ring, partial repaint also needs per-slot age (accumulate damage since that slot was
+   last written) or a full repaint.
+5. Stage 6: per-view retained state on the render thread; `set_shown` clears `held`, scroll and
+   animation state on every switch, so it must not be the slot-rotation mechanism as written.
+6. Stage 4: DirectComposition is opt-in today because it costs 30-47 MB private
+   (render/device.rs), over the +5 MB budget. Window target stays on one swap chain until the
+   video visual justifies the tree.
+7. Stage 7: reuse the `Frame` shape with the handle/fence transport; add export only then.
+   Alternative to evaluate: child presents to a DirectComposition surface handle the parent
+   attaches (unverified), which avoids parent compositing but not the texture-target case.
+
+### Owner decision 2026-12-27: zero-copy on every platform
+Windows, Linux and macOS, not Windows only (replaces the "DX12-only for now" default above).
+- Same device (embedder shares our `wgpu` device): one implementation for all three; it is the
+  first to build and must have no OS-specific types in its signature.
+- Across processes, one handle type per OS behind one `SharedFrame` API: NT handle plus D3D12
+  fence (Windows), IOSurface plus `MTLSharedEvent` (macOS), DMA-BUF plus sync fd (Linux,
+  Vulkan external memory). Per-OS modules with a copying fallback that reports itself.
+- Video: same rule (D3D12 shared texture today; VideoToolbox and VA-API still to do).
+- A platform counts as zero-copy only after it was measured there. Linux can be tested on the
+  build VM in software only; macOS has no test machine yet.

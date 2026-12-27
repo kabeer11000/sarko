@@ -530,7 +530,7 @@ impl Node {
     }
 
     /// Whether this is a `position: relative` or `sticky` box.
-    fn is_in_flow_positioned(&self) -> bool {
+    pub(crate) fn is_in_flow_positioned(&self) -> bool {
         self.primary_styles().is_some_and(|style| {
             matches!(
                 style.clone_position(),

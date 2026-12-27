@@ -102,6 +102,14 @@ fn mapped(slot: usize) -> bool {
     ok && mi[4] as u32 == 0x1000 // MEM_COMMIT: the header page is there
 }
 
+/// Where in its slot's JIT code pool `addr` is, if it is in one. For crash reports: touches
+/// nothing that is not mapped.
+pub fn jit_offset(addr: usize) -> Option<usize> {
+    let slot = arena::slot_of(addr).filter(|&slot| mapped(slot))?;
+    let pool = tab(slot)?.pool;
+    (pool != 0 && (pool..pool + hooks::EXEC_SIZE).contains(&addr)).then(|| addr - pool)
+}
+
 /// Self-hosted code XDR (`InitSelfHostedCode` writer output) for this exe, on the system heap;
 /// worlds copy it into their arena (see `create`). Nothing in an arena points here.
 static SELF_HOSTED: Mutex<Option<Box<[u8]>>> = Mutex::new(None);
@@ -214,6 +222,20 @@ pub fn world_bytes() -> usize {
     process().layout.data_bytes()
 }
 
+thread_local! {
+    /// This is the page thread: the one whose thread-locals the worlds swap.
+    static PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// No world is live and the arena of the last one may go: leave no pointer into it in the
+/// statics. SpiderMonkey's fault handler reads its wasm code map on every access violation and
+/// faulted itself on one in an unmapped arena, which hid the real crash.
+fn unload() {
+    debug_assert_eq!(CURRENT.load(SeqCst), NONE);
+    let pr = process();
+    pr.layout.load(&pr.pristine);
+}
+
 /// Save the live world into its tab (if that tab is still mapped and not frozen).
 fn park() {
     drain();
@@ -228,6 +250,7 @@ fn park() {
 /// Create the slot's world: JS_Init and a JSContext, inside the slot. Returns the context.
 pub fn create(slot: usize) -> *mut JSContext {
     let pr = process();
+    PAGE.with(|p| p.set(true));
     park();
     pr.layout.load(&pr.pristine);
     CURRENT.store(slot, SeqCst);
@@ -289,6 +312,7 @@ pub fn enter(slot: usize) {
 /// world is adopted.
 fn revive(slot: usize, t: &mut SmTab) {
     let pr = process();
+    PAGE.with(|p| p.set(true));
     park();
     pr.layout.load(&pr.pristine);
     hooks::REVIVE_POOL.store(t.pool, SeqCst);
@@ -319,6 +343,7 @@ pub fn freeze(slot: usize) {
     }
     t.frozen = true;
     CURRENT.store(NONE, SeqCst);
+    unload();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -416,6 +441,11 @@ pub fn drain() {
 /// compiles) is not waited for. SpiderMonkey's own tasks all are.
 fn drain_slot(slot: usize) {
     drain_except(|s| s != slot);
+    // Inside an engine entry the world stays: its code is on the stack.
+    if CURRENT.load(SeqCst) == slot && PAGE.with(|p| p.get()) && super::DEPTH.with(|d| d.get()) == 0 {
+        park();
+        unload();
+    }
 }
 
 fn drain_except(skip: impl Fn(usize) -> bool) {
@@ -452,6 +482,8 @@ fn install_crash_reporter() {
         arena::outside(|| {
             // Safety: the kernel passes a valid siginfo.
             let addr = unsafe { (*info).si_addr() } as usize;
+            // ponytail: no code address (it is in the per-CPU ucontext); the backtrace has it.
+            crate::logging::fault::record(&format!("signal-{sig}"), addr, crate::logging::fault::Access::None, 0);
             crate::logging::crash_line(&format!("CRASH signal {sig} at {addr:#x}, MOZ_CRASH reason: {}, live world slot {}", crash_reason(), CURRENT.load(SeqCst) as isize));
             crate::logging::crash_line(&crate::logging::short_backtrace());
         });
@@ -497,6 +529,7 @@ fn install_crash_reporter() {
         arena::outside(|| {
             // Safety: the OS passes valid exception pointers; the reason is a static string or null.
             let r = unsafe { &*(*p).rec };
+            crate::logging::fault::record(&format!("{:#010x}", r.code), r.addr, crate::logging::fault::Access::of(r.code, r.info[0]), r.info[1]);
             crate::logging::crash_line(&format!("CRASH code {:#x} at {:#x}, info {:#x} {:#x}, MOZ_CRASH reason: {}, live world slot {}", r.code, r.addr, r.info[0], r.info[1], crash_reason(), CURRENT.load(SeqCst) as isize));
             // Raw return addresses: release builds have no PDB, so symbol names in the backtrace
             // are nearest exports; resolve these against the exe's linker map instead.
@@ -515,10 +548,17 @@ fn install_crash_reporter() {
             crate::logging::crash_line(&format!("CRASH stack {}", code.join(" ")));
             crate::logging::crash_line(&crate::logging::short_backtrace());
         });
-        1 // EXCEPTION_EXECUTE_HANDLER: terminate
+        // The browser's filter was replaced by this one: it tells the user, and lets Windows
+        // write its own report.
+        match PREVIOUS.load(SeqCst) {
+            0 => 1, // EXCEPTION_EXECUTE_HANDLER: terminate
+            // Safety: a filter some code of this process installed before us.
+            f => unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(*const Pointers) -> i32>(f)(p) },
+        }
     }
+    static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
     // Safety: installs a process-wide filter that only reads and prints.
-    unsafe { SetUnhandledExceptionFilter(filter) };
+    PREVIOUS.store(unsafe { SetUnhandledExceptionFilter(filter) }, SeqCst);
 }
 
 impl super::SpiderMonkey {

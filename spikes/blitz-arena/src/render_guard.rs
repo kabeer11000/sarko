@@ -9,6 +9,11 @@
 //! - On the GPU, the frame is copied from vello's `work` texture to the `shown` texture only
 //!   if no render overflowed (`acc.failed == 0`). A coarse overflow leaves undefined pixels,
 //!   so an overflowing frame shows the previous frame again instead of garbage.
+//! - Those pixels also sit in textures later frames draw again (layer items, filtered images:
+//!   pooled, so with another tab's page in them), and those frames fail nothing. The `poison`
+//!   flag, set on the GPU by a failed frame, hides them too; only a frame that draws everything
+//!   anew (`finish`'s `whole`) clears it. `poisoned` is its CPU side, a readback late: while set,
+//!   the main thread paints whole frames (render.rs `forget_failed`).
 //! - On the CPU, `acc` is copied into a small ring of mappable buffers and read once the GPU
 //!   is done, one or two frames later, without blocking. Overflow grows vello's buffers and
 //!   asks the caller to repaint (`take_repaint`).
@@ -30,12 +35,25 @@ const WGSL: &str = r#"
 @group(0) @binding(0) var<storage, read> bump: array<u32, 8>;
 @group(0) @binding(1) var<storage, read_write> acc: array<u32, 8>;
 
-// Fold one render's counters into the frame's: failed flags OR, sizes max.
+@group(0) @binding(2) var<storage, read> limits: array<u32, 4>;
+
+// Fold one render's counters into the frame's: failed flags OR, sizes max. vello's coarse
+// stage flags every overflow but the `segments` buffer's (its [2] is the capacity).
 @compute @workgroup_size(8)
 fn fold(@builtin(local_invocation_index) i: u32) {
-    if (i == 0u) { acc[0] = acc[0] | bump[0]; } else { acc[i] = max(acc[i], bump[i]); }
+    if (i == 0u) { acc[0] = acc[0] | bump[0] | select(0u, 0x100u, bump[5] > limits[2]); } else { acc[i] = max(acc[i], bump[i]); }
 }
 
+// [0]: a failed frame's pixels may sit in kept textures. [1]: this frame, FRAME_* below.
+// [2]: `limits` above.
+@group(0) @binding(1) var<storage, read_write> poison: array<u32, 4>;
+
+@compute @workgroup_size(1)
+fn settle() {
+    if (bump[0] != 0u || poison[1] == 2u) { poison[0] = 1u; } else if (poison[1] == 1u) { poison[0] = 0u; }
+}
+
+@group(0) @binding(4) var<storage, read> hidden: array<u32, 4>;
 @group(0) @binding(0) var<storage, read> frame: array<u32, 8>;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
@@ -43,7 +61,7 @@ struct Op { rect: vec4<u32>, off: vec4<i32>, color: vec4<f32>, mode: vec4<u32> }
 @group(0) @binding(3) var<uniform> op: Op;
 
 // Write the op's `rect` (x, y, w, h) of the shown frame only if none of the frame's renders
-// overflowed. Modes: 0 copy `src` (vello's target), 1 `src` (straight alpha, at xy + off)
+// overflowed (nor an earlier one it may draw from). Modes: 0 copy `src` (vello's target), 1 `src` (straight alpha, at xy + off)
 // over white with the arithmetic of vello's low-quality image fill and output store
 // (vello_shaders fine.wgsl), so a layer drawn here matches the same layer drawn by vello;
 // 2 a solid colour.
@@ -51,7 +69,7 @@ struct Op { rect: vec4<u32>, off: vec4<i32>, color: vec4<f32>, mode: vec4<u32> }
 fn guard(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(dst);
     let p = id.xy + op.rect.xy;
-    if (frame[0] != 0u || id.x >= op.rect.z || id.y >= op.rect.w || p.x >= size.x || p.y >= size.y) { return; }
+    if (frame[0] != 0u || hidden[0] != 0u || id.x >= op.rect.z || id.y >= op.rect.w || p.x >= size.x || p.y >= size.y) { return; }
     var c = op.color;
     if (op.mode.x == 0u) {
         c = textureLoad(src, vec2<i32>(p), 0);
@@ -78,6 +96,11 @@ pub enum Op<'a> {
     /// An opaque 0RGB colour (`src` is any texture, unread).
     Fill((u32, u32, u32, u32), u32, &'a wgpu::TextureView),
 }
+
+/// What `settle` does with a frame that did not overflow: leave the poison, clear it, set it.
+const FRAME_PART: u32 = 0;
+const FRAME_WHOLE: u32 = 1;
+const FRAME_BROKEN: u32 = 2;
 
 /// Ring buffer slots: free, waiting for the GPU, readable.
 const FREE: u8 = 0;
@@ -111,10 +134,22 @@ struct Slot {
 pub struct FrameGuard {
     /// Bump allocators of the render in flight (vello clears it at the start of each render).
     bump: wgpu::Buffer,
-    /// The frame's folded counters; cleared after each frame is finished.
+    /// The frame's folded counters; cleared once copied for reading.
     acc: wgpu::Buffer,
+    /// `acc` holds counters no slot was free for; the next frame's readback reports them.
+    /// Some(true): a repaint was asked for to get that frame.
+    unread: Option<bool>,
     fold: wgpu::ComputePipeline,
     fold_bind: wgpu::BindGroup,
+    /// Module doc; its words 1 and 2 as last written, and what the CPU knows of word 0.
+    poison: wgpu::Buffer,
+    kind: u32,
+    segments: u32,
+    poisoned: bool,
+    /// A render of this frame failed before it reached the GPU.
+    broken: bool,
+    settle: wgpu::ComputePipeline,
+    settle_bind: wgpu::BindGroup,
     guard: wgpu::ComputePipeline,
     guard_layout: wgpu::BindGroupLayout,
     /// `finish`'s ops (uniform `Op` per OP_STRIDE bytes), grown as needed.
@@ -176,6 +211,7 @@ impl FrameGuard {
         let gpu = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST;
         let size = vello::Renderer::BUMP_SIZE;
         let (bump, acc) = (buffer("sarko-bump", size, gpu), buffer("sarko-bump-acc", size, gpu));
+        let poison = buffer("sarko-poison", 16, gpu);
         let ring = (0..RING).map(|_| Slot { buf: buffer("sarko-bump-read", SLOT_BYTES, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST), state: Arc::new(AtomicU8::new(FREE)) }).collect();
         let want = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
         let ts = device.features().contains(want).then(|| {
@@ -183,11 +219,17 @@ impl FrameGuard {
             (qs, buffer("sarko-frame-time", TS_BYTES * RING as u64, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC), queue.get_timestamp_period())
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sarko-guard"), source: wgpu::ShaderSource::Wgsl(WGSL.into()) });
-        let fold_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fold"), entries: &[entry(0, storage(true)), entry(1, storage(false))] });
+        let fold_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-fold"), entries: &[entry(0, storage(true)), entry(1, storage(false)), entry(2, storage(true))] });
+        let settle_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sarko-settle"), entries: &[entry(0, storage(true)), entry(1, storage(false))] });
         let fold_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sarko-fold"),
             layout: &fold_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: bump.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: acc.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: bump.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: acc.as_entire_binding() }, wgpu::BindGroupEntry { binding: 2, resource: poison.as_entire_binding() }],
+        });
+        let settle_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sarko-settle"),
+            layout: &settle_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: acc.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: poison.as_entire_binding() }],
         });
         let guard_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sarko-guard"),
@@ -196,9 +238,18 @@ impl FrameGuard {
                 entry(1, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 entry(2, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D2 }),
                 entry(3, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
+                entry(4, storage(true)),
             ],
         });
         FrameGuard {
+            settle: pipeline(device, &module, &settle_layout, "settle"),
+            settle_bind,
+            poison,
+            kind: FRAME_PART,
+            segments: 0,
+            poisoned: false,
+            broken: false,
+            unread: None,
             fold: pipeline(device, &module, &fold_layout, "fold"),
             guard: pipeline(device, &module, &guard_layout, "guard"),
             bump,
@@ -228,6 +279,10 @@ impl FrameGuard {
             vello.begin_timestamp(Some((qs, q)));
         }
         let params = vello::RenderParams { base_color: params.base_color, width: params.width, height: params.height, antialiasing_method: self.aa };
+        let segments = vello.dynamic_sizes.map_or(u32::MAX, |s| s.segments);
+        if std::mem::replace(&mut self.segments, segments) != segments {
+            queue.write_buffer(&self.poison, 8, &segments.to_le_bytes());
+        }
         // The fold (and the end of the timed pair) ride at the end of vello's own encoder: one
         // submission per render instead of two (tasks/gpu-cost.md).
         let (fold, bind) = (self.fold.clone(), self.fold_bind.clone());
@@ -255,9 +310,8 @@ impl FrameGuard {
     }
 
     /// The frame's readback slot, taken by its first GPU work.
-    // ponytail: with every slot still in flight (GPU over RING frames behind) this frame's
-    // counters are not read; the GPU-side guard still hides an overflow and a later frame
-    // reports it. Grow RING if that ever shows up.
+    // With every slot still in flight (GPU over RING frames behind) this frame's counters stay
+    // in `acc` for a later frame to report (`unread`).
     fn take_slot(&mut self) -> Option<usize> {
         if self.slot.is_none() {
             self.slot = self.ring.iter().position(|s| s.state.load(Ordering::Acquire) == FREE);
@@ -301,15 +355,48 @@ impl FrameGuard {
         Some((qs.clone(), (2 * PAIRS * i) as u32 + self.stamps - 1))
     }
 
-    /// No render of this frame or an earlier one still has counters to check.
+    /// No render of this frame or an earlier one still has counters to check, and none that
+    /// failed left its pixels in kept textures.
     pub fn idle(&self) -> bool {
-        self.slot.is_none() && self.ring.iter().all(|s| s.state.load(Ordering::Acquire) == FREE)
+        self.slot.is_none() && self.clean() && self.free()
+    }
+
+    fn free(&self) -> bool {
+        self.ring.iter().all(|s| s.state.load(Ordering::Acquire) == FREE)
+    }
+
+    /// Counters on their way: `take_repaint` has more to say without another frame.
+    pub fn pending(&self) -> bool {
+        !self.free() || self.unread == Some(false)
+    }
+
+    /// A frame failed and no whole one was finished since.
+    pub fn poisoned(&self) -> bool {
+        self.poisoned
+    }
+
+    /// As far as the counters read tell, the shown frame is the last one finished.
+    pub fn clean(&self) -> bool {
+        !self.poisoned && self.unread.is_none()
+    }
+
+    /// A render of this frame returned an error: treat it as an overflow.
+    pub fn fail(&mut self) {
+        self.broken = true;
     }
 
     /// End of a frame of `size`: write `ops` into `shown` in order, on the GPU, unless one of
     /// the frame's renders overflowed; queue the counters for reading and reset them for the
-    /// next frame. Call `submitted` after submitting `enc`.
-    pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, shown: &wgpu::TextureView, size: (u32, u32), ops: &[Op]) {
+    /// next frame. `whole`: it keeps nothing of earlier frames, neither in `shown` nor in the
+    /// textures it draws. Call `submitted` after submitting `enc`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, shown: &wgpu::TextureView, size: (u32, u32), ops: &[Op], whole: bool) {
+        let broken = std::mem::take(&mut self.broken);
+        let kind = if broken { FRAME_BROKEN } else if whole { FRAME_WHOLE } else { FRAME_PART };
+        if std::mem::replace(&mut self.kind, kind) != kind {
+            queue.write_buffer(&self.poison, 4, &kind.to_le_bytes());
+        }
+        self.poisoned = broken || self.poisoned && !whole;
         let need = ops.len().max(1) as u64 * OP_STRIDE;
         if self.ops.size() < need {
             self.ops = device.create_buffer(&wgpu::BufferDescriptor { label: Some("sarko-guard-ops"), size: need.next_power_of_two(), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -347,12 +434,16 @@ impl FrameGuard {
                             binding: 3,
                             resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ops, offset: i as u64 * OP_STRIDE, size: wgpu::BufferSize::new(64) }),
                         },
+                        wgpu::BindGroupEntry { binding: 4, resource: self.poison.as_entire_binding() },
                     ],
                 })
             })
             .collect();
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&self.settle);
+            pass.set_bind_group(0, &self.settle_bind, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
             pass.set_pipeline(&self.guard);
             for (op, bind) in ops.iter().zip(&binds) {
                 let (Op::Copy(r, _) | Op::Over(r, _) | Op::Fill(r, _, _)) = *op;
@@ -373,8 +464,11 @@ impl FrameGuard {
                 enc.resolve_query_set(qs, q..q + self.stamps, resolve, at);
                 enc.copy_buffer_to_buffer(resolve, at, &self.ring[i].buf, vello::Renderer::BUMP_SIZE, 8 * self.stamps as u64);
             }
+            enc.clear_buffer(&self.acc, 0, None);
+            self.unread = None;
+        } else {
+            self.unread.get_or_insert(false);
         }
-        enc.clear_buffer(&self.acc, 0, None);
         self.size = size;
     }
 
@@ -430,8 +524,19 @@ impl FrameGuard {
             if grew {
                 crate::render::trace(&format!("vello buffers grew: {:?}", vello.dynamic_sizes), std::time::Instant::now());
             }
+            self.poisoned |= b.failed != 0;
             self.repaint |= b.failed != 0 || grew;
         }
+        if self.unread == Some(false) && self.free() {
+            self.unread = Some(true);
+            self.repaint = true;
+        }
         std::mem::take(&mut self.repaint)
+    }
+
+    /// Take every readback slot, as frames the GPU has not finished do, or give them back.
+    #[cfg(test)]
+    pub(crate) fn hold_ring(&self, on: bool) {
+        self.ring.iter().for_each(|s| s.state.store(if on { MAPPING } else { FREE }, Ordering::Release));
     }
 }

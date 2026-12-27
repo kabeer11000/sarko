@@ -55,6 +55,8 @@ mod html;
 mod iframe;
 /// Integration of taffy and the DOM.
 mod layout;
+/// sarko patch: collapsed table borders, for the painter
+pub use layout::{table::{TableCell, TableContext}, table_borders::{CollapsedBorders, CollapsedEdge}};
 mod mutator;
 mod query_selector;
 pub use query_selector::SARKO_ALLOCATING_NEAR;
@@ -113,6 +115,8 @@ pub use crate::layout::LayoutPassState;
 pub use crate::layout::multicol::{Fragment, Multicol}; // sarko patch
 pub use crate::layout::paint_tree::{HoistedPaintChild, StackingContext, hoisted_child_position};
 pub use crate::layout::replaced::IntrinsicSizes;
+#[cfg(feature = "writing-mode")]
+pub use crate::layout::writing_mode::VerticalLines; // sarko patch
 pub use crate::layout::select; // sarko patch: drop-down <select> boxes, painted by blitz-paint
 #[cfg(feature = "custom-widget")]
 pub use crate::node::Widget;

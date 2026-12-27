@@ -62,6 +62,7 @@ pub mod jsdom;
 pub mod shadow;
 pub mod jsrevive;
 pub mod pagestate_selftest;
+pub mod fault_selftest;
 pub mod revive_probe;
 pub mod session;
 pub mod stencil_selftest;

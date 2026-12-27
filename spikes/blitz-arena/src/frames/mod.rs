@@ -176,6 +176,12 @@ impl Drop for Frame {
     }
 }
 
+thread_local! {
+    /// The encoding of the frame document whose text is being handed to Blitz (engine.rs
+    /// deliver, which sets and clears it around the parse); nothing of a tab is kept in it.
+    pub static PARSING_ENCODING: std::cell::Cell<Option<&'static encoding_rs::Encoding>> = const { std::cell::Cell::new(None) };
+}
+
 /// Blitz's HTML parser, building `Frame` documents for iframes.
 pub struct Provider;
 
@@ -184,8 +190,16 @@ impl HtmlParserProvider for Provider {
         blitz_html::HtmlProvider.parse_inner_html(mutr, element_id, html);
     }
     fn parse_document(&self, html: &str, config: DocumentConfig) -> Box<dyn Document> {
-        let doc = HtmlDocument::from_html(html, config);
-        Box::new(Frame { root: std::mem::ManuallyDrop::new(Box::new(Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), anim: Default::default(), frame: Default::default() })) })
+        // Set only while a fetched document is handed on; taken, as the parse builds the frames
+        // inside this one. A srcdoc frame has its parent's URL and is always HTML.
+        // ponytail: XML by the URL's extension; the response's Content-Type does not reach here.
+        let fetched = PARSING_ENCODING.take();
+        let path = config.base_url.as_deref().and_then(|u| u.split(['?', '#']).next()).unwrap_or("");
+        let xml = fetched.is_some() && [".xml", ".xhtml", ".xht"].iter().any(|ext| path.ends_with(ext));
+        let doc = if xml { HtmlDocument::from_xml(html, config) } else { HtmlDocument::from_html(html, config) };
+        let mut root = Box::new(Root { doc, scroll: 0.0, statics_fp: 0, js: Default::default(), anim: Default::default(), frame: Default::default() });
+        root.js.text.doc = fetched;
+        Box::new(Frame { root: std::mem::ManuallyDrop::new(root) })
     }
 }
 
@@ -911,4 +925,22 @@ pub fn eval_in(top: *mut Root, id: u32, src: &str) -> bool {
 fn unused() {
     let _ = op;
     let _ = local_name!("iframe");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a fetched frame document is XML by its URL; a srcdoc one is HTML.
+    #[test]
+    fn srcdoc_in_an_xhtml_page_is_html() {
+        let body = |fetched: bool| {
+            PARSING_ENCODING.set(fetched.then_some(encoding_rs::UTF_8));
+            let config = DocumentConfig { base_url: Some("http://x.test/page.xhtml?a#b".into()), ..Default::default() };
+            let doc = Provider.parse_document("<p xmlns='http://www.w3.org/1999/xhtml'>a</p>", config);
+            doc.inner().query_selector("body").unwrap().is_some()
+        };
+        assert!(body(false));
+        assert!(!body(true));
+    }
 }

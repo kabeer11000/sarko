@@ -199,6 +199,13 @@ impl<'a, B: Brush, Id: Copy + Ord> InlineBuilder<'a, B, Id> {
         self.collapser.push_edge(&mut self.runs, style, inline_box)
     }
 
+    /// sarko patch: pushes the bidi control characters that open or close (`end`) the current
+    /// span's embedding, override or isolate (`unicode-bidi`). They are not in the offset map.
+    pub fn push_bidi_controls(&mut self, controls: &str, end: bool) {
+        let style = self.current_style();
+        self.collapser.push_mark(&mut self.runs, style, controls, end);
+    }
+
     /// Pushes a floated box for `node`, with its `index` set to its byte offset in the layout
     /// text, and returns that offset. It takes up no text and doesn't end a collapsible run.
     pub fn push_floated_box(&mut self, node: Id, floated_box: FloatedBox) -> usize {
