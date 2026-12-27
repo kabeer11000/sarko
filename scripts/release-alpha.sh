@@ -10,7 +10,7 @@
 # release (the updater reads releases/latest):
 #   sarko-<tag>-windows-x64.zip       sarko.exe + README, for first installs
 #   sarko-windows-x64.exe.gz (+.sha256) what installed copies download to update
-# sarko_content.exe (SARKO_PROCESS=1) and sarko-host.exe (embedding) are not packaged.
+# sarko-host.exe (embedding) is not packaged; process per tab runs browser.exe --content.
 set -euo pipefail
 # E: is exFAT (no ownership records): git refuses its worktrees without this, for this run only.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'

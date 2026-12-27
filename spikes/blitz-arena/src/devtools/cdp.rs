@@ -612,6 +612,7 @@ impl Devtools {
             }
             State::Live(_) if app.tabs[i].root().is_none() => Err("page is loading".into()),
             State::Live(_) => Ok(()),
+            State::Remote(_) => Err("the page runs in its own process (no DevTools yet)".into()),
         }
     }
 }

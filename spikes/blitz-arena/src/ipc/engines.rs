@@ -21,8 +21,10 @@ fn dir(store: &Path, id: u64) -> PathBuf {
 
 /// The kept binary of engine `id`, if the store has it.
 pub fn find(store: &Path, id: u64) -> Option<PathBuf> {
-    let exe = dir(store, id).join(format!("sarko_content{}", std::env::consts::EXE_SUFFIX));
-    exe.exists().then_some(exe)
+    // Kept under its own file name: this exe (`--content`, src/remote.rs) or `sarko_content`.
+    let own = std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_owned()));
+    let content = format!("sarko_content{}", std::env::consts::EXE_SUFFIX).into();
+    own.into_iter().chain([content]).map(|n| dir(store, id).join(n)).find(|p| p.exists())
 }
 
 /// Put the content binary `exe` (and its linker map, which SpiderMonkey's statics layout needs)
@@ -87,8 +89,7 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let id = keep(&me, &store).unwrap();
         assert_eq!(Some(id), file_engine_id(&me));
-        assert!(find(&store, id).is_none(), "kept under its own file name, found by the content name");
-        assert!(dir(&store, id).join(me.file_name().unwrap()).exists());
+        assert_eq!(find(&store, id), Some(dir(&store, id).join(me.file_name().unwrap())));
         // Older engines beyond KEEP go, newest stay, and so does one a snapshot still needs.
         for k in 0..KEEP as u64 + 2 {
             let d = dir(&store, k + 1);

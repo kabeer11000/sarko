@@ -21,8 +21,12 @@ fn main() {
     // calls; loaded eagerly, their init makes win32k calls, which the win32k lockdown refuses.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         for dll in ["user32", "gdi32", "d3d11", "dxgi", "opengl32", "dwrite", "ole32", "oleaut32", "shell32", "setupapi", "mfplat", "mfreadwrite", "combase", "crypt32", "dbghelp", "userenv", "dwmapi", "dcomp"] {
-            println!("cargo:rustc-link-arg-bin=sarko_content=/DELAYLOAD:{dll}.dll");
+            // browser.exe --content is the content process of process-per-tab mode.
+            for bin in ["browser", "sarko_content"] {
+                println!("cargo:rustc-link-arg-bin={bin}=/DELAYLOAD:{dll}.dll");
+            }
         }
+        println!("cargo:rustc-link-arg-bin=browser=delayimp.lib");
         println!("cargo:rustc-link-arg-bin=sarko_content=delayimp.lib");
     }
     // D3D12's shader compiler compiled into the exe (render.rs Gpu::dxc_file writes it to the

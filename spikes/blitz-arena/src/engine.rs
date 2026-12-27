@@ -104,6 +104,8 @@ pub enum State {
     Blank,
     Live(Arena),
     Asleep(Hibernated),
+    /// In a content process (src/remote.rs).
+    Remote(crate::remote::Remote),
 }
 
 pub struct Tab {
@@ -376,6 +378,9 @@ impl App {
                 None => return,
             }
         }
+        if matches!(self.tabs[i].state, State::Remote(_)) && self.remote_load(i, &url, push, mode) {
+            return;
+        }
         // Forms/navigation hook (src/forms): fragment navigation and history traversal within the document.
         if crate::forms::same_document(self, i, &url, push) {
             return;
@@ -389,6 +394,9 @@ impl App {
         if mode == net::CacheMode::ForceCache && crate::bfcache::restore(self, i, &url) {
             self.content_dirty = true;
             self.chrome_dirty = true;
+            return;
+        }
+        if self.remote_load(i, &url, push, mode) {
             return;
         }
         if push {
@@ -509,7 +517,7 @@ impl App {
                 let _ = std::fs::remove_file(p);
                 Arena::create()
             }
-            State::Blank => {
+            State::Blank | State::Remote(_) => {
                 self.free_slot(i);
                 Arena::create()
             }
@@ -683,6 +691,14 @@ impl App {
     /// a tab revived with `Hibernated::revive_from_rw` rewrites only what changed into the
     /// file it came from instead (third value true, `file` unused).
     pub fn sleep_to(&mut self, i: usize, file: Option<std::fs::File>) -> Result<(f64, usize, bool), String> {
+        // Asked, not waited for: a page stuck in a script must not stop the window.
+        if let Some(asked) = self.remote_with(i, |tabs, j| {
+            let live = tabs.tabs[j].proc.is_some();
+            tabs.begin_hibernate(j, false, false);
+            live
+        }) {
+            return if asked { Ok((0.0, 0, false)) } else { Err("tab is not live".into()) };
+        }
         if let Some(why) = self.loading_reason(i) {
             return Err(format!("tab is still loading ({why})"));
         }
@@ -734,6 +750,10 @@ impl App {
     }
 
     pub fn wake(&mut self, i: usize) -> Result<f64, String> {
+        if let Some(res) = self.remote_with(i, |tabs, j| tabs.revive(j)) {
+            (self.content_dirty, self.chrome_dirty) = (true, true);
+            return res;
+        }
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         let State::Asleep(h) = state else {
             self.tabs[i].state = state;
@@ -776,6 +796,9 @@ impl App {
         let i = self.active;
         self.tabs[i].last_active = Instant::now();
         match self.tabs[i].state {
+            State::Remote(_) => {
+                self.remote_with(i, |tabs, j| tabs.ensure_live(j));
+            }
             State::Asleep(_) => {
                 if let Err(e) = self.wake(i) {
                     self.status = format!("revive failed ({e}); reloading");
@@ -818,6 +841,7 @@ impl App {
         let id = self.tabs[i].id;
         self.forget_handlers(id);
         crate::bfcache::forget_tab(self, id);
+        self.remote_close(i);
         let tab = self.tabs.remove(i);
         if i < self.shell.pinned {
             self.shell.pinned -= 1;
@@ -846,6 +870,9 @@ impl App {
 
     pub fn round_trip(&mut self) {
         let i = self.active;
+        if self.remote_with(i, |tabs, j| tabs.begin_hibernate(j, false, true)).is_some() {
+            return;
+        }
         match self.sleep(i).and_then(|(s, b)| self.wake(i).map(|w| (s, b, w))) {
             Ok((s, b, w)) => self.tabs[i].note = format!("hibernated {} in {s:.1} ms, revived in {w:.2} ms", mb(b)),
             Err(e) => {
@@ -1251,6 +1278,7 @@ impl App {
     /// Run due JS timers in every live tab and follow page-initiated navigations.
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
+        self.remote_tick(); // process per tab (src/remote.rs)
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
@@ -1459,6 +1487,9 @@ impl App {
     /// (src/api). True while a CSS animation or transition runs (render again).
     pub fn render_tab(&mut self, i: usize, vp: Viewport, region: (u32, u32, u32, u32), content: &mut [u32]) -> bool {
         let (vw, vh) = (region.2, region.3);
+        if self.remote_paint(i, region, content) {
+            return false;
+        }
         crate::imagecodec::begin_frame(); // the frame's budget for decodes in paint calls
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
@@ -1617,6 +1648,10 @@ impl App {
     pub fn auto_sleep(&mut self) {
         let _part = crate::framelog::scope(crate::framelog::Part::Sleep);
         for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            if i != self.active && t.doc_req.is_none() && t.last_active.elapsed() > self.idle_after {
+                self.remote_with(i, |tabs, j| tabs.begin_hibernate(j, false, false));
+            }
             self.idle_gc(i);
             let t = &self.tabs[i];
             // A tab playing media stays live (keep-alive, tasks/multitasking.md).

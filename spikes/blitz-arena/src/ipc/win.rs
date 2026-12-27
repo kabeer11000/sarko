@@ -329,14 +329,21 @@ pub struct Child {
 }
 
 /// Start `exe args` suspended, confine it, resume it. `inherit` are the only handles the
-/// child receives; its stdout/stderr go to this process's stderr.
+/// child receives; its stdout/stderr go to this process's stderr if a file or pipe.
 pub fn spawn(exe: &Path, args: &[String], inherit: &[Handle], sandbox: Sandbox, memory_limit: usize) -> io::Result<Child> {
     let cmd = format!("\"{}\" {}", exe.display(), args.join(" "));
     let cmd = cmd.as_str();
     unsafe {
         let me = GetCurrentProcess();
         let mut err: Handle = std::ptr::null_mut();
-        let stderr = GetStdHandle(-12i32 as u32);
+        let mut stderr = GetStdHandle(-12i32 as u32);
+        // Only a file or pipe can be handed on. With no stderr (started from Explorer) or a
+        // console (attach_console) a content process never got ready: it gets the null device.
+        let usable = matches!(windows_sys::Win32::Storage::FileSystem::GetFileType(stderr as _), 1 | 3);
+        let nul = (!usable).then(|| std::fs::File::options().write(true).open("NUL")).transpose()?;
+        if let Some(n) = &nul {
+            stderr = std::os::windows::io::AsRawHandle::as_raw_handle(n) as Handle;
+        }
         let err = if !stderr.is_null() && stderr as isize != -1 && DuplicateHandle(me, stderr, me, &mut err, 0, 1, DUPLICATE_SAME_ACCESS) != 0 { Some(Owned(err)) } else { None };
         let mut handles: Vec<Handle> = inherit.to_vec();
         handles.extend(err.as_ref().map(|e| e.0));

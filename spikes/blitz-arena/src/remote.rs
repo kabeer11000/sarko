@@ -1,0 +1,318 @@
+//! Process per tab in the normal shell (SARKO_PROCESS=1 or Settings; tasks/process-model.md):
+//! a tab showing a web page is `State::Remote` and runs in its own sandboxed content process
+//! (this exe with `--content`, ipc::tabs). The window loop, chrome, address bar, menus,
+//! internal pages and network stay here; the engine's `App` methods forward to the process
+//! for remote tabs. Internal pages (new tab, settings, history...) stay in this process.
+//!
+//! The process table is `Shell::remote` (None: every tab in this process).
+
+use crate::engine::{chrome_h, App, State, CHROME_H};
+use crate::ipc::os::Sandbox;
+use crate::ipc::tabs::{RemoteTab, Tabs};
+use crate::ipc::Msg;
+use crate::net::CacheMode;
+use std::path::{Path, PathBuf};
+
+/// What `State::Remote` holds.
+#[derive(Clone, Copy)]
+pub struct Remote {
+    /// `RemoteTab::id`.
+    pub id: u64,
+    /// History entries before the process's first one (internal pages shown here).
+    pub base: usize,
+}
+
+/// The content binary (this exe), if process mode is on.
+pub fn content_exe() -> Option<PathBuf> {
+    std::env::var("SARKO_PROCESS").is_ok_and(|v| v == "1").then(std::env::current_exe)?.ok()
+}
+
+/// Largest view any tab can get: the virtual screen (all monitors), at least 4K.
+fn frame_cap() -> usize {
+    #[cfg(windows)]
+    // SAFETY: plain metric queries.
+    let (w, h) = unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+        (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    };
+    // ponytail: no screen query off Windows yet; 4K covers most single-monitor setups.
+    #[cfg(not(windows))]
+    let (w, h) = (0, 0);
+    (w.max(3840) as usize) * (h.max(2160) as usize)
+}
+
+/// `dir` = the profile folder (hash seed); `tabs_dir` = where tab snapshots and the session
+/// go (None: the profile). `w, h` = the window in CSS px.
+pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: usize) -> Tabs {
+    // tasks/sandbox.md: AppContainer (Windows) / namespaces + Landlock + seccomp (Linux).
+    let sandbox = std::env::var("SARKO_SANDBOX").ok().and_then(|s| Sandbox::parse(&s)).unwrap_or(Sandbox::AppContainer);
+    // This process opens the snapshot files for its content processes, so they live in the
+    // profile like everything else.
+    let tabs_dir = tabs_dir.unwrap_or(dir).to_path_buf();
+    let _ = std::fs::create_dir_all(&tabs_dir);
+    // One exe base for every content process of this broker: no rebase per revive.
+    static PINNED: std::sync::Once = std::sync::Once::new();
+    PINNED.call_once(|| crate::ipc::os::pin_image(&exe));
+    if sandbox == Sandbox::AppContainer {
+        if let Some(Err(e)) = exe.parent().map(crate::ipc::os::grant_app_container) {
+            log::info!(target: "process", "{e} (fine on exFAT: no ACLs)");
+        }
+    }
+    Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())
+}
+
+/// Process mode for `app` from now on (before its first page loads).
+pub fn install(app: &mut App, exe: PathBuf, tabs_dir: Option<&Path>) {
+    let mut tabs = new_tabs(exe, &app.dir, tabs_dir, app.w, app.h);
+    // Scenes name the font pack's mapping by address: set before any process is made ready.
+    tabs.pack = std::sync::Arc::new(app.files.iter().map(|f| f.1).collect());
+    app.shell.remote = Some(Box::new(tabs));
+}
+
+/// Pages that run in a content process; the rest (internal pages) stay here.
+fn wants(url: &str) -> bool {
+    ["http://", "https://", "file:", "data:"].iter().any(|p| url.starts_with(p))
+}
+
+impl App {
+    /// The process table and tab `i`'s index in it, if the tab is remote.
+    fn remote_at(&self, i: usize) -> Option<(&Tabs, usize)> {
+        let State::Remote(r) = self.tabs.get(i)?.state else { return None };
+        let tabs = self.shell.remote.as_deref()?;
+        Some((tabs, tabs.tabs.iter().position(|t| t.id == r.id)?))
+    }
+
+    /// Run `f` on the process table with tab `i`'s index in it.
+    pub(crate) fn remote_with<T>(&mut self, i: usize, f: impl FnOnce(&mut Tabs, usize) -> T) -> Option<T> {
+        let j = self.remote_at(i)?.1;
+        Some(f(self.shell.remote.as_deref_mut()?, j))
+    }
+
+    /// The process's side of tab `i`.
+    pub fn remote_tab(&self, i: usize) -> Option<&RemoteTab> {
+        self.remote_at(i).map(|(t, j)| &t.tabs[j])
+    }
+
+    /// Tab `i` has a running content process.
+    pub fn remote_live(&self, i: usize) -> bool {
+        self.remote_tab(i).is_some_and(|t| t.proc.is_some())
+    }
+
+    /// Forward an input message to the active tab's process. False: the tab is local.
+    pub(crate) fn remote_input(&self, m: impl FnOnce() -> Msg) -> bool {
+        match self.remote_at(self.active) {
+            Some((tabs, j)) => {
+                tabs.send(j, &m());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Window y to the content process's (its view starts at CHROME_H, ours below the
+    /// bookmarks bar too).
+    pub(crate) fn remote_y(&self, y: f32) -> f32 {
+        y - chrome_h() as f32 + CHROME_H as f32
+    }
+
+    /// A navigation of tab `i`: true if a content process takes it. Moves the tab between
+    /// this process and a content process as the URL needs.
+    pub(crate) fn remote_load(&mut self, i: usize, url: &str, push: bool, mode: CacheMode) -> bool {
+        if self.shell.remote.is_none() {
+            return false;
+        }
+        if let State::Remote(_) = self.tabs[i].state {
+            if wants(url) {
+                let same = !push && self.tabs[i].url() == url && mode != CacheMode::Default;
+                self.remote_with(i, |tabs, j| {
+                    if !same {
+                        tabs.navigate(j, url);
+                    } else if tabs.tabs[j].proc.is_some() {
+                        tabs.send(j, &Msg::Go { delta: 0 });
+                    } else {
+                        tabs.ensure_live(j);
+                    }
+                });
+                self.chrome_dirty = true;
+                return true;
+            }
+            self.remote_close(i);
+            self.tabs[i].state = State::Blank;
+            self.tabs[i].doc_req = None;
+            return false;
+        }
+        if !wants(url) {
+            return false;
+        }
+        self.leave_local(i);
+        let tab = &mut self.tabs[i];
+        if push {
+            tab.history.truncate(tab.hist + 1);
+            tab.history.push(url.to_string());
+            tab.hist = tab.history.len() - 1;
+        } else {
+            tab.history[tab.hist] = url.to_string();
+        }
+        tab.history.truncate(tab.hist + 1);
+        let base = tab.hist;
+        let Some(tabs) = self.shell.remote.as_deref_mut() else { return false };
+        let j = tabs.open(url);
+        let id = tabs.tabs[j].id;
+        let tab = &mut self.tabs[i];
+        tab.state = State::Remote(Remote { id, base });
+        tab.title = url.to_string();
+        tab.doc_req = Some(0);
+        (self.content_dirty, self.chrome_dirty) = (true, true);
+        true
+    }
+
+    /// Drop tab `i`'s document in this process (it moves to a content process).
+    fn leave_local(&mut self, i: usize) {
+        let id = self.tabs[i].id;
+        self.forget_handlers(id);
+        crate::bfcache::forget_tab(self, id);
+        if let Some(r) = self.renderer.as_mut() {
+            r.drop_last(id);
+        }
+        if let Some(req) = self.tabs[i].doc_req.take() {
+            self.doc_reqs.remove(&req);
+        }
+        self.tabs[i].load.abandon();
+        match std::mem::replace(&mut self.tabs[i].state, State::Blank) {
+            State::Live(a) => {
+                crate::gpu::on_close(a.slot());
+                crate::media::on_close(a.slot());
+            }
+            State::Asleep(h) => {
+                let p = self.snap_path(h.slot());
+                drop(h);
+                let _ = std::fs::remove_file(p);
+            }
+            _ => {}
+        }
+    }
+
+    /// End tab `i`'s content process and delete its snapshot.
+    pub(crate) fn remote_close(&mut self, i: usize) {
+        self.remote_with(i, |tabs, j| tabs.close(j));
+    }
+
+    /// History step inside the process's own entries. False: not one of them.
+    pub(crate) fn remote_go(&mut self, i: usize, delta: isize) -> bool {
+        let State::Remote(r) = self.tabs[i].state else { return false };
+        let to = self.tabs[i].hist as isize + delta;
+        if to < r.base as isize || to >= self.tabs[i].history.len() as isize {
+            return false;
+        }
+        self.remote_with(i, |tabs, j| tabs.send(j, &Msg::Go { delta: delta as i32 })).is_some()
+    }
+
+    /// Once per loop turn (`tick_js`): view size, messages from the processes, the active
+    /// tab's frame request, and the tab strip's copy of each remote tab.
+    pub(crate) fn remote_tick(&mut self) {
+        if self.shell.remote.is_none() {
+            return;
+        }
+        let gpu = self.renderer.as_ref().is_some_and(|r| !r.retains_regions());
+        let (vw, vh) = self.view();
+        let active = self.remote_at(self.active).map(|a| a.1);
+        let Some(mut tabs) = self.shell.remote.take() else { return };
+        if gpu != tabs.gpu {
+            tabs.gpu = gpu; // GPU: processes send scenes instead of pixels
+            tabs.tabs.iter_mut().for_each(|t| t.dirty = true);
+        }
+        tabs.resize(vw, vh);
+        tabs.active = active.unwrap_or(usize::MAX);
+        let (chrome, frame) = tabs.pump();
+        self.content_dirty |= frame;
+        self.chrome_dirty |= chrome;
+        if let Some(j) = active {
+            tabs.request_frame(j);
+        }
+        tabs.sync_visible(self.visible);
+        for tab in &mut self.tabs {
+            let State::Remote(r) = tab.state else { continue };
+            let Some(t) = tabs.tabs.iter().find(|t| t.id == r.id) else { continue };
+            let base = r.base.min(tab.history.len());
+            if !t.history.is_empty() && (tab.history[base..] != t.history[..] || tab.hist != base + t.hist) {
+                tab.history.truncate(base);
+                tab.history.extend_from_slice(&t.history);
+                tab.hist = base + t.hist.min(t.history.len() - 1);
+            }
+            let loaded = tab.doc_req.is_some() && !t.loading;
+            tab.doc_req = t.loading.then_some(0);
+            if tab.title != t.title {
+                tab.title = t.title.clone();
+                self.shell.profile.title(tab.url(), &tab.title);
+            }
+            if loaded {
+                self.shell.profile.visit(tab.url(), &tab.title); // history (chrome/profile.rs)
+            }
+            if tab.note != t.note {
+                tab.note = t.note.clone();
+                self.chrome_dirty = true;
+            }
+            if t.snapshot.is_some() {
+                self.shell.asleep.insert(tab.id);
+            } else {
+                self.shell.asleep.remove(&tab.id);
+            }
+        }
+        let opened = std::mem::take(&mut tabs.opened);
+        self.shell.remote = Some(tabs);
+        // New tabs the pages asked for open in the background.
+        for url in opened {
+            let cur = self.active;
+            self.new_tab(&url);
+            self.activate(cur);
+        }
+    }
+
+    /// Paint tab `i`'s last frame from its process into `region`. False: the tab is local.
+    pub(crate) fn remote_paint(&mut self, i: usize, region: (u32, u32, u32, u32), content: &mut [u32]) -> bool {
+        if !matches!(self.tabs[i].state, State::Remote(_)) {
+            return false;
+        }
+        let id = self.tabs[i].id;
+        let Some(mut r) = self.renderer.take() else {
+            // Legacy in-arena raster (no renderer): pixels only.
+            if let Some(t) = self.remote_tab(i) {
+                let (fw, fh) = (t.frame_w as usize, t.frame_h as usize);
+                for (y, row) in content.chunks_mut(region.2 as usize).take(region.3 as usize).enumerate() {
+                    row.fill(0xffffff);
+                    if y < fh && t.frame.len() >= fw * fh {
+                        let n = fw.min(row.len());
+                        row[..n].copy_from_slice(&t.frame[y * fw..y * fw + n]);
+                    }
+                }
+            }
+            return true;
+        };
+        r.set_tab(id);
+        let s = r.scale();
+        match self.remote_tab(i) {
+            Some(t) if t.scene.is_some() => {
+                r.fill(region, 0xffffff);
+                r.paint_scene(t.scene.as_ref().expect("scene"), region);
+            }
+            Some(t) if t.frame_w > 0 && t.frame.len() >= (t.frame_w * t.frame_h) as usize => {
+                // Pixels are CSS px: scale to the device (nearest; the CPU renderer only).
+                let (w, h) = ((t.frame_w as f64 * s) as usize, (t.frame_h as f64 * s) as usize);
+                let mut rgba = Vec::with_capacity(w * h * 4);
+                for y in 0..h {
+                    let row = &t.frame[((y as f64 / s) as usize).min(t.frame_h as usize - 1) * t.frame_w as usize..];
+                    for x in 0..w {
+                        let p = row[((x as f64 / s) as usize).min(t.frame_w as usize - 1)];
+                        rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, 255]);
+                    }
+                }
+                let img = vello::peniko::ImageData { data: rgba.into(), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
+                r.fill(region, 0xffffff);
+                r.draw_image(&img, region.0 as f64 * s, region.1 as f64 * s);
+            }
+            t => r.fill(region, if t.is_some_and(|t| t.proc.is_some()) { 0xffffff } else { 0xe8e8ec }),
+        }
+        self.renderer = Some(r);
+        true
+    }
+}

@@ -85,6 +85,9 @@ fn parse_snap(field: &str) -> Option<(usize, usize)> {
 impl App {
     pub fn save_session(&mut self) {
         self.exiting = true;
+        if let Some(r) = self.shell.remote.as_mut() {
+            r.save_session(); // hibernates every content process, writes session-proc.txt
+        }
         crate::web::flush_profile(); // web stream: storage and cookies to disk
         // DevTools tabs end with their server (devtools::is_ui_url): not part of the session.
         while let Some(i) = self.tabs.iter().position(|t| self.tabs.len() > 1 && crate::devtools::is_ui_url(t.url())) {
@@ -135,7 +138,10 @@ impl App {
                 State::Asleep(h) => h.user_word_now(SNAP_STAMP).map(|s| (h.slot(), s)),
                 _ => None,
             };
-            let snap = stamp.map_or("-".into(), |(slot, s)| format!("{slot}:{s:x}"));
+            let snap = match &t.state {
+                State::Remote(r) => format!("@{}.{}", r.id, r.base),
+                _ => stamp.map_or("-".into(), |(slot, s)| format!("{slot}:{s:x}")),
+            };
             let page = t.load.restore.as_deref().map_or(String::new(), |s| format!("\t{s}"));
             out += &format!("{snap}\t{}\t{}{page}\n", t.hist, t.history.join("\u{1f}"));
         }
@@ -157,6 +163,9 @@ impl App {
         if last.0.is_some_and(|t| t.elapsed() < CHECKPOINT) || self.tabs.is_empty() {
             return;
         }
+        if let Some(r) = self.shell.remote.as_mut() {
+            r.write_session();
+        }
         let text = self.session_text(false);
         if text != last.1 && write_atomic(&self.dir.join("session.txt"), &text).is_err() {
             return;
@@ -174,6 +183,9 @@ impl App {
         use crate::crash_loop::{FLIP_AT, HOLD_ACTIVE_AT};
         let t0 = Instant::now();
         let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
+        if let Some(r) = self.shell.remote.as_mut() {
+            r.restore_session(); // the "@id.base" entries below
+        }
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
         for line in lines {
@@ -199,6 +211,13 @@ impl App {
                     Some(h)
                 })
                 .map_or(State::Blank, State::Asleep);
+            let remote = snap.strip_prefix('@').filter(|_| !held).and_then(|s| {
+                let (id, base) = s.split_once('.')?;
+                let (id, base) = (id.parse().ok()?, base.parse().ok()?);
+                let known = self.shell.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
+                (known && base <= hist).then_some(State::Remote(crate::remote::Remote { id, base }))
+            });
+            let state = remote.unwrap_or(state);
             self.tabs.push(Tab {
                 id: self.next_tab,
                 state,
@@ -218,6 +237,13 @@ impl App {
             self.next_tab += 1;
         }
         self.remove_orphan_snapshots();
+        if let Some(r) = self.shell.remote.as_mut() {
+            // Content tabs no entry took (closed, or held after a crash).
+            let used: Vec<u64> = self.tabs.iter().filter_map(|t| if let State::Remote(r) = t.state { Some(r.id) } else { None }).collect();
+            for k in (0..r.tabs.len()).rev().filter(|&k| !used.contains(&r.tabs[k].id)).collect::<Vec<_>>() {
+                r.close(k);
+            }
+        }
         if self.tabs.is_empty() {
             return false;
         }

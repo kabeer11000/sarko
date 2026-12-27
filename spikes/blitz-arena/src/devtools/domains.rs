@@ -409,7 +409,7 @@ impl Devtools {
             }
             "Sarko.getTargetState" => {
                 let i = target(p)?;
-                json!({ "state": match app.tabs[i].state { State::Live(_) => "live", State::Asleep(_) => "hibernated", State::Blank => "blank" } })
+                json!({ "state": match app.tabs[i].state { State::Live(_) => "live", State::Asleep(_) => "hibernated", State::Blank => "blank", State::Remote(_) => "remote" } })
             }
             _ => json!({}),
         })

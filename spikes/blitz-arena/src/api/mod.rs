@@ -102,6 +102,7 @@ impl Engine {
             State::Blank => 0,
             State::Live(_) => 1,
             State::Asleep(_) => 2,
+            State::Remote(_) => 3,
         };
         (t.doc_req.is_some(), t.pending, t.arena().map_or(0, |a| a.used()), kind)
     }
@@ -257,7 +258,7 @@ impl Engine {
                 let _ = std::fs::remove_file(p);
             }
             State::Live(a) => crate::gpu::on_close(a.slot()), // gpu-apis: free the tab's GPU objects
-            State::Blank => {}
+            State::Blank | State::Remote(_) => {}
         }
     }
 

@@ -70,6 +70,7 @@ pub mod webstd;
 pub mod loading;
 pub mod modules;
 pub mod offthread;
+pub mod remote;
 pub mod blocked;
 pub mod press;
 pub mod stream;

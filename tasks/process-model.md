@@ -1,18 +1,34 @@
 # Process per tab + sandbox (backlog P0, roadmap S2.2 / S2.5)
 
-Status 2026-12-15: the browser shell runs every tab in its own sandboxed content process with
-`SARKO_PROCESS=1` (opt-in; blockers for the default in tasks/sandbox.md section 6). Sandbox:
-tasks/sandbox.md (AppContainer + win32k lockdown on Windows, namespaces + Landlock + seccomp on
-Linux; snapshots through broker-opened handles). Hibernate = the process writes
-its snapshot and exits; revive = a pre-spawned spare maps it (3-5 ms map + wake, 11-44 ms
-with the hand-over); `browser --selftest --process` checks pixel identity after hibernate,
-after revive in a new process and after a session restore in a new broker. sarko-host is not
-switched yet (section "Switch-over" below).
+Status 2026-12-28 (stage 1 of the switch-over, not committed): opt-in process per tab runs in the
+normal window loop (Settings > Performance > "Process per tab", or `SARKO_PROCESS=1`; off by
+default). `State::Remote` (src/remote.rs) is a tab whose page runs in a content process; the `App`
+methods (load, back/forward, input, paint, hibernate/wake, close, session) forward to it, so menus,
+omnibox, bookmarks, internal pages (kept in-process), updates and crash loop are the same code.
+The content process is `browser.exe --content` (release packages need no second binary;
+`sarko_content` stays for the harness and bench). The separate proc_mode.rs loop is deleted.
+Fixed on the way: a content process never became ready when the broker's stderr was a console or
+missing (normal launch); kept engines were only found under the name `sarko_content`.
 
-Code: content process `spikes/blitz-arena/src/ipc/content.rs` (binary `sarko_content`,
-`src/bin/sarko_content.rs` = entry + harness), protocol `ipc/mod.rs`, one process
-`ipc/broker.rs`, broker tab table `ipc/tabs.rs`, Win32 + sandbox `ipc/win.rs`, browser
-process mode `src/bin/browser_parts/proc_mode.rs` (two hook lines in `browser.rs`).
+Measured (`browser --selftest --process`, shell part, offscreen GPU, GTX 1070, one tab looping):
+loop turn with menu/address bar median 7-10 ms (max 10-18); tab switch 8-15 ms; wheel to painted
+frame median 6-11 ms (max 7-13).
+
+Missing for remote tabs: find, zoom, view source, save page, DevTools/CDP, favicons, caret and
+selection text in the context menu, a page cancelling `contextmenu`, the page HUD/panel numbers,
+devicePixelRatio, hard reload (plain reload), Stop, BroadcastChannel across tabs, "Tabs kept in
+memory at most". A looping page ignores reload/navigate until the watchdog ends the script (close
+works). Starting or reviving a process is waited for on the window thread (up to 30 s if it hangs).
+Before default on: those, plus memory and start-up measurements (tasks/todo.md).
+
+Sandbox: tasks/sandbox.md (AppContainer + win32k lockdown on Windows, namespaces + Landlock +
+seccomp on Linux; snapshots through broker-opened handles). Hibernate = the process writes its
+snapshot and exits; revive = a pre-spawned spare maps it (3-5 ms map + wake, 11-44 ms with the
+hand-over). sarko-host is not switched yet (section "Switch-over" below).
+
+Code: content process `spikes/blitz-arena/src/ipc/content.rs`, protocol `ipc/mod.rs`, one process
+`ipc/broker.rs`, broker tab table `ipc/tabs.rs`, Win32 + sandbox `ipc/win.rs`, shell glue
+`src/remote.rs`.
 
 ## Architecture
 
@@ -219,6 +235,9 @@ e.g. sections the content process fills and the broker maps.
 
 ### Browser shell (done, 2026-12-14)
 
+Historical: proc_mode.rs is gone since 2026-12-28 (see the status at the top); the shell UI and
+packaging gaps below are closed.
+
 `browser.rs` checks for `sarko_content.exe` beside itself; with it (and without
 `SARKO_PROCESS=0`) the window loop in `browser_parts/proc_mode.rs` runs instead of the
 in-process one:
@@ -356,6 +375,9 @@ Code size: ipc/win.rs 594 lines (a third is FFI declarations) and sarko_content.
 into its own module when it grows.
 
 ## Default-readiness pass, 2026-12-26 (still opt-in)
+
+Historical: proc_mode.rs is gone since 2026-12-28 (see the status at the top); the shell UI and
+packaging gaps below are closed.
 
 Gap list against the in-process shell, by user impact:
 

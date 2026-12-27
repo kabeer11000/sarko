@@ -352,7 +352,7 @@ impl Host {
                     v.dirty = true;
                 }
             }
-            State::Blank => {}
+            State::Blank | State::Remote(_) => {} // embedders run tabs in-process
         }
     }
 

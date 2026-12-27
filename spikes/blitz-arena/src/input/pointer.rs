@@ -5,6 +5,7 @@ use super::bridge::ctx;
 use super::{BUTTONS, LAST_MOVE, LAST_PTR, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
 use crate::js;
 use crate::engine::{App, chrome_h, outside_copy};
+use crate::ipc::{mods_to_bits, Msg};
 use blitz_dom::{BaseDocument, NodeId, local_name};
 use blitz_traits::events::{
     BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, BlitzWheelPhase, BlitzWheelSource, MouseEventButton, MouseEventButtons, PointerCoords, UiEventData,
@@ -54,6 +55,10 @@ fn link_of(doc: &BaseDocument, mut n: NodeId) -> Option<String> {
 impl App {
 
     pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
+        let ry = self.remote_y(y);
+        if self.remote_input(|| Msg::PointerMove { x, y: ry, mods: mods_to_bits(mods) }) {
+            return;
+        }
         if crate::dnd::moved(self, x, y, mods) {
             return; // an HTML drag runs (src/dnd)
         }
@@ -73,6 +78,10 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
+        let ry = self.remote_y(y);
+        if self.remote_input(|| Msg::PointerDown { x, y: ry, button, mods: mods_to_bits(mods) }) {
+            return;
+        }
         crate::caret::reset();
         crate::dnd::press(self, x, y, button); // a press may start an HTML drag (src/dnd)
         let (x, y) = self.page_xy(x, y);
@@ -92,6 +101,12 @@ impl App {
 
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
         super::CONTEXT_MENU.set(false);
+        let ry = self.remote_y(y);
+        if self.remote_input(|| Msg::PointerUp { x, y: ry, button, mods: mods_to_bits(mods) }) {
+            // ponytail: the process does not report a cancelled contextmenu; always ours.
+            super::CONTEXT_MENU.set(button == 2);
+            return;
+        }
         let (_, bit) = button_of(button);
         BUTTONS.set(BUTTONS.get() & !bit);
         if crate::dnd::released(self, x, y, button, mods) {
@@ -123,6 +138,9 @@ impl App {
 
     /// The pointer left the page area (into the chrome or out of the window).
     pub fn pointer_leave(&mut self) {
+        if self.remote_input(|| Msg::PointerLeave) {
+            return;
+        }
         crate::dnd::cancel(self);
         BUTTONS.set(0);
         LAST_PTR.set(None);
@@ -132,6 +150,10 @@ impl App {
     /// Wheel at (x, y) by (dx, dy) pixels; positive dy scrolls down (DOM deltaY). Scrolls the
     /// innermost scrollable box under the pointer, chaining to the viewport.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f64, dy: f64) {
+        let ry = self.remote_y(y);
+        if self.remote_input(|| Msg::Wheel { x, y: ry, dy: dy as f32 }) {
+            return;
+        }
         let (x, y) = self.page_xy(x, y);
         let b = BUTTONS.get();
         self.ui(|s| {
@@ -153,6 +175,9 @@ impl App {
         if let Some(c) = crate::dnd::cursor() {
             return c;
         }
+        if let Some(t) = self.remote_tab(self.active) {
+            return t.cursor.parse().unwrap_or(CursorIcon::Default);
+        }
         let tab = &self.tabs[self.active];
         match (tab.arena(), tab.root()) {
             (Some(a), Some(r)) => a.enter(|| r.doc.get_cursor()).unwrap_or(CursorIcon::Default),
@@ -162,6 +187,9 @@ impl App {
 
     /// URL of the link under the pointer (status bar).
     pub fn hover_link(&self) -> Option<String> {
+        if let Some(t) = self.remote_tab(self.active) {
+            return (!t.hover.is_empty()).then(|| t.hover.clone());
+        }
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         a.enter(|| link_of(&r.doc, r.doc.get_hover_node_id()?))

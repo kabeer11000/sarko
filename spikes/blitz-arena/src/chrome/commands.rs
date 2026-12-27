@@ -167,6 +167,9 @@ impl App {
         if delta == 0 {
             return self.reload(i);
         }
+        if self.remote_go(i, delta) {
+            return;
+        }
         let t = &mut self.tabs[i];
         let to = t.hist as isize + delta;
         if to < 0 || to as usize >= t.history.len() {
@@ -265,7 +268,7 @@ impl App {
         let t0 = Instant::now();
         let (mut n, mut bytes, mut busy) = (0, 0, 0);
         for j in 0..self.tabs.len() {
-            if j != self.active && matches!(self.tabs[j].state, State::Live(_)) {
+            if j != self.active && (matches!(self.tabs[j].state, State::Live(_)) || self.remote_live(j)) {
                 match self.sleep(j) {
                     Ok((_, b)) => {
                         n += 1;
@@ -290,7 +293,7 @@ impl App {
     /// The page's context menu, at window pixels (x, y).
     pub fn page_menu(&mut self, x: f32, y: f32) {
         self.shell.ctx_at = (x, y);
-        self.shell.ctx_link = self.link_at(x, y).unwrap_or_default();
+        self.shell.ctx_link = self.link_at(x, y).or_else(|| self.hover_link()).unwrap_or_default();
         let t = &self.tabs[self.active];
         self.shell.ctx_text = match (t.arena(), t.root()) {
             (Some(a), Some(r)) => a.enter(|| r.doc.get_selected_text().map(|s| crate::engine::outside_copy(&s))).unwrap_or_default(),
@@ -360,6 +363,8 @@ impl App {
                 State::Live(_) => "live",
                 State::Asleep(_) => "asleep",
                 State::Blank => "blank",
+                State::Remote(_) if self.remote_live(k) => "remote",
+                State::Remote(_) => "remote-asleep",
             };
             let busy = if is_loading(t) { " loading" } else { "" };
             s += &format!("{}{k} {st}{busy} {}\n", if k == self.active { "*" } else { " " }, t.url());

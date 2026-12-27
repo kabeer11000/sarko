@@ -6,6 +6,7 @@ use super::bridge::ctx;
 use super::{Bridge, KEY_PREVENTED, Mods, PASTE, clip_get, now, rt};
 use crate::arena;
 use crate::engine::{App, Root};
+use crate::ipc::{mods_to_bits, Msg};
 use crate::js;
 use blitz_dom::{BaseDocument, EventDriver, NodeId, local_name};
 use blitz_traits::events::{BlitzKeyEvent, DomEvent, DomEventData as D, EventDispatchSource, KeyState, UiEvent, UiEventData};
@@ -123,6 +124,9 @@ impl App {
         if key == "Escape" && crate::dnd::cancel(self) {
             return true;
         }
+        if self.remote_input(|| Msg::KeyDown { key: key.into(), code: code.into(), mods: mods_to_bits(mods) }) {
+            return true; // the process scrolls for keys its page does not take
+        }
         KEY_PREVENTED.set(false);
         let is_tab = key == "Tab";
         let first_tab = is_tab && self.focused().is_none();
@@ -176,6 +180,9 @@ impl App {
     }
 
     pub fn key_up(&mut self, key: &str, code: &str, mods: Mods) {
+        if self.remote_input(|| Msg::KeyUp { key: key.into(), code: code.into(), mods: mods_to_bits(mods) }) {
+            return;
+        }
         self.ui(|_| UiEventData::KeyUp(key_event(key, code, mods, KeyState::Released)));
     }
 
@@ -183,6 +190,9 @@ impl App {
     /// keydown/keypress/input/keyup sequence per character. Returns true if the page took it.
     pub fn text_input(&mut self, text: &str) -> bool {
         crate::caret::reset();
+        if self.remote_input(|| Msg::Text { text: text.into(), mods: 0 }) {
+            return true;
+        }
         let mut took = false;
         for c in text.chars().filter(|c| !c.is_control()) {
             let mut b = [0u8; 4];

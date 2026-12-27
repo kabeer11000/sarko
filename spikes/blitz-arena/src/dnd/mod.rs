@@ -578,6 +578,12 @@ pub(crate) fn os_event(kind: u8, x: f32, y: f32, mods: Mods, files: Vec<String>,
 
 /// input.rs `tick_input`: replay the OS drag events queued since the last frame.
 pub(crate) fn os_tick(app: &mut App) {
+    if app.remote_tab(app.active).is_some() {
+        for m in os_take_msgs() {
+            app.remote_input(|| m); // the page's process handles the drag
+        }
+        return;
+    }
     let events = os_take();
     for e in events {
         let s = app.scale() as f32;

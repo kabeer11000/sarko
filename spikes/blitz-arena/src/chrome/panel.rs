@@ -139,6 +139,7 @@ pub fn html(app: &App, _wc: f32) -> String {
         State::Live(a) => (format!("live, arena {} (slot {})", mb(a.used()), a.slot()), Some(a.slot())),
         State::Asleep(h) => (format!("hibernated (slot {})", h.slot()), Some(h.slot())),
         State::Blank => ("not loaded".into(), None),
+        State::Remote(_) => ("in its own process".into(), None),
     };
     let note = if tab.note.is_empty() { String::new() } else { format!(", {}", tab.note) };
     diag += &row("Tab", &format!("{state}{note}"));

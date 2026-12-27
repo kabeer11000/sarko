@@ -495,6 +495,7 @@ pub fn tooltip(app: &App, i: usize) -> String {
         State::Live(_) => String::new(),
         State::Asleep(_) => "Inactive tab".into(),
         State::Blank => "Not loaded".into(),
+        State::Remote(_) => String::new(),
     };
     format!(
         r#"<html><head><style>{base}

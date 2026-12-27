@@ -59,7 +59,7 @@ impl App {
 fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool)> {
     let e = |id: &str, label: &str, key: &'static str, on: bool| (id.to_string(), label.to_string(), key, on);
     let sep = || (String::new(), String::new(), "", true);
-    let others_live = app.tabs.iter().enumerate().any(|(j, t)| j != app.active && matches!(t.state, State::Live(_)));
+    let others_live = app.tabs.iter().enumerate().any(|(j, t)| j != app.active && (matches!(t.state, State::Live(_)) || app.remote_live(j)));
     let reopen = !app.shell.closed.is_empty();
     match kind {
         MenuKind::Tab(i) => {
@@ -73,7 +73,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             } else if i == app.active {
                 v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !is_loading(t)));
             } else {
-                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", matches!(t.state, State::Live(_)) && !is_loading(t)));
+                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", (matches!(t.state, State::Live(_)) || app.remote_live(i)) && !is_loading(t)));
             }
             v.push(e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live));
             v.push(sep());

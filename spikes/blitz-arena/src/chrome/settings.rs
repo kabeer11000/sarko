@@ -64,11 +64,13 @@ pub struct Settings {
     pub telemetry: bool,
     /// Install new releases automatically (src/update.rs).
     pub updates: bool,
+    /// Each web page in its own process (src/remote.rs; restart).
+    pub process_tabs: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false, telemetry: true, updates: true }
+        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false, telemetry: true, updates: true, process_tabs: false }
     }
 }
 
@@ -91,6 +93,7 @@ pub fn load(dir: &Path) -> Settings {
         bookmarks_bar: get("bookmarks-bar").is_some_and(|v| v == "on"),
         telemetry: get("telemetry").is_none_or(|v| v != "off"),
         updates: get("updates").is_none_or(|v| v != "off"),
+        process_tabs: get("process-tabs").is_some_and(|v| v == "on"),
     }
 }
 
@@ -113,6 +116,7 @@ pub fn save(dir: &Path, s: &Settings) {
             ("bookmarks-bar", on(s.bookmarks_bar)),
             ("telemetry", on(s.telemetry)),
             ("updates", on(s.updates)),
+            ("process-tabs", on(s.process_tabs)),
         ],
     );
 }
@@ -134,6 +138,9 @@ pub fn apply_env(s: &Settings) {
     }
     if !s.layers {
         fill("SARKO_LAYERS", "0");
+    }
+    if s.process_tabs {
+        fill("SARKO_PROCESS", "1");
     }
 }
 
@@ -202,6 +209,7 @@ impl App {
             "s-bmbar" => s.bookmarks_bar = !s.bookmarks_bar,
             "s-telemetry" => s.telemetry = !s.telemetry,
             "s-updates" => s.updates = !s.updates,
+            "s-process" => s.process_tabs = !s.process_tabs,
             "s-zoom-dec" | "s-zoom-inc" => {
                 let k = ZOOMS.iter().position(|&z| z >= s.zoom - 0.001).unwrap_or(7) as isize + if id == "s-zoom-inc" { 1 } else { -1 };
                 s.zoom = ZOOMS[k.clamp(0, ZOOMS.len() as isize - 1) as usize];

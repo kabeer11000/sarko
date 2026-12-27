@@ -89,6 +89,8 @@ pub struct HibStat {
 
 #[derive(Default)]
 pub struct Shell {
+    /// Content processes of `State::Remote` tabs (src/remote.rs); None: one process.
+    pub remote: Option<Box<crate::ipc::tabs::Tabs>>,
     /// Dark theme (follows the Windows app theme at startup; toggled from the menu).
     pub dark: bool,
     /// Id of the chrome element under the pointer (hover style, tooltips).
@@ -251,6 +253,7 @@ impl App {
             || self.shell.panel
             || self.shell.settings.hud
             || self.shell.drag.is_some()
+            || self.shell.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.rendering || t.hibernating.is_some()))
             || self.shell.omni.pending()
             || !self.shell.loads.is_empty()
             || downloads::running()

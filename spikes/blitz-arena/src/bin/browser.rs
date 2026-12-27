@@ -30,9 +30,7 @@ mod ui_window;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-// Process per tab (SARKO_PROCESS=1, --selftest --process).
-#[path = "browser_parts/proc_mode.rs"]
-mod proc_mode;
+// Process per tab checks (--selftest --process; the mode itself: src/remote.rs).
 #[path = "browser_parts/proc_selftest.rs"]
 mod proc_selftest;
 
@@ -1122,6 +1120,13 @@ fn main() {
 }
 
 fn run() {
+    // A content process of process-per-tab mode (src/remote.rs): this exe, nothing of the shell.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--content") {
+        blitz_arena::logging::init(None, false); // no profile access
+        blitz_arena::vsync::disable_display_timing(); // no DWM under win32k lockdown
+        return blitz_arena::ipc::content::main(&args[2..]);
+    }
     string_cache::set_dynamic_set_locator(atom_locator);
     // Test and probe runs never touch the user's profile: without SARKO_DATA they get a fresh
     // folder (children inherit it through the environment). A test run once rewrote the
@@ -1168,9 +1173,8 @@ fn run() {
     install_crash_report(&dir);
     log::debug!(target: "startup", "profile at {:.0} ms", common::since_process_start_ms());
     assert!(foldhash::set_global_seed(profile_seed(&dir)), "hash seed already set");
-    // Repeated early crashes (src/crash_loop.rs). Window runs only; process mode leaves the
-    // loop below before it could report a healthy run.
-    let mut crashes = (!test_mode && proc_mode::content_exe().is_none()).then(|| {
+    // Repeated early crashes (src/crash_loop.rs). Window runs only.
+    let mut crashes = (!test_mode).then(|| {
         let exe = std::env::current_exe().unwrap_or_default();
         blitz_arena::crash_loop::CrashLoop::start(&dir, blitz_arena::crash_loop::build_of(&exe))
     });
@@ -1192,11 +1196,10 @@ fn run() {
     // --probe runs inside the headless selftest app; alone it used to open a normal window.
     let selftest = std::env::args().find(|a| a.starts_with("--selftest")).or_else(|| std::env::args().any(|a| a == "--probe").then(|| "--selftest".to_string()));
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
-        let Some(exe) = proc_mode::content_exe() else {
-            println!("process selftest: sarko_content.exe must be built beside this exe");
-            std::process::exit(1)
-        };
-        std::process::exit(if proc_selftest::selftest(exe, &dir, &files) { 0 } else { 1 });
+        let exe = std::env::current_exe().expect("own path");
+        let mut app = new_app(files.clone(), statics_fp, chrome, dir.clone(), (1100, 800), Duration::from_secs(3600));
+        let ok = proc_selftest::selftest(exe.clone(), &dir, &files) & proc_selftest::shell(exe, &mut app);
+        std::process::exit(if ok { 0 } else { 1 });
     }
     if let Some(mode) = selftest {
         let mut app = new_app(files, statics_fp, chrome, dir, (1100, 800), Duration::from_secs(3600));
@@ -1302,10 +1305,9 @@ fn run() {
     app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
-    // Process per tab (SARKO_PROCESS=1): this process keeps the window, chrome and network.
-    if let Some(exe) = proc_mode::content_exe() {
-        let tabs = proc_mode::new_tabs(exe, &app.dir.clone(), None, app.w, app.h);
-        return proc_mode::run(window, app, input, tabs);
+    // Process per tab: web pages run in content processes, the rest of this loop is the same.
+    if let Some(exe) = blitz_arena::remote::content_exe() {
+        blitz_arena::remote::install(&mut app, exe, None);
     }
     let mut gpu_guard = GpuGuard::start(&app.dir);
     log::debug!(target: "startup", "app at {:.0} ms", common::since_process_start_ms());

@@ -158,7 +158,7 @@ impl Tabs {
     fn spawn_old(&self, id: u64) -> std::io::Result<Content> {
         let exe = super::engines::find(&self.store, id).ok_or(std::io::ErrorKind::NotFound)?;
         if self.sandbox == Sandbox::AppContainer {
-            // The container reads the binary it runs (proc_mode.rs grants the current one).
+            // The container reads the binary it runs (remote.rs grants the current one).
             let _ = exe.parent().map(super::os::grant_app_container);
         }
         self.spawn_exe(&exe)
@@ -230,14 +230,16 @@ impl Tabs {
     }
 
     pub fn navigate(&mut self, i: usize, url: &str) {
+        // Recorded at once (the address bar follows); the process's State replaces it.
+        let t = &mut self.tabs[i];
+        t.history.truncate(t.hist + 1);
+        t.history.push(url.to_string());
+        t.hist = t.history.len() - 1;
+        t.url = url.to_string();
+        t.loading = true;
         if self.tabs[i].proc.is_some() {
             self.send(i, &Msg::Navigate { url: url.to_string() });
         } else {
-            let t = &mut self.tabs[i];
-            t.history.truncate(t.hist + 1);
-            t.history.push(url.to_string());
-            t.hist = t.history.len() - 1;
-            t.url = url.to_string();
             self.start(i);
         }
     }
