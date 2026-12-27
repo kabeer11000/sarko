@@ -255,6 +255,16 @@ const SHARED: &str = "{ const url = (t) => URL.createObjectURL(new Blob([t], { t
     return st.shared === 2 && st.port === 'moved 3' && st.again === 4 && st.bc === 'heard late' && String(st.module) === '2,42' ? 1 : 0; };
   globalThis.__sharedSay = () => { console.log('shared worker: ' + __sharedLast); return 0; }; }";
 
+/// A Cache object held across hibernation must read and write the same cache after revive.
+const CACHES: &str = "{ let c = null, done = 0;
+  (async () => { await caches.delete('jsrevive'); c = await caches.open('jsrevive'); await c.put('https://cache.test/r', new Response('kept')); done = 1; })();
+  let after = 0, asked = false;
+  globalThis.__cachePre = () => done;
+  globalThis.__cacheCheck = () => { if (!asked) { asked = true; (async () => {
+      const t = await (await c.match('https://cache.test/r')).text(); await c.put('https://cache.test/s', new Response('new'));
+      after = t === 'kept' && (await c.keys()).length === 2 && await caches.delete('jsrevive') ? 1 : -1; })(); }
+    return after === 1 ? 1 : 0; }; }";
+
 /// A WebSocket server for `WORKER`: accepts every handshake and holds the connections.
 fn ws_server() -> u16 {
     use std::io::{BufRead, BufReader, Write};
@@ -329,7 +339,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
         if shared != 1.0 {
             call(app, 0, "__sharedSay");
         }
-        let mut ok = worker == 1.0 && shared == 1.0 && v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
+        settle_js(app, 0, "__cacheCheck");
+        let cache = call(app, 0, "__cacheCheck");
+        println!("child: a Cache object reads and writes its cache after revive: {cache}");
+        let mut ok = cache == 1.0 && worker == 1.0 && shared == 1.0 && v == expect && ion == 1.0 && jit0 == jit1 && intl == 1.0 && ranges == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && wasm_async == 1.0;
         paint(app, 0);
         println!("child: tab 0 painted (SVG background + inline SVG)");
         app.active = 1;
@@ -388,6 +401,10 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     app.tabs[0].arena().expect("tab 0 live").enter(|| js::eval(c, SHARED, "jsrevive-shared"));
     settle_js(app, 0, "__sharedPre");
     println!("parent: SharedWorker and module worker: {}", call(app, 0, "__sharedPre"));
+    app.tabs[0].arena().expect("tab 0 live").enter(|| js::eval(c, CACHES, "jsrevive-caches"));
+    settle_js(app, 0, "__cachePre");
+    let cached = call(app, 0, "__cachePre");
+    println!("parent: a Cache object with an entry: {cached}");
     let mut v = 0.0;
     for _ in 0..30 {
         v = call(app, 0, "__probe");
@@ -421,7 +438,7 @@ pub fn run(app: &mut App, child: bool, jstest_url: &str) -> bool {
     }
     // heap0/heap1 are informational: the audit counts heap-looking words (padding garbage
     // included), which vary by a few between runs. The cross-process answers are the proof.
-    let ok = hits == 0 && worker == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
+    let ok = hits == 0 && cached == 1.0 && worker == 1.0 && hooks == 1.0 && sel == 1.0 && shadow == 1.0 && kids == 1.0 && wasm == 1.0 && out.status.success() && String::from_utf8_lossy(&out.stdout).contains("JSREVIVE CHILD OK");
     println!("JSREVIVE {}", if ok { "PASS" } else { "FAIL" });
     ok
 }

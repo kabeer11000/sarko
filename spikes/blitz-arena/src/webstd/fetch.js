@@ -448,6 +448,28 @@
   }
   const Request = globalThis.Request;
 
+  // The interface names, in workers too (pages' conformance pass would set them).
+  for (const C of [Response, globalThis.Request]) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+  // Cache API (web/net.js takes this; web/cache.js uses it): Request and Response from their
+  // internal state, and responses with any type and URL.
+  Object.defineProperty(globalThis, '__sarko_cache_deps', { value: {
+    Request, Response, DOMException: globalThis.DOMException,
+    request: (r) => reqSlots.get(r),
+    response: (r) => resSlots.get(r),
+    used: (s) => unusable(s.body),
+    read: (s) => consumeBody(s.body, (u) => u),
+    make: (bytes, m) => {
+      let src = null;
+      if (bytes) { src = new BodySource(); src.push(bytes); src.end(); }
+      const r = new Response(src, { status: m.status, statusText: m.statusText, url: m.url, type: m.type }, INTERNAL);
+      const q = rslot(r);
+      q.redirected = m.redirected;
+      for (const [n, v] of m.headers) HI.appendRaw(q.headers, n, v);
+      HI.guard(q.headers, 'immutable');
+      return r;
+    },
+    headers: (h) => HI.list(h),
+  }, configurable: true });
   // XMLHttpRequest: webstd/xhr.js (loaded next) takes these.
   Object.defineProperty(globalThis, '__sarko_xhr_deps', { value: { startFetch, decodeAs, charsetOf }, configurable: true });
   // sendBeacon: Navigator only (WorkerNavigator has none).

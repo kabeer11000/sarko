@@ -262,7 +262,7 @@ fn clear_browsing_data(app: &mut App) -> String {
     let cookies = crate::net::remove_cookies(None, None);
     crate::web::flush_profile(); // writes the now empty jar
     let mut bytes = 0;
-    for sub in ["http-cache", "webstorage"] {
+    for sub in ["http-cache", "webstorage", "cachestorage"] {
         let dir = app.dir.join(sub);
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let len = e.metadata().map_or(0, |m| m.len() as usize);

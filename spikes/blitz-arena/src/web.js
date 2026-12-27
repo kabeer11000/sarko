@@ -4,11 +4,13 @@
 // (WebSocket, EventSource, IndexedDB) and MSG = webstd/messaging.js (ports, BroadcastChannel,
 // Worker, SharedWorker), both shared with workers.
 'use strict';
-const { tagged } = NET(N, OP, C, {
+const { tagged, caches: installCaches } = NET(N, OP, C, {
   trust: (ev) => { ev.isTrusted = true; },
   report: globalThis.reportError,
   base: () => document.baseURI || location.href,
 });
+
+installCaches(isSecureContext);
 
 // ---------------------------------------------------------------------------- storage
 // The Storage interface (HTML 12.2.1): operations on Storage.prototype, each instance a legacy

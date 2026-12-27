@@ -127,6 +127,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
 
 ## Platform APIs
+- Service workers: not started; Cache API done (tasks/service-workers.md).
 - [wip] P0 Canvas 2D, storage (local/session/IndexedDB), WebSocket/SSE, cookies, workers,
   iframes -- web-apis.md
 - [done] P0 reCAPTCHA v2 checkbox + image challenge, invisible, v3 (score = Edge's): cross-frame
@@ -430,3 +431,5 @@ three.js demo and Google, console output:
   (26, 61, 13). DOM nodes are about 2-7 MB: freeing them is not what shrinks these pages.
 
 - panes scroll p95 read 33/29 vs 19/23 ms (new vs alpha-20261228-1) with four agents running; the launch-wait diff has no scroll path. Re-measure on a quiet machine.
+
+- Cache API commit: re-measure panes scroll on a quiet machine before releasing (busy-machine A/B vs alpha-20261228-2 median 28.5 vs 24.6 ms, ranges overlap).

@@ -226,6 +226,11 @@ fn with_profile<R>(f: impl FnOnce(&mut Profile) -> R) -> R {
     })
 }
 
+/// Where the profile's files are (web/cache.rs).
+pub(super) fn profile_dir() -> PathBuf {
+    with_profile(|p| p.dir.clone())
+}
+
 fn with_area<R>(origin: &str, kind: &'static str, f: impl FnOnce(&mut Area) -> R) -> R {
     with_profile(|p| f(p.area(origin, kind)))
 }

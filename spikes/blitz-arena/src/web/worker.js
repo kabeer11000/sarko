@@ -33,7 +33,7 @@ const report = (e) => {
 };
 g.__sarko_uncaught = report; // uncaught in a script or task: js_sm report(), which logged it
 wev.onReport(report);
-NET(N, OP, C, { trust: wev.trust, report, base: () => HREF, opaque: OPAQUE });
+const net = NET(N, OP, C, { trust: wev.trust, report, base: () => HREF, opaque: OPAQUE });
 const fmt = (a) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ');
 g.console = { log: (...a) => N(1, 0, '[worker] ' + fmt(a)), info: (...a) => N(1, 0, '[worker] ' + fmt(a)), debug() {}, warn: (...a) => N(1, 1, '[worker] ' + fmt(a)), error: (...a) => N(1, 2, '[worker] ' + fmt(a)), trace() {}, group() {}, groupEnd() {}, time() {}, timeEnd() {} };
 Object.defineProperty(g, 'self', { get: { self() { return g; } }.self, set(v) { own('self', v); }, enumerable: true, configurable: true });
@@ -68,6 +68,7 @@ own('crossOriginIsolated', false);
   // HTML "secure context" for workers: the creating document must be one, and the worker's URL
   // potentially trustworthy (blob: and data: workers take the creator's answer).
   own('isSecureContext', SECURE && (/^(blob|data|file):/.test(u.protocol) || /^https:/.test(u.origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u.origin)));
+  net.caches(g.isSecureContext && !OPAQUE);
 }
 // WorkerNavigator (HTML 8.9.1): the same values as the window's navigator (jsdom.rs
 // navigator_globals); no webdriver, which only Navigator has.

@@ -13,6 +13,7 @@
 //!   the arena. The epoch is renewed on every revive, so nothing from a previous life of the
 //!   tab (or another process) is ever delivered to it.
 
+mod cache;
 mod canvas;
 mod canvas_blit;
 mod canvas_text;
@@ -83,6 +84,14 @@ pub const OPS: &[(&str, i32)] = &[
     ("bcPost", 358),
     ("bcClose", 359),
     ("msgBytes", 360),
+    ("cacheAvail", 370),
+    ("cacheOpen", 371),
+    ("cacheFind", 372),
+    ("cacheNames", 373),
+    ("cacheDelete", 374),
+    ("cacheList", 375),
+    ("cacheBody", 376),
+    ("cacheWrite", 377),
 ];
 
 #[cfg(test)]
@@ -553,6 +562,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         310 => match arg(0).str() {
             "canvas" => Ret::Str(format!("{}{}", boot_js!("web/image_data.js"), boot_js!("web/canvas.js"))),
             "idb" => Ret::Str(boot_js!("web/idb.js").into()),
+            "cache" => Ret::Str(boot_js!("web/cache.js").into()),
             _ => Ret::Null,
         },
         320..=329 => canvas::native(p, op_, a),
@@ -571,6 +581,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         }
         352 => Ret::Str(worker::origin(p)),
         353..=369 => messaging::native(p, op_, a),
+        370..=379 => cache::native(p, op_, a),
         _ => Ret::Throw(format!("unknown web op {op_}")),
     }
 }

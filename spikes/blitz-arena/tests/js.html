@@ -1238,6 +1238,36 @@ body { font-family: sans-serif; margin: 20px }
       };
       document.head.appendChild(s);
     })),
+    // Cache API (src/web/cache.rs): store, Vary, delete; in a worker too.
+    later('caches: put, match, Vary, keys, delete', (async () => {
+      await caches.delete('jstest');
+      const c = await caches.open('jstest'), u = 'https://cache.test/a?q=1#f';
+      await c.put(u, new Response(new Uint8Array([0, 200, 13, 10]), { status: 201, headers: { 'x-a': 'b', vary: 'x-v' } }));
+      const hit = await c.match(u), body = [...new Uint8Array(await hit.arrayBuffer())].join();
+      const miss = await c.match(new Request(u, { headers: { 'x-v': '1' } }));
+      const loose = await c.match('https://cache.test/a', { ignoreSearch: true });
+      const ok = body === '0,200,13,10' && hit.status === 201 && hit.headers.get('x-a') === 'b' && !miss && !!loose
+        && (await c.keys())[0].url === 'https://cache.test/a?q=1#f' && (await caches.keys()).includes('jstest')
+        && !!(await caches.match(u, { cacheName: 'jstest' })) && await c.delete(u) && !(await c.match(u))
+        && await caches.delete('jstest') && !(await caches.has('jstest'));
+      return ok;
+    })()),
+    later('caches: rejects non-GET, non-HTTP and Vary *', (async () => {
+      const c = await caches.open('jstest-bad');
+      const no = (p) => p.then(() => false, (e) => e instanceof TypeError);
+      const r = await Promise.all([no(c.put(new Request('https://a.test/', { method: 'POST' }), new Response(''))), no(c.put('data:,x', new Response(''))), no(c.put('https://a.test/', new Response('', { headers: { vary: '*' } })))]);
+      await caches.delete('jstest-bad');
+      return r.every(Boolean);
+    })()),
+    later('caches in a worker share the origin', (async () => {
+      const c = await caches.open('jstest-worker');
+      await c.put('https://cache.test/w', new Response('from page'));
+      const w = new Worker(URL.createObjectURL(new Blob(["caches.match('https://cache.test/w').then((r) => r.text()).then(postMessage, (e) => postMessage(String(e)))"])));
+      const got = await new Promise((r) => { w.onmessage = (e) => r(e.data); });
+      w.terminate();
+      await caches.delete('jstest-worker');
+      return got === 'from page';
+    })()),
   ];
   Promise.all(all).then(() => { document.getElementById('title').textContent = 'JS DONE ' + pass + '/' + (pass + fail); });
 </script>

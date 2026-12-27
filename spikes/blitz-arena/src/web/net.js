@@ -67,6 +67,20 @@ for (const n of ['indexedDB', ...idbNames]) {
   Object.defineProperty(globalThis, n, { get: () => idbApi()[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: n === 'indexedDB' });
 }
 
+// ---------------------------------------------------------------------------- Cache API
+// [SecureContext]; lazy (web/cache.js). The realm calls `caches` once it knows whether it is one.
+const cacheDeps = globalThis.__sarko_cache_deps;
+delete globalThis.__sarko_cache_deps;
+const caches = (secure) => {
+  if (!secure || !cacheDeps || !N(OP.cacheAvail)) return;
+  let mod = null;
+  const names = ['CacheStorage', 'Cache'];
+  const api = () => mod || (mod = tagged(new Function('N', 'OP', 'D', N(OP.module, 'cache'))(N, OP, cacheDeps), names));
+  for (const n of ['caches', ...names]) {
+    Object.defineProperty(globalThis, n, { get: { [n]() { return api()[n]; } }[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: n === 'caches' });
+  }
+};
+
 // ---------------------------------------------------------------------------- WebSocket
 // https://websockets.spec.whatwg.org/ (the protocol: web/socket.rs)
 if (!globalThis.CloseEvent) {
@@ -184,4 +198,4 @@ const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s +
   U.revokeObjectURL = (u) => { if (blobUrls.delete(String(u))) N(OP.blobDrop, String(u)); else if (prevRevoke) prevRevoke.call(U, u); };
 }
 
-return { handlers, Emitter, mkEvent, tagged, fire };
+return { handlers, Emitter, mkEvent, tagged, fire, caches };

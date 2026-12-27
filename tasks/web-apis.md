@@ -250,8 +250,8 @@ WPT set: `webmessaging/,workers/,eventsource/,html/infrastructure/safe-passing,h
   BroadcastChannel, a new connection, `import()`).
 
 ### Remains
-- `navigator.locks`, `caches`, OffscreenCanvas and createImageBitmap in workers, SharedArrayBuffer,
-  ServiceWorker, workers on threads (a worker that spins blocks its page).
+- `navigator.locks`, OffscreenCanvas and createImageBitmap in workers, SharedArrayBuffer,
+  ServiceWorker (tasks/service-workers.md), workers on threads (a worker that spins blocks its page).
 - BroadcastChannel does not reach tabs in other processes (SARKO_PROCESS=1); a SharedWorker is not
   shared between tabs. Both need the browser process.
 - A page cannot import() a blob: URL. (CORS for fetch(), XHR, modules and importScripts: done
