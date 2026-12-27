@@ -1,0 +1,17 @@
+<!doctype html><script src="/resources/testharness.js"></script><script src="/resources/testharnessreport.js"></script><body>
+<style>@keyframes anim { from {opacity:0} }</style>
+<script>
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let log = [];
+for (const t of ['animationstart','animationend']) window.addEventListener(t, e => log.push(t.slice(9)+' ' + e.target.id));
+for (const [i, dur, gcs] of [[0,'2s',0],[1,'50ms',0],[2,'50ms',1],[3,'1ms',0],[4,'1ms',1]]) promise_test(async t => {
+  const d = document.createElement('div'); d.id = 'd' + i; document.body.appendChild(d);
+  t.add_cleanup(() => d.remove());
+  await sleep(100);
+  log = [];
+  d.style.animation = 'anim ' + dur;
+  if (gcs) getComputedStyle(d).opacity;
+  await sleep(300);
+  assert_array_equals(log, dur == '2s' ? ['start d'+i] : ['start d'+i, 'end d'+i], log.join());
+}, `events ${dur} after idle, forced style ${gcs}`);
+</script>

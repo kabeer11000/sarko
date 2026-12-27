@@ -10,3 +10,4 @@
 /sarko-layout/tabs-decorations.html		{"refs":[["/sarko-layout/tabs-decorations-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/svg-image-background.html		{"refs":[["/sarko-layout/svg-image-background-ref.html","=="]],"fuzzy":[]}
 /sarko-layout/collapsed-table-scrolled.html		{"refs":[["/sarko-layout/collapsed-table-scrolled-ref.html","=="]],"fuzzy":[]}
+/sarko-layout/onload-no-script.html		{"refs":[["/sarko-layout/onload-no-script-ref.html","=="]]}

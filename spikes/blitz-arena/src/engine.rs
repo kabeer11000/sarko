@@ -1290,7 +1290,14 @@ impl App {
             let shown = self.shown(i);
             let clock = crate::jsdom::timer_clock(now, self.throttled(i));
             crate::media::set_visibility(a.slot(), &r.doc, self.hidden(i));
+            let tab_id = t.id;
             a.enter(|| {
+                // SAFETY: p is this tab's live root; page work runs inside its arena.
+                let r = unsafe { &mut *p };
+                // Only once loaded: during load the clock starts with the first frames.
+                if active && r.js.loaded() && !r.doc.sarko_needs_frames() {
+                    crate::anim::catch_up(tab_id, &mut r.doc);
+                }
                 crate::jsdom::set_hidden(p, !shown); // Page Visibility
                 crate::jsdom::run_timers(p, clock);
                 crate::web::tick(p); // web stream: socket/worker events, canvas raster
@@ -1427,6 +1434,7 @@ impl App {
             // SAFETY: p is the active tab's live root; page work runs inside its arena.
             let r = unsafe { &mut *p };
             r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+            crate::anim::note(r);
             crate::anim::resolve(tab_id, &mut r.doc);
             self.anim_frames.endless = crate::anim::damage::endless(&r.doc);
             let vp = r.doc.viewport();
@@ -1486,6 +1494,7 @@ impl App {
                         if partial.is_some() {
                             return;
                         }
+                        crate::anim::note(root);
                         let doc = &mut root.doc;
                         if *doc.viewport() != vp {
                             let old = doc.viewport();

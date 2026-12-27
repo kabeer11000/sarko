@@ -364,6 +364,7 @@ impl BaseDocument {
             let keyed_base = self.scratch.keyed_children.len();
 
             for (index, &child_id) in children.iter().enumerate() {
+                let (keyed_start, hoisted_start) = (self.scratch.keyed_children.len(), next_hoisted);
                 if owned_here(self, child_id) {
                     let is_sc_root = self.nodes[child_id].is_stacking_context_root(is_flex_or_grid);
                     let first_entry = entries.len();
@@ -418,6 +419,14 @@ impl BaseDocument {
                 {
                     self.attach_hoisted_past_parent(hoisted_id, is_flex_or_grid, &mut entries);
                     next_hoisted += 1;
+                }
+                // sarko patch: a hoisted box and the positioned boxes lifted out of the same
+                // child paint in tree order: the hoisted one went in last, though it may come
+                // first (an absolute box before a table with relative rows).
+                if next_hoisted > hoisted_start && is_layer_root {
+                    let mut keyed = std::mem::take(&mut self.scratch.keyed_children);
+                    keyed[keyed_start..].sort_by(|a, b| a.0.cmp(&b.0).then_with(|| self.compare_document_order(a.1, b.1)));
+                    self.scratch.keyed_children = keyed;
                 }
             }
             for &(_, hoisted_id) in &hoisted_past_parent[next_hoisted..] {

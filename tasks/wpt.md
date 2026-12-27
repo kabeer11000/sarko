@@ -1,5 +1,70 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Animation events, scriptless handler attributes, display:contents, paint order (2026-12-27, not committed)
+
+css/ + html/ reftests (full runs): 14593 -> **14636** of 18969 (+46, -3; the 3 and about a dozen
+other clip-path / background-color animation tests time out at random in the base build too and
+stay PASS in the baseline).
+
+- Events of an animation shorter than a frame were lost after the page had been idle (the reported
+  "second animation" bug was this: 1ms animations after the first). The frame time stopped with
+  the frames, so a forced style flush created the animation in the past (`anim::catch_up` in
+  tick_js once loaded), and one finished by its first frame was never recorded (`anim::note`).
+  All 39 webkit-animation-event subtests pass. Check: `SARKO_WPT_MANIFEST=sarko-anim.txt` (5/5,
+  base 1/5).
+- A page without a `<script>` ignored `onload`, `onclick` and other handler attributes: no JS
+  context was made (jsdom.rs `has_handler_attribute`). Check: sarko-layout/onload-no-script.html.
+- Text of a `display: contents` element took the parent's font and colour (inline/build.rs).
+- An absolute box hoisted past a static parent painted over later positioned table rows
+  (paint_tree.rs: tree order within the anchor child).
+
+`--selftest`, `--jstest` 143, `--anim` 37, `--interaction` 46, `--forms` 53 pass. `cargo test -p
+blitz-dom` on the VM: 146 pass, 3 `inline::edge_tests` panic in parley_engine ("An inline object
+must be U+FFFC"; not on a path changed here, base not run). Testharness: dom, web-animations, cssom, custom-elements, shadow-dom, uievents,
+pointerevents reran on the final build, html with a slightly different runner: no loss except two
+"does NOT trigger a style change event" subtests that pass by frame timing
+(KeyframeEffect.getComputedTiming, DocumentTimeline.currentTime). Not run: `bench`, `--media`, `--process`,
+`--jsrevive`, `sarko-host`.
+
+Next candidates: aspect-ratio automatic minimum size (taffy block, about 11), `::marker` styles
+(23+), `image-orientation: none` (19), grid-lanes subgrid.
+
+## Ranking of what fails, and what 95% needs (2026-12-27, HEAD f32e99e7)
+
+Reftests (full run): 14593 / 18969 = 76.9%; 95% is 18021, so **3428 more**. Testharness (baselines
+with the day's runs on top): 302922 / 329134 = 92.0%; 95% needs **9755 more** (the 89.5% quoted
+before is the 24-directory subset).
+
+Reftests by directory (failing): css-grid 506, css-text 459, css-overflow 332, view-transitions 202,
+multicol 182, fonts 167, pseudo 167, transforms 154, backgrounds 138, position 129, html/rendering
+128, display 115, images 107, ruby 101, borders 99, flexbox 96, contain 93, CSS2/tables 90, anchor
+position 77, masking 77, CSS2/normal-flow 59, motion 56.
+
+Reftests by shared cause (first match on path or source, so approximate): grid-lanes 377, tables 319,
+@font-face pages 276 (mixed causes), vertical writing modes 254, abspos/sticky/fixed 231, multicol
+227, view transitions 202, generated content 197, line-clamp:auto 147, line breaking 136, floats 130,
+bidi 128, ruby 113, transforms (mostly 3D) 107, scroll markers 101, font features/palettes 96,
+corner-shape/border-shape 94, anchor positioning 78, SVG 70, ::marker 67, motion path 58, other 614.
+Missing resources are not a cause (33 tests). About 140 of the 161 "identical pixels" failures are
+mismatch tests (the feature does nothing), not rounding.
+
+To reach 95% on reftests, nearly every large feature is needed: grid-lanes (with subgrid), view
+transitions, anchor positioning, line-clamp:auto, scroll markers, corner/border-shape, motion path
+and ruby alone are about 1200; the other 2200 are layout/text fidelity spread over css-text, fonts,
+multicol, tables, position and pseudo-elements. Real sites use most: position (sticky, paint order),
+display:contents, ::marker, text-overflow, white-space/line breaking, background-clip:text, 3D
+transforms, font features, ::selection, view transitions.
+
+Testharness by directory (failing): dom/nodes 1948, html/canvas 1632, forms 1470, editing 2660,
+scripting 992, cssom-view 842, webaudio 788, embedded-content 743, dom 644, input-events 608, cssom
+565, custom-elements 856, focus 465, IndexedDB 463, media-source 372, pointerevents 365,
+compression 319 (stale baseline, really ~20).
+
+Testharness by shared cause: display-p3 canvas ~940; processing-instruction attributes ~890 and
+template-for ~420 (new specs no site uses yet); idlharness ~1700 (scattered missing members); one
+native document per tab (createDocument) ~350; form submission files needing the Python server
+~250; 915 files that do not finish.
+
 ## `:nth-child(of S)`, resolved insets, checkVisibility, webkit event handlers (2026-12-27, not committed)
 
 css/ + html/ reftests 14531 -> 14596 by the baselines (+65, 63 of them css/selectors; the full run

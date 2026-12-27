@@ -193,7 +193,7 @@
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-border-gap-negative-margin.html	FAIL	0/1
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-border-gap-position-relative.html	FAIL	0/1
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-border-radius-with-alpha.html	FAIL	0/1
-/html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-containing-block.html	FAIL	0/1
+/html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-containing-block.html	PASS	1/1
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-content-box-column-rule.html	PASS	1/1
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-content-box-gap.html	PASS	1/1
 /html/rendering/non-replaced-elements/the-fieldset-and-legend-elements/fieldset-content-box-rule-break.html	PASS	1/1

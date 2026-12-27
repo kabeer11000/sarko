@@ -1,0 +1,2 @@
+# CSS animation events after an idle page (SARKO_WPT_MANIFEST=sarko-anim.txt browser --selftest --wpt)
+/sarko-anim/events.html

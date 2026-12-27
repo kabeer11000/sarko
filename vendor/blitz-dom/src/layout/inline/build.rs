@@ -507,23 +507,15 @@ fn build_with(
                 match (display.outside(), display.inside()) {
                     (DisplayOutside::None, DisplayInside::None) => {}
                     (DisplayOutside::None, DisplayInside::Contents) => {
-                        let properties = style.map(|s| {
-                            [
-                                parley::StyleProperty::WhiteSpaceCollapse(
-                                    stylo_to_parley::white_space_collapse(
-                                        s.clone_white_space_collapse(),
-                                    ),
-                                ),
-                                parley::StyleProperty::TextWrapMode(
-                                    stylo_to_parley::text_wrap_mode(s.clone_text_wrap_mode()),
-                                ),
-                                parley::StyleProperty::CollapsedSpace(
-                                    stylo_to_parley::collapsed_space(s.clone_text_transform()),
-                                ),
-                            ]
-                        });
-                        builder
-                            .push_modified_span(properties.into_iter().flatten(), text_transform);
+                        // sarko patch: no box, but its text inherits from it: the whole
+                        // text style, not only the white-space properties.
+                        let style = style
+                            .map(|s| stylo_to_parley::style(node.id, s))
+                            .unwrap_or_else(|| parley::TextStyle {
+                                white_space_collapse: WhiteSpaceCollapse::Collapse,
+                                ..Default::default()
+                            });
+                        builder.push_span(style, text_transform);
                         build_inline_children(builder, boxes, nodes, node, ctx, bidi);
                         builder.pop_span();
                     }

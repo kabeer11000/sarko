@@ -717,6 +717,11 @@ fn classic_mime_ok(content_type: &str) -> bool {
     !(m.starts_with("image/") || m.starts_with("audio/") || m.starts_with("video/") || m == "text/csv")
 }
 
+fn has_handler_attribute(doc: &blitz_dom::BaseDocument) -> bool {
+    let Ok(all) = doc.query_selector_all("*") else { return false };
+    all.iter().any(|&n| doc.get_node(n).and_then(|x| x.attrs()).is_some_and(|a| a.iter().any(|a| a.name.local.starts_with("on"))))
+}
+
 /// Run scripts in document order as their code arrives, then fire load events.
 pub fn run_scripts(p: *mut Root) {
     run_imports(p);
@@ -786,6 +791,12 @@ pub fn run_scripts(p: *mut Root) {
     let r = root(p);
     if !r.js.loaded && r.js.css_wait.is_empty() {
         r.js.loaded = true;
+        // A page with no <script> can still have handler attributes (`<body onload>`,
+        // `onclick`): they need a context too.
+        if !r.js.has_ctx() && has_handler_attribute(&r.doc) {
+            ensure_ctx(p);
+        }
+        let r = root(p);
         if r.js.has_ctx() {
             let ctx = r.js.ctx();
             js::call(ctx, "__sarko_lifecycle", 0.0, Some("DOMContentLoaded"));

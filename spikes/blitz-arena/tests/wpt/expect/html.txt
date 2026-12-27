@@ -549,7 +549,7 @@
 /html/dom/elements/name-content-attribute-and-property.html	OK	141/141
 /html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html	OK	9/9
 /html/dom/elements/the-innertext-and-outertext-properties/getter-first-letter-marker-multicol.html	OK	1/1
-/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	217/276
+/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	218/276
 	FAIL	::first-letter styles applied ("<div class='first-letter-uppercase' style='width:0'>abc def")
 	FAIL	::first-line styles applied ("<div class='first-line-uppercase' style='width:0'>abc def")
 	FAIL	::first-line styles applied ("<div class='first-line-uppercase'>abc")
@@ -605,15 +605,12 @@
 	FAIL	empty <option> in <div> ("<div>a<option></option>bc")
 	FAIL	empty <option> in <select> ("<div>a<select><option></select>bc")
 	FAIL	innerText not supported on MathML elements ("<math>abc")
-	FAIL	innerText not supported on SVG elements ("<svg>abc")
 	FAIL	text-transform handles Turkish casing ("<div><div lang='tr' style='text-transform:uppercase'>i ı")
 	FAIL	undefined ("<select><option>one</option><div><optgroup label=optgroup><div><option><span>two")
 	FAIL	unopened <details> ignored ("<div><details><summary>abc</summary>123")
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-setter.html	OK	122/126
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-setter.html	OK	124/126
 	FAIL	innerText not supported on MathML elements
 	FAIL	innerText not supported on MathML elements, detached
-	FAIL	innerText not supported on SVG elements
-	FAIL	innerText not supported on SVG elements, detached
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-whitespace-pre-line.html	OK	1/2
 	FAIL	innerText has collapsed whitespace but preserved newlines with pre-line
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=normal	OK	79/79
@@ -2179,7 +2176,7 @@
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-source-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-window-onload.html	OK	1/1
-/html/semantics/embedded-content/the-audio-element/audio-loading-load-deferred.html	CRASH	0/1
+/html/semantics/embedded-content/the-audio-element/audio-loading-load-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-load-preload-auto-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-load-preload-metadata-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio_constructor.html	OK	4/11	passes
@@ -5840,8 +5837,7 @@
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/ignore-opens-during-unload.window.html	TIMEOUT	0/12	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/location-set-and-document-open.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/mutation-observer.window.html	TIMEOUT	0/1	passes
-/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html	OK	16/17
-	FAIL	Location maintains its prototype and properties through open()
+/html/webappapis/dynamic-markup-insertion/opening-the-input-stream/no-new-global.window.html	OK	17/17
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/open-with-defer-script-during-initial-about-blank-load.html	OK	1/1
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/origin-check-in-document-open-basic.html	OK	2/2
 /html/webappapis/dynamic-markup-insertion/opening-the-input-stream/quirks.window.html	OK	0/4	passes

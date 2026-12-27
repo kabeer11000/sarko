@@ -76,6 +76,14 @@ pub fn pause(tab: u64) {
 /// Advance the document's frame time by the wall time since `tab`'s previous resolve and
 /// restyle/relayout at it. Must run inside the tab's arena.
 pub fn resolve(tab: u64, doc: &mut BaseDocument) {
+    catch_up(tab, doc);
+    doc.resolve_at_frame_time();
+}
+
+/// Advance the frame time without a resolve. Also run before a turn's page JS while nothing
+/// animates: frames stop then, and an animation a forced style flush created at the last
+/// frame's time was over (no paint, no events) by the next frame.
+pub fn catch_up(tab: u64, doc: &mut BaseDocument) {
     let dt = {
         let mut c = clock();
         let now = wall(&c);
@@ -90,7 +98,20 @@ pub fn resolve(tab: u64, doc: &mut BaseDocument) {
         let t = doc.frame_time().since_origin() + dt;
         doc.set_frame_time(Timestamp::from_duration(t));
     }
-    doc.resolve_at_frame_time();
+}
+
+/// Before a frame's resolve: record animations that a forced style flush created since the
+/// last frame, so one that this resolve finishes and drops still gets its events.
+pub fn note(r: &mut Root) {
+    if r.doc.sarko_animations().sets.read().is_empty() {
+        return;
+    }
+    for mut s in snapshot(&r.doc) {
+        if !s.trans && !r.anim.seen.iter().any(|p| same(p, &s)) {
+            s.state = PENDING;
+            r.anim.seen.push(s);
+        }
+    }
 }
 
 /// Document timeline time in milliseconds (what document.timeline.currentTime reports).
