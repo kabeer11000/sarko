@@ -402,6 +402,7 @@ impl App {
         if push {
             crate::bfcache::prune(self, self.tabs[i].id, self.tabs[i].hist);
         }
+        crate::sw::install_router(self);
         net::set_tab_cache_mode(self.tabs[i].id, if mode == net::CacheMode::Reload { mode } else { net::CacheMode::Default });
         let page = if url == HOME { Some(START_PAGE.to_string()) } else { crate::chrome::pages::html(self, &url) };
         let tab = &mut self.tabs[i];
@@ -461,7 +462,7 @@ impl App {
     /// oldest back/forward page, else the document of the hibernated tab used longest ago: its
     /// tab stays, with its URL, history and captured page state, and loads again when shown.
     fn free_slot(&mut self, keep: usize) -> bool {
-        if arena::slot_free() || crate::bfcache::drop_oldest(self) {
+        if arena::slot_free() || crate::sw::free_one() || crate::bfcache::drop_oldest(self) {
             return true;
         }
         let lru = (0..self.tabs.len())
@@ -529,6 +530,7 @@ impl App {
                 return;
             }
         };
+        crate::sw::document_created(arena.slot(), tab_id);
         let (html, url, enc) = match res {
             Ok(r) => {
                 let ct = r.content_type.to_ascii_lowercase();
@@ -943,8 +945,16 @@ impl App {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 t.pending += 1;
                 t.load.fetch_started(id, p.kind);
-                if cors.is_none() && t.url().starts_with("http") {
+                // With service workers the referrer says whose worker may answer: the asking
+                // document's, never the top page's for a frame's request.
+                if cors.is_none() && !crate::sw::enabled() && t.url().starts_with("http") {
                     headers.push(("referer".into(), t.url().to_owned()));
+                }
+            }
+            if cors.is_none() && crate::sw::enabled() {
+                let referer = self.asking(p.tab, p.doc).1;
+                if referer.starts_with("http") {
+                    headers.push(("referer".into(), referer));
                 }
             }
             self.handlers.insert(id, waiting);
@@ -967,11 +977,20 @@ impl App {
         }
     }
 
+    /// Whether request `req` is an iframe's document (sw/fetch.rs).
+    pub(crate) fn requests_frame(&self, req: u32) -> bool {
+        self.handlers.get(&req).is_some_and(|w| w.initiator == "iframe")
+    }
+
     /// Preload scanner (loading.rs): request what the document links before it is parsed;
     /// Blitz's own requests (and the script loader's) adopt these. Scripts and images only
     /// for a streamed body (stream.rs): a whole one is parsed within milliseconds anyway.
     /// Returns the offset of the first parser-blocking script.
     pub(crate) fn preload(&mut self, i: usize, html: &str, url: &str) -> Option<usize> {
+        // A controlled page's requests go to its worker, each as what it is.
+        if crate::sw::controlled_url(self.tabs[i].id, url) {
+            return None;
+        }
         use crate::loading::Kind;
         let base = url::Url::parse(url).ok()?;
         let (found, blocking) = crate::loading::scan_preloads(html, &base);
@@ -1279,6 +1298,7 @@ impl App {
     pub fn tick_js(&mut self) {
         crate::web::frame(self); // web stream: profile store, cookie persistence
         self.remote_tick(); // process per tab (src/remote.rs)
+        crate::sw::tick(self); // service workers: hosts, routed requests, messages
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
         if crate::imagecodec::take_landed() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
@@ -1418,7 +1438,7 @@ impl App {
             });
             due = earliest(due, d);
         }
-        due
+        earliest(due, crate::sw::next_due())
     }
 
     /// Keyboard / chrome scrolling of the page by `dy` CSS px. Goes through Blitz's viewport
@@ -1771,7 +1791,7 @@ pub fn profile_seed(dir: &std::path::Path) -> u64 {
 /// never freed or hibernated, so no tab arena ever hosts them.
 /// Big restyles run on Stylo's thread pool (tasks/parallel.md); SARKO_PARALLEL_STYLE=0 keeps
 /// them on the page thread.
-fn style_threading() -> blitz_dom::StyleThreading {
+pub(crate) fn style_threading() -> blitz_dom::StyleThreading {
     if std::env::var_os("SARKO_PARALLEL_STYLE").is_some_and(|v| v == "0") {
         blitz_dom::StyleThreading::Sequential
     } else {

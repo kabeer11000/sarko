@@ -52,6 +52,8 @@ pub struct Worker {
     opaque: bool,
     own: Own,
     shared: Option<Shared>,
+    /// A service worker in its hidden host (src/sw).
+    service: bool,
     /// Fetches lost with its old host (`document_gone`); the worker hears of it in `tick`.
     lost: Vec<u32>,
 }
@@ -185,7 +187,14 @@ fn boot(p: *mut Root, w: usize, code: &str, mime: &str) {
     js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // Performance, User/Resource Timing
     js::eval(ctx, &crate::jsdom::navigator_globals(), "sarko:ua"); // WorkerNavigator = the window's values
     js::eval(ctx, &format!("(function () {{ {}\nObject.defineProperty(globalThis, 'ImageData', {{ value: ImageData, writable: true, configurable: true }}); }})();", boot_js!("web/image_data.js")), "sarko:image-data");
+    let service = s.workers[w].service;
+    if service {
+        js::eval(ctx, "globalThis.__sarko_service = true;", "sarko:worker-kind");
+    }
     js::eval(ctx, &src, "sarko:worker");
+    if service {
+        js::eval(ctx, super::concat_sw!("web/sw_global.js"), "sarko:sw-global");
+    }
     js::eval(ctx, boot_js!("webstd/permissions.js"), "sarko:permissions"); // navigator.permissions, .storage
     js::eval(ctx, "delete globalThis.__sarko_device_n;", "sarko:worker-handles");
     // An exception reaches the global's and the Worker's `error` (worker.js).
@@ -541,6 +550,19 @@ pub(super) fn revive(p: *mut Root) {
     }
 }
 
+/// The service worker of a host's document `p`: `code` stored from `url`; it starts on the
+/// next tick.
+pub(crate) fn spawn_service(p: *mut Root, url: &str, code: &str) -> u32 {
+    let id = super::next_id();
+    state(p).workers.push(Worker { id, ctx: 0, host: p as usize, url: url.into(), timers: Vec::new(), closing: false, ended: false, code: Some(code.into()), name: String::new(), secure: true, options: 0, started: false, opaque: false, own: Own::default(), shared: None, lost: Vec::new(), service: true });
+    id
+}
+
+/// The context of worker `id` once its script ran.
+pub(crate) fn started(p: *mut Root, id: u32) -> Option<*mut js::Context> {
+    state(p).workers.iter().find(|w| w.id == id && !w.ended && w.started && w.ctx != 0).map(|w| w.ctx as *mut js::Context)
+}
+
 /// A new worker of the calling realm; `a`: op 340's arguments after the (resolved) URL.
 fn spawn(p: *mut Root, url: String, a: &[Arg], shared: Option<Shared>) -> u32 {
     let none = Arg::None;
@@ -562,7 +584,7 @@ fn spawn(p: *mut Root, url: String, a: &[Arg], shared: Option<Shared>) -> u32 {
         s.fetches.push(f);
     }
     let opaque = maker || url.starts_with("data:");
-    s.workers.push(Worker { id, ctx: 0, host: p as usize, url, timers: Vec::new(), closing: false, ended: false, code, name: arg(2).string(), secure: arg(3).int() != 0, options: arg(4).int() as i32, started: false, opaque, own: Own::default(), shared, lost: Vec::new() });
+    s.workers.push(Worker { id, ctx: 0, host: p as usize, url, timers: Vec::new(), closing: false, ended: false, code, name: arg(2).string(), secure: arg(3).int() != 0, options: arg(4).int() as i32, started: false, opaque, own: Own::default(), shared, lost: Vec::new(), service: false });
     id
 }
 
@@ -655,12 +677,23 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // Any origin's script may run (mode "no-cors"), but it says nothing of itself: what it
             // throws is another origin's data ("muted errors").
             let headers = crate::net::cors::request_headers(&calling_client(p).asking("no-cors same-origin"), &base, Vec::new());
+            let service = crate::sw::import(p, &url);
+            match &service {
+                Some(Some(Ok(code))) => return Ret::Script(code.clone(), url, false),
+                Some(Some(Err(()))) => return Ret::Str(format!("The script at '{url}' was not imported during install.")),
+                _ => {}
+            }
             let res = match super::blob(p, &url) {
                 Some((_, b)) => Ok((200, String::new(), arena::outside(|| String::from_utf8_lossy(&b).into_owned()), false)),
                 None => arena::outside(|| crate::net::fetch_kind(&url, "GET", None, &headers.clone(), "script").map(|r| (r.status, r.content_type, String::from_utf8_lossy(&r.body).into_owned(), crate::net::cors::is_opaque(&r.headers)))),
             };
             match res {
-                Ok((s, ct, code, muted)) if s < 400 && (!url.starts_with("http") || modules::is_js(&ct)) => Ret::Script(code.as_str().to_owned(), url, muted),
+                Ok((s, ct, code, muted)) if s < 400 && (!url.starts_with("http") || modules::is_js(&ct)) => {
+                    if service.is_some() {
+                        crate::sw::imported(p, &url, &code);
+                    }
+                    Ret::Script(code.as_str().to_owned(), url, muted)
+                }
                 // Nor why it did not load: only the log says that.
                 r => {
                     arena::outside(|| match &r {

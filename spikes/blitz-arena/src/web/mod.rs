@@ -24,7 +24,7 @@ pub mod store;
 mod wire;
 mod worker;
 pub(crate) use messaging::{send, Realm};
-pub(crate) use worker::{calling as calling_worker, calling_client, same_blob, ctx_of as worker_ctx, js_string, own as worker_own};
+pub(crate) use worker::{spawn_service, started as started_worker, calling as calling_worker, calling_client, same_blob, ctx_of as worker_ctx, js_string, own as worker_own};
 
 use crate::arena;
 use crate::engine::{App, Root};
@@ -84,6 +84,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("bcPost", 358),
     ("bcClose", 359),
     ("msgBytes", 360),
+    ("swClient", 380),
+    ("swWorker", 381),
     ("cacheAvail", 370),
     ("cacheOpen", 371),
     ("cacheFind", 372),
@@ -340,6 +342,14 @@ pub(crate) fn unlatin1(s: &str) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------
 // Hooks (engine.rs / jsdom.rs call sites are listed in tasks/web-apis.md).
 
+/// A service worker script with the message port bridge both sides use.
+macro_rules! concat_sw {
+    ($file:literal) => {
+        &format!("{}\n{}", boot_js!("web/sw_ports.js"), boot_js!($file))
+    };
+}
+pub(crate) use concat_sw;
+
 /// jsdom::ensure_ctx, right after the boot line: keep the native dispatcher for web.js
 /// (prelude.js and platform.js delete theirs).
 pub fn capture(ctx: *mut js::Context) {
@@ -349,6 +359,10 @@ pub fn capture(ctx: *mut js::Context) {
 /// jsdom::ensure_ctx, after platform.js.
 pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
+    // navigator.serviceWorker (SARKO_SW=1): evaluated first, web.js calls it.
+    if crate::sw::enabled() {
+        js::eval(ctx, concat_sw!("web/sw_client.js"), "sarko:sw-client");
+    }
     let src = format!(
         "(function (N, OP, C, NET, MSG) {{\n{}\n}})(globalThis.__sarko_web_native, {{{}}}, (function () {{ {} }})(), function (N, OP, C, ENV) {{ {} }}, function (N, OP, C, ENV) {{ {} }});\ndelete globalThis.__sarko_web_native;",
         boot_js!("web.js"),
@@ -582,6 +596,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
         352 => Ret::Str(worker::origin(p)),
         353..=369 => messaging::native(p, op_, a),
         370..=379 => cache::native(p, op_, a),
+        380..=389 => crate::sw::native(p, op_, a),
         _ => Ret::Throw(format!("unknown web op {op_}")),
     }
 }

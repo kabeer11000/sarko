@@ -12,6 +12,8 @@ const wev = g.__sarko_wev;
 for (const k of ['__sarko_streams', '__sarko_wev', '__sarko_dom', '__sarko_blob']) delete g[k];
 const own = (k, v) => Object.defineProperty(g, k, { value: v, writable: true, enumerable: true, configurable: true });
 const illegal = function () { throw new TypeError('Illegal constructor'); };
+const SERVICE = g.__sarko_service === true;
+delete g.__sarko_service;
 const need = (got, n, what) => { if (got < n) throw new TypeError("Failed to execute '" + what + "': " + n + ' argument required, but only ' + got + ' present.'); };
 // "Report an exception" (HTML 8.1.4.6): a cancelable ErrorEvent at the global; when no handler
 // cancels it, it goes on to the Worker object that made this one (a shared worker's stays here).
@@ -91,7 +93,9 @@ own('crossOriginIsolated', false);
   const on = (proto, ...types) => types.forEach((t) => wev.onAttr(proto, t));
   const define = (k, value) => Object.defineProperty(g, k, { value, writable: true, configurable: true });
   const M = MSG(N, OP, C, { task: (f) => task(f), fire: wev.fire, on, own: define, uncaught, base: () => HREF });
-  if (SHARED) M.mail.connect = (id, m) => wev.fire(g, new MessageEvent('connect', { data: '', source: m.ports[0], ports: m.ports }));
+  // A service worker's global is finished by web/sw_global.js.
+  if (SERVICE) Object.defineProperty(g, '__sarko_sw_deps', { value: { N, OP, C, wev, uncaught, report, href: HREF }, configurable: true });
+  else if (SHARED) M.mail.connect = (id, m) => wev.fire(g, new MessageEvent('connect', { data: '', source: m.ports[0], ports: m.ports }));
   else {
     M.mail.message = (id, m) => M.deliver(g, m);
     own('postMessage', function postMessage(message, transfer = undefined) {

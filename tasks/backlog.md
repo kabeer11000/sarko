@@ -127,7 +127,7 @@ Measured with the bench + corpus, not by feel:
 - [todo] P1 Accessibility tree (UIA on Windows) from Blitz's accesskit integration
 
 ## Platform APIs
-- Service workers: not started; Cache API done (tasks/service-workers.md).
+- Service workers: behind SARKO_SW=1; review and gaps in tasks/service-workers.md.
 - [wip] P0 Canvas 2D, storage (local/session/IndexedDB), WebSocket/SSE, cookies, workers,
   iframes -- web-apis.md
 - [done] P0 reCAPTCHA v2 checkbox + image challenge, invisible, v3 (score = Edge's): cross-frame

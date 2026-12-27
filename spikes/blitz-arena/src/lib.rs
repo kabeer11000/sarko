@@ -94,6 +94,7 @@ mod render_compose;
 mod render_layers;
 mod render_list;
 pub mod web;
+pub mod sw; // service workers (SARKO_SW=1)
 pub mod install; // per-user self-install (Windows)
 pub mod telemetry;
 pub mod update; // release tag, self-update

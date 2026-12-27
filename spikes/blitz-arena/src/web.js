@@ -11,6 +11,11 @@ const { tagged, caches: installCaches } = NET(N, OP, C, {
 });
 
 installCaches(isSecureContext);
+if (globalThis.__sarko_sw_client) {
+  const install = globalThis.__sarko_sw_client;
+  delete globalThis.__sarko_sw_client;
+  install(N, OP, C);
+}
 
 // ---------------------------------------------------------------------------- storage
 // The Storage interface (HTML 12.2.1): operations on Storage.prototype, each instance a legacy

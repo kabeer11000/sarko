@@ -87,6 +87,22 @@ pub struct Fetcher {
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Streaming requests to stop (`cancel`), removed by the request's thread.
     cancelled: Arc<std::sync::Mutex<std::collections::HashSet<(u64, u32)>>>,
+    /// Sees every request before it starts (service workers): None: taken over, to be
+    /// `answer`ed or `pass`ed later.
+    router: Option<fn(Routed) -> Option<Routed>>,
+}
+
+/// A request before it starts.
+#[derive(Clone)]
+pub struct Routed {
+    pub tab: u64,
+    pub req: u32,
+    pub url: String,
+    pub method: String,
+    pub body: Option<Vec<u8>>,
+    pub headers: Vec<(String, String)>,
+    pub kind: &'static str,
+    pub stream: bool,
 }
 
 /// A request as an `Interceptor` sees it (only requests started through a `Fetcher`).
@@ -951,7 +967,7 @@ impl Fetcher {
     pub fn new() -> Fetcher {
         let (tx, rx) = channel();
         let (parts_tx, parts_rx) = channel();
-        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None, waker: None, cancelled: Default::default() }
+        Fetcher { tx, rx, parts_tx, parts_rx, interceptor: None, waker: None, cancelled: Default::default(), router: None }
     }
 
     /// Give up on a `start_streaming` request the page aborted: the download stops at its
@@ -1005,7 +1021,43 @@ impl Fetcher {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spawn(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, mut headers: Vec<(String, String)>, kind: &'static str, stream: bool) {
+    fn spawn(&self, tab: u64, req: u32, url: String, method: String, body: Option<Vec<u8>>, headers: Vec<(String, String)>, kind: &'static str, stream: bool) {
+        let mut r = Routed { tab, req, url, method, body, headers, kind, stream };
+        if let Some(route) = self.router {
+            match route(r) {
+                Some(back) => r = back,
+                None => return,
+            }
+        }
+        self.pass(r)
+    }
+
+    pub fn set_router(&mut self, r: fn(Routed) -> Option<Routed>) {
+        self.router = Some(r);
+    }
+
+    /// Answer a request the router took.
+    pub fn answer(&self, r: &Routed, res: Result<Response, String>) {
+        let (parts, id) = (self.parts_tx.clone(), (r.tab, r.req));
+        if self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
+            return;
+        }
+        let mut send_part = |url: &str, status: u16, ct: &str, hs: &[(String, String)], data: &[u8]| {
+            let _ = parts.send((id.0, id.1, Part::Head { url: url.into(), status, content_type: ct.into(), headers: hs.to_vec() }));
+            if !data.is_empty() {
+                let _ = parts.send((id.0, id.1, Part::Data(data.to_vec())));
+            }
+            true
+        };
+        finish(r.stream, &self.tx, &self.parts_tx, id, res, &mut send_part, false);
+        if let Some(w) = &self.waker {
+            w();
+        }
+    }
+
+    /// Start a request, past the router.
+    pub fn pass(&self, r: Routed) {
+        let Routed { tab, req, url, method, body, mut headers, kind, stream } = r;
         // A hard reload's sub-resources bypass the cache too (cache.rs `set_tab_mode`); page
         // fetch()/XHR ("xhr") use their own cache mode.
         if let Some(m) = cache::tab_mode(tab).filter(|_| kind != "xhr" && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(cache::MODE_HEADER))) {

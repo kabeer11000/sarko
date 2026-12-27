@@ -181,6 +181,23 @@ pub fn is_opaque(headers: &[(String, String)]) -> bool {
     headers.iter().any(|(k, v)| k == TYPE_HEADER && v == "opaque")
 }
 
+/// The mode and credentials mode of a request's headers; markup's are "no-cors".
+pub fn mode_of(headers: &[(String, String)]) -> (&'static str, &'static str) {
+    let mut h = headers.to_vec();
+    let Some(c) = Cors::take(&mut h) else { return ("no-cors", "include") };
+    let mode = match c.client.mode {
+        Mode::Cors => "cors",
+        Mode::NoCors => "no-cors",
+        Mode::SameOrigin => "same-origin",
+    };
+    let credentials = match c.client.credentials {
+        Credentials::Omit => "omit",
+        Credentials::SameOrigin => "same-origin",
+        Credentials::Include => "include",
+    };
+    (mode, credentials)
+}
+
 /// A header only sarko sees, in requests or responses (devtools leaves them out).
 pub fn private(name: &str) -> bool {
     name.starts_with("sarko-")
