@@ -246,8 +246,8 @@ pub fn call_bytes(ctx: *mut Context, name: &str, a: f64, bytes: &[u8]) -> f64 {
 }
 
 /// Compile a big script on a helper thread ahead of `eval`; Some(id) while `compiling(id)`.
-pub fn prefetch(ctx: *mut Context, src: &str, file: &str) -> Option<u64> {
-    Engine.prefetch(ctx, src, file)
+pub fn prefetch(ctx: *mut Context, src: &str, file: &str, module: bool) -> Option<u64> {
+    Engine.prefetch(ctx, src, file, module)
 }
 
 pub(crate) use crate::js_sm::compiling;

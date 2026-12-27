@@ -369,6 +369,21 @@ Checks (SARKO_OT_MIN=16384 so test pages take the path): `--selftest`, `--jstest
 pass, SpiderMonkey world audit 0 hits. Arena audit heap hits vary 3-76 between runs both with
 and without off-thread compile.
 
+## Modules compile off the page thread too (2026-12-28)
+
+x.com is all ES modules (startup bundles 0.4-1.1 MB), and they were parsed on the page thread.
+`script_arrived` now prefetches module sources of 256 KiB or more (no delazification collection to
+lose, so lower than the 1 MiB classic threshold; SARKO_OT_MIN overrides both). Module scripts and
+import() settling wait while any module job runs. x.com replay, process pinned to 2 CPUs, desktop:
+
+| | before | after |
+|---|---|---|
+| main-thread module parse samples, 10 s profile (2 runs) | 251, 297 | 50, 50 |
+| sum of long tasks, median of 7 | 2529 | 2158 |
+
+The longest task did not improve (median 623 -> 730 ms, runs 165-900). `--jstest` 144 PASS and
+`--jsrevive` with SARKO_OT_MIN=16384. Not measured: UHD laptop, `bench --quick`.
+
 ## GPU start-up: shader disk cache (2026-12-27)
 wgpu 30 has no D3D12 pipeline cache, so vendor/wgpu-hal keeps the DXIL in
 `<data>/shader-cache` (src/dx12/sarko_cache.rs; 33 files, 640 KB, cap 32 MB;

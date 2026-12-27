@@ -901,8 +901,8 @@ impl SpiderMonkey {
     }
 
     /// Compile a big script on a helper thread ahead of `eval` (stencil.rs).
-    pub fn prefetch(&self, ctx: *mut Context, src: &str, file: &str) -> Option<u64> {
-        with_cx(ctx, |cx, c| unsafe { stencil::prefetch(cx, c.slot, src, file) })
+    pub fn prefetch(&self, ctx: *mut Context, src: &str, file: &str, module: bool) -> Option<u64> {
+        with_cx(ctx, |cx, c| unsafe { stencil::prefetch(cx, c.slot, src, file, module) })
     }
 
     pub fn eval(&self, ctx: *mut Context, src: &str, file: &str) -> bool {

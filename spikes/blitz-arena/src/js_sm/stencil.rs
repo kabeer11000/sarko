@@ -37,6 +37,8 @@ const MIN_PAGE: usize = 16 << 10;
 /// as their code arrives (`prefetch`). Above it the XDR is past COLLECT_MAX, so no
 /// delazification collection is lost. SARKO_OT_MIN overrides (tests, A/B).
 const MIN_OFFTHREAD: usize = 1 << 20;
+/// Modules collect no delazifications (see `Collecting`), so they gain sooner.
+const MIN_OFFTHREAD_MODULE: usize = 256 << 10;
 /// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
 const DISK_CAP: u64 = 256 << 20;
@@ -500,13 +502,14 @@ pub(crate) fn pending(id: u64) -> bool {
 
 /// Start compiling `src` on a helper thread if it is big and not cached. Some(id) while the
 /// caller should hold the script back (`pending`). The slot's world is live (with_cx).
-pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: &str) -> Option<u64> {
-    static MIN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let min = *MIN.get_or_init(|| arena::outside(|| std::env::var("SARKO_OT_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(MIN_OFFTHREAD)));
+pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: &str, module: bool) -> Option<u64> {
+    static MIN: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    let min = MIN.get_or_init(|| arena::outside(|| std::env::var("SARKO_OT_MIN").ok().and_then(|v| v.parse().ok())));
+    let min = min.unwrap_or(if module { MIN_OFFTHREAD_MODULE } else { MIN_OFFTHREAD });
     if src.len() < min.max(MIN_PAGE) || !crate::boot::cache_on("st") {
         return None;
     }
-    let key = Key::new(false, file, src);
+    let key = Key::new(module, file, src);
     if pending(key.sip) {
         return Some(key.sip);
     }
@@ -533,7 +536,7 @@ pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: 
                     let t0 = std::time::Instant::now();
                     let mut xdr = 0;
                     if let Some(fc) = new_fc() {
-                        let (stencil, n) = compile_with(null_mut(), fc, &(*owning)._base, &src, key, false, true);
+                        let (stencil, n) = compile_with(null_mut(), fc, &(*owning)._base, &src, key, module, true);
                         xdr = n;
                         if !stencil.is_null() {
                             mozjs::jsapi::StencilRelease(stencil);

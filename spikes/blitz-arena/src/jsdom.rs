@@ -399,10 +399,22 @@ fn module_arrived(p: *mut Root, url: &str, code: Option<String>, mime: &str) {
     list_wanted(p);
 }
 
+/// A module is compiling off the page thread: loading it now would compile it again here.
+/// ponytail: holds every module and import() of the document, not only graphs that reach it.
+fn module_compiling(p: *mut Root) -> bool {
+    let js = &mut root(p).js;
+    let busy = js.scripts.iter().any(|s| s.kind != Kind::Classic && s.job.is_some_and(js::compiling));
+    js.compiling |= busy;
+    busy
+}
+
 /// Settle the import() calls made so far whose graphs are complete; fetch those of new ones. A
 /// call made meanwhile waits for the next turn (`next_due`): `for (;;) await import(x)` must yield.
 fn run_imports(p: *mut Root) {
     if !root(p).js.has_ctx() {
+        return;
+    }
+    if module_compiling(p) {
         return;
     }
     let last = root(p).js.modules.last_import();
@@ -688,7 +700,7 @@ pub fn script_arrived(p: *mut Root, index: usize, res: Option<(String, &str)>) {
             let big = s.url.clone().filter(|_| code.len() >= 16 << 10);
             let job = big.and_then(|url| {
                 let ctx = ensure_ctx(p);
-                if ctx.is_null() { None } else { js::prefetch(ctx, &code, &url) }
+                if ctx.is_null() { None } else { js::prefetch(ctx, &code, &url, false) }
             });
             let s = &mut root(p).js.scripts[index];
             s.job = job;
@@ -696,6 +708,13 @@ pub fn script_arrived(p: *mut Root, index: usize, res: Option<(String, &str)>) {
         }
         Kind::Module | Kind::Source => {
             let url = s.url.clone().unwrap_or_default();
+            if let Some(code) = code.as_deref().filter(|c| c.len() >= 16 << 10 && crate::modules::is_js(&mime)) {
+                let ctx = ensure_ctx(p);
+                if !ctx.is_null() {
+                    let job = js::prefetch(ctx, code, &url, true);
+                    root(p).js.scripts[index].job = job;
+                }
+            }
             module_arrived(p, &url, code, &mime);
         }
     }
@@ -724,6 +743,7 @@ fn has_handler_attribute(doc: &blitz_dom::BaseDocument) -> bool {
 
 /// Run scripts in document order as their code arrives, then fire load events.
 pub fn run_scripts(p: *mut Root) {
+    root(p).js.compiling = false;
     run_imports(p);
     let r = root(p);
     if !r.js.css_wait.is_empty() {
@@ -731,7 +751,6 @@ pub fn run_scripts(p: *mut Root) {
         r.js.css_wait.retain(|(req, _)| pending.iter().any(|(q, _)| q == req));
     }
     r.js.yielded = false;
-    r.js.compiling = false;
     let started = std::time::Instant::now();
     let first = r.js.next_script;
     loop {
@@ -755,7 +774,7 @@ pub fn run_scripts(p: *mut Root) {
             Kind::Source => r.js.next_script += 1,
             Kind::Module => {
                 let url = r.js.scripts[i].url.clone().unwrap_or_default();
-                if !r.js.modules.ready(&url) {
+                if !r.js.modules.ready(&url) || module_compiling(p) {
                     return;
                 }
                 root(p).js.next_script += 1;
