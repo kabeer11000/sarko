@@ -33,6 +33,9 @@ pub(crate) struct Styles {
     carried: HashMap<u64, Vec<u64>>,
     /// piece key -> (carrier element, css)
     canon: HashMap<u64, (u64, String)>,
+    /// sheet hash -> its host piece with `TAG` for the host's compound: a sheet adopted by many
+    /// component types is scanned once, not once per tag (Reddit: 248 KB, 31 tags).
+    host_tmpl: HashMap<u64, String>,
     /// The last promotion left a piece whose carrier is out of the document.
     pub(super) orphaned: bool,
 }
@@ -47,6 +50,8 @@ fn attr_name(sheet: u64) -> String {
 }
 
 const PREFIX: &str = "sarko-c-";
+/// Stands for the host's compound in `Styles::host_tmpl` (a noncharacter: never in real CSS).
+const TAG: &str = "\u{10FFFF}";
 
 /// Set on a `<slot>` while it has assigned nodes: its children are then the page's, which the
 /// tree's own rules must not match (fallback content is the tree's, and they do).
@@ -128,7 +133,15 @@ impl Shadow {
                 // tag with the rest of the page: `:host` also asks for the sheet's attribute,
                 // which `sync_scope_attrs` sets on such hosts.
                 let sel = if tag.contains('-') { tag.clone() } else { format!("{tag}:where([{}])", attr_name(h)) };
-                let pieces = scope_css(&text, &attr_name(h), &sel);
+                let pieces = match s.host_tmpl.get(&h) {
+                    Some(tmpl) if need == [1] => [String::new(), tmpl.replace(TAG, &sel)],
+                    _ => {
+                        let [shared, host] = scope_css(&text, &attr_name(h), TAG);
+                        let out = [shared, host.replace(TAG, &sel)];
+                        s.host_tmpl.insert(h, host);
+                        out
+                    }
+                };
                 for i in need {
                     out.push_str(&pieces[i]);
                     carried.push(keys[i]);

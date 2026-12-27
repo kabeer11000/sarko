@@ -46,42 +46,35 @@
   const WP = Object.getPrototypeOf(W);
   const below = Object.getPrototypeOf(WP);
   // Every property miss on the window lands here (feature tests such as `'GPU' in window`
-  // too; zone.js probes `__zone_symbol__ON_PROPERTY<type>` per event), so the by-name scan is
-  // cached per name until a named element (embed, form, img, object with a name) enters,
-  // leaves or is renamed (op 921, blitz-dom sarko_named_gen): other tree changes keep it.
-  // The id lookup is a native hash lookup and stays live. The scan is one
-  // `[name="x"]` query, which takes Stylo's single-attribute path (subtree filter + value test,
-  // ~16 us on a 13k-node page), then a tag test: the four-selector list it replaces always ran
-  // the full matcher on every element (~1.2 ms per miss, 55% of ES6-Complex-DOM).
-  // Nothing here may call a builtin the page can replace (String.prototype.replace, Map and
-  // Set methods, querySelectorAll, Array.prototype.find, Reflect.get, the localName getter): a
-  // page hook that reads a global would re-enter this lookup and recurse until the stack
-  // overflows, which browsers' native named access never does (Cloudflare's challenge hooks
-  // such methods). Natives are captured at boot, the caches are null-prototype objects and the
-  // escape is a plain index loop.
-  const { apply, get: rget } = Reflect, qsa = EP.querySelectorAll, localName = EP.__lookupGetter__('localName'), doc = document;
-  const NAMED_TAGS = { __proto__: null, embed: 1, form: 1, img: 1, object: 1 };
-  const esc = { __proto__: null, '"': '\\"', '\\': '\\\\', '\n': '\\a ', '\r': '\\d ', '\f': '\\c ' };
-  let namedGen = -1, byNameCache = Object.create(null), cached = 0;
+  // too; zone.js probes `__zone_symbol__ON_PROPERTY<type>` per event), so the named elements
+  // (embed, form, img, object with a name) are listed once, until one enters, leaves or is
+  // renamed (op 921, blitz-dom sarko_named_gen): other tree changes keep the map. The id
+  // lookup is a native hash lookup and stays live. The list is one type-selector query, which
+  // the tag index answers; a query per missed name walked the whole page (2 ms each on Reddit,
+  // whose bot checks probe 40 names).
+  // Nothing here may call a builtin the page can replace (Map and Set methods,
+  // querySelectorAll, Array.prototype.find, Reflect.get, the localName getter): a page hook
+  // that reads a global would re-enter this lookup and recurse until the stack overflows,
+  // which browsers' native named access never does (Cloudflare's challenge hooks such
+  // methods). Natives are captured at boot and the map is a null-prototype object.
+  const { apply, get: rget } = Reflect, qsa = EP.querySelectorAll, getAttribute = EP.getAttribute, doc = document;
+  let namedGen = -1, byName = null;
   const named = (k) => {
     if (typeof k !== 'string' || !k || k in below) return null;
     const id = N(OP.byId, k);
     if (id !== undefined && id !== null && id >= 0) return wrap(id);
     const gen = N(921);
-    if (gen !== namedGen || cached > 1024) { namedGen = gen; byNameCache = Object.create(null); cached = 0; }
-    let byName = byNameCache[k];
-    if (byName === undefined) {
-      // Any string can be a property key (a function's source, for one): escape what a CSS
-      // string cannot hold raw, so the lookup never throws.
-      let q = '';
-      for (let i = 0; i < k.length; i++) q += esc[k[i]] || k[i];
-      const list = apply(qsa, doc, ['[name="' + q + '"]']);
-      byName = null;
-      for (let i = 0; i < list.length; i++) if (NAMED_TAGS[apply(localName, list[i], [])]) { byName = list[i]; break; }
-      byNameCache[k] = byName;
-      cached++;
+    if (gen !== namedGen) {
+      const list = apply(qsa, doc, ['embed,form,img,object']), map = Object.create(null);
+      for (let i = 0; i < list.length; i++) {
+        const n = apply(getAttribute, list[i], ['name']);
+        if (n && !(n in map)) map[n] = list[i];
+      }
+      byName = map;
+      namedGen = gen;
     }
-    return byName;
+    const el = byName[k];
+    return el === undefined ? null : el;
   };
   try {
     // The proxy's target is the WindowProperties object itself (inheriting EventTarget.prototype),

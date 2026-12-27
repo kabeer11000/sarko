@@ -152,10 +152,13 @@ impl BaseDocument {
             return hits.first().copied();
         }
         let mut first = None;
-        let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
+        let mut take = |id| {
             first = Some(id);
             true
-        });
+        };
+        let walked = self
+            .query_types(scope, selector_list, &mut take)
+            .or_else(|| self.query_under_ancestor_class(scope, selector_list, &mut take));
         if walked.is_some() {
             return first;
         }
@@ -227,10 +230,13 @@ impl BaseDocument {
             return hits;
         }
         let mut all = SmallVec::new();
-        let walked = self.query_under_ancestor_class(scope, selector_list, |id| {
+        let mut take = |id| {
             all.push(id);
             false
-        });
+        };
+        let walked = self
+            .query_types(scope, selector_list, &mut take)
+            .or_else(|| self.query_under_ancestor_class(scope, selector_list, &mut take));
         if walked.is_some() {
             return all;
         }
@@ -364,6 +370,35 @@ impl BaseDocument {
         }
         found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Some(found.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// sarko patch: type selectors (`img`, `input,select,textarea`) by a walk that only compares
+    /// names. Stylo runs a list through the full matcher on every element (Reddit: a
+    /// form-control list at ~3.5 ms a query) and steps even a single type sibling by sibling.
+    /// `None` when it does not apply (other selectors, mixed-case names).
+    fn query_types(
+        &self,
+        scope: NodeId,
+        selector_list: &SelectorList<SelectorImpl>,
+        on_match: &mut impl FnMut(NodeId) -> bool,
+    ) -> Option<()> {
+        let mut names = SmallVec::<[_; 8]>::new();
+        for selector in selector_list.slice() {
+            match selector.iter().next() {
+                Some(Component::LocalName(n)) if selector.len() == 1 && n.name == n.lower_name => {
+                    names.push(&n.name.0);
+                }
+                _ => return None,
+            }
+        }
+        self.walk_descendants(scope, |node| {
+            let hit = node.element_data().is_some_and(|e| names.iter().any(|&n| *n == e.name.local));
+            if hit && on_match(node.id) {
+                return Walk::Stop;
+            }
+            Walk::Children
+        });
+        Some(())
     }
 
     /// sarko patch: selectors like `.filters [href]` (descendant/child combinators with a class

@@ -567,3 +567,21 @@ now, one run each except GitHub, 6 runs): GitHub load 507 -> 461, scroll 755 -> 
 picks a phase both runs have. The stored baseline is still stale: refresh it on a quiet machine.
 Item 14 idle check repeated (SARKO_AB_FM switch, not committed), GitHub 3 alternating runs:
 new 18/38.7/36 ms/s, old 38.8/18/28.4. Same range.
+
+## 2026-12-28: DOM calls during Reddit load (domperf)
+Base = 467e485c. VM builds, gate replay, windowed, node pinned to 2 CPU threads, PC shared.
+- Shadow sheets: `scope_css` rescanned the 248 KB sheet for every new host tag (only the small
+  host piece differs). The host piece is now kept per sheet with a placeholder for the tag
+  (`Styles::host_tmpl`). Main-thread samples (~1 ms), 3 runs: scope_css 113 -> 6, all of
+  shadow:: 373 -> 242.
+- querySelector: type selectors and lists of them are a name-compare walk
+  (`query_selector.rs query_types`); window named access lists embed/form/img/object once per
+  sarko_named_gen instead of one `[name=x]` query per missed name (webstd/dom.js).
+  SARKO_QS_LOG, 3 runs alternating: time in querySelector(All) 306 -> 74 ms, `[name=]`
+  queries ~1180 / 186 ms -> ~210 / 3 ms, the form-control list 68 -> 26 ms.
+- Load event did not move beyond noise (7 alternating runs: 6.75 -> 6.60 s).
+- Pixels: identical to base apart from a variant base also produces against itself.
+- WPT css, dom, shadow-dom: testharness 25631 -> 25634 / 31106, reftests 14302 -> 14296 /
+  18481; every lost test passes or fails the same as base when rerun alone (flaky).
+- Not done: stylist cascade rebuild on each new sheet (~90 samples of forced reads), counter
+  walk (~30), first style of new subtrees (the bulk of forced layout).

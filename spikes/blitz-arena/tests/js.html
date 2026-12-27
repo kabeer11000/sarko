@@ -28,6 +28,21 @@ body { font-family: sans-serif; margin: 20px }
   for (let i = 1; i <= 6; i++) { const d = document.createElement('div'); d.textContent = 'cell ' + i; grid.appendChild(d); }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
   {
+    // One sheet adopted by several host tags: every tag gets its own :host rules.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(':host { display: block; width: 37px } :host(.w) { width: 41px } p { margin: 0 }');
+    const got = ['x-host-a', 'x-host-b', 'x-host-c', 'div'].map((tag, i) => {
+      const h = document.createElement(tag);
+      if (i === 2) h.className = 'w';
+      h.attachShadow({ mode: 'open' }).adoptedStyleSheets = [sheet];
+      document.body.appendChild(h);
+      const w = h.offsetWidth;
+      h.remove();
+      return w;
+    }).join();
+    check('one adopted sheet styles :host for every host tag (' + got + ')', got === '37,37,41,37');
+  }
+  {
     // Custom-element type selectors answer from a tag index (blitz-dom query_tag_fast); the
     // results must equal a tree walk after nesting, scoping, moves, detaching and removal.
     const box = document.body.appendChild(document.createElement('div'));
@@ -56,6 +71,9 @@ body { font-family: sans-serif; margin: 20px }
     same('removed and new', document, 'q-a');
     for (let i = 0; i < 100; i++) (i % 2 ? held : box).appendChild(document.createElement('q-c')).id = 'c' + i;
     same('many', document, 'q-c');
+    // A list of types comes back merged in tree order.
+    const mixed = [...document.querySelectorAll('*')].filter(e => e.localName === 'q-a' || e.localName === 'p' || e.localName === 'textarea');
+    if (ids(document.querySelectorAll('q-a, textarea, p, q-a')) !== ids(mixed)) bad ||= 'list';
     if (document.querySelectorAll('Q-A').length !== walk(document, 'q-a').length) bad ||= 'case';
     box.remove();
     check('querySelector of custom element tags matches a tree walk' + (bad && ' (' + bad + ')'), !bad);
