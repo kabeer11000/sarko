@@ -428,3 +428,5 @@ three.js demo and Google, console output:
   SARKO_ARENA_STATS=1, 2026-12-28): Twitch 422 (JS GC chunks 191, live malloc 128, free blocks
   62, 91 of it all-zero pages), YouTube 228 (66, 79, 78), Reddit 180 (72, 51, 19), Guardian 107
   (26, 61, 13). DOM nodes are about 2-7 MB: freeing them is not what shrinks these pages.
+
+- panes scroll p95 read 33/29 vs 19/23 ms (new vs alpha-20261228-1) with four agents running; the launch-wait diff has no scroll path. Re-measure on a quiet machine.

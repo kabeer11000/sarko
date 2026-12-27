@@ -379,3 +379,13 @@ Remaining: adapter and device ~450 ms. Lazy dxcompiler loading is not worth it (
 Test: `rustc --edition 2021 --test vendor/wgpu-hal/src/dx12/sarko_cache.rs -o t && ./t`.
 Note: VM cross builds find no Windows SDK dxcompiler.dll (build.rs), so they embed none and run
 on Vulkan unless `DXC_DLL` is set or the DLL sits beside the exe.
+
+## Lock wait at launch
+
+Only `--restarted` waited: the old process called `relaunch` and then sent telemetry (network,
+up to 3 s per batch) with the profile still locked. Exit now writes unsent events to
+`<profile>/telemetry-pending` (sent 30 s into the next start). A closed window hides before the
+session save and leaves `closing` in the profile, so a quick reopen waits instead of showing
+"already running". Measured without telemetry (3 tabs, this PC): 152 ms lock wait on restart,
+which is the old process exiting; save before the relaunch about 260-330 ms. Not measured: a
+release build with telemetry on. Process-per-tab mode does not hide its window yet.

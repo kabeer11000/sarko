@@ -43,7 +43,7 @@ static GLOBAL: arena::Router = arena::Router;
 /// Elsewhere minifb's defaults until a native layer exists (tasks/linux-port.md).
 #[cfg(windows)]
 mod os_win {
-    pub use blitz_arena::chrome::win::{dark_theme, restore_placement, save_placement, title_bar, wait_input, wait_keys};
+    pub use blitz_arena::chrome::win::{dark_theme, hide, restore_placement, save_placement, title_bar, wait_input, wait_keys};
     pub use blitz_arena::dnd::os::register as register_drops;
     pub use blitz_arena::embed::win::{dpi_aware, dpi_scale};
 }
@@ -55,6 +55,7 @@ mod os_win {
     }
     pub fn restore_placement(_: &Path, _: usize) {}
     pub fn save_placement(_: &Path, _: usize) {}
+    pub fn hide(_: usize) {}
     pub fn title_bar(_: usize, _: bool) {}
     pub fn register_drops(_: usize) {}
     pub fn dpi_aware() {}
@@ -1026,18 +1027,24 @@ static CRASH_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// One browser per profile: session.txt and slot-N.snap are keyed by slot, so a second process
 /// on the same folder would overwrite the first one's tabs. The lock is held until exit.
 /// `wait`: how long to wait for it (a restart starts us while the old process still exits).
+/// A closed window hides before its tabs are saved and leaves `closing` in the profile: a start
+/// then waits too, instead of reporting a browser the user cannot see.
 fn lock_profile(dir: &std::path::Path, wait: Duration) {
     let t0 = Instant::now();
     let locked = loop {
         let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("lock")).ok().filter(|f| f.try_lock().is_ok());
-        if f.is_some() || t0.elapsed() >= wait {
+        let limit = if dir.join("closing").exists() { wait.max(Duration::from_secs(30)) } else { wait };
+        if f.is_some() || t0.elapsed() >= limit {
             break f;
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     blitz_arena::telemetry::stage("lock wait", t0.elapsed());
     match locked {
-        Some(f) => std::mem::forget(f),
+        Some(f) => {
+            let _ = std::fs::remove_file(dir.join("closing"));
+            std::mem::forget(f)
+        }
         None => {
             let text = format!("sarko is already running with this profile:\n{}\n\nClose the other window first, or start sarko with SARKO_DATA set to another folder.", dir.display());
             log::error!(target: "startup", "{text}");
@@ -1914,16 +1921,19 @@ fn run() {
         }
     }
     os_win::save_placement(&dir, hwnd);
+    let _ = std::fs::write(dir.join("closing"), b""); // see lock_profile
+    os_win::hide(hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
     if let Some(c) = crashes.as_mut() {
         c.healthy(); // after the save: a crash while saving counts
     }
     blitz_arena::logging::clean_exit();
+    // No network from here on: the profile stays locked until this process is gone.
+    blitz_arena::telemetry::save();
     if app.shell.restart {
         blitz_arena::update::relaunch(); // it waits for our profile lock
     }
-    blitz_arena::telemetry::send(Duration::from_secs(3));
     drop(statics);
 }
 

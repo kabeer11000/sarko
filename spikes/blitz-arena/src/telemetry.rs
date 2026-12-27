@@ -11,21 +11,48 @@
 //!
 //! Release builds only (update::TAG), never in test modes; off with the "Usage statistics"
 //! setting or SARKO_TELEMETRY=0. Events queue in memory (outside every arena) and a helper
-//! thread posts them every `SEND_EVERY`; `flush` sends the rest at exit.
+//! thread posts them `FIRST_SEND` after the start and then every `SEND_EVERY`. Exit never waits
+//! for the network (the profile is still locked then): `save` writes what is left to
+//! `<profile>/telemetry-pending` and the next start sends it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 const ENDPOINT: &str = "https://sarko-analytics.onrender.com/v1/events";
+const FIRST_SEND: Duration = Duration::from_secs(30);
 const SEND_EVERY: Duration = Duration::from_secs(600);
+/// Unsent batches kept on disk (runs too short or too offline to send); the oldest go first.
+const MAX_PENDING: usize = 8;
 /// The service drops batches over 200 events.
 const MAX_BATCH: usize = 200;
 
 struct State {
+    dir: PathBuf,
     install: String,
     events: Vec<serde_json::Value>,
+    /// {version, events} batches earlier runs left unsent.
+    carried: Vec<serde_json::Value>,
+}
+
+fn pending_path(dir: &Path) -> PathBuf {
+    dir.join("telemetry-pending")
+}
+
+/// The batches `store_pending` left, removed from disk.
+fn take_pending(dir: &Path) -> Vec<serde_json::Value> {
+    let path = pending_path(dir);
+    let batches = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let _ = std::fs::remove_file(path);
+    batches
+}
+
+fn store_pending(dir: &Path, batches: &[serde_json::Value]) {
+    let keep = &batches[batches.len().saturating_sub(MAX_PENDING)..];
+    if !keep.is_empty() && let Ok(b) = serde_json::to_vec(keep) {
+        let _ = std::fs::write(pending_path(dir), b);
+    }
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -103,7 +130,7 @@ pub fn init(dir: &Path, enabled: bool) {
     crate::arena::outside(|| {
         let crashes = new_crashes(dir);
         if let Ok(mut g) = STATE.lock() {
-            *g = Some(State { install: install_id(dir), events: Vec::new() });
+            *g = Some(State { dir: dir.to_path_buf(), install: install_id(dir), events: Vec::new(), carried: take_pending(dir) });
         }
         ON.store(true, Relaxed);
         for c in crashes {
@@ -111,8 +138,10 @@ pub fn init(dir: &Path, enabled: bool) {
         }
         crate::logging::collect_signatures(true);
         let spawned = std::thread::Builder::new().name("telemetry".into()).spawn(|| {
+            let mut wait = FIRST_SEND;
             loop {
-                std::thread::sleep(SEND_EVERY);
+                std::thread::sleep(wait);
+                wait = SEND_EVERY;
                 send(Duration::from_secs(20));
             }
         });
@@ -178,31 +207,49 @@ pub fn stages_done() {
     });
 }
 
-/// Post the queued events and log signatures now, waiting at most `timeout` per request
-/// (helper thread; at exit with a short one so closing never hangs offline).
-pub fn send(timeout: Duration) {
+/// Take everything unsent: (profile, install id, {version, events} batches).
+fn drain() -> Option<(PathBuf, String, Vec<serde_json::Value>)> {
+    let now = unix_ms();
+    let logs = crate::logging::take_signatures().into_iter().map(|(level, sig, n)| {
+        let level = if level == log::Level::Error { "error" } else { "warn" };
+        serde_json::json!({ "name": "log", "t": now, "level": level, "sig": sig, "n": n })
+    });
+    let mut g = STATE.lock().ok()?;
+    let s = g.as_mut()?;
+    let mut events = std::mem::take(&mut s.events);
+    events.extend(logs);
+    let mut batches = std::mem::take(&mut s.carried);
+    batches.extend(events.chunks(MAX_BATCH).map(|c| serde_json::json!({ "version": crate::update::version(), "events": c })));
+    Some((s.dir.clone(), s.install.clone(), batches))
+}
+
+/// At exit, with the profile still locked: keep what is unsent for the next start.
+pub fn save() {
     if !ON.load(Relaxed) {
         return;
     }
     crate::arena::outside(|| {
-        let now = unix_ms();
-        let logs = crate::logging::take_signatures().into_iter().map(|(level, sig, n)| {
-            let level = if level == log::Level::Error { "error" } else { "warn" };
-            serde_json::json!({ "name": "log", "t": now, "level": level, "sig": sig, "n": n })
-        });
-        let (install, mut events) = {
-            let Ok(mut g) = STATE.lock() else { return };
-            let Some(s) = g.as_mut() else { return };
-            (s.install.clone(), std::mem::take(&mut s.events))
-        };
-        events.extend(logs);
-        if events.is_empty() {
+        if let Some((dir, _, batches)) = drain() {
+            store_pending(&dir, &batches);
+        }
+    });
+}
+
+/// Post the queued events and log signatures now, waiting at most `timeout` per request
+/// (helper thread).
+fn send(timeout: Duration) {
+    if !ON.load(Relaxed) {
+        return;
+    }
+    crate::arena::outside(|| {
+        let Some((_, install, batches)) = drain() else { return };
+        if batches.is_empty() {
             return;
         }
         let Ok(client) = crate::net::plain_client(timeout) else { return };
         let os = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
-        for batch in events.chunks(MAX_BATCH) {
-            let body = serde_json::json!({ "install": install, "version": crate::update::version(), "os": os, "events": batch });
+        for batch in batches {
+            let body = serde_json::json!({ "install": install, "version": batch["version"], "os": os, "events": batch["events"] });
             match client.post(ENDPOINT).header("content-type", "application/json").body(body.to_string()).send() {
                 Ok(r) if r.status().is_success() => {}
                 Ok(r) => log::info!(target: "telemetry", "send: status {}", r.status().as_u16()),
@@ -215,6 +262,17 @@ pub fn send(timeout: Duration) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pending_batches_survive_one_restart() {
+        let dir = std::env::temp_dir().join(format!("sarko-telemetry-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let batches: Vec<serde_json::Value> = (0..super::MAX_PENDING + 2).map(|i| serde_json::json!({ "version": "v", "events": [i] })).collect();
+        super::store_pending(&dir, &batches);
+        assert_eq!(super::take_pending(&dir), batches[2..]);
+        assert!(super::take_pending(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn crash_tags_and_ids() {
         assert_eq!(super::crash_tag("1798025273 panic src\\x.rs:12").as_deref(), Some("panic src/x.rs:12"));

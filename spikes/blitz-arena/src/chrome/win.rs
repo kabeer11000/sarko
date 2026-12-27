@@ -147,6 +147,13 @@ pub fn restore_placement(dir: &Path, hwnd: usize) {
     unsafe { SetWindowPlacement(hwnd as HWND, &p) };
 }
 
+/// The window goes at once when it is closed; the session save runs behind it.
+#[cfg(windows)]
+pub fn hide(hwnd: usize) {
+    // SAFETY: plain Win32 call on our own window.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as HWND, windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE) };
+}
+
 #[cfg(windows)]
 pub fn save_placement(dir: &Path, hwnd: usize) {
     let mut p = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -179,6 +186,7 @@ mod other {
     pub fn title_bar(_hwnd: usize, _dark: bool) {}
     pub fn restore_placement(_dir: &std::path::Path, _hwnd: usize) {}
     pub fn save_placement(_dir: &std::path::Path, _hwnd: usize) {}
+    pub fn hide(_hwnd: usize) {}
 }
 #[cfg(not(windows))]
 pub use other::*;
