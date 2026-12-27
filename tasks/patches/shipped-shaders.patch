@@ -1,0 +1,320 @@
+diff --git a/scripts/embed-smlayout.py b/scripts/embed-smlayout.py
+index 548c101d..7986c930 100644
+--- a/scripts/embed-smlayout.py
++++ b/scripts/embed-smlayout.py
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env python3
+-"""Embed the SpiderMonkey statics layout into an exe, so it ships as one file.
++"""Embed the SpiderMonkey statics layout and the compiled D3D12 shaders into an exe, so it
++ships as one file and its first launch compiles nothing.
+ 
+ Usage: python -I scripts/embed-smlayout.py <exe> [<exe> ...]
+ 
+@@ -7,13 +8,20 @@ For each exe: runs `<exe> --write-smlayout` (parses the linker map beside it in
+ writes `<exe>.smlayout`), checks the layout belongs to this exact image (PE timestamp and
+ SizeOfImage, the key js_sm/statics.rs checks at runtime), and writes it into the EMBEDDED block
+ after its 16-byte marker. Patching changes neither the file size nor the PE header, so the
+-image key stays valid. Sign the exe after this step, never before.
++image key stays valid.
++
++Shaders: runs `<exe> --write-shader-cache` (needs a GPU) with a scratch data folder and packs the
++entry files into the block vendor/wgpu-hal/src/dx12/sarko_cache.rs reserves. A user machine whose
++shaders differ (shader model, GPU features, DXC) just misses and compiles. Sign the exe after this
++step, never before.
+ """
+-import os, struct, subprocess, sys, time
++import glob, os, shutil, struct, subprocess, sys, tempfile, time
+ 
+ MARK = b"sarkoSMLayoutEmb"
+ EMBED_WORDS = 256  # js_sm/statics.rs EMBED_WORDS, marker included
+ MAGIC = 0x7361_726B_6F53_4D33  # js_sm/statics.rs CACHE_MAGIC
++SHADER_MARK = b"sarkoDXILPackEmb"
++SHADER_BLOCK = 1 << 20  # sarko_cache.rs EMBED_LEN, marker included
+ 
+ 
+ def pe_key(img: bytes):
+@@ -49,10 +57,48 @@ def embed(exe: str):
+     if len(w) > EMBED_WORDS - 2:
+         sys.exit(f"{layout_path}: {len(w)} words, block holds {EMBED_WORDS - 2}; raise EMBED_WORDS")
+     img[words_at:words_at + len(layout)] = layout
++    replace(exe, img)
++    print(f"{exe}: embedded {len(w)} words")
++
++
++def embed_shaders(exe: str):
++    with open(exe, "rb") as f:
++        img = bytearray(f.read())
++    at = img.find(SHADER_MARK)
++    if at < 0 or img.find(SHADER_MARK, at + 1) >= 0:
++        sys.exit(f"{exe}: shader marker missing or not unique")
++    start = at + len(SHADER_MARK)
++    if img[start:start + 4] != b"\0\0\0\0":
++        print(f"{exe}: shaders already embedded")  # cargo did not relink since the last run
++        return
++    data = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(exe)))
++    try:
++        env = dict(os.environ, SARKO_DATA=data, SARKO_PORTABLE="1", SARKO_TELEMETRY="0", SARKO_SHADER_CACHE="1")
++        r = subprocess.run([os.path.abspath(exe), "--write-shader-cache"], env=env, capture_output=True, text=True, timeout=300)
++        if r.returncode != 0:
++            sys.exit(f"{exe} --write-shader-cache failed ({r.returncode}): {r.stderr[-2000:]}")
++        pack = bytearray()
++        files = sorted(glob.glob(os.path.join(glob.escape(data), "shader-cache", "*.dxil")))
++        for p in files:
++            with open(p, "rb") as f:
++                entry = f.read()
++            pack += struct.pack("<I", len(entry)) + entry
++    finally:
++        shutil.rmtree(data, ignore_errors=True)
++    if not files:
++        sys.exit(f"{exe}: no shaders compiled (D3D12 with DXC needed)")
++    if len(pack) + 4 > SHADER_BLOCK - len(SHADER_MARK):
++        sys.exit(f"{exe}: {len(pack)} bytes of shaders, block holds {SHADER_BLOCK}; raise EMBED_LEN")
++    img[start:start + len(pack)] = pack
++    replace(exe, img)
++    print(f"{exe}: embedded {len(files)} shaders, {len(pack)} bytes")
++
++
++def replace(exe: str, img: bytes):
+     tmp = exe + ".embed-tmp"
+     with open(tmp, "wb") as f:
+         f.write(img)
+-    # The exe just ran (--write-smlayout); Windows may hold it a moment longer while the process
++    # The exe just ran; Windows may hold it a moment longer while the process
+     # exits or antivirus scans the image.
+     for attempt in range(50):
+         try:
+@@ -62,7 +108,6 @@ def embed(exe: str):
+             if attempt == 49:
+                 raise
+             time.sleep(0.2)
+-    print(f"{exe}: embedded {len(w)} words")
+ 
+ 
+ if __name__ == "__main__":
+@@ -70,3 +115,4 @@ if __name__ == "__main__":
+         sys.exit(__doc__)
+     for e in sys.argv[1:]:
+         embed(e)
++        embed_shaders(e)
+diff --git a/scripts/release-alpha.sh b/scripts/release-alpha.sh
+index 4df1a835..6d122325 100644
+--- a/scripts/release-alpha.sh
++++ b/scripts/release-alpha.sh
+@@ -34,7 +34,8 @@ bash scripts/fetch-devtools.sh
+ cargo build -p blitz-arena --release --bin browser
+ rel="$CARGO_TARGET_DIR/release"
+ # One file: embed the SpiderMonkey statics layout (parsed from the linker map that only exists
+-# in the build dir) into the deps/ copy cargo links, then package that.
++# in the build dir) and the compiled start-up shaders (compiled by the exe itself, on this GPU)
++# into the deps/ copy cargo links, then package that.
+ rm -f "$rel/deps/browser.smlayout"
+ python -I scripts/embed-smlayout.py "$rel/deps/browser.exe"
+ 
+@@ -57,6 +58,9 @@ cp -p "$pkg/sarko.exe" "$data/sarko-moved.exe"
+ SARKO_CHILD_EXE="$(cygpath -w "$data/sarko-moved.exe")" SARKO_TEST_DLL_SHIFT=1000000000 SARKO_DATA="$data/rb" "$pkg/sarko.exe" --selftest --jsrevive > "$data/rb.log" 2>&1 || true
+ grep -q "JSREVIVE PASS" "$data/rb.log" || { echo "reboot revive failed: $data/rb.log"; exit 1; }
+ rm -f "$data/sarko-moved.exe"
++# The embedded shaders are the ones this exe asks for: compiling them again writes nothing.
++SARKO_DATA="$data/sc" "$pkg/sarko.exe" --write-shader-cache
++[ -z "$(ls "$data/sc/shader-cache" 2>/dev/null)" ] || { echo "embedded shader cache missed: $data/sc/shader-cache"; exit 1; }
+ 
+ (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
+ zip="$data/sarko-$tag-windows-x64.zip"
+diff --git a/spikes/blitz-arena/src/common.rs b/spikes/blitz-arena/src/common.rs
+index 1cd329db..53c95468 100644
+--- a/spikes/blitz-arena/src/common.rs
++++ b/spikes/blitz-arena/src/common.rs
+@@ -424,6 +424,7 @@ pub fn on_page_thread(f: fn()) -> bool {
+ 
+ /// Flags every binary understands, before its own `run`. `--write-smlayout`: parse the linker
+ /// map and write the SpiderMonkey statics layout cache, for scripts/embed-smlayout.py.
++/// `--write-shader-cache`: compile the start-up shaders into `<data>/shader-cache`, same script.
+ fn early(f: fn()) {
+     if std::env::var("SARKO_ARENA_DECOMMIT").as_deref() == Ok("0") {
+         crate::arena::set_decommit(false); // A/B: freed large blocks stay committed
+@@ -432,6 +433,13 @@ fn early(f: fn()) {
+         crate::js_sm::prewarm();
+         std::process::exit(0);
+     }
++    if std::env::args().nth(1).as_deref() == Some("--write-shader-cache") {
++        let done = crate::render::write_shader_cache();
++        if let Err(e) = &done {
++            eprintln!("shader cache: {e}");
++        }
++        std::process::exit(done.is_err() as i32);
++    }
+     f()
+ }
+ 
+diff --git a/spikes/blitz-arena/src/render.rs b/spikes/blitz-arena/src/render.rs
+index 04c4d73f..7ef1b125 100644
+--- a/spikes/blitz-arena/src/render.rs
++++ b/spikes/blitz-arena/src/render.rs
+@@ -46,7 +46,7 @@ pub(crate) mod scroll;
+ mod scroll_check;
+ #[cfg(test)]
+ mod tab_check;
+-pub use device::{instance_order, GpuDevice, PendingGpu};
++pub use device::{instance_order, write_shader_cache, GpuDevice, PendingGpu};
+ mod drag;
+ mod stats;
+ pub(crate) use stats::trace_on;
+diff --git a/spikes/blitz-arena/src/render/device.rs b/spikes/blitz-arena/src/render/device.rs
+index b7a336fd..8095bf53 100644
+--- a/spikes/blitz-arena/src/render/device.rs
++++ b/spikes/blitz-arena/src/render/device.rs
+@@ -30,6 +30,18 @@ impl GpuDevice {
+     }
+ }
+ 
++/// `--write-shader-cache` (common.rs): open an offscreen GPU renderer so its start-up shaders
++/// land in `<data>/shader-cache`, which scripts/embed-smlayout.py packs into the release exe.
++pub fn write_shader_cache() -> Result<(), String> {
++    arena::outside(|| {
++        let g = Gpu::open(64, 64, None, None, true)?;
++        // A window surface also blits (Target::surface); offscreen does not.
++        wgpu::util::TextureBlitter::new(&g.device, wgpu::TextureFormat::Bgra8Unorm);
++        g.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
++        Ok(())
++    })
++}
++
+ impl Renderer {
+     /// Inline GPU renderer on `dev` (a canvas host's device) without readback: frames stay in
+     /// textures the caller samples (`set_output`), submitted on `dev.queue` in order with the
+diff --git a/tasks/first-load.md b/tasks/first-load.md
+index 27e2e607..05551186 100644
+--- a/tasks/first-load.md
++++ b/tasks/first-load.md
+@@ -379,3 +379,23 @@ Remaining: adapter and device ~450 ms. Lazy dxcompiler loading is not worth it (
+ Test: `rustc --edition 2021 --test vendor/wgpu-hal/src/dx12/sarko_cache.rs -o t && ./t`.
+ Note: VM cross builds find no Windows SDK dxcompiler.dll (build.rs), so they embed none and run
+ on Vulkan unless `DXC_DLL` is set or the DLL sits beside the exe.
++
++## GPU start-up: shaders shipped in the exe (2026-12-27)
++
++`scripts/embed-smlayout.py` now also runs the built exe with `--write-shader-cache` (offscreen GPU,
++scratch SARKO_DATA) and packs the entries into a 1 MiB block in `.rdata`
++(vendor/wgpu-hal/src/dx12/sarko_cache.rs, `EMBEDDED`). Read order: embedded, `<data>/shader-cache`,
++compile. Embedded entries pass the same key and checksum test; `SARKO_SHADER_CACHE=0` turns both
++off. release-alpha.sh fails if the packaged exe would still write an entry. The release machine
++therefore needs a D3D12 GPU.
++
++GTX 1070, VM release build, cold first launch (fresh SARKO_DATA), medians of 5 interleaved, ms
++since process start: GPU ready 1164 -> 528; vello pipelines done 485 -> 32 (stage times count from
++the device open); entries written 34 -> 0. Exe +1 MiB (595 KB used, zeros otherwise).
++
++Not measured: any other GPU. Entries are keyed by the HLSL, shader model and DXC, so a machine that
++differs from the release machine compiles what differs, as before.
++
++Opening the device earlier was not done: it already starts about 56 ms after process start, so
++that is the most an earlier start could save; the rest is driver time (instance and adapter/device,
++about 400 ms).
+diff --git a/vendor/wgpu-hal/src/dx12/sarko_cache.rs b/vendor/wgpu-hal/src/dx12/sarko_cache.rs
+index f4307b8e..825d9c66 100644
+--- a/vendor/wgpu-hal/src/dx12/sarko_cache.rs
++++ b/vendor/wgpu-hal/src/dx12/sarko_cache.rs
+@@ -25,8 +25,49 @@ pub fn set_dir(dir: PathBuf) {
+     let _ = DIR.set(dir);
+ }
+ 
++/// Entries shipped inside the exe: this marker, then `[length u32 LE][entry file]*`, ended by a
++/// zero length. Filled after linking by scripts/embed-smlayout.py; read only.
++const EMBED_LEN: usize = 1 << 20; // today's set is ~640 KB; the release script fails past this
++#[used]
++static EMBEDDED: [u8; EMBED_LEN] = {
++    let mark = *b"sarkoDXILPackEmb";
++    let mut b = [0; EMBED_LEN];
++    let mut i = 0;
++    while i < mark.len() {
++        b[i] = mark[i];
++        i += 1;
++    }
++    b
++};
++
++fn embedded() -> &'static [u8] {
++    // The patch lands after compilation: the pointer is read volatile so the optimiser cannot
++    // tell which array it reads and fold the zeros.
++    // SAFETY: EMBEDDED's own pointer and length.
++    unsafe {
++        let p = std::ptr::read_volatile(&EMBEDDED.as_ptr());
++        &std::slice::from_raw_parts(p, EMBED_LEN)[16..]
++    }
++}
++
++fn find(mut pack: &[u8], key: &[u8]) -> Option<Vec<u8>> {
++    loop {
++        let (len, rest) = pack.split_first_chunk::<4>()?;
++        let len = u32::from_le_bytes(*len) as usize;
++        if len == 0 {
++            return None;
++        }
++        if let Some(blob) = verify(rest.get(..len)?, key) {
++            return Some(blob);
++        }
++        pack = &rest[len..];
++    }
++}
++
++/// None with no folder set, which turns the embedded entries off too.
+ pub(crate) fn load(key: &[u8]) -> Option<Vec<u8>> {
+-    load_in(DIR.get()?, key)
++    let dir = DIR.get()?;
++    find(embedded(), key).or_else(|| load_in(dir, key))
+ }
+ 
+ pub(crate) fn store(key: &[u8], blob: &[u8]) {
+@@ -53,15 +94,18 @@ fn load_in(dir: &Path, key: &[u8]) -> Option<Vec<u8>> {
+     if data.len() as u64 > MAX_ENTRY {
+         return None;
+     }
++    verify(&data, key)
++}
++
++/// The DXIL of an entry file, if it is intact and was stored for exactly `key`.
++fn verify(data: &[u8], key: &[u8]) -> Option<Vec<u8>> {
+     let (body, sum) = data.split_at(data.len().checked_sub(8)?);
+-    if sum != hash(body).to_le_bytes() {
+-        return None;
+-    }
+     let rest = body.strip_prefix(MAGIC)?;
+     let len = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+     let rest = &rest[4..];
+     let blob = rest.get(len..)?;
+-    (rest[..len] == *key && blob.starts_with(b"DXBC")).then(|| blob.to_vec())
++    // The key first: a scan of the embedded entries hashes only the one it wants.
++    (rest[..len] == *key && blob.starts_with(b"DXBC") && sum == hash(body).to_le_bytes()).then(|| blob.to_vec())
+ }
+ 
+ fn store_in(dir: &Path, key: &[u8], blob: &[u8], cap: u64) -> std::io::Result<()> {
+@@ -113,6 +157,29 @@ fn prune(dir: &Path, cap: u64) -> std::io::Result<()> {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn embedded_pack() {
++        let dir = std::env::temp_dir().join(format!("sarko-dxil-pack-{}", std::process::id()));
++        let _ = fs::remove_dir_all(&dir);
++        assert_eq!(find(embedded(), b"k1"), None); // nothing patched in
++        let mut pack = Vec::new();
++        for (k, blob) in [(b"k1", b"DXBCone"), (b"k2", b"DXBCtwo")] {
++            store_in(&dir, k, blob, MAX_TOTAL).unwrap();
++            let file = fs::read(path(&dir, k)).unwrap();
++            pack.extend_from_slice(&(file.len() as u32).to_le_bytes());
++            pack.extend_from_slice(&file);
++        }
++        pack.extend_from_slice(&[0; 4]);
++        assert_eq!(find(&pack, b"k2").as_deref(), Some(&b"DXBCtwo"[..]));
++        assert_eq!(find(&pack, b"k3"), None);
++        assert_eq!(find(&pack[..pack.len() - 9], b"k2"), None); // cut short
++        let last = pack.len() - 5;
++        pack[last] ^= 1; // k2's checksum
++        assert_eq!(find(&pack, b"k2"), None);
++        assert!(find(&pack, b"k1").is_some());
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
+     #[test]
+     fn round_trip_damage_and_cap() {
+         let dir = std::env::temp_dir().join(format!("sarko-dxil-{}", std::process::id()));

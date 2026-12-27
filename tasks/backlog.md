@@ -413,3 +413,18 @@ three.js demo and Google, console output:
   so threaded wasm cannot run.
 
 - Idle CPU check (2026-12-27, release after alpha-20261227-3): A/B vs -3 on a busy machine read panes 585/478/415 vs 462/418/387 ms/s, icon-kitchen 103/39/23 vs 21/21/29. Re-measure on a quiet machine; suspect the guard polling while a slot is busy (render_gpu.rs). RESOLVED same day: quiet-machine medians new/-5/-3 panes 395/395/372, icon-kitchen 23/23/23, bing 75/88/78.
+
+- Shipped shaders (2026-12-28): tasks/patches/shipped-shaders.patch held back. With it, --selftest --jsrevive under SARKO_TEST_DLL_UPDATE=1 fails 8/8 (one DLL word in a rw section not found again; without it 4/4 pass, alpha-20261227-8 8/8). Saves only the first launch after an update.
+- [todo] P2 slot headroom: the JIT code pool reserves 2 GB of every 4 GiB slot, and Twitch
+  reserves one more 1 GiB + 64 KiB span (32 MB committed; most likely a WebAssembly memory
+  maximum), so its top is 3.6 GB while only 422 MB is committed. Cap the pool or enlarge slots.
+- [done] detached trees with several reflectors, forms, controls, SVG shapes and images are
+  freed in the engine's own collections (bindings/sm.rs `group`): the reflectors of one tree
+  keep each other alive, so any reference keeps all of it. Still kept: trees whose top has no
+  reflector, shadow trees, custom elements, media, frames, scripts, fragments, images with
+  listeners, live Range boundaries. Listeners are stored by node id (prelude.js `listeners`):
+  a closure naming its own element keeps it forever, and entries of dropped nodes stay.
+- [todo] P2 heavy-page arena (committed MB after load, `bench --child-cmp`,
+  SARKO_ARENA_STATS=1, 2026-12-28): Twitch 422 (JS GC chunks 191, live malloc 128, free blocks
+  62, 91 of it all-zero pages), YouTube 228 (66, 79, 78), Reddit 180 (72, 51, 19), Guardian 107
+  (26, 61, 13). DOM nodes are about 2-7 MB: freeing them is not what shrinks these pages.

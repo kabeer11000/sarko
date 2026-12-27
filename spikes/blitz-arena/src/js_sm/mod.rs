@@ -967,8 +967,22 @@ impl SpiderMonkey {
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
         unsafe { (*(ctx as *const SmCtx)).dom.has(id) }
     }
+    /// A full GC that also frees detached DOM trees script holds no reflector of
+    /// (RealmDom::group); their nodes are in `take_dead_nodes` afterwards.
     pub fn collect_garbage(&self, ctx: *mut Context) {
-        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) })
+        let c = ctx as *mut SmCtx;
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed). `__sarko_listens` runs
+        // no page code, and no borrow of `dom` is held across it.
+        unsafe {
+            let loading = (*c).dom.group((*c).host);
+            for (top, members) in loading {
+                if members.iter().chain([&top]).any(|&m| self.call(ctx, "__sarko_listens", m, None) != 0.0) {
+                    (*c).dom.keep(top);
+                }
+            }
+        }
+        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) });
+        unsafe { (*c).dom.ungroup() };
     }
     pub fn heap_size(&self, ctx: *mut Context) -> usize {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GetGCParameter(cx, mozjs::jsapi::JSGCParamKey::JSGC_BYTES) as usize })

@@ -197,6 +197,9 @@
     }
   }
   Object.defineProperty(globalThis, '__sarko_handlers', { value: defineHandlers, configurable: true });
+  // Whether node `id` has any listener (js_sm collect_garbage: a detached image that does
+  // keeps its tree until it can no longer be heard).
+  Object.defineProperty(globalThis, '__sarko_listens', { value: (id) => (Array.from(listeners.get(id)?.values() ?? []).some((l) => l.length > 0) ? 1 : 0), configurable: true });
   // phase: 1 capture, 2 at target, 3 bubble.
   const BODY_FWD = new Set(['afterprint', 'beforeprint', 'beforeunload', 'blur', 'error', 'focus', 'hashchange', 'languagechange', 'load', 'message', 'messageerror', 'offline', 'online', 'pagehide', 'pageshow', 'popstate', 'rejectionhandled', 'resize', 'scroll', 'storage', 'unhandledrejection', 'unload']);
   // part: which listeners (1 capture only, 3 non-capture only; default by phase). A host

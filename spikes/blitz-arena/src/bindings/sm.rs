@@ -47,12 +47,58 @@ const fn class(name: &'static CStr) -> JSClass {
     JSClass {
         name: name.as_ptr(),
         flags: mozjs::jsapi::JSCLASS_IS_DOMJSCLASS | (2 << mozjs::jsapi::JSCLASS_RESERVED_SLOTS_SHIFT),
-        cOps: null(),
+        cOps: &CLASS_OPS.0,
         spec: null(),
         ext: null(),
         oOps: null(),
     }
 }
+static CLASS_OPS: Sync<mozjs::jsapi::JSClassOps> = Sync(mozjs::jsapi::JSClassOps {
+    addProperty: None,
+    delProperty: None,
+    enumerate: None,
+    newEnumerate: None,
+    resolve: None,
+    mayResolve: None,
+    finalize: None,
+    call: None,
+    construct: None,
+    trace: Some(group_trace),
+});
+
+/// While a `Groups` collection runs, the reflectors of one detached tree keep each other
+/// alive (top -> members, member -> top): script holding any of them reaches all of them
+/// through the DOM. A no-op for every other GC.
+unsafe extern "C" fn group_trace(trc: *mut JSTracer, obj: *mut JSObject) {
+    use mozjs::gc::Traceable;
+    unsafe {
+        let v = slot(obj, SLOT_ID);
+        if !v.is_number() {
+            return;
+        }
+        // Safety: slot 1 is the realm's SmCtx (never freed); `groups` only changes outside GC.
+        let dom = &(*(slot(obj, SLOT_CTX).to_private() as *const SmCtx)).dom;
+        let id = v.to_number().to_bits();
+        let Some(&top) = dom.groups.top.get(&id) else { return };
+        if top.to_bits() != id {
+            dom.cell(top).inspect(|h| h.trace(trc));
+        } else {
+            for &m in dom.groups.members.get(&id).into_iter().flatten() {
+                dom.cell(m).inspect(|h| h.trace(trc));
+            }
+        }
+    }
+}
+
+/// Detached trees the current collection may free as a whole.
+#[derive(Default)]
+struct Groups {
+    /// Member id bits (the top's too) -> top.
+    top: std::collections::BTreeMap<u64, Id>,
+    /// Top id bits -> the other members with a reflector.
+    members: std::collections::BTreeMap<u64, Vec<Id>>,
+}
+
 pub static NODE_CLASS: JSClass = class(c"Node");
 pub static ELEMENT_CLASS: JSClass = class(c"Element");
 
@@ -140,6 +186,8 @@ pub struct RealmDom {
     pub(super) hooks: [Heap<Value>; HOOKS],
     /// Nodes whose weak reflector died in a GC (`sweep`), for `take_dead` outside the GC.
     dead: std::cell::RefCell<Vec<Id>>,
+    /// Filled only around `collect_garbage`'s own full GC (`group` / `ungroup`).
+    groups: Groups,
     /// Interned node names (convert.rs `Name`): (local key, prefix key, kind, pinned atom).
     pub(super) names: std::cell::RefCell<Vec<(u64, u64, u8, *mut JSString)>>,
 }
@@ -153,6 +201,13 @@ impl RealmDom {
         let (c, i) = (idx / CHUNK, idx % CHUNK);
         let o = self.chunks.get(c).and_then(|c| c.as_ref()).map_or(null_mut(), |c| c[i].get());
         if o.is_null() || unsafe { slot(o, SLOT_ID) }.to_number() != id { null_mut() } else { o }
+    }
+
+    /// The table cell of `id`, if it holds that node's reflector.
+    fn cell(&self, id: Id) -> Option<&Heap<*mut JSObject>> {
+        let idx = (id as u64 & 0xffff_ffff) as usize;
+        let h = &self.chunks.get(idx / CHUNK)?.as_ref()?[idx % CHUNK];
+        (!h.get().is_null() && unsafe { slot(h.get(), SLOT_ID) }.to_number() == id).then_some(h)
     }
 
     fn set(&mut self, id: Id, o: *mut JSObject) {
@@ -181,8 +236,11 @@ impl RealmDom {
             for c in self.chunks.iter().flatten() {
                 for h in c.iter() {
                     let o = h.get();
-                    if !o.is_null() && slot(o, SLOT_ID).is_number() && !self.weak(host, slot(o, SLOT_ID).to_number()) {
-                        h.trace(trc);
+                    if !o.is_null() && slot(o, SLOT_ID).is_number() {
+                        let id = slot(o, SLOT_ID).to_number();
+                        if !self.groups.top.contains_key(&id.to_bits()) && !self.weak(host, id) {
+                            h.trace(trc);
+                        }
                     }
                 }
             }
@@ -209,7 +267,7 @@ impl RealmDom {
                         continue;
                     }
                     let id = v.to_number();
-                    if self.weak(host, id) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
+                    if (self.groups.top.contains_key(&id.to_bits()) || self.weak(host, id)) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
                         self.dead.borrow_mut().push(id);
                     }
                 }
@@ -229,51 +287,133 @@ impl RealmDom {
 }
 
 impl RealmDom {
-    /// Whether the reflector of node `id` is weak: a node with no parent which script can reach
-    /// only through that reflector. Once it dies the node is garbage and is dropped with its
-    /// subtree (web::reap). Two kinds: a childless `<canvas>` (its bitmap is freed too), and a
-    /// subtree of inert HTML elements and text with no other reflector and no shadow tree. A
-    /// page replacing rows it built with createElement otherwise filled its 4 GiB slot.
-    /// ponytail: inert tags only (an image, a script or media may still fire events with
-    /// nothing else referring to it), and no subtree with a second reflector in it; the general
-    /// form needs expando preservation (tasks/sitefix.md).
+    /// Whether the reflector of node `id` is weak in any GC: a node with no parent which script
+    /// can reach only through that reflector. Once it dies the node is garbage and is dropped
+    /// with its subtree (web::reap). Two kinds: a childless `<canvas>` (its bitmap is freed
+    /// too), and an inert subtree (`inert`) with no other reflector. A page replacing rows it
+    /// built with createElement otherwise filled its 4 GiB slot. Trees with more reflectors are
+    /// only weak in the collections `group` prepares.
     unsafe fn weak(&self, host: *mut c_void, id: Id) -> bool {
         if host.is_null() || id <= 0.0 {
             return false;
         }
         // Safety: a live host is the Root of the realm's tab (js_sm::SmCtx), read-only here.
         let root = unsafe { &*(host as *const crate::engine::Root) };
-        let (doc, sh) = (&root.doc, &root.js.shadow);
         let top = blitz_dom::NodeId::from_u64(id as u64);
-        let Some(n) = doc.get_node(top).filter(|n| n.parent.is_none() && top != doc.root_node().id) else { return false };
+        let Some(n) = root.doc.get_node(top).filter(|n| n.parent.is_none() && top != root.doc.root_node().id) else { return false };
         if n.children.is_empty() && n.element_data().is_some_and(|e| &*e.name.local == "canvas") {
             return true;
         }
-        let mut stack = vec![top];
-        while let Some(x) = stack.pop() {
-            let k = x.as_u64();
-            if sh.roots.contains_key(&k) || sh.hosts.contains_key(&k) || sh.lparent.contains_key(&k) || sh.manual_of.contains_key(&k) {
-                return false;
-            }
-            let Some(n) = doc.get_node(x) else { return false };
-            let inert = match &n.data {
-                blitz_dom::node::NodeData::Text(_) | blitz_dom::node::NodeData::Comment { .. } => true,
-                blitz_dom::node::NodeData::Element(e) => matches!(
-                    &*e.name.local,
-                    "div" | "span" | "p" | "a" | "b" | "i" | "em" | "strong" | "small" | "br" | "ul" | "ol" | "li"
-                        | "table" | "thead" | "tbody" | "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                        | "section" | "article" | "header" | "footer" | "nav" | "label" | "time" | "code" | "pre"
-                ),
-                _ => false,
-            };
-            // `k as f64` is the id as script holds it (jsdom to_js).
-            if !inert || (x != top && !self.get(crate::jsdom::to_js(x)).is_null()) {
-                return false;
-            }
-            stack.extend(n.children.iter().copied());
-        }
-        true
+        // `k as f64` is the id as script holds it (jsdom to_js).
+        inert(root, top, |x| x == top || self.get(crate::jsdom::to_js(x)).is_null()) == Some(false)
     }
+
+    /// Before a full GC: group the reflectors of each inert detached tree, so that the tree is
+    /// freed when script holds none of them. Returns the trees (top, members) with an image
+    /// that may still load: the caller keeps those (`keep`) that have listeners.
+    /// ponytail: a tree whose top has no reflector is kept; so are images and media with
+    /// listeners, custom elements, shadow trees, frames, scripts and fragments.
+    pub unsafe fn group(&mut self, host: *mut c_void) -> Vec<(Id, Vec<Id>)> {
+        self.groups = Groups::default();
+        let mut loading = Vec::new();
+        if host.is_null() {
+            return loading;
+        }
+        // Safety: as in `weak`.
+        let root = unsafe { &*(host as *const crate::engine::Root) };
+        let doc = &root.doc;
+        let mut trees = std::collections::BTreeMap::<u64, Vec<Id>>::new();
+        for h in self.chunks.iter().flatten().flat_map(|c| c.iter()) {
+            let o = h.get();
+            if o.is_null() {
+                continue;
+            }
+            // Safety: a non-null cell holds a reflector (else `sweep` logs and drops it).
+            let v = unsafe { slot(o, SLOT_ID) };
+            if !v.is_number() || v.to_number() <= 0.0 {
+                continue;
+            }
+            let mut x = blitz_dom::NodeId::from_u64(v.to_number() as u64);
+            while let Some(p) = doc.get_node(x).and_then(|n| n.parent) {
+                x = p;
+            }
+            if x != doc.root_node().id && doc.get_node(x).is_some() {
+                trees.entry(x.as_u64()).or_default().push(v.to_number());
+            }
+        }
+        for (top, mut members) in trees {
+            let id = crate::jsdom::to_js(blitz_dom::NodeId::from_u64(top));
+            let Some(at) = members.iter().position(|&m| m == id) else { continue };
+            members.swap_remove(at);
+            let Some(may_load) = inert(root, blitz_dom::NodeId::from_u64(top), |_| true) else { continue };
+            self.groups.top.insert(id.to_bits(), id);
+            self.groups.top.extend(members.iter().map(|m| (m.to_bits(), id)));
+            if may_load {
+                loading.push((id, members.clone()));
+            }
+            self.groups.members.insert(id.to_bits(), members);
+        }
+        loading
+    }
+
+    /// Take the tree of `top` out of this collection.
+    pub fn keep(&mut self, top: Id) {
+        self.groups.top.remove(&top.to_bits());
+        for m in self.groups.members.remove(&top.to_bits()).unwrap_or_default() {
+            self.groups.top.remove(&m.to_bits());
+        }
+    }
+
+    /// After the GC: back to the rules of `weak`.
+    pub fn ungroup(&mut self) {
+        self.groups = Groups::default();
+    }
+}
+
+/// Whether the detached subtree of `top` can be freed once script holds no reflector in it:
+/// only elements that do nothing by themselves, no shadow tree, no live range boundary, and
+/// `free(node)` for each node. Some(true): it holds an image whose load could still be heard
+/// (it has a source and no `on*` attribute; listeners are the caller's to check).
+fn inert(root: &crate::engine::Root, top: blitz_dom::NodeId, free: impl Fn(blitz_dom::NodeId) -> bool) -> Option<bool> {
+    let (doc, sh) = (&root.doc, &root.js.shadow);
+    let ranges = &root.js.editing.ranges;
+    let (mut may_load, mut handlers) = (false, false);
+    let mut stack = vec![top];
+    while let Some(x) = stack.pop() {
+        let k = x.as_u64();
+        if sh.roots.contains_key(&k) || sh.hosts.contains_key(&k) || sh.lparent.contains_key(&k) || sh.manual_of.contains_key(&k) {
+            return None;
+        }
+        // Range boundaries are node ids: script reaches the node through the Range.
+        if ranges.live > 0 && ranges.slots.iter().flatten().any(|r| r.start.node == x || r.end.node == x) {
+            return None;
+        }
+        let n = doc.get_node(x)?;
+        match &n.data {
+            blitz_dom::node::NodeData::Text(_) | blitz_dom::node::NodeData::Comment { .. } => {}
+            blitz_dom::node::NodeData::Element(e) => {
+                let has = |name: &str| e.attrs().iter().any(|a| &*a.name.local == name);
+                handlers |= e.attrs().iter().any(|a| a.name.local.starts_with("on"));
+                match &*e.name.local {
+                    "img" | "input" => may_load |= has("src") || has("srcset"),
+                    "div" | "span" | "p" | "a" | "b" | "i" | "em" | "strong" | "small" | "br" | "ul" | "ol" | "li"
+                    | "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "caption" | "col" | "colgroup"
+                    | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "section" | "article" | "header" | "footer" | "nav"
+                    | "main" | "aside" | "label" | "time" | "code" | "pre" | "blockquote" | "figure" | "figcaption"
+                    | "dl" | "dt" | "dd" | "hr" | "sup" | "sub" | "abbr" | "mark" | "button" | "form" | "fieldset"
+                    | "legend" | "select" | "option" | "optgroup" | "textarea" | "datalist"
+                    | "svg" | "g" | "path" | "circle" | "ellipse" | "rect" | "line" | "polyline" | "polygon" | "defs" | "title" => {}
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        }
+        if !free(x) {
+            return None;
+        }
+        stack.extend(n.children.iter().copied());
+    }
+    (!(may_load && handlers)).then_some(may_load)
 }
 
 /// The SmCtx of the realm the code runs in.

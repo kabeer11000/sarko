@@ -458,8 +458,19 @@ fn reap(p: *mut Root) {
     for id in crate::js::take_dead_nodes(ctx) {
         canvas::drop_canvas(p, id as u64);
         let n = blitz_dom::NodeId::from_u64(id as u64);
-        // Still detached, and no reflector made since it died.
-        if root(p).doc.get_node(n).is_some_and(|n| n.parent.is_none()) && !crate::js::has_reflector(ctx, id) {
+        // Still detached, and no reflector anywhere in it (made since it died, or in a tree
+        // that was not grouped).
+        let held = |doc: &blitz_dom::BaseDocument| {
+            let mut stack = vec![n];
+            while let Some(x) = stack.pop() {
+                if crate::js::has_reflector(ctx, crate::jsdom::to_js(x)) {
+                    return true;
+                }
+                stack.extend(doc.get_node(x).into_iter().flat_map(|x| x.children.iter().copied()));
+            }
+            false
+        };
+        if root(p).doc.get_node(n).is_some_and(|n| n.parent.is_none()) && !held(&root(p).doc) {
             root(p).doc.mutate().remove_and_drop_node(n);
         }
     }

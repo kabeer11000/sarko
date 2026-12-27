@@ -953,6 +953,40 @@ body { font-family: sans-serif; margin: 20px }
       };
       document.body.appendChild(f);
     })),
+    later('detached trees are freed only when no node in them is reachable (expandos, form values, ranges, image load, re-insertion)', (async () => {
+      let collected = 0, hits = 0, loads = 0, kid, top, ranged;
+      const reg = new FinalizationRegistry(() => collected++);
+      const build = () => {
+        const [row, s, f, i, img] = ['div', 'span', 'form', 'input', 'img'].map((t) => document.createElement(t));
+        f.append(i); row.append(s, f, img);
+        return { row, s, i };
+      };
+      // (in functions of their own, so no local keeps a node alive)
+      (() => { const a = build(); a.row.tag = 1; a.s.x = 7; a.s.addEventListener('ping', () => hits++); a.i.value = 'typed'; kid = a.s; })();
+      (() => { const b = build(); b.s.x = 8; b.i.value = 'v'; top = b.row; })();
+      (() => { const c = document.createElement('div'); c.textContent = 'range'; c.tag = 3; ranged = document.createRange(); ranged.setStart(c, 0); })();
+      (() => { const d = document.createElement('div'), img = d.appendChild(document.createElement('img')); img.onload = () => loads++; img.src = 'media/sample.avif'; })();
+      (() => { for (let k = 0; k < 20; k++) { const g = build(); reg.register(g.row); reg.register(g.s); } })();
+      // Each canvas grows the bitmap bytes past the threshold that makes the engine collect.
+      const hold = [];
+      for (let k = 0; k < 3; k++) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 4200;
+        c.getContext('2d').fillRect(0, 0, 1, 1);
+        hold.push(c);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      for (const c of hold) c.width = 0;
+      const a = kid.parentNode, ai = a.querySelector('input');
+      kid.dispatchEvent(new Event('ping'));
+      document.body.append(a, top);
+      const ok = [collected === 40, a.tag === 1 && kid.x === 7 && hits === 1, ai.value === 'typed' && ai.form === a.querySelector('form'),
+        top.firstChild.x === 8 && top.querySelector('input').value === 'v' && top.isConnected,
+        ranged.startContainer.textContent === 'range' && ranged.startContainer.tag === 3, loads === 1];
+      a.remove(); top.remove();
+      if (ok.includes(false)) console.log('detached: ' + ok + ' collected ' + collected);
+      return !ok.includes(false);
+    })()),
     later('MutationObserver', new Promise((r) => { const mo = new MutationObserver((recs) => r(recs[0].type === 'childList' && recs[0].addedNodes.length === 1)); mo.observe(grid, { childList: true }); grid.appendChild(document.createElement('span')); })),
     // The heading: #grid sits below the results list, out of view once layout is current.
     later('IntersectionObserver (real geometry)', new Promise((r) => new IntersectionObserver((es) => r(es[0].isIntersecting && es[0].intersectionRatio > 0)).observe(document.getElementById('title')))),
