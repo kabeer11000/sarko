@@ -331,3 +331,8 @@ values, and treat one value repeated across unrelated types as stack residue.
 ## wgpu-hal shader disk cache (2026-12-27)
 `sarko_cache::DIR` (OnceLock<PathBuf>, vendor/wgpu-hal/src/dx12) is set once from `Gpu::dxc`
 inside `arena::outside`, so it never captures arena memory. Cache reads and writes keep no state.
+
+## vendor/vello dash memo (2026-12-27)
+`dashed_cached` (vendor/vello/src/scene.rs) is a thread_local lazy static holding dashed paths.
+Safe only because GPU vello scenes are built by renderer code, outside tab arenas. Encoding a
+`vello::Scene` inside `Arena::enter` would break invariant 5.

@@ -1,14 +1,18 @@
 // Copyright 2022 the Vello Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hasher};
 use std::io::Cursor;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use peniko::{
     BlendMode, Blob, Brush, BrushRef, Color, ColorStop, ColorStops, ColorStopsSource, Compose,
     Extend, Fill, FontData, Gradient, ImageBrush, ImageBrushRef, ImageData, StyleRef,
     color::{AlphaColor, DynamicColor, Srgb, palette},
-    kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke, StrokeOpts, Vec2},
+    kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Stroke, StrokeOpts, Vec2},
 };
 use png::{BitDepth, ColorType, Transformations};
 use skrifa::bitmap::BitmapFormat;
@@ -25,6 +29,52 @@ use vello_encoding::BumpAllocatorMemory;
 use vello_encoding::{
     DrawBeginClip, Encoding, FontEmbolden, Glyph, GlyphRun, NormalizedCoord, Patch, Transform,
 };
+
+// sarko patch: see `dashed_cached`.
+/// Dashed outlines of the strokes drawn recently on this thread, keyed by a hash of the path,
+/// dash offset and pattern. Scenes are only built by renderer code, outside tab arenas.
+// ponytail: cleared wholesale at DASH_CACHE_MAX elements (about 4 MB); LRU if a page with
+// an animated dash offset is ever seen to evict the static ones often.
+fn dashed_cached(path: impl Iterator<Item = PathEl>, style: &Stroke) -> Rc<[PathEl]> {
+    const DASH_CACHE_MAX: usize = 1 << 16;
+    thread_local! {
+        static CACHE: RefCell<(HashMap<u64, Rc<[PathEl]>>, usize)> = RefCell::default();
+    }
+    let path: Vec<PathEl> = path.collect();
+    let mut h = DefaultHasher::new();
+    h.write_u64(style.dash_offset.to_bits());
+    h.write_usize(style.dash_pattern.len());
+    style.dash_pattern.iter().for_each(|d| h.write_u64(d.to_bits()));
+    for el in &path {
+        let (tag, points): (u8, &[Point]) = match el {
+            PathEl::MoveTo(a) => (0, &[*a]),
+            PathEl::LineTo(a) => (1, &[*a]),
+            PathEl::QuadTo(a, b) => (2, &[*a, *b]),
+            PathEl::CurveTo(a, b, c) => (3, &[*a, *b, *c]),
+            PathEl::ClosePath => (4, &[]),
+        };
+        h.write_u8(tag);
+        for p in points {
+            h.write_u64(p.x.to_bits());
+            h.write_u64(p.y.to_bits());
+        }
+    }
+    let key = h.finish();
+    CACHE.with_borrow_mut(|(map, len)| {
+        if let Some(d) = map.get(&key) {
+            return d.clone();
+        }
+        let d: Rc<[PathEl]> =
+            peniko::kurbo::dash(path.into_iter(), style.dash_offset, &style.dash_pattern).collect();
+        if *len + d.len() > DASH_CACHE_MAX {
+            map.clear();
+            *len = 0;
+        }
+        *len += d.len();
+        map.insert(key, d.clone());
+        d
+    })
+}
 
 // TODO - Document invariants and edge cases (#470)
 // - What happens when we pass a transform matrix with NaN values to the Scene?
@@ -417,22 +467,14 @@ impl Scene {
                 .count_path(shape.path_elements(SHAPE_TOLERANCE), &t, Some(style));
             self.encoding.encode_shape(shape, false)
         } else {
-            // TODO: We currently collect the output of the dash iterator because
-            // `encode_path_elements` wants to consume the iterator. We want to avoid calling
-            // `dash` twice when `bump_estimate` is enabled because it internally allocates.
-            // Bump estimation will move to resolve time rather than scene construction time,
-            // so we can revert this back to not collecting when that happens.
-            let dashed = peniko::kurbo::dash(
-                shape.path_elements(SHAPE_TOLERANCE),
-                style.dash_offset,
-                &style.dash_pattern,
-            )
-            .collect::<Vec<_>>();
+            // sarko patch: dashing a curve integrates its arc length for every dash (about a
+            // third of the page thread on a page with a static dotted trail), so reuse it.
+            let dashed = dashed_cached(shape.path_elements(SHAPE_TOLERANCE), style);
             #[cfg(feature = "bump_estimate")]
             self.estimator
                 .count_path(dashed.iter().copied(), &t, Some(style));
             self.encoding
-                .encode_path_elements(dashed.into_iter(), false)
+                .encode_path_elements(dashed.iter().copied(), false)
         }
     }
 

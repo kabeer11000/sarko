@@ -24,9 +24,23 @@ fn event(i: usize) -> *mut core::ffi::c_void {
 /// browser loop waits here instead of sleeping out its 16 ms, so input is handled when it
 /// arrives (it used to wait for the rest of the sleep: 8 ms on average).
 pub fn wait_input(ms: u32) {
+    wait(0, ms, QS_ALLINPUT);
+}
+
+/// Block until a key arrives or `ms` pass: paces painted frames (the CPU renderers' 60 Hz)
+/// without delaying typing, which minifb's limiter slept through (up to a frame).
+#[cfg(windows)]
+pub fn wait_keys(ms: u32) {
+    wait(1, ms, 0);
+}
+
+/// Wait for our event `i`, a message of `mask` or `ms`, on a high-resolution timer: a plain
+/// timeout rounds up to the 15.6 ms system tick (a paced animation frame missed its blank, and
+/// CPU-rendered frames with 8 ms of work were shown every 31 ms).
+#[cfg(windows)]
+fn wait(i: usize, ms: u32, mask: u32) {
     use windows_sys::Win32::System::Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
-    // A plain timeout rounds up to the 15.6 ms system tick, which misses the blank a paced
-    // animation frame waits for. One timer for the process (only the loop thread waits).
+    // One timer for the process (only the loop thread waits).
     static TIMER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     // SAFETY: FFI; the handle is never closed.
     let t = *TIMER.get_or_init(|| unsafe { CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) } as usize) as *mut core::ffi::c_void;
@@ -34,17 +48,9 @@ pub fn wait_input(ms: u32) {
     // SAFETY: `t` is the live timer (or null: then only the timeout ends the wait).
     unsafe {
         let timed = !t.is_null() && SetWaitableTimer(t, &due, 0, None, std::ptr::null(), 0) != 0;
-        let handles = [event(0), t];
-        MsgWaitForMultipleObjectsEx(1 + timed as u32, handles.as_ptr(), if timed { u32::MAX } else { ms }, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        let handles = [event(i), t];
+        MsgWaitForMultipleObjectsEx(1 + timed as u32, handles.as_ptr(), if timed { u32::MAX } else { ms }, mask, if mask == 0 { 0 } else { MWMO_INPUTAVAILABLE });
     }
-}
-
-/// Block until a key arrives or `ms` pass: paces painted frames (the CPU renderers' 60 Hz)
-/// without delaying typing, which minifb's limiter slept through (up to a frame).
-#[cfg(windows)]
-pub fn wait_keys(ms: u32) {
-    // SAFETY: waiting on our own event.
-    unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(event(1), ms) };
 }
 
 #[cfg(windows)]

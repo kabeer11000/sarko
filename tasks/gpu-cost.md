@@ -190,3 +190,14 @@ a margin-less band also has on screen).
 Seen once, not reproduced in 9 further runs: `bench --child-scroll` on glass.html crashed
 (0xC0000005, "live world slot -1") on the vello path
 (CPU rows off).
+
+## 2026-12-27: dashed strokes re-dashed every frame (panes idle)
+About a third of the panes page thread's busy samples were kurbo arc length under
+`stroke_gpu_inner` (static dasharray SVG paths repainted at 60 Hz). vendor/vello now memoizes
+the dashed elements. 4 alternated 8 s windows, main thread Mcyc/s: 501, 523, 539, 645 before;
+305, 324, 412, 367 after (median 531 -> 346). Whole process median 1516 -> 1392.
+--jstest, --anim 33/0; a dash test page paints byte-identical PNGs.
+Open: SVG `stroke-dasharray: 0 13.5` with round caps paints nothing (before and after).
+The static sites' gate idle is first-run work inside the window (stencil-disk writes,
+delazification re-encode 2 s after compile): settled, icon.kitchen 15, bing 17, bing-images
+29 ms/s. The gate's "mem A/B MB" is sarko's own commit / working set, not sarko / Edge.
