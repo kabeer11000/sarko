@@ -7,9 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const port = +process.argv[2] || 8124, here = path.dirname(fileURLToPath(import.meta.url));
 const types = { html: 'text/html', js: 'text/javascript' };
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP476AARAwQCgAp7gV9rRjazwAAAABJRU5ErkJggg==', 'base64'); // 2x2, #ff4020
 const seen = []; // "METHOD path" of what reached bank.test, for /seen
 const cookie = (rq) => rq.headers.cookie || '-';
-http.createServer((rq, rs) => {
+http.createServer(async (rq, rs) => {
   rq.resume();
   const u = new URL(rq.url, 'http://' + rq.headers.host), q = u.searchParams, origin = rq.headers.origin || '-';
   if (u.hostname.endsWith('bank.test')) seen.push(`${rq.method} ${u.pathname}${rq.headers.authorization ? ' authorization' : ''}`);
@@ -22,6 +23,8 @@ http.createServer((rq, rs) => {
   if (q.has('pre')) h['access-control-allow-headers'] = 'x-custom, content-type, authorization';
   if (q.has('pre')) h['access-control-allow-methods'] = 'PUT';
   const send = (status, body, more) => { rs.writeHead(status, { ...h, ...more }); rs.end(rq.method === 'HEAD' ? undefined : body); };
+  if (q.has('wait')) await new Promise((r) => setTimeout(r, +q.get('wait')));
+  if (u.pathname === '/pixel.png') return send(200, pixel, { 'content-type': 'image/png' });
   if (u.pathname === '/login') return send(200, 'in', { 'set-cookie': ['sid=lax; Path=/', 'strict=1; Path=/; SameSite=Strict'] });
   if (u.pathname === '/secret') return send(200, `secret cookie=${cookie(rq)} origin=${origin}`);
   if (u.pathname === '/json') return send(200, '{"secret":1}', { 'content-type': 'application/json' });

@@ -557,6 +557,82 @@ body { font-family: sans-serif; margin: 20px }
     host.remove();
     return assigned && up;
   })());
+  check('custom element reactions run once each, in tree order, on every way in and out', (() => {
+    const name = 'x-once' + Date.now(), log = [], T = (id, kids = '') => `<${name} id=${id}>${kids}</${name}>`, H = T('a', T('b')) + T('c');
+    customElements.define(name, class extends HTMLElement {
+      constructor() { super(); log.push('new'); }
+      connectedCallback() { log.push('+' + this.id); this.querySelectorAll('*').length; this.nextSibling; } // (reaches the later ones)
+      disconnectedCallback() { log.push('-' + this.id); }
+    });
+    const box = document.body.appendChild(document.createElement('div')), r = [], up = 'new,+a,new,+b,new,+c', out = '-a,-b,-c';
+    const did = (f, want) => { log.length = 0; f(); r.push(log.join() === want); if (log.join() !== want) console.log(`reactions: ${log} instead of ${want}: ${f}`); };
+    const slotted = (light, fallback) => { const h = document.createElement('div'), s = document.createElement('slot'); h.innerHTML = light; box.append(h); h.attachShadow({ mode: 'open' }).append(s); s.innerHTML = fallback; return s; };
+    did(() => { box.innerHTML = H; }, up);
+    did(() => { box.innerHTML = ''; }, out);
+    did(() => box.insertAdjacentHTML('beforeend', H), up);
+    did(() => box.replaceChildren(), out);
+    did(() => { const t = document.createElement('template'); t.innerHTML = H; box.append(t.content.cloneNode(true)); }, up);
+    did(() => { box.textContent = ''; }, out);
+    did(() => { const h = document.createElement('div'); box.append(h); h.attachShadow({ mode: 'open' }).innerHTML = H; }, up);
+    did(() => { box.textContent = ''; }, out);
+    did(() => { const e = document.createElement(name); e.id = 'd'; box.append(e); e.remove(); }, 'new,+d,-d');
+    // Fallback content of a slot that shows assigned nodes is connected all the same, and the
+    // assigned nodes are not the slot's children.
+    did(() => { const s = slotted('<b>x</b>', T('f')); s.innerHTML = ''; }, 'new,+f,-f');
+    did(() => { const s = slotted('<b>x</b>', T('f')); s.textContent = ''; }, 'new,+f,-f');
+    did(() => { const s = slotted(T('l'), ''); s.remove(); }, 'new,+l');
+    did(() => box.remove(), '-l');
+    return r.every(Boolean);
+  })());
+  check('uncaught listener errors reach window error once and go past the page\'s console.error', (() => {
+    const got = [], own = console.error, on = (e) => { got.push(e.message); e.preventDefault(); }, t = new EventTarget();
+    addEventListener('error', on); console.error = () => got.push('console');
+    try { t.addEventListener('x', () => { throw new Error('one'); }); t.dispatchEvent(new Event('x')); reportError(new Error('two')); } finally { console.error = own; removeEventListener('error', on); }
+    return got.join() === 'Uncaught Error: one,Uncaught Error: two';
+  })());
+  check('a <style> in an inert document has a sheet and styles nothing (CSS sanitizers)', (() => {
+    const d = document.implementation.createHTMLDocument(''), s = d.createElement('style'), loose = document.createElement('style');
+    s.textContent = 'body { outline: 7px solid red } @media print { p { color: blue } }'; d.head.appendChild(s);
+    const r = s.sheet.cssRules, first = r[0] instanceof CSSStyleRule && r[0].style.outlineWidth === '7px' && r[1].cssRules[0].selectorText === 'p';
+    s.sheet.insertRule('b{color:red}', 0);
+    const ins = r.length === 3 && r[0].cssText === 'b { color: red; }';
+    s.textContent = 'i { top: 1px }';
+    const p = new DOMParser().parseFromString('<style>a { left: 2px }</style>', 'text/html').querySelector('style');
+    return first && ins && s.sheet.cssRules.length === 1 && s.sheet.cssRules[0].selectorText === 'i' && p.sheet.cssRules[0].selectorText === 'a' && loose.sheet === null &&
+      getComputedStyle(document.body).outlineStyle !== 'solid' && ((d.body.innerHTML = '<style>body { padding-left: 77px }</style>'), getComputedStyle(document.body).paddingLeft !== '77px') && ![...document.styleSheets].includes(s.sheet);
+  })());
+  check('a <style> read while inert follows CSSOM edits once it is in the page', (() => {
+    const d = document.implementation.createHTMLDocument(''), s = d.createElement('style'), e = document.createElement('i');
+    s.textContent = '.xinert { left: 1px }'; d.head.appendChild(s); e.className = 'xinert';
+    const n = s.sheet.cssRules.length, left = () => getComputedStyle(e).left; document.body.append(e); document.head.append(s);
+    const a = left(); s.sheet.insertRule('.xinert { left: 2px }', 1); const b = left();
+    s.sheet.cssRules[1].style.left = '3px'; const c = left(); s.remove(); e.remove();
+    return n === 1 && [a, b, c].join() === '1px,2px,3px';
+  })());
+  check('DOMParser makes whole documents: HTML and XML', (() => {
+    const P = (s, t) => new DOMParser().parseFromString(s, t), h = P('<html lang=x><title> a  b </title><body class=q><p>1<script>window.__ran = 1<\/script>', 'text/html');
+    const x = P('<?xml version="1.0"?><r xmlns:a="urn:a"><a:b n="1"/><link>u</link><![CDATA[<z>]]></r>', 'application/xml');
+    let bad = 0; try { P('', 'text/plain'); } catch (e) { bad = e instanceof TypeError; }
+    h.title = 'new';
+    return h.nodeType === 9 && h.body.className === 'q' && h.documentElement.lang === 'x' && h.createElement('p').localName === 'p' && h.querySelector('title').textContent === 'new' && h.contentType === 'text/html' && !window.__ran &&
+      h.createTreeWalker(h.body, NodeFilter.SHOW_ELEMENT).nextNode().localName === 'p' && x.documentElement.nodeName === 'r' && x.documentElement.firstChild.namespaceURI === 'urn:a' && x.querySelector('link').textContent === 'u' && x.documentElement.lastChild.textContent === '<z>' && bad;
+  })());
+  check('legacy event attributes: which, wheelDelta, layerX, fromElement', (() => {
+    const k = new KeyboardEvent('keydown', { keyCode: 13 }), m = new MouseEvent('mouseup', { button: 2, clientX: 5 }), w = new WheelEvent('wheel', { deltaY: 100 }), o = new MouseEvent('mouseover', { relatedTarget: document.body });
+    return k.which === 13 && m.which === 3 && m.layerX === 5 + scrollX && w.wheelDelta === 100 && w.wheelDeltaX === 0 && o.fromElement === document.body && o.toElement === null;
+  })());
+  check('window, document and editing-hint members exist and behave', (() => {
+    const d = document.createElement('div'), s = d.appendChild(document.createElement('span'));
+    d.spellcheck = false; d.inputMode = 'NUMERIC'; d.setAttribute('autocapitalize', 'on'); d.autocorrect = false;
+    document.designMode = 'ON'; const on = document.designMode; document.designMode = 'off';
+    return [close, print, stop, d.scrollIntoViewIfNeeded].every((f) => typeof f === 'function') && status === '' && s.spellcheck === false && document.body.spellcheck === true && d.inputMode === 'numeric' && d.autocapitalize === 'sentences' &&
+      d.getAttribute('autocorrect') === 'off' && on === 'on' && /^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/.test(document.lastModified) && document.prerendering === false && 'webkitHidden' in document;
+  })());
+  check('iframe.sandbox and allow reflect their attributes', (() => {
+    const f = document.createElement('iframe');
+    f.sandbox = 'allow-scripts'; f.allow = 'fullscreen'; f.sandbox.add('allow-forms');
+    return f.getAttribute('sandbox') === 'allow-scripts allow-forms' && f.sandbox.length === 2 && f.sandbox.supports('allow-popups') && f.getAttribute('allow') === 'fullscreen';
+  })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
   check('style sheets keyed by attribute apply to existing elements', (() => {

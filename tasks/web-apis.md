@@ -265,9 +265,36 @@ WPT set: `webmessaging/,workers/,eventsource/,html/infrastructure/safe-passing,h
   helper are not vendored, files without extension are served as octet-stream). Serve the
   `.any.worker.html` wrappers from webstd/wpt/serve.rs, let select.py choose them, import the
   `websockets` directory.
-- An iframe's scripts can run before the page's own later scripts while a blocking script loads, and
+- [done 2026-12-27] Frame order. A frame starts after the scripts before it and not while a later blocking
+  script is on the network (`frames::may_start`, `jsdom::frame_may_start`); the page's `load` waits for
+  every frame, also one that cannot be reached (`frames::loading`). `tests/cors/order.html`.
+  WPT multiple-workers/004 timed out in 2 of 6 runs before, 0 of 6 after. It was:
+  an iframe's scripts can run before the page's own later scripts while a blocking script loads, and
   `load` can fire before both of two frames exist (older than this work). WPT multiple-workers/004,
   message-channels/cross-document therefore fail about one run in four; totals vary by a few.
 - Older limits: a sandboxed frame without allow-same-origin still reads its real origin's storage
   (`page_url`); no permessage-deflate and no proxy for ws; `tests/web` does not compile (missing
   `App` fields in its initialiser).
+
+## Custom element reactions and `<base>` (2026-12-27)
+- Every way into and out of the tree (innerHTML, insertAdjacentHTML, template clones, createElement,
+  shadow roots, slot fallback) runs each reaction once, in tree order: `platform.js react` picks all
+  elements before it calls any callback. "Connected" is the logical, shadow-including tree
+  (`shadow/mod.rs connected`), so fallback content hidden behind assigned nodes gets its
+  `disconnectedCallback`. Elements outside the HTML namespace are never upgraded.
+- What requests, links and CSS `url()` resolve against follows the first `<base href>` in tree order on
+  insert, remove and attribute change (`sarko_update_base`, vendor blitz-dom).
+- Checks: js.html "custom element reactions run once each", `tests/cors/order.html`.
+- WPT, HEAD against this work, same machine, 3 jobs: dom, uievents, fetch/api,
+  html/webappapis, canvas, custom-elements, shadow-dom and others 27167 -> 27525 of 37600 subtests
+  (2200 files, before the last fixes); custom-elements, shadow-dom, workers, cssom, css-backgrounds,
+  css-images and others 19024 -> 19222 (1628 files, final build), no test lost for good.
+
+Review fixes (2026-12-27), each failing on the build before and passing after:
+- A cloned `<canvas>` is blank. The copy kept the bitmap but not the taint, so another origin's
+  pixels could be read. A cloned `<img>` keeps its origin (tests/cors/canvas.html).
+- WebGL and WebGPU uploads from an element without pixels (image still loading, video without a
+  poster) are no SecurityError (WebGL: tests/cors/canvas.html; WebGPU shares the check, no test).
+- A frame no longer waits for scripts queued behind a pending async, deferred or module script
+  (tests/cors/async.html). Still open: those scripts themselves wait for it (one queue).
+- A `<style>` read while inert follows CSSOM edits once it is in the page (tests/js.html).

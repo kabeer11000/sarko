@@ -680,8 +680,8 @@
   const impl = document.implementation;
   const origHTML = impl.createHTMLDocument, origXML = impl.createDocument;
   const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'getElementById', 'getElementsByTagName'];
-  const asDocument = (d, contentType) => {
-    const root = d.documentElement.parentNode;
+  const asDocument = (d, contentType, url = 'about:blank') => {
+    const root = d.root;
     const HTML = 'http://www.w3.org/1999/xhtml';
     const docEl = () => { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) return c; return null; };
     // https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2 (and the head element):
@@ -706,7 +706,17 @@
       nodeType: { value: 9 }, nodeName: { value: '#document' }, ownerDocument: { value: null }, contentType: { value: contentType },
       documentElement: { get: docEl }, head: { get: child('head') }, body: { get: bodyOf, set: setBody },
       doctype: { get() { for (let c = root.firstChild; c; c = c.nextSibling) if (c.nodeType === 10) return c; return null; } },
-      title: { value: d.title, writable: true }, defaultView: { value: null }, readyState: { value: 'complete' },
+      title: {
+        get() { const t = root.querySelector('title'); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, ' ').trim() : ''; },
+        set(v) {
+          let t = root.querySelector('title');
+          const h = child('head')();
+          if (!t && h) h.appendChild((t = d.createElement('title')));
+          if (t) t.textContent = v;
+        },
+      },
+      location: { value: null }, URL: { value: url }, documentURI: { value: url }, compatMode: { value: d.compatMode }, characterSet: { value: 'UTF-8' }, charset: { value: 'UTF-8' }, inputEncoding: { value: 'UTF-8' },
+      defaultView: { value: null }, readyState: { value: 'complete' },
       createRange: { value: () => { const r = new Range(); r.setStart(root, 0); return r; } },
       createProcessingInstruction: { value: document.createProcessingInstruction },
       implementation: { get() { return this.__impl || (this.__impl = Object.create(Object.getPrototypeOf(impl), Object.getOwnPropertyDescriptors(impl))); } },
@@ -717,6 +727,8 @@
   };
   // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument: doctype, html,
   // head (with a title when one is given), body.
+  globalThis.__sarko_as_document = asDocument;
+  delete globalThis.__sarko_as_document;
   impl.createHTMLDocument = function (title) {
     const d = asDocument(origHTML.call(this, title), 'text/html');
     d.insertBefore(impl.createDocumentType('html', '', ''), d.firstChild);

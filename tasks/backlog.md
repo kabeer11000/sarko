@@ -160,7 +160,11 @@ Measured with the bench + corpus, not by feel:
   browser-like TLS fingerprint (rustls config / BoringSSL), header order, client hints;
   never spoof another browser's identity beyond a generic Chromium-compatible UA
 - [done] P0 CORS for fetch/XHR/modules/importScripts (tasks/networking.md "CORS", which lists what is open)
-- [todo] P0 Canvas origin-clean flag: a page can read the pixels of any image it can show (same section)
+- [done] P0 Canvas origin-clean flag (same section)
+- [todo] P0 `window.open` / `window.opener` are stubs: no `postMessage` between a page and its popup, so
+  "Sign in with Google" popups cannot answer the page (a popup can close itself since 2026-12-27).
+  Needs: a handle per opened tab, messages through the process-wide registry of web/messaging.rs with
+  origin checks, `closed`. The opener relation already keeps such pages out of the bfcache.
 - [todo] P1 Referrer policy, mixed content, HSTS, certificate errors UI
 - [todo] P1 Downloads (embedder-controls agent covers the API) and Content-Disposition
 - [todo] P2 Proxy auto-config, DNS-over-HTTPS

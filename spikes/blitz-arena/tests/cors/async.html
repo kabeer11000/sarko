@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>a frame behind an async script</title>
+<!-- An async script still on the network holds back neither the parser nor the frames after it. -->
+<script>
+const R = (window.__R = { done: false, failures: [], ran: ['async'] }), L = [];
+</script>
+<script async src="slow.js?wait=2000"></script>
+<script>L.push('inline');</script>
+<iframe src="kid.html?a"></iframe>
+<script>
+onload = () => {
+  if (!(L.indexOf('a') >= 0 && L.indexOf('a') < L.indexOf('slow'))) R.failures.push('the frame waited for the async script: ' + L);
+  R.done = true;
+};
+</script>

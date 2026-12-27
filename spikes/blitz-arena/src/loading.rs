@@ -520,7 +520,8 @@ pub fn scan_preloads(html: &str, base: &url::Url) -> (Vec<(String, Kind)>, Optio
                 }
                 (Kind::Other, get("src"))
             }
-            "<img" if get("srcset").is_none() && !get("loading").is_some_and(|v| v.eq_ignore_ascii_case("lazy")) => (Kind::Image, get("src")),
+            // (a crossorigin one is a CORS request, which a preload is not)
+            "<img" if get("srcset").is_none() && get("crossorigin").is_none() && !get("loading").is_some_and(|v| v.eq_ignore_ascii_case("lazy")) => (Kind::Image, get("src")),
             _ => continue,
         };
         let Some(href) = href.map(|h| h.trim().replace("&amp;", "&")).filter(|h| !h.is_empty()) else { continue };

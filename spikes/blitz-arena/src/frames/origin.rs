@@ -44,6 +44,23 @@ fn site(p: *mut Root) -> String {
     format!("{}://{}", u.scheme(), crate::net::site_of(u.host_str().unwrap_or("")))
 }
 
+/// Whether document `p` may read the pixels of its element `node` ("is not origin-clean", HTML
+/// canvas 2D "check the usability" and the WebGL/WebGPU uploads): an image from a CORS request,
+/// a data: or blob: URL or its own origin. A local or embedder page reads its own scheme's.
+pub(crate) fn image_readable(p: *mut Root, node: blitz_dom::NodeId) -> bool {
+    let doc = &root(p).doc;
+    match doc.sarko_image_origin(node) {
+        // A canvas made by WebGL or WebGPU: those never hold what the page may not read.
+        None => doc.get_node(node).is_some_and(|n| n.data.is_element_with_tag_name(&blitz_dom::local_name!("canvas"))),
+        Some(None) => true,
+        Some(Some(from)) => url::Url::parse(from).is_ok_and(|u| match u.scheme() {
+            "data" | "blob" => true,
+            "http" | "https" => u.origin().ascii_serialization() == origin_key(p),
+            s => s == doc.url().scheme() && root(p).frame.sandbox & SAME_ORIGIN != 0,
+        }),
+    }
+}
+
 pub(super) fn same_origin(a: *mut Root, b: *mut Root) -> bool {
     origin_key(a) == origin_key(b)
 }

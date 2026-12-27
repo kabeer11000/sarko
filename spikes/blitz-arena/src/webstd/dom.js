@@ -543,6 +543,15 @@
     return s;
   }
   const hasSheet = (el) => el.__sarko_id !== undefined && typeof S(1, el.__sarko_id, '') === 'number';
+  // A <style> in a document without a window (createHTMLDocument, DOMParser): parsed when asked
+  // for, for the CSSOM only (Closure's sanitizers read rules this way).
+  const inertText = new WeakMap();
+  const inertSheet = (el) => {
+    if (el.localName !== 'style' || el.getRootNode().nodeType !== 9) return null;
+    const t = el.textContent;
+    if (inertText.get(el) !== t) { S(14, el.__sarko_id, ''); inertText.set(el, t); }
+    return sheetOf(el);
+  };
   const isLink = (s) => s.__el && s.__el.localName === 'link';
   const P = PlatformSheet.prototype;
   const crossOrigin = (s) => { try { return isLink(s) && new URL(s.__el.href, location.href).origin !== location.origin; } catch (e) { return true; } };
@@ -588,7 +597,7 @@
   sheetList.__l = () => (N(SHEET, 0, 0, '') || []).map((id) => sheetOf(wrap(id)));
   const sheetListLive = liveList(sheetList, (t) => t.__l());
   def(document, 'styleSheets', { get() { return sheetListLive; } });
-  for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected && hasSheet(this) ? sheetOf(this) : null; } });
+  for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected ? (hasSheet(this) ? sheetOf(this) : null) : inertSheet(this); } });
   Object.assign(W, { CSSStyleDeclaration, CSSStyleProperties, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
   // CSS.escape (CSSOM 2.1).
   const escape = (s) => {

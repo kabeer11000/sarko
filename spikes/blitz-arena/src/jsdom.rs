@@ -96,6 +96,8 @@ pub struct JsState {
     /// (`__sarko_observe`, which forces a layout) are not run for it.
     pub repaint: bool,
     pub(crate) modules: crate::modules::Graph,
+    /// The iframe elements the parser made (raw ids), for `frame_may_start`.
+    pub(crate) parsed_iframes: Vec<u64>,
     /// <script> elements already started (raw ids), so moving one never re-runs it.
     started: HashSet<u64>,
     inline_modules: usize,
@@ -190,7 +192,27 @@ pub fn install_host() {
     js::set_module_host(crate::modules::host());
 }
 
+/// Uncaught page errors written to the local log per minute (a page can throw every frame).
+const PAGE_ERRORS_PER_MIN: u32 = 60;
+
+/// The log area of a console line, None to drop it. The page console is off in release builds;
+/// uncaught errors then still reach the local log as `page-error`, never telemetry (they may
+/// hold page text, src/logging).
+fn console_area(uncaught: bool, level: log::Level) -> Option<&'static str> {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static MINUTE: AtomicU64 = AtomicU64::new(0); // minute << 32 | lines in it
+    if !uncaught || log::log_enabled!(target: "page-console", level) {
+        return Some("page-console");
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60) << 32;
+    let old = MINUTE.load(Relaxed);
+    let n = if old & !0xffff_ffff == now { old + 1 } else { now + 1 };
+    MINUTE.store(n, Relaxed);
+    (n as u32 <= PAGE_ERRORS_PER_MIN).then_some("page-error")
+}
+
 fn log(host: *mut c_void, level: i32, msg: &str) {
+    let (uncaught, level) = (level == js::UNCAUGHT, level.clamp(0, 2));
     // Embedding hook (src/embed/hooks.rs): console capture + page->host channel. No-op outside sarko-host.
     if crate::embed::hooks::on_log(host, level, msg) {
         return;
@@ -198,14 +220,17 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
     if level >= 2 {
         root(host as *mut Root).js.errors += 1;
     }
-    let tag = ["log", "warn", "error"][level.clamp(0, 2) as usize];
+    let tag = ["log", "warn", "error"][level as usize];
     // Chained errors put the root cause at the end: keep the head and the tail.
     let n = msg.chars().count();
     let msg: String = if n <= 1200 { msg.to_string() } else { format!("{} ... {}", msg.chars().take(300).collect::<String>(), msg.chars().skip(n - 900).collect::<String>()) };
     let slot = crate::arena::current_slot();
     crate::arena::outside(|| {
-        // Page console and uncaught errors: area page-console (off in release unless SARKO_LOG asks).
-        log::log!(target: "page-console", [log::Level::Info, log::Level::Warn, log::Level::Error][level.clamp(0, 2) as usize], "{tag}: {msg}");
+        let lv = [log::Level::Info, log::Level::Warn, log::Level::Error][level as usize];
+        if let Some(area) = console_area(uncaught, lv) {
+            let line = if area == "page-error" { msg.trim_end().replace('\n', " | ") } else { format!("{tag}: {msg}") };
+            log::log!(target: area, lv, "{line}");
+        }
         crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
         crate::devtools::on_log(slot, level, &msg); // CDP Runtime events (src/devtools)
     });
@@ -410,7 +435,7 @@ fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
 }
 
 /// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
-fn declarative_shadow(p: *mut Root) {
+pub(crate) fn declarative_shadow(p: *mut Root) {
     let r = root(p);
     let top = r.doc.root_node().id;
     r.js.shadow.declarative(&mut r.doc, top, false);
@@ -474,6 +499,7 @@ pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
     declarative_shadow(p);
     let r = root(p);
     r.js.css_wait = r.doc.sarko_pending_sheets.iter().map(|&(req, n)| (req, n.as_u64())).collect();
+    r.js.parsed_iframes = r.doc.query_selector_all("iframe").map(|v| v.iter().map(|n| n.as_u64()).collect()).unwrap_or_default();
     let ids = root(p).doc.query_selector_all("script").map(|v| v.to_vec()).unwrap_or_default();
     let mut modules = Vec::new();
     for id in ids {
@@ -767,11 +793,33 @@ pub fn run_scripts(p: *mut Root) {
     window_load(p);
 }
 
-/// The window `load` event: after DOMContentLoaded, when no `<img>` request or event and no
-/// style sheet fetch is left.
-fn window_load(p: *mut Root) {
+/// Whether the document of iframe `node` of `p` may run its scripts. The whole page is parsed
+/// before any script runs, so its frames exist too early: one the parser made waits for the
+/// parser-blocking scripts before it (a browser would not have reached it yet), and every frame
+/// for scripts that are only waiting for their turn (a frame's document takes a browser longer).
+/// A later script still on the network holds nothing up, nor does anything queued behind an async,
+/// deferred or module script that is: a browser's parser does not wait for that one.
+pub(crate) fn frame_may_start(p: *mut Root, node: u64) -> bool {
     let r = root(p);
-    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() || !r.doc.sarko_pending_sheets.is_empty() {
+    if r.js.yielded || r.js.compiling {
+        return false;
+    }
+    let parser_blocking = |i: usize| {
+        let s = &r.js.scripts[i];
+        let free = |n: &blitz_dom::Node| s.url.is_some() && (n.attr(local_name!("async")).is_some() || n.attr(local_name!("defer")).is_some());
+        s.kind == Kind::Classic && s.node != 0 && !r.doc.get_node(NodeId::from_u64(s.node)).is_some_and(free)
+    };
+    let waiting = r.js.order.get(r.js.next_script..).unwrap_or(&[]);
+    !r.js.parsed_iframes.contains(&node)
+        || waiting.first().is_some_and(|&i| !parser_blocking(i))
+        || !waiting.iter().any(|&i| r.js.scripts[i].node < node && parser_blocking(i))
+}
+
+/// The window `load` event: after DOMContentLoaded, when no `<img>` request or event, no
+/// style sheet fetch and no child frame's load is left.
+pub(crate) fn window_load(p: *mut Root) {
+    let r = root(p);
+    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() || !r.doc.sarko_pending_sheets.is_empty() || crate::frames::loading(p) {
         return;
     }
     r.js.load_fired = true;
@@ -1359,7 +1407,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let jid = |i: usize| if let Arg::Num(n) = arg(i) { *n } else { -1.0 };
     match op {
         1 => {
-            let level = arg(0).int().clamp(0, 2) as i32;
+            let level = arg(0).int().clamp(0, js::UNCAUGHT as i64) as i32; // console 0-2; UNCAUGHT from boot scripts
             crate::devtools::in_console(|| log(p as *mut c_void, level, arg(1).str())); // devtools: console vs exception
             Ret::Undef
         }
@@ -1728,9 +1776,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         41 => {
             // Custom-element candidates (tag contains '-') in the subtree of arg0, tree order,
-            // composed tree; empty if arg1 and the node is not connected.
+            // shadow-including (fallback content counts, also while nodes are assigned to its
+            // slot); empty if arg1 and the node is not connected.
             let Some(n) = node_ok(doc, 0) else { return Ret::List(Vec::new()) };
-            if arg(1).int() != 0 && !doc.get_node(n).unwrap().flags.is_in_document() {
+            if arg(1).int() != 0 && !sh.connected(doc, n) {
                 return Ret::List(Vec::new());
             }
             let mut out = Vec::new();
@@ -1742,7 +1791,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 if if tag.is_empty() { is_custom_candidate(node) } else { node.element_data().is_some_and(|e| e.name.local.as_ref() as &str == tag) } {
                     out.push(x);
                 }
-                stack.extend(node.children.iter().rev().copied());
+                sh.push_children(doc, x, &mut stack);
             }
             list(out)
         }
@@ -1790,17 +1839,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         47 => {
             // isConnected, through shadow roots.
-            let Some(mut n) = node_ok(doc, 0) else { return Ret::Bool(false) };
-            loop {
-                match sh.parent(doc, n) {
-                    Some(x) => n = x,
-                    None => match sh.hosts.get(&n.as_u64()) {
-                        Some(&h) => n = nid(h),
-                        None => break,
-                    },
-                }
-            }
-            Ret::Bool(n == doc.root_node().id)
+            Ret::Bool(node_ok(doc, 0).is_some_and(|n| sh.connected(doc, n)))
         }
         48 => {
             // Logical tree navigation: 0 next sibling, 1 previous sibling, 2 first child, 3 last child.

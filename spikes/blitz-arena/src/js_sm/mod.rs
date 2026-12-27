@@ -164,14 +164,14 @@ unsafe fn report(cx: *mut JSContext, host: *mut c_void) {
         mozjs::jsapi::JS_GetPendingException(cx, exc.handle_mut().into());
         mozjs::jsapi::JS_ClearPendingException(cx);
         let msg = to_string(cx, exc.handle().into()).unwrap_or_else(|| "<exception>".into());
-        js::log(host, 2, &msg);
+        js::log(host, js::UNCAUGHT, &msg);
         if exc.get().is_object() {
             rooted!(in(cx) let obj = exc.get().to_object());
             rooted!(in(cx) let mut stack = UndefinedValue());
             if mozjs::jsapi::JS_GetProperty(cx, obj.handle().into(), c"stack".as_ptr(), stack.handle_mut().into()) && stack.get().is_string() {
                 let s = string_of(cx, stack.get().to_string());
                 if !s.is_empty() {
-                    js::log(host, 2, &s);
+                    js::log(host, js::UNCAUGHT, &s);
                 }
             } else {
                 mozjs::jsapi::JS_ClearPendingException(cx);

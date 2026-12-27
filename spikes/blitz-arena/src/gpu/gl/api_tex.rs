@@ -445,6 +445,7 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
             }
             format::convert(&f, fmt_, ty, &unpack, w, h, d, a.bytes(10))
         }
+        3 if super::super::refused(p, a.n(11) as u64) => return Ret::Bool(false), // webgl.js: SecurityError
         _ => {
             let rgba = if src == 3 { super::super::image_of(p, a.n(11) as u64).map(|i| i.2.data().to_vec()) } else { Some(a.bytes(10).to_vec()) };
             let Some(rgba) = rgba else { return Ret::Undef };

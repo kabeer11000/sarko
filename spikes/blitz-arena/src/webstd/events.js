@@ -155,6 +155,27 @@
   });
   const ME = globalThis.MouseEvent.prototype, KE = globalThis.KeyboardEvent.prototype;
   for (const P of [ME, KE, globalThis.TouchEvent.prototype]) P.getModifierState = function (k) { if (!this || !this[EVF]) throw new TypeError('Illegal invocation'); k = String(k); return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k] || (extraMods.get(this) || []).includes(k); };
+  // Chromium's legacy attributes. Pages (jQuery's event.which, Closure's wheel handler) read them.
+  const legacyGet = (P, map) => { for (const k in map) Object.defineProperty(P, k, { get: map[k], enumerable: true, configurable: true }); };
+  const HOVER = /^mouse(move|over|out|enter|leave)$/;
+  legacyGet(KE, { which() { const f = this[EVF]; return f.which || (this.type === 'keypress' && f.charCode) || f.keyCode; } });
+  legacyGet(ME, {
+    which() {
+      const f = this[EVF], b = f.buttons;
+      return f.which || (this.isTrusted && HOVER.test(this.type) ? (b & 1 ? 1 : b & 4 ? 2 : b & 2 ? 3 : 0) : f.button + 1);
+    },
+    layerX() { return this.pageX; }, // ponytail: relative to the page, not to the nearest positioned box
+    layerY() { return this.pageY; },
+    fromElement() { return /(over|enter)$/.test(this.type) ? this.relatedTarget : this.target; },
+    toElement() { return /(over|enter)$/.test(this.type) ? this.target : this.relatedTarget; },
+  });
+  // 120 per 100 px turned, the other way round; a script's event has its deltas unchanged.
+  const wheelDelta = (e, d) => (e.isTrusted ? Math.round(d * (e.deltaMode ? -40 : -1.2)) || 0 : d);
+  legacyGet(globalThis.WheelEvent.prototype, {
+    wheelDeltaX() { return wheelDelta(this, this.deltaX); },
+    wheelDeltaY() { return wheelDelta(this, this.deltaY); },
+    wheelDelta() { return this.wheelDeltaY || this.wheelDeltaX; },
+  });
   Object.defineProperties(ME, {
     pageX: { get() { return this.clientX + (window.scrollX || 0); }, configurable: true },
     pageY: { get() { return this.clientY + (window.scrollY || 0); }, configurable: true },

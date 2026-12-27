@@ -315,7 +315,7 @@ impl crate::BaseDocument {
         let svg = crate::util::parse_svg(
             source.as_bytes(),
             &self.font_ctx,
-            Some((&self.url, &self.image_cache)),
+            Some((&self.sarko_base, &self.image_cache)),
         )?;
         if !source.contains("<image") && !source.contains("<text") {
             if self.svg_cache.len() >= SVG_CACHE_MAX {

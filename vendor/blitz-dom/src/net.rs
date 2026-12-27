@@ -37,6 +37,18 @@ pub(crate) fn stamped_request(url: Url, signal: Option<&AbortSignal>) -> Request
     req
 }
 
+/// sarko patch: an image request. Its Accept (Fetch, destination "image") also tells the
+/// embedder what it is: a URL without an extension says nothing.
+pub(crate) fn sarko_image_request(mut request: Request) -> Request {
+    let accept = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8";
+    request.headers.insert("accept", accept.parse().unwrap());
+    request
+}
+
+/// sarko patch: marks the request of an `<img crossorigin>` ("anonymous" or "include"), which
+/// the embedder makes a CORS request. Removed like the font-display header.
+pub const SARKO_CROSSORIGIN_HEADER: &str = "x-sarko-crossorigin";
+
 pub(crate) fn stylesheet_request(mut request: Request) -> Request {
     // Fetch's default Accept value for a request with the "style" destination.
     request
@@ -576,6 +588,12 @@ impl NetHandler for ResourceHandler<DocumentSrcHandler> {
         };
         self.respond(resolved_url, Ok(Resource::DocumentSrc(html)));
     }
+
+    // sarko patch: a frame that could not be fetched is an error page (here an empty one) and
+    // still fires `load`, like in browsers; the parent's `load` waits for it.
+    fn error(self: Box<Self>, url: String, _error: String) {
+        self.respond(url, Ok(Resource::DocumentSrc(String::new())));
+    }
 }
 
 pub struct ImageHandler {
@@ -583,10 +601,12 @@ pub struct ImageHandler {
     /// The document's font context, which SVG text uses
     #[cfg_attr(not(feature = "svg"), allow(dead_code))]
     font_ctx: Arc<Mutex<FontContext>>,
+    /// sarko patch: what the image is keyed by in front of its URL (sarko_cors_key).
+    pub(crate) sarko_cors: &'static str,
 }
 impl ImageHandler {
     pub fn new(kind: ImageType, font_ctx: Arc<Mutex<FontContext>>) -> Self {
-        Self { kind, font_ctx }
+        Self { kind, font_ctx, sarko_cors: "" }
     }
 }
 
@@ -594,12 +614,19 @@ impl NetHandler for ResourceHandler<ImageHandler> {
     // sarko patch: report failures (the trait default dropped them): the waiting `<img>`
     // elements become broken and fire `error` (Document::load_resource).
     fn error(self: Box<Self>, url: String, error: String) {
-        self.respond(url, Err(error));
+        self.respond(format!("{}{url}", self.data.sarko_cors), Err(error));
     }
 
+    // sarko patch: `resolved_url` is the request URL, after the response's and a newline if the
+    // two differ; the result keeps that form with the image's key as the request URL.
     fn bytes(self: Box<Self>, resolved_url: String, bytes: Bytes) {
+        let cors = self.data.sarko_cors;
+        let key = match resolved_url.split_once('\n') {
+            Some((from, url)) => format!("{from}\n{cors}{url}"),
+            None => format!("{cors}{resolved_url}"),
+        };
         let result = self.data.parse(bytes);
-        self.respond(resolved_url, result)
+        self.respond(key, result)
     }
 }
 

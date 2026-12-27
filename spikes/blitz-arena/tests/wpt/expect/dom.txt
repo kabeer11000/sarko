@@ -1429,7 +1429,7 @@
 	PASS	Document.prepend() without any argument, on a Document having no child.
 /dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	0/136	passes
 /dom/nodes/processing-instruction-attributes-greater-than.html	OK	0/21	passes
-/dom/nodes/processing-instruction-attributes.html	OK	1/755	passes
+/dom/nodes/processing-instruction-attributes.html	OK	0/755	passes
 	PASS	Processing instruction attribute parsing rejects unquoted attributes from xml-parser
 /dom/nodes/processing-instruction-toggleAttribute.html	OK	0/16	passes
 /dom/nodes/query-target-in-load-event.html	OK	0/1	passes

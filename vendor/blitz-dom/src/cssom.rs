@@ -304,12 +304,35 @@ impl BaseDocument {
         self.stylesheet_generation
     }
 
+    /// sarko patch: the sheet of `node_id`, also of a `<style>` in an inert document.
+    fn sarko_sheet(&self, node_id: NodeId) -> Option<&DocumentStyleSheet> {
+        self.nodes_to_stylesheet.get(&node_id).or_else(|| self.sarko_inert_sheets.get(&node_id))
+    }
+
+    /// sarko patch: parse the text of a `<style>` in an inert document (createHTMLDocument,
+    /// DOMParser) for the CSSOM only: it styles nothing and loads nothing (@import, fonts).
+    /// Sanitizers (Closure's, in Gmail) read a style sheet's rules this way.
+    pub fn sarko_parse_inert_style(&mut self, node_id: NodeId) {
+        let Some(node) = self.get_node(node_id) else { return };
+        let sheet = style::stylesheets::Stylesheet::from_str(
+            &node.text_content(),
+            self.sarko_base.url_extra_data(),
+            Origin::Author,
+            ServoArc::new(self.guard.wrap(style::media_queries::MediaList::empty())),
+            self.guard.clone(),
+            None,
+            None,
+            QuirksMode::NoQuirks,
+            AllowImportRules::No,
+        );
+        self.sarko_inert_sheets.insert(node_id, DocumentStyleSheet(ServoArc::new(sheet)));
+    }
+
     /// Whether the stylesheet owned by `node_id` has been disabled through the
     /// CSSOM (`CSSStyleSheet.disabled` / `HTMLStyleElement.disabled` /
     /// `HTMLLinkElement.disabled`). `false` if the node owns no stylesheet.
     pub fn stylesheet_disabled(&self, node_id: NodeId) -> bool {
-        self.nodes_to_stylesheet
-            .get(&node_id)
+        self.sarko_sheet(node_id)
             .is_some_and(|sheet| sheet.0.disabled())
     }
 
@@ -319,7 +342,7 @@ impl BaseDocument {
     ///
     /// Returns `false` if the node owns no stylesheet.
     pub fn set_stylesheet_disabled(&mut self, node_id: NodeId, disabled: bool) -> bool {
-        let Some(sheet) = self.nodes_to_stylesheet.get(&node_id) else {
+        let Some(sheet) = self.sarko_sheet(node_id) else {
             return false;
         };
         if sheet.0.set_disabled(disabled) {
@@ -396,7 +419,7 @@ impl BaseDocument {
 
     /// The number of rules in the rule list at `path` (`CSSRuleList.length`)
     pub fn stylesheet_rule_count(&self, node_id: NodeId, path: &[usize]) -> Option<usize> {
-        let sheet = self.nodes_to_stylesheet.get(&node_id)?;
+        let sheet = self.sarko_sheet(node_id)?;
         let guard = self.guard.read();
         let list = Self::resolve_rule_list(sheet, &guard, path, |_| {})?;
         Some(match list {
@@ -407,7 +430,7 @@ impl BaseDocument {
 
     /// The CSSOM-visible attributes of the rule at `path`
     pub fn stylesheet_rule_info(&self, node_id: NodeId, path: &[usize]) -> Option<CssRuleInfo> {
-        let sheet = self.nodes_to_stylesheet.get(&node_id)?;
+        let sheet = self.sarko_sheet(node_id)?;
         let guard = self.guard.read();
         let handle = Self::resolve_rule(sheet, &guard, path, |_| {})?;
         let mut css_text = CssStringWriter::new();
@@ -449,9 +472,7 @@ impl BaseDocument {
         rule: &str,
         index: usize,
     ) -> Result<usize, CssomError> {
-        let sheet = self
-            .nodes_to_stylesheet
-            .get(&node_id)
+        let sheet = self.sarko_sheet(node_id)
             .ok_or(CssomError::NotFound)?
             .clone();
         let loader = self.stylesheet_loader();
@@ -483,7 +504,7 @@ impl BaseDocument {
                         containing_rule_types,
                         parse_relative_rule_type,
                         Some(&loader),
-                        AllowImportRules::Yes,
+                        if self.sarko_inert_sheets.contains_key(&node_id) { AllowImportRules::No } else { AllowImportRules::Yes },
                     )?
                 };
                 {
@@ -512,7 +533,7 @@ impl BaseDocument {
         };
 
         let guard = lock.read();
-        if let CssRule::FontFace(_) = &new_rule {
+        if matches!(new_rule, CssRule::FontFace(_)) && !self.sarko_inert_sheets.contains_key(&node_id) {
             crate::net::fetch_font_face_rules(
                 std::iter::once(&new_rule),
                 self.tx.clone(),
@@ -533,8 +554,9 @@ impl BaseDocument {
             ),
         };
         let ancestor_refs: Vec<CssRuleRef> = ancestors.iter().map(CssRuleRef::from).collect();
-        self.stylist
-            .rule_changed(&sheet, &new_rule, &guard, change_kind, &ancestor_refs);
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &new_rule, &guard, change_kind, &ancestor_refs);
+        }
         Ok(index)
     }
 
@@ -547,9 +569,7 @@ impl BaseDocument {
         path: &[usize],
         index: usize,
     ) -> Result<(), CssomError> {
-        let sheet = self
-            .nodes_to_stylesheet
-            .get(&node_id)
+        let sheet = self.sarko_sheet(node_id)
             .ok_or(CssomError::NotFound)?
             .clone();
         let lock = &self.guard;
@@ -585,8 +605,9 @@ impl BaseDocument {
 
         let guard = lock.read();
         let ancestor_refs: Vec<CssRuleRef> = ancestors.iter().map(CssRuleRef::from).collect();
-        self.stylist
-            .rule_changed(&sheet, &removed_rule, &guard, change_kind, &ancestor_refs);
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &removed_rule, &guard, change_kind, &ancestor_refs);
+        }
         Ok(())
     }
 
@@ -597,7 +618,7 @@ impl BaseDocument {
         path: &[usize],
         guard: &SharedRwLockReadGuard,
     ) -> Option<DeclarationTarget> {
-        let sheet = self.nodes_to_stylesheet.get(&node_id)?;
+        let sheet = self.sarko_sheet(node_id)?;
         let handle = Self::resolve_rule(sheet, guard, path, |_| {})?;
         declaration_target(&handle, guard)
     }
@@ -610,7 +631,7 @@ impl BaseDocument {
         node_id: NodeId,
         path: &[usize],
     ) -> Option<(DocumentStyleSheet, Vec<CssRule>, CssRule, DeclarationTarget)> {
-        let sheet = self.nodes_to_stylesheet.get(&node_id)?.clone();
+        let sheet = self.sarko_sheet(node_id)?.clone();
         let guard = self.guard.read();
         let mut ancestors = Vec::with_capacity(path.len());
         let handle = Self::resolve_rule(&sheet, &guard, path, |rule| ancestors.push(rule.clone()))?;
@@ -731,7 +752,7 @@ impl BaseDocument {
         let (sheet, ancestors, rule, target) = self
             .rule_declaration_target_mut(node_id, path)
             .ok_or(CssomError::NotFound)?;
-        let url_data = self.url.url_extra_data();
+        let url_data = self.sarko_base.url_extra_data();
         let lock = &self.guard;
 
         let change_kind = match target {
@@ -790,8 +811,9 @@ impl BaseDocument {
 
         let guard = lock.read();
         let ancestor_refs: Vec<CssRuleRef> = ancestors.iter().map(CssRuleRef::from).collect();
-        self.stylist
-            .rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        }
         Ok(())
     }
 
@@ -844,8 +866,9 @@ impl BaseDocument {
 
         let guard = lock.read();
         let ancestor_refs: Vec<CssRuleRef> = ancestors.iter().map(CssRuleRef::from).collect();
-        self.stylist
-            .rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        }
         Ok(removed_value)
     }
 
@@ -858,9 +881,7 @@ impl BaseDocument {
         path: &[usize],
         selectors: &str,
     ) -> Result<(), CssomError> {
-        let sheet = self
-            .nodes_to_stylesheet
-            .get(&node_id)
+        let sheet = self.sarko_sheet(node_id)
             .ok_or(CssomError::NotFound)?
             .clone();
         let lock = &self.guard;
@@ -876,7 +897,7 @@ impl BaseDocument {
                 // sarko patch: CSSPageRule.selectorText (page selectors; invalid ones ignored).
                 RuleHandle::Rule(CssRule::Page(page_rule)) => {
                     drop(guard);
-                    let url_data = self.url.url_extra_data();
+                    let url_data = self.sarko_base.url_extra_data();
                     let context =
                         author_parser_context(&url_data, CssRuleType::Page, QuirksMode::NoQuirks);
                     let mut parser = Parser::new(selectors);
@@ -897,13 +918,9 @@ impl BaseDocument {
                     let rule = CssRule::Page(page_rule);
                     let ancestor_refs: Vec<CssRuleRef> =
                         ancestors.iter().map(CssRuleRef::from).collect();
-                    self.stylist.rule_changed(
-                        &sheet,
-                        &rule,
-                        &guard,
-                        RuleChangeKind::Generic,
-                        &ancestor_refs,
-                    );
+                    if !self.sarko_inert_sheets.contains_key(&node_id) {
+                        self.stylist.rule_changed(&sheet, &rule, &guard, RuleChangeKind::Generic, &ancestor_refs,);
+                    }
                     return Ok(());
                 }
                 _ => return Err(CssomError::NotSupported),
@@ -950,13 +967,9 @@ impl BaseDocument {
         let guard = lock.read();
         let rule = CssRule::Style(style_rule);
         let ancestor_refs: Vec<CssRuleRef> = ancestors.iter().map(CssRuleRef::from).collect();
-        self.stylist.rule_changed(
-            &sheet,
-            &rule,
-            &guard,
-            RuleChangeKind::Generic,
-            &ancestor_refs,
-        );
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &rule, &guard, RuleChangeKind::Generic, &ancestor_refs,);
+        }
         Ok(())
     }
 
@@ -976,7 +989,7 @@ impl BaseDocument {
         };
         let new_block = style::properties::declaration_block::parse_style_attribute(
             css,
-            &self.url.url_extra_data(),
+            &self.sarko_base.url_extra_data(),
             None,
             QuirksMode::NoQuirks,
             rule_type,
@@ -992,8 +1005,9 @@ impl BaseDocument {
             CssRuleType::PositionTry => RuleChangeKind::PositionTryDeclarations,
             _ => RuleChangeKind::StyleRuleDeclarations,
         };
-        self.stylist
-            .rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        if !self.sarko_inert_sheets.contains_key(&node_id) {
+            self.stylist.rule_changed(&sheet, &rule, &guard, change_kind, &ancestor_refs);
+        }
         Ok(())
     }
 }

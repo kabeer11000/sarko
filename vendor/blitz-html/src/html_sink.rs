@@ -96,6 +96,14 @@ impl<'m, 'doc> DocumentHtmlParser<'m, 'doc> {
         quirks.get() == QuirksMode::Quirks
     }
 
+    /// sarko patch: [`parse_document_into`](Self::parse_document_into) for XML (DOMParser).
+    pub fn parse_xml_document_into<'a, 'd>(mutr: &'a mut DocumentMutator<'d>, root: NodeId, xml: &str) {
+        let mut sink = DocumentHtmlParser::new(mutr);
+        sink.is_xml = true;
+        sink.root_override = Some(root);
+        xml5ever::driver::parse_document(sink, Default::default()).from_utf8().read_from(&mut xml.as_bytes()).unwrap();
+    }
+
     /// Detects documents without an XML or DOCTYPE declaration whose root `<html>` element
     /// declares the XHTML namespace (e.g. `<html xmlns="http://www.w3.org/1999/xhtml">`)
     fn root_element_has_xhtml_namespace(html: &str) -> bool {

@@ -768,3 +768,10 @@ Running: one agent on workers steps 5-7 (plan in the job tmp folder; tasks/web-a
 Owner order: workers up to spec first; then speed (tasks/todo.md: DOM hooks native, baseURI cache,
 frame handoff, off-thread parse, layout passes), beat Edge with WPT and pixels unchanged.
 Open: owner has not yet confirmed Instagram/Gmail on -17. Encryption patch held (tasks/patches/).
+
+## 2026-12-27 05:40 checkpoint
+Released -20261227-1 (CORS enforced) and -20261227-2 (speed round 8, tasks/perf-js.md).
+Running: one agent on known bugs (double connectedCallback, iframe script order, slot/base, canvas
+origin-clean, Gmail signed-out errors, page errors to local log). Then: review, check.sh, release.
+Speed still behind Edge: first paint, long tasks, worst scroll stall. Owner to send: Gmail console,
+Instagram glitch screenshot. Gate panes/bing flags: always A/B against the released exe first.

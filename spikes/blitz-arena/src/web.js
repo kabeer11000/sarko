@@ -6,7 +6,7 @@
 'use strict';
 const { tagged } = NET(N, OP, C, {
   trust: (ev) => { ev.isTrusted = true; },
-  report: (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : '')),
+  report: globalThis.reportError,
   base: () => document.baseURI || location.href,
 });
 
@@ -71,7 +71,7 @@ if (globalThis.HTMLCanvasElement) {
   const P = globalThis.HTMLCanvasElement.prototype;
   P.getContext = function (kind) { const k = String(kind).toLowerCase(); return k === '2d' ? canvasApi().context(this) : null; };
   P.toDataURL = function (type = undefined) { return canvasApi().dataUrl(this, type); };
-  P.toBlob = function (cb, type) { const url = this.toDataURL(type); setTimeout(() => cb(new Blob([url.slice(url.indexOf(',') + 1)], { type: 'image/png' })), 0); };
+  P.toBlob = function (cb, type) { const url = canvasApi().dataUrl(this, type, 'toBlob'); setTimeout(() => cb(new Blob([url.slice(url.indexOf(',') + 1)], { type: 'image/png' })), 0); };
   P.transferControlToOffscreen = undefined;
   for (const k of ['width', 'height']) {
     Object.defineProperty(P, k, {
@@ -132,7 +132,7 @@ globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise
   const fire = (target, ev) => { ev.isTrusted = true; return dispatchFlat(target === globalThis ? 'window' : target, target, ev); };
   const on = (proto, ...types) => handlers(proto, types); // on<type> attributes (prelude.js)
   const uncaught = (info) => {
-    if (fire(globalThis, new ErrorEvent('error', { ...info, error: null, cancelable: true }))) console.error(info.message + ' (' + info.filename + ':' + info.lineno + ')');
+    if (fire(globalThis, new ErrorEvent('error', { ...info, error: null, cancelable: true }))) N(1, 3, info.message + ' (' + info.filename + ':' + info.lineno + ')'); // 3 = js.rs UNCAUGHT
   };
   const own = (k, value) => Object.defineProperty(globalThis, k, { value, writable: true, configurable: true });
   const M = MSG(N, OP, C, { task, fire, on, own, uncaught, base: () => document.baseURI, window: globalThis });

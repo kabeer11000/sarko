@@ -11,7 +11,7 @@
 //! 903 flags of a shadow root (-1: not a shadow root)
 //! 904 valid custom element name(str)
 //! 905 valid element local name(str) (createElement)
-//! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]
+//! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]; arg 1: how (DOMParser)
 //! 912 register a constructable sheet's text -> key (hex); 913 adoptedStyleSheets of a shadow
 //!     root (root or host, comma-separated keys): see `Shadow::adopted_on`
 
@@ -400,9 +400,18 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // like the other script-made documents (platform.js inertDocument).
             let mut m = doc.mutate();
             let root = m.create_element(blitz_dom::QualName::new(None, ns!(html), blitz_dom::LocalName::from("#document-fragment")), Vec::new());
-            let quirks = blitz_html::DocumentHtmlParser::parse_document_into(&mut m, root, arg(0).str(), false);
+            // How: 0 parseHTMLUnsafe, 1 DOMParser HTML (no declarative shadow roots), 2 DOMParser XML.
+            let how = arg(1).int();
+            let mut quirks = false;
+            if how == 2 {
+                blitz_html::DocumentHtmlParser::parse_xml_document_into(&mut m, root, arg(0).str());
+            } else {
+                quirks = blitz_html::DocumentHtmlParser::parse_document_into(&mut m, root, arg(0).str(), false);
+            }
             drop(m);
-            sh.declarative(doc, root, false);
+            if how == 0 {
+                sh.declarative(doc, root, false);
+            }
             Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
         }
         912 => {

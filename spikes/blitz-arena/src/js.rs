@@ -136,7 +136,9 @@ pub fn define_bindings(ctx: *mut Context, name: &CStr) -> bool {
     Engine.define_bindings(ctx, name)
 }
 
-/// Report console output or an error (level 2) to the host.
+/// Report console output (levels 0-2) or an error the page did not catch (UNCAUGHT) to the host.
+pub const UNCAUGHT: i32 = 3;
+
 pub fn log(host: *mut c_void, level: i32, msg: &str) {
     match HOST.get() {
         Some((_, log)) if !host.is_null() => log(host, level, msg),

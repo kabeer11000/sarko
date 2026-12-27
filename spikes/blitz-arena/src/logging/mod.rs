@@ -1,7 +1,7 @@
 //! One logger for the engine and the apps, behind the `log` facade:
 //! `log::warn!(target: "net", "...")`. Lines read `HH:MM:SS.mmm LEVEL area: message`.
 //!
-//! - Areas are the `target`s: net, js, page-console, render, gpu, media, session, hibernate,
+//! - Areas are the `target`s: net, js, page-console, page-error, render, gpu, media, session, hibernate,
 //!   update, telemetry, startup, crash, ... Crates logging through `log` themselves appear
 //!   under their crate name (wgpu_core, naga, ...).
 //! - SARKO_LOG picks levels: `info`, `net=debug,js=info`, `page-console=info` (comma list of
@@ -12,7 +12,9 @@
 //!   and `<profile>/logs/sarko-YYYY-MM-DD.log` for the browser (5 files of 5 MB per day, 7 days).
 //! - Messages are tidied (tidy.rs): data: URLs and base64 runs become their size, long URLs
 //!   are shortened, lines stop at 300 chars; identical lines collapse into "(repeated N times)".
-//! - Engine warn/error lines (not the page console) are also counted by signature for
+//! - page-error: errors and rejections a page did not catch, on by default. They stay in the local
+//!   file. While page-console is on they are logged there instead.
+//! - Engine warn/error lines (not page-console or page-error: they may hold page text) are also counted by signature for
 //!   telemetry when it is on (`collect_signatures`, `take_signatures`).
 //!
 //! Hazards (CLAUDE.md): the logger, its file handle and its maps are process globals on the
@@ -37,7 +39,7 @@ const KEEP_DAYS: u64 = 7;
 const MAX_SIGS: usize = 100;
 /// sarko's own areas (log targets). A new area must be added here, or it logs errors only.
 pub const AREAS: &[&str] = &[
-    "anim", "boot", "crash", "devtools", "dnd", "dom", "editing", "embed", "gpu", "hibernate", "host", "image", "input", "js", "media", "net", "page-console", "probe", "process", "prof", "render", "session",
+    "anim", "boot", "crash", "devtools", "dnd", "dom", "editing", "embed", "gpu", "hibernate", "host", "image", "input", "js", "media", "net", "page-console", "page-error", "probe", "process", "prof", "render", "session",
     "startup", "telemetry", "update",
 ];
 const RELEASE_DEFAULT: &str = "warn,startup=info,session=info,update=info,telemetry=info,page-console=off";
@@ -223,7 +225,7 @@ impl Log for Logger {
             let raw = r.args().to_string();
             let Ok(mut g) = STATE.lock() else { return };
             let Some(s) = g.as_mut() else { return };
-            if SIGS_ON.load(Relaxed) && r.level() <= Level::Warn && area != "page-console" {
+            if SIGS_ON.load(Relaxed) && r.level() <= Level::Warn && !area.starts_with("page-") {
                 if let Some(sig) = tidy::signature(area, &raw) {
                     let n = s.sigs.len();
                     if let Some(c) = s.sigs.get_mut(&(r.level(), sig.clone())) {
@@ -357,6 +359,7 @@ mod tests {
         assert_eq!(base.level("net"), log::LevelFilter::Warn);
         assert_eq!(base.level("session"), log::LevelFilter::Info);
         assert_eq!(base.level("page-console"), log::LevelFilter::Off);
+        assert_eq!((super::area("page-error"), base.level("page-error")), ("page-error", log::LevelFilter::Warn));
         let f = super::Filter::parse("net=debug,page-console=info", Some(base));
         assert_eq!(f.level("net"), log::LevelFilter::Debug);
         assert_eq!(f.level("page-console"), log::LevelFilter::Info);

@@ -22,7 +22,7 @@ Branch `release-ux`, worktree C:/sarko-wt/release-ux. One gated commit per step.
 - One logger behind the `log` facade: `log::warn!(target: "net", ...)`. Lines:
   `HH:MM:SS.mmm LEVEL area: message` (local time on Windows; UTC elsewhere, ponytail).
 - Areas (`logging::AREAS`): anim boot crash devtools dnd dom editing embed gpu hibernate host
-  image input js media net page-console probe process prof render session startup telemetry
+  image input js media net page-console page-error probe process prof render session startup telemetry
   update. Other crates' targets (wgpu_core, simplecss, ...) log errors only unless SARKO_LOG
   names them (simplecss "@media not supported" was the first line in a release log).
 - SARKO_LOG: comma list of `level` or `area=level` (error warn info debug trace off).
@@ -35,7 +35,11 @@ Branch `release-ux`, worktree C:/sarko-wt/release-ux. One gated commit per step.
   (>= 100 chars, digits or mixed case) -> `[base64 4.1 KB]`, URLs > 100 chars ->
   `scheme://host/path... (N chars)`, 300 chars max. Identical consecutive lines collapse into
   `(repeated N times)`.
-- Page console (`jsdom::log`, also uncaught page errors) is area `page-console`, off in release.
+- Page console (`jsdom::log`) is area `page-console`, off in release. Uncaught errors and unhandled
+  rejections (pages, frames, workers) are `page-error` then: on by default, one line each (stack after
+  ` | `), 60 a minute at most, never in telemetry (they may hold page text). With `page-console` on they
+  appear there as `error: ...`. Boot scripts report with level 3 (`js::UNCAUGHT`), so a page that
+  replaces `console.error` cannot hide them.
   Env-gated traces (SARKO_LOG_FETCH, SARKO_MEDIA_LOG, SARKO_FRAME_TRACE, ...) log at info:
   in a release window add `SARKO_LOG=info` (or `render=info`, ...) to see them.
 - Crashes: the panic hook and the SEH filter write `panic at file:line (thread): msg` and a

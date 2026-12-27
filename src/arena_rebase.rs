@@ -15,7 +15,9 @@
 //! integers, so whole words of real data almost never fall in those windows. A u32 next to
 //! padding can: the padding keeps the high half of a pointer that was there before, so the word
 //! reads as {small integer, 0x7ff7}, inside an image that spans 0x7ff7_0000_0000. So a word in a
-//! data page that points inside a function body is not moved (`in_body`). Data pages are scanned
+//! data page that points inside a function body is not moved (`in_body`), nor one that reads as
+//! small one-byte fields beside padding and whose address nothing in the exe refers to
+//! (`stale_data`). Data pages are scanned
 //! per aligned word, executable pages (JIT code: the arena is over 2 GB from any image, so code
 //! reaches images only through 64-bit immediates) at every byte offset. Free blocks are
 //! patched too, harmlessly (and count as unresolved for an updated DLL: a stale word there
@@ -45,6 +47,23 @@ pub(super) struct Move {
     exe: bool,
     /// The exe's functions (`os::functions`); empty for DLLs.
     funcs: &'static [[u32; 3]],
+    /// The exe's data ranges and the addresses there it refers to (`os::data_refs`); None for DLLs.
+    data: Option<&'static DataRefs>,
+}
+
+type DataRefs = (Vec<(usize, usize)>, Vec<u32>);
+
+/// Whether `v` is three small bytes beside stale padding rather than a pointer into the exe's
+/// data. A struct that ends in one-byte enums keeps the high part of a pointer that was there
+/// before in its padding: {1, 1, 1, 0x70, 0x7ff6} is an address in read-only data. Moving it turned
+/// the third byte, a border style of 1, into 0xbf, and painting jumped off its jump table
+/// (tasks/aslr.md). A live pointer into data comes from code or data that names its target; one
+/// computed from such a pointer (into the middle of a table) is only mistaken when its low three
+/// bytes all happen to be small.
+fn stale_data(m: &Move, v: usize) -> bool {
+    let Some((ranges, refs)) = m.data else { return false };
+    let rva = v - m.lo;
+    v & 0xe0_e0e0 == 0 && ranges.iter().any(|r| (r.0..r.1).contains(&rva)) && refs.binary_search(&(rva as u32)).is_err()
 }
 
 /// Whether `rva` lies inside a function of the sorted table `funcs`, past its first byte. No live
@@ -144,13 +163,26 @@ fn remap(old: &Module, now: &Module) -> Remap {
     Remap { new_base: now.base, by_rva, rw }
 }
 
+/// `os::data_refs`, read once and kept on the system heap (about 90 KB).
+fn data_refs() -> &'static DataRefs {
+    static REFS: std::sync::OnceLock<DataRefs> = std::sync::OnceLock::new();
+    REFS.get_or_init(|| {
+        outside(|| {
+            let t = std::time::Instant::now();
+            let refs = os::data_refs();
+            log::info!(target: "arena", "rebase: {} data addresses the exe refers to, read in {:.1} ms", refs.1.len(), t.elapsed().as_secs_f64() * 1e3);
+            refs
+        })
+    })
+}
+
 /// The moves that apply to a snapshot written with `code_addr` and `modules`, sorted.
 pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
     let mut out = Vec::new();
     let (lo, hi) = os::image();
     let delta = super::code_addr().wrapping_sub(code_addr) as isize;
     if delta != 0 {
-        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta, remap: None, exe: true, funcs: os::functions() });
+        out.push(Move { lo: lo.wrapping_sub(delta as usize), hi: hi.wrapping_sub(delta as usize), delta, remap: None, exe: true, funcs: os::functions(), data: Some(data_refs()) });
     }
     let now = outside(os::modules);
     let mut other_version = 0;
@@ -158,13 +190,13 @@ pub(super) fn moves(code_addr: u64, modules: &[Module]) -> Vec<Move> {
         match now.iter().find(|n| n.name == m.name) {
             Some(n) if n.size == m.size && n.stamp == m.stamp => {
                 if n.base != m.base {
-                    out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize, remap: None, exe: false, funcs: &[] });
+                    out.push(Move { lo: m.base, hi: m.base + m.size, delta: n.base.wrapping_sub(m.base) as isize, remap: None, exe: false, funcs: &[], data: None });
                 }
             }
             Some(n) => {
                 other_version += 1;
                 let r = outside(|| std::sync::Arc::new(remap(m, n)));
-                out.push(Move { lo: m.base, hi: m.base + m.size, delta: 0, remap: Some(r), exe: false, funcs: &[] });
+                out.push(Move { lo: m.base, hi: m.base + m.size, delta: 0, remap: Some(r), exe: false, funcs: &[], data: None });
             }
             None => {} // not loaded here: pointers into it are dead or the tab misbehaves
         }
@@ -239,7 +271,7 @@ fn find_hits(bytes: &[u8], exec: bool, moves: &[Move]) -> (Vec<(usize, usize)>, 
     while i + 8 <= bytes.len() {
         let v = usize::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         if let Some(m) = (min..=max).contains(&v).then(|| find(moves, v)).flatten() {
-            if !exec && in_body(m.funcs, v - m.lo) {
+            if !exec && (in_body(m.funcs, v - m.lo) || stale_data(m, v)) {
                 i += 8;
                 continue;
             }
@@ -441,7 +473,7 @@ pub(super) unsafe fn apply_test_shift(base: usize, top: usize) {
     if shift == 0 {
         return;
     }
-    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize, remap: None, exe: false, funcs: &[] }).collect();
+    let mut ms: Vec<Move> = outside(os::modules).iter().map(|m| Move { lo: m.base, hi: m.base + m.size, delta: shift as isize, remap: None, exe: false, funcs: &[], data: None }).collect();
     ms.sort_by_key(|m| m.lo);
     // Safety: forwarded.
     unsafe { rebase_live(base, top, &ms) };
@@ -496,7 +528,28 @@ mod tests {
 
     /// The exe loaded 0x2000 below a 4 GB line, with one function over [line - 0x10, line + 0x100).
     fn exe_move() -> Move {
-        Move { lo: LINE - 0x2000, hi: LINE + 0x4000, delta: -0x4166_0000, remap: None, exe: true, funcs: &[[0x1000, 0x1080, 0], [0x1ff0, 0x2100, 0]] }
+        Move { lo: LINE - 0x2000, hi: LINE + 0x4000, delta: -0x4166_0000, remap: None, exe: true, funcs: &[[0x1000, 0x1080, 0], [0x1ff0, 0x2100, 0]], data: None }
+    }
+
+    #[test]
+    fn small_fields_beside_stale_padding_are_not_moved() {
+        // Data at RVA 0x3000000 (code before it, a blob nothing names piecewise after it); the exe
+        // refers to +0x10101. Old base 0x7ff66c750000: these words are {1, 1, 1..}.
+        let data: &'static DataRefs = Box::leak(Box::new((vec![(0x300_0000, 0x500_0000)], vec![0x38c_0101])));
+        let lo = 0x7ff6_6c75_0000;
+        let moves = [Move { lo, hi: lo + 0x600_0000, delta: 0x1_07be_0000, remap: None, exe: true, funcs: &[], data: Some(data) }];
+        let words = [
+            0x7ff6_7001_0101usize, // referred to: a pointer
+            0x7ff6_7001_0100,      // {0, 1, 1}: three one-byte fields
+            0x7ff6_7000_0000,      // {0, 0, 0}
+            0x7ff6_7001_2001,      // not all small
+            0x7ff6_7201_0100,      // in the blob
+            0x7ff6_6c75_0000,      // the exe's own handle
+        ];
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let hits: Vec<usize> = find_hits(&bytes, false, &moves).0.iter().map(|h| h.0 / 8).collect();
+        assert_eq!(hits, [0, 3, 4, 5]);
+        assert_eq!(find_hits(&bytes, true, &moves).0.len(), words.len());
     }
 
     #[test]

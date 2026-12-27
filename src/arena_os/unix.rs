@@ -33,6 +33,12 @@ pub(super) fn functions() -> &'static [[u32; 3]] {
     &[]
 }
 
+/// The exe's data and what refers to it (windows.rs `data_refs`), for the rebase's other filter.
+/// ponytail: off here; scan __TEXT / .text the same way if a revive ever breaks on it.
+pub(super) fn data_refs() -> (Vec<(usize, usize)>, Vec<u32>) {
+    (Vec::new(), Vec::new())
+}
+
 /// Page state of a mapping with these access bits; 0 for no access.
 pub(super) fn state_of(r: bool, w: bool, x: bool) -> u32 {
     match (r, w, x) {

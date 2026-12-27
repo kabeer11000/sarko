@@ -37,6 +37,8 @@ out=$("$browser" --selftest --jstest 2>&1)
 n=$(echo "$out" | grep -c "PASS")
 echo "$out" | grep -q "FAIL" && fail "browser --jstest: $(echo "$out" | grep "FAIL" | head -5)"
 [ "$n" -ge 12 ] || fail "browser --jstest ($n/12)"
+# An error in the page script ends its checks without a FAIL line.
+echo "$out" | grep -q "^js errors: 0" || fail "browser --jstest: $(echo "$out" | grep -m2 "page-console: error\|^js errors")"
 ok "browser --jstest ($n passed)"
 
 "$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive"

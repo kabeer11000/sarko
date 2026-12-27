@@ -372,6 +372,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         991 => {
             // copyExternalImageToTexture from an element's raster image (img, canvas 2D).
             let node = arg(2).num();
+            if node >= 0.0 && refused(p, node as u64) {
+                return Ret::Bool(false); // webgpu.js: SecurityError
+            }
             let src = if node >= 0.0 { image_of(p, node as u64) } else { None };
             let (w, h, bytes) = match &src {
                 Some((w, h, b)) => (*w, *h, b.data()),
@@ -402,6 +405,12 @@ fn set_image(p: *mut Root, node: u64, w: u32, h: u32, blob: Blob<u8>) {
         el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: w, height: h, data: blob, encoded: None })));
         r.js.dirty = true;
     }
+}
+
+/// Whether element `node` has pixels the page may not read. One without any (an image still
+/// loading, a video without a poster) uploads nothing and is no error.
+fn refused(p: *mut Root, node: u64) -> bool {
+    !crate::frames::image_readable(p, NodeId::from_u64(node)) && image_of(p, node).is_some()
 }
 
 /// The raster image of element `node` (img, canvas 2D): (w, h, straight RGBA).

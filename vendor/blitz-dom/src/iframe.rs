@@ -200,6 +200,11 @@ impl BaseDocument {
         self.attach_iframe_document(node_id, "", base_url, signal);
     }
 
+    /// sarko patch: the document of this iframe is still being fetched.
+    pub fn sarko_iframe_loading(&self, node_id: NodeId) -> bool {
+        self.iframe_loads.get(&node_id).is_some_and(|l| l.request_id.is_some())
+    }
+
     /// sarko patch: navigate an iframe (script-initiated: `location` in the frame, a named
     /// target, `history.back()` in the frame).
     pub fn sarko_navigate_iframe(&mut self, node_id: NodeId, url: Url) {

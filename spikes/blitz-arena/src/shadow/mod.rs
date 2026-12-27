@@ -88,6 +88,22 @@ impl Shadow {
             None => doc.get_node(n).map(|n| n.children.to_vec()).unwrap_or_default(),
         }
     }
+    /// DOM "connected": the shadow-including root is the document.
+    pub(crate) fn connected(&self, doc: &BaseDocument, mut n: NodeId) -> bool {
+        while let Some(x) = self.parent(doc, n).or_else(|| self.hosts.get(&n.as_u64()).map(|&h| nid(h))) {
+            n = x;
+        }
+        n == doc.root_node().id
+    }
+    /// Push what follows `n` in a shadow-including preorder walk (its shadow root, then its
+    /// logical children) on `stack`, last first.
+    pub(crate) fn push_children(&self, doc: &BaseDocument, n: NodeId, stack: &mut Vec<NodeId>) {
+        match self.list(n) {
+            Some(v) => stack.extend(v.iter().rev().map(|&k| nid(k))),
+            None => stack.extend(doc.get_node(n).into_iter().flat_map(|x| x.children.iter().rev().copied())),
+        }
+        stack.extend(self.roots.get(&n.as_u64()).map(|&r| nid(r)));
+    }
     /// The shadow root whose tree logically contains `n`.
     pub(crate) fn tree_root(&self, doc: &BaseDocument, n: NodeId) -> Option<u64> {
         let mut c = Some(n);

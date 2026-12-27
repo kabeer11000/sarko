@@ -71,6 +71,9 @@ pub struct Canvas {
     rtl: bool,
     /// Bitmap changed since it was handed to the element.
     fresh: bool,
+    /// The bitmap may hold pixels of another origin's image (HTML: the origin-clean flag is
+    /// false): nothing of it may be read back. A new or reset bitmap is clean again.
+    tainted: bool,
 }
 
 fn blank(w: u32, h: u32) -> Blob<u8> {
@@ -98,6 +101,7 @@ impl Canvas {
             baseline: "alphabetic".into(),
             rtl: false,
             fresh: true,
+            tainted: false,
         }
     }
 
@@ -320,11 +324,13 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
             c.ctm = Affine::new([v[0], v[1], v[2], v[3], v[4], v[5]]);
         }
         "fs" => {
+            c.tainted |= pattern_tainted(p, f[1]);
             if let Some(pt) = paint(p, f[1]) {
                 c.fill = pt;
             }
         }
         "ss" => {
+            c.tainted |= pattern_tainted(p, f[1]);
             if let Some(pt) = paint(p, f[1]) {
                 c.stroke_paint = pt;
             }
@@ -425,6 +431,7 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
             // drawImage(node, sx, sy, sw, sh, dx, dy, dw, dh); negative sw = whole image.
             let v = nums(&f[1..]);
             let Some((img, _)) = source_image(p, v[0] as u64) else { return };
+            c.tainted |= source_tainted(p, v[0] as u64);
             let (iw, ih) = (img.width as f64, img.height as f64);
             let (sx, sy, sw, sh) = if v[3] < 0.0 { (0.0, 0.0, iw, ih) } else { (v[1], v[2], v[3], v[4]) };
             let (dx, dy) = (v[5], v[6]);
@@ -438,6 +445,20 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
         }
         _ => {}
     }
+}
+
+/// Whether the pixels `source_image` gives for `node` are another origin's.
+fn source_tainted(p: *mut Root, node: u64) -> bool {
+    match state(p).canvases.get(&node) {
+        Some(c) => c.tainted,
+        None => !crate::frames::image_readable(p, NodeId::from_u64(node)),
+    }
+}
+
+/// The same for a fillStyle/strokeStyle string (`paint`): only a pattern can be.
+fn pattern_tainted(p: *mut Root, spec: &str) -> bool {
+    let mut parts = spec.split('\u{3}');
+    parts.next() == Some("P") && parts.next().and_then(|n| n.parse().ok()).is_some_and(|n| source_image(p, n).is_some() && source_tainted(p, n))
 }
 
 /// Pixels of an <img> or <canvas> element as an image (straight alpha) and whether it is a
@@ -644,6 +665,9 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         321 => {
             let (w, h) = size();
             let c = canvas(p, node, w, h);
+            if c.tainted {
+                return Ret::Null; // canvas.js: SecurityError
+            }
             if !c.ops.is_empty() {
                 raster(c);
             }
@@ -698,6 +722,9 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         323 => {
             let (w, h) = size();
             let c = canvas(p, node, w, h);
+            if c.tainted {
+                return Ret::Null; // canvas.js: SecurityError
+            }
             if !c.ops.is_empty() {
                 raster(c);
             }

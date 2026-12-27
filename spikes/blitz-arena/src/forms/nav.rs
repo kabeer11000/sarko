@@ -287,6 +287,10 @@ fn apply_ops(app: &mut App, i: usize) {
             // go(0) / location.reload() reload; back/forward may come from the bfcache.
             Op::Go(d) => app.go(i, d as isize),
             Op::Nav(req) => navigate(app, i, req),
+            Op::Close => {
+                app.close_tab_remembered(i);
+                return;
+            }
             Op::Open(req, noopener) => open_tab(app, app.tabs[i].id, req, noopener),
             Op::Pick(node, multiple) => {
                 let rx = match TEST_FILES.lock().unwrap().clone() {
@@ -313,6 +317,7 @@ impl Op {
             Op::Go(d) => Op::Go(*d),
             Op::Nav(r) => Op::Nav(r.clone()),
             Op::Open(r, n) => Op::Open(r.clone(), *n),
+            Op::Close => Op::Close,
             Op::Pick(n, m) => Op::Pick(*n, *m),
         }
     }
@@ -329,7 +334,11 @@ pub fn tick(app: &mut App) {
     let now = crate::jsdom::now_ms();
     let mut i = 0;
     while i < app.tabs.len() {
+        let id = app.tabs[i].id;
         apply_ops(app, i);
+        if app.tabs.get(i).is_none_or(|t| t.id != id) {
+            continue; // it closed itself
+        }
         let tab = &app.tabs[i];
         if let (Some(a), Some(r)) = (tab.arena(), tab.root()) {
             let p = r as *mut Root;

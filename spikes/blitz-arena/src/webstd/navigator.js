@@ -29,6 +29,55 @@
     if (!Object.getOwnPropertyDescriptor(g, k)) Object.defineProperty(g, k, { get: { [k]() { return 0; } }[k], set: { [k](v) { Object.defineProperty(g, k, { value: v, writable: true, configurable: true, enumerable: true }); } }[k], enumerable: true, configurable: true });
   }
 
+  // Window and document members pages call without testing for them. print: no printing yet,
+  // so nothing is printed. stop: ponytail: loads go on; abort them when the engine can.
+  const own = (o, k, value) => { if (!(k in o)) Object.defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true }); };
+  own(g, 'print', function print() { console.warn('window.print: printing is not supported'); });
+  own(g, 'stop', function stop() {});
+  own(g, 'status', '');
+  own(g, 'clientInformation', nav);
+  own(g, 'webkitRequestAnimationFrame', g.requestAnimationFrame);
+  own(g, 'webkitCancelAnimationFrame', g.cancelAnimationFrame);
+  // ponytail: the time the document was made, not its Last-Modified header.
+  const born = new Date(), two = (n) => String(n).padStart(2, '0');
+  let design = 'off';
+  const members = {
+    get lastModified() { return `${two(born.getMonth() + 1)}/${two(born.getDate())}/${born.getFullYear()} ${two(born.getHours())}:${two(born.getMinutes())}:${two(born.getSeconds())}`; },
+    get designMode() { return design; }, // read by isContentEditable (platform.js)
+    set designMode(v) { v = String(v).toLowerCase(); if (v === 'on' || v === 'off') design = v; },
+    get dir() { return this.documentElement ? this.documentElement.dir : ''; },
+    set dir(v) { if (this.documentElement) this.documentElement.dir = v; },
+    get prerendering() { return false; },
+    get wasDiscarded() { return false; }, // hibernated tabs come back as they were
+    get webkitHidden() { return this.hidden; },
+    get webkitVisibilityState() { return this.visibilityState; },
+  };
+  for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(members))) if (!(k in document)) Object.defineProperty(document, k, d);
+
+  // HTML 6.8 / 6.10: editing hints of every HTML element.
+  const HP = g.HTMLElement.prototype;
+  const oneOf = (attr, values, missing, invalid = missing) => ({
+    get() { const v = this.getAttribute(attr); if (v === null) return missing; const l = v.toLowerCase(); return values.includes(l) ? l : invalid; },
+    set(v) { this.setAttribute(attr, v); },
+  });
+  const caps = { off: 'none', none: 'none', on: 'sentences', words: 'words', characters: 'characters', '': '' };
+  const hints = {
+    spellcheck: {
+      get() { for (let e = this; e && e.getAttribute; e = e.parentElement) { const v = e.getAttribute('spellcheck'); if (v !== null && /^(true|false|)$/i.test(v)) return v.toLowerCase() !== 'false'; } return true; },
+      set(v) { this.setAttribute('spellcheck', !!v); },
+    },
+    autocapitalize: { get() { const v = this.getAttribute('autocapitalize'); return v === null ? '' : caps[v.toLowerCase()] ?? 'sentences'; }, set(v) { this.setAttribute('autocapitalize', v); } },
+    autocorrect: { get() { return (this.getAttribute('autocorrect') || '').toLowerCase() !== 'off'; }, set(v) { this.setAttribute('autocorrect', v ? 'on' : 'off'); } },
+    inputMode: oneOf('inputmode', ['none', 'text', 'tel', 'url', 'email', 'numeric', 'decimal', 'search'], ''),
+    enterKeyHint: oneOf('enterkeyhint', ['enter', 'done', 'go', 'next', 'previous', 'search', 'send'], ''),
+    virtualKeyboardPolicy: oneOf('virtualkeyboardpolicy', ['auto', 'manual'], ''),
+  };
+  for (const k in hints) if (!(k in HP)) Object.defineProperty(HP, k, { ...hints[k], enumerable: true, configurable: true });
+  own(g.Element.prototype, 'scrollIntoViewIfNeeded', function scrollIntoViewIfNeeded(center = true) {
+    const r = this.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0 || r.bottom > g.innerHeight || r.right > g.innerWidth) this.scrollIntoView({ block: center ? 'center' : 'nearest', inline: center ? 'center' : 'nearest' });
+  });
+
   // Notifications API (https://notifications.spec.whatwg.org/), secure contexts only.
   // ponytail: sarko has no permission prompt yet, so the permission stays "default"
   // (requestPermission resolves as if the prompt was dismissed) and every notification fails

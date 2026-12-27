@@ -29,6 +29,15 @@ including a cross-process revive after which relations and postMessage still wor
 
 ## Shortcuts (ponytail)
 - window[i] index getters for 0..31.
+- An iframe without `src` gets its about:blank document when script first asks for it. One a script
+  inserts with an `onload` and never touches again fires no `load` (browsers fire it at insertion).
+- `frame.contentDocument.defaultView === frame.contentWindow` is false seen from the parent (no WindowProxy).
+
+## Order (2026-12-27)
+A frame starts when the scripts before it have run, and the parent's `load` waits for its frames
+(tasks/web-apis.md). `iframe.sandbox` is a settable DOMTokenList and `allow` reflects: before,
+`f.sandbox = '...'` was dropped and the frame ran without a sandbox. A frame that cannot be fetched
+is an empty document that fires `load`. Declarative shadow roots work with scripts off.
 - Frame fetch() bodies arrive whole (no streaming).
 - pushState inside a frame records nothing; POST form submission into a frame is dropped.
 - Removed frames keep a 3-word SmCtx box in the arena (realm private points at it).

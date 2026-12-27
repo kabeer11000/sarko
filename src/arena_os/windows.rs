@@ -254,6 +254,10 @@ pub(super) unsafe fn query_pages(base: usize, len: usize) -> Vec<(usize, usize, 
     pages
 }
 
+#[path = "windows_refs.rs"]
+mod refs;
+pub(super) use refs::data_refs;
+
 /// [start, end) of our exe image as loaded (ASLR: the base can differ per boot).
 pub(super) fn image() -> (usize, usize) {
     // Safety: reads the PE headers of our own mapped image.

@@ -8,6 +8,8 @@
   'use strict';
   const wev = W.__sarko_wev; // workers: trusted dispatch (web/worker_events.js)
   const S = new WeakMap();
+  const N = W.__sarko_webstd ? W.__sarko_webstd.N : W.__n;
+  const log = (s) => N(1, 3, s); // 3 = js.rs UNCAUGHT: the local log, not the page's console.error
   class PromiseRejectionEvent extends W.Event {
     constructor(type, init) {
       if (arguments.length < 2) throw new TypeError("Failed to construct 'PromiseRejectionEvent': 2 arguments required, but only " + arguments.length + ' present.');
@@ -38,8 +40,8 @@
     pending.clear();
     for (const [p, reason] of list) {
       let notHandled = true;
-      try { notHandled = fire('unhandledrejection', p, reason); } catch (e) { console.error(describe(e)); }
-      if (notHandled) console.error('Uncaught (in promise) ' + describe(reason));
+      try { notHandled = fire('unhandledrejection', p, reason); } catch (e) { log(describe(e)); }
+      if (notHandled) log('Uncaught (in promise) ' + describe(reason));
       outstanding.set(p, reason);
     }
   };

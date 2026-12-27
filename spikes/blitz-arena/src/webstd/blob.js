@@ -5,7 +5,7 @@
 (function (W) {
 'use strict';
 const N = W.__sarko_webstd ? W.__sarko_webstd.N : W.__n;
-const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+const report = (e) => W.reportError(e);
 // XHR ProgressEvent (FileReader's events; forms.js and XHR reuse it).
 const ProgressEvent = typeof W.ProgressEvent === 'function' ? W.ProgressEvent : class ProgressEvent extends W.Event {
   constructor(type, init) {

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>canvas origin-clean</title><body><script>
+// What the page may show, it may not read: another origin's image taints the canvas it is drawn on.
+const R = (window.__R = { done: false, failures: [], ran: ['canvas'] }), bank = 'http://bank.test:' + location.port;
+const png = '/pixel.png', is = (name, got, want) => { if (got !== want) R.failures.push(`${name}: got ${got}, want ${want}`); };
+const load = (src, how) => new Promise((done) => { const i = new Image(); if (how) i.crossOrigin = how; i.onload = () => done(i); i.onerror = () => done(null); i.src = src; });
+const canvas = () => { const c = document.createElement('canvas'); c.width = c.height = 4; return c; };
+const draw = (i) => { const c = canvas(); c.getContext('2d').drawImage(i, 0, 0); return c; };
+const code = (f) => { try { f(); return 'read'; } catch (e) { return e instanceof DOMException ? e.name : 'not a DOMException'; } };
+const read = (c) => [...new Set([() => c.getContext('2d').getImageData(0, 0, 1, 1), () => c.toDataURL(), () => c.toBlob(() => {})].map(code))].join();
+const no = 'SecurityError';
+(async () => {
+  const own = await load(png), cross = await load(bank + png), cors = await load(bank + png + '?allow=*', 'anonymous');
+  is('own', read(draw(own)), 'read');
+  is('own pixel', draw(own).getContext('2d').getImageData(0, 0, 1, 1).data.join(), '255,64,32,255');
+  is('cross', read(draw(cross)), no);
+  is('cors', read(draw(cors)), 'read');
+  is('cors pixel', draw(cors).getContext('2d').getImageData(0, 0, 1, 1).data.join(), '255,64,32,255');
+  is('cors refused', await load(bank + png, 'anonymous'), null);
+  is('credentials need more than *', await load(bank + png + '?allow=*&cred', 'use-credentials'), null);
+  is('same URL without crossorigin', read(draw(await load(bank + png + '?allow=*'))), no);
+  is('redirected', read(draw(await load('/go?to=' + encodeURIComponent(bank + png)))), no);
+  is('canvas of a tainted canvas', read(draw(draw(cross))), no);
+  // A clone shows its image but a cloned canvas is blank, also once the original has been painted.
+  const shown = draw(cross), px = (i) => draw(i).getContext('2d').getImageData(0, 0, 1, 1).data.join();
+  document.body.append(shown); await new Promise((r) => setTimeout(r, 500));
+  is('clone of a tainted canvas', code(() => is('its pixel', px(shown.cloneNode()), '0,0,0,0')), 'read');
+  is('clones of images', [own, cross, cors].map((i) => read(draw(i.cloneNode()))).join(), `read,${no},read`);
+  is('pixel of a cloned image', px(own.cloneNode()), '255,64,32,255');
+  const p = canvas(), x = p.getContext('2d'); x.fillStyle = x.createPattern(cross, 'repeat'); x.fillRect(0, 0, 4, 4);
+  is('pattern', read(p), no);
+  const late = await load(bank + png); late.src = png + '?wait=3000'; // still shows the old pixels
+  is('new src, old pixels', read(draw(late)), no);
+  const again = draw(cross); again.width = 4;
+  is('resized', read(again), 'read');
+  is('data:', read(draw(await load(draw(own).toDataURL()))), 'read');
+  is('blob:', read(draw(await load(URL.createObjectURL(await (await fetch(png)).blob())))), 'read');
+  const gl = canvas().getContext('webgl');
+  if (gl) {
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    const up = (i) => code(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i));
+    is('webgl without pixels', [new Image(), document.createElement('video')].map(up).join(), 'read,read');
+    is('webgl', [own, cross, cors, draw(cross)].map(up).join(), `read,${no},read,${no}`);
+    R.ran.push('webgl');
+  }
+  // A sandboxed frame's origin is opaque: the site's own images are another's. (Set by property.)
+  const f = document.createElement('iframe'); f.sandbox = 'allow-scripts';
+  const heard = new Promise((r) => { onmessage = (e) => r(e.data); });
+  f.srcdoc = `<script>const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.getContext('2d').drawImage(i, 0, 0); let r = 'read'; try { c.toDataURL(); } catch (e) { r = e.name; } parent.postMessage(self.origin + ' ' + r, '*'); }; i.src = '${location.origin + png}';<\/script>`;
+  document.body.append(f);
+  is('sandboxed frame', await heard, 'null ' + no);
+  R.done = true;
+})().catch((e) => { R.failures.push('threw ' + e); R.done = true; });
+</script>

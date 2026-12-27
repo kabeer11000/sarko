@@ -126,11 +126,24 @@
   // declarative shadow roots) into a new inert document.
   Object.defineProperty(W.Document, 'parseHTMLUnsafe', {
     value: function parseHTMLUnsafe(html) {
-      return hooks.inertDocument('', N(911, String(html)));
+      return hooks.asDocument(hooks.inertDocument('', N(911, String(html), 0)), 'text/html');
     },
     writable: true,
     configurable: true,
   });
+
+  Object.defineProperty(W, '__sarko_as_document', { set(f) { hooks.asDocument = f; }, configurable: true }); // webstd/selection.js sets and deletes it
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+  // ponytail: XML that is not well-formed gives what the parser could read, not <parsererror>.
+  const PARSES = ['text/html', 'text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'];
+  W.DOMParser = class DOMParser {
+    parseFromString(string, type) {
+      if (arguments.length < 2) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': 2 arguments required, but only " + arguments.length + ' present.');
+      type = String(type);
+      if (!PARSES.includes(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
+      return hooks.asDocument(hooks.inertDocument('', N(911, String(string), type === 'text/html' ? 1 : 2)), type, document.URL);
+    }
+  };
 
   // Event path across shadow boundaries (shadow/slots.rs): items, retargeted targets,
   // closed-tree flags; prelude.js dispatch runs it.

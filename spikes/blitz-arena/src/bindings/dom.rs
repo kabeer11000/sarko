@@ -40,7 +40,7 @@ impl<'a> Dom<'a> {
             if crate::jsdom::is_custom_candidate(node) {
                 return true;
             }
-            stack.extend(node.children.iter().copied());
+            self.r.js.shadow.push_children(doc, x, &mut stack);
         }
         false
     }

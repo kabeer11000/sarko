@@ -264,9 +264,10 @@ pub struct BaseDocument {
     // Config
     /// Base url for resolving linked resources (stylesheets, images, fonts, etc)
     pub(crate) url: DocumentUrl,
-    /// sarko patch: the URL of the first `<base href>`; sub-resources resolve against it while
-    /// `url` stays the document's. ponytail: the first one added wins, removal is not tracked.
-    pub(crate) sarko_base: Option<DocumentUrl>,
+    /// sarko patch: the document base URL (HTML 2.4.1), what sub-resources, links and CSS
+    /// `url()` resolve against: the first `<base href>` in tree order, else `url`, which stays
+    /// the document's (sarko_update_base).
+    pub(crate) sarko_base: DocumentUrl,
     // Devtool settings. Currently used to render debug overlays
     pub(crate) devtool_settings: DevtoolSettings,
     // Viewport details such as the dimensions, HiDPI scale, and zoom factor,
@@ -426,6 +427,8 @@ pub struct BaseDocument {
     pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
     /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
+    /// sarko patch: sheets of `<style>`s in inert documents (cssom.rs `sarko_parse_inert_style`).
+    pub(crate) sarko_inert_sheets: HashMap<NodeId, DocumentStyleSheet>,
     /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
     /// added, replaced or removed), so that CSSOM wrappers can detect that
     /// their cached rule data is stale.
@@ -506,6 +509,10 @@ pub struct BaseDocument {
     pub sarko_image_ok: HashMap<NodeId, bool>,
     /// sarko patch: each `<img>`'s selected source (resolved URL, pixel density, request policy).
     pub(crate) sarko_image_source: HashMap<NodeId, (String, f32, String)>,
+    // sarko patch: the `image_cache` key of the pixels an element shows (not of what it asks for
+    // now), and the response URL of the images that were redirected (sarko_image_origin).
+    pub(crate) sarko_image_shown: HashMap<NodeId, String>,
+    pub(crate) sarko_image_from: HashMap<String, String>,
     /// sarko patch: `<style>` elements whose sheet must be (re)built, parsed lazily by
     /// `flush_pending_styles` (before style resolution, CSSOM access and the embedder's
     /// event tick) instead of on every mutation batch. Shadow styles are rewritten (scoped,
@@ -673,9 +680,10 @@ impl BaseDocument {
             frame_time: config.time_origin,
             subdocument_depth: config.subdocument_depth,
             devtool_settings: DevtoolSettings::default(),
+            sarko_base: base_url.clone(),
             url: base_url,
-            sarko_base: None,
             nodes_to_stylesheet: BTreeMap::new(),
+            sarko_inert_sheets: HashMap::new(),
             stylesheet_generation: 0,
             font_ctx,
             #[cfg(feature = "parallel-construct")]
@@ -726,6 +734,8 @@ impl BaseDocument {
             sarko_image_events: Vec::new(),
             sarko_image_ok: HashMap::new(),
             sarko_image_source: HashMap::new(),
+            sarko_image_shown: HashMap::new(),
+            sarko_image_from: HashMap::new(),
             sarko_pending_styles: Vec::new(),
             pending_style_image_nodes: Vec::new(),
             pending_critical_resources: HashSet::new(),
@@ -829,6 +839,25 @@ impl BaseDocument {
     /// Set base url for resolving linked resources (stylesheets, images, fonts, etc)
     pub fn set_base_url(&mut self, url: &str) {
         self.url = DocumentUrl::from(Url::parse(url).unwrap());
+        self.sarko_update_base(); // sarko patch: a relative <base href> follows it
+    }
+
+    /// sarko patch: find the document base URL again: a `<base>` came, went or changed its
+    /// href, or the document URL changed. Walks only while the document has a `<base>`, and
+    /// stops at the first one with an href (normally in the head).
+    pub(crate) fn sarko_update_base(&mut self) {
+        let mut stack = if self.sarko_bases > 0 { vec![self.root_node().id] } else { Vec::new() };
+        let mut found = None;
+        while let Some(node) = stack.pop().and_then(|id| self.get_node(id)) {
+            if node.flags.is_in_document() && node.data.is_element_with_tag_name(&local_name!("base")) {
+                if let Some(href) = node.attr(local_name!("href")) {
+                    found = self.url.resolve_relative(href);
+                    break;
+                }
+            }
+            stack.extend(node.children.iter().rev().copied());
+        }
+        self.sarko_base = found.map_or_else(|| self.url.clone(), Into::into);
     }
 
     /// The base url used for resolving linked resources (stylesheets, images, fonts, etc)
@@ -905,12 +934,39 @@ impl BaseDocument {
         }
     }
 
+    /// sarko patch: how `<img>` `node_id` asks for `url`: "" plainly, "anonymous " or "include "
+    /// as a CORS request (`crossorigin`). In front of the URL it is the image's key in
+    /// `image_cache` and `pending_images`: the two answers are not interchangeable.
+    pub(crate) fn sarko_cors_key(&self, node_id: NodeId, url: &url::Url) -> &'static str {
+        let img = self.get_node(node_id).is_some_and(|n| n.data.is_element_with_tag_name(&local_name!("img")));
+        if !img || !matches!(url.scheme(), "http" | "https") {
+            return "";
+        }
+        match self.sarko_image_policy(node_id).split(' ').next() {
+            Some("anonymous") => "anonymous ",
+            Some("include") => "include ",
+            _ => "",
+        }
+    }
+
+    /// sarko patch: where the pixels an `<img>` shows came from. None: no image known.
+    /// Some(None): from a CORS request, which any page may read. Some(Some(url)): the response URL.
+    pub fn sarko_image_origin(&self, node_id: NodeId) -> Option<Option<&str>> {
+        let key = self.sarko_image_shown.get(&node_id)?;
+        if key.starts_with("anonymous ") || key.starts_with("include ") {
+            return Some(None);
+        }
+        Some(Some(self.sarko_image_from.get(key).unwrap_or(key)))
+    }
+
     pub(crate) fn fetch_image(&mut self, url: url::Url, node_id: NodeId, image_type: ImageType) {
+        let cors = if matches!(image_type, ImageType::Image) { self.sarko_cors_key(node_id, &url) } else { "" };
+        let key = format!("{cors}{url}");
         if matches!(image_type, ImageType::Image) {
             self.sarko_image_ok.remove(&node_id); // sarko patch: a new request starts
         }
         let waiting = (node_id, image_type);
-        if let Some(waiting_list) = self.pending_images.get_mut(url.as_str()) {
+        if let Some(waiting_list) = self.pending_images.get_mut(&key) {
             #[cfg(feature = "tracing")]
             tracing::info!("Image {url} already pending, queueing node {node_id}");
             if !waiting_list.contains(&waiting) {
@@ -921,17 +977,22 @@ impl BaseDocument {
 
         #[cfg(feature = "tracing")]
         tracing::info!("Fetching image {url}");
-        self.pending_images
-            .insert(url.as_str().to_string(), vec![waiting]);
+        self.pending_images.insert(key, vec![waiting]);
+        let mut request = crate::net::sarko_image_request(self.build_request(url));
+        if !cors.is_empty() {
+            request.headers.insert(crate::net::SARKO_CROSSORIGIN_HEADER, cors.trim().parse().unwrap());
+        }
+        let mut handler = ImageHandler::new(image_type, self.font_ctx.clone());
+        handler.sarko_cors = cors;
         self.net_provider.fetch(
             self.id(),
-            self.build_request(url),
+            request,
             ResourceHandler::boxed(
                 self.tx.clone(),
                 self.id(),
                 None, // Don't pass node_id, we'll handle it via pending_images
                 self.shell_provider.clone(),
-                ImageHandler::new(image_type, self.font_ctx.clone()),
+                handler,
             ),
         );
     }
@@ -1227,7 +1288,7 @@ impl BaseDocument {
             name,
             value,
             &self.guard,
-            self.url.url_extra_data(),
+            self.sarko_base.url_extra_data(),
         );
         if did_change {
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
@@ -1239,7 +1300,7 @@ impl BaseDocument {
         let did_change = node.element_data_mut().unwrap().remove_style_property(
             name,
             &self.guard,
-            self.url.url_extra_data(),
+            self.sarko_base.url_extra_data(),
         );
         if did_change {
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
@@ -1373,6 +1434,9 @@ impl BaseDocument {
         // parent when the block is further up: the next layout indexed the freed slot.
         if let Some(block) = self.nodes.get(node_id).and_then(|n| n.oof_containing_block()) {
             self.unhoist(block, node_id);
+        }
+        if !self.sarko_inert_sheets.is_empty() {
+            self.sarko_inert_sheets.remove(&node_id);
         }
         let node = self.nodes.remove(node_id);
         if let Some(NodeData::Element(e)) = node.as_ref().map(|n| &n.data) {
@@ -1574,6 +1638,11 @@ impl BaseDocument {
                     let block = arc.read_with(&read_guard);
                     *arc = ServoArc::new(self.guard().wrap(block.clone()));
                 }
+                // sarko patch: a cloned <canvas> is blank (HTML has no cloning steps for its
+                // bitmap). The copy also lost the taint of another origin's pixels.
+                if elem.name.local == local_name!("canvas") {
+                    elem.special_data = SpecialElementData::None;
+                }
             }
             _ => {}
         }
@@ -1585,6 +1654,10 @@ impl BaseDocument {
         let new_node_id = self.create_node(data);
         // sarko patch: the original's filter covers the copy's subtree (node::subtree_filter).
         self.nodes[new_node_id].subtree_filter = subtree_filter;
+        // sarko patch: a cloned <img> shows the same image, from the same origin.
+        if let Some(key) = self.sarko_image_shown.get(&node_id).cloned() {
+            self.sarko_image_shown.insert(new_node_id, key);
+        }
 
         // Recursively clone children
         let new_children: ThinVec<NodeId> = children
@@ -1625,7 +1698,7 @@ impl BaseDocument {
     }
 
     pub(crate) fn resolve_url(&self, raw: &str) -> Option<url::Url> {
-        self.sarko_base.as_ref().unwrap_or(&self.url).resolve_relative(raw) // sarko patch
+        self.sarko_base.resolve_relative(raw) // sarko patch
     }
 
     pub fn print_tree(&self) {
@@ -1683,19 +1756,18 @@ impl BaseDocument {
         ids.dedup();
         for id in ids {
             // Connected to a document: this one, or another document's tree kept here
-            // (createHTMLDocument: no browsing context, but its styles still load).
+            // (createHTMLDocument), whose rules must not style this one: it only fires `load`.
             let mut top = id;
             while let Some(p) = self.get_node(top).and_then(|n| n.parent) {
                 top = p;
             }
             // sarko's inert documents (createHTMLDocument, DOMParser) are rooted at a
             // `#document-fragment` element (platform.js inertDocument).
-            let connected = self.get_node(top).is_some_and(|n| {
-                matches!(n.data, NodeData::Document(_))
-                    || n.element_data().is_some_and(|e| &*e.name.local == "#document-fragment")
-            });
-            if connected {
+            let Some(top) = self.get_node(top) else { continue };
+            if matches!(top.data, NodeData::Document(_)) {
                 self.process_style_element(id);
+            } else if top.element_data().is_some_and(|e| &*e.name.local == "#document-fragment") {
+                self.sarko_image_events.push((id, true));
             }
         }
     }
@@ -1726,7 +1798,7 @@ impl BaseDocument {
 
     /// sarko patch: what relative sub-resource URLs resolve against (`<base href>`).
     pub fn sarko_base_url(&self) -> &url::Url {
-        self.sarko_base.as_ref().unwrap_or(&self.url)
+        &self.sarko_base
     }
 
     /// sarko patch: changes whenever another `<base href>` may have become the first one, so the
@@ -1758,7 +1830,7 @@ impl BaseDocument {
     pub fn make_stylesheet(&self, css: impl AsRef<str>, origin: Origin) -> DocumentStyleSheet {
         let data = Stylesheet::from_str(
             css.as_ref(),
-            self.url.url_extra_data(),
+            self.sarko_base.url_extra_data(),
             origin,
             ServoArc::new(self.guard.wrap(MediaList::empty())),
             self.guard.clone(),
@@ -1819,6 +1891,7 @@ impl BaseDocument {
     }
 
     pub fn add_stylesheet_for_node(&mut self, stylesheet: DocumentStyleSheet, node_id: NodeId) {
+        self.sarko_inert_sheets.remove(&node_id); // sarko patch: it styles the page from here on
         if let Some(media) = self.nodes[node_id].element_data().and_then(|element| {
             element.attrs.iter().find(|attr| {
                 attr.name.ns == markup5ever::ns!() && attr.name.local == local_name!("media")
@@ -1949,7 +2022,7 @@ impl BaseDocument {
     /// spinners inside hidden menus and each frame repainted the page for them); the restyle
     /// hint stays and the next forced reflow resolves, so getComputedStyle reads it exactly.
     pub fn sarko_set_anim_decls(&mut self, node_id: NodeId, decls: &str) {
-        let extra = self.url.url_extra_data();
+        let extra = self.sarko_base.url_extra_data();
         let guard = self.guard.clone();
         // Stylo cancels an animation that left the `animation-name` list only after the
         // restyle that cascaded it, which would keep its last value until some later restyle:
@@ -2165,6 +2238,12 @@ impl BaseDocument {
     /// Cache a loaded image and apply it to all nodes waiting on it
     /// (`<img>` elements, `background-image` layers and `mask-image` layers).
     fn apply_loaded_image(&mut self, url: &str, image: ImageData) {
+        // sarko patch: see ImageHandler::bytes
+        let (from, url) = url.split_once('\n').map_or((None, url), |(from, url)| (Some(from), url));
+        match from {
+            Some(from) => drop(self.sarko_image_from.insert(url.to_string(), from.to_string())),
+            None => drop(self.sarko_image_from.remove(url)),
+        }
         // Get all nodes waiting for this image
         let waiting_nodes = self.pending_images.remove(url).unwrap_or_default();
 
@@ -2195,6 +2274,7 @@ impl BaseDocument {
                     // Clear layout cache
                     node.clear_layout_cache();
                     node.insert_damage(ALL_DAMAGE);
+                    self.sarko_image_shown.insert(node_id, url.to_string()); // sarko patch
                     self.sarko_image_result(node_id, true); // sarko patch: `load` event
                 }
                 ImageType::Background(idx) | ImageType::Mask(idx) | ImageType::Border(idx) => {

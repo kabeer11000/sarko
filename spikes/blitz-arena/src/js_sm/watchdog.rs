@@ -96,7 +96,7 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
     }
     DEADLINE.store(0, SeqCst);
     let msg = format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst));
-    crate::js::log(super::current().host, 2, &msg);
+    crate::js::log(super::current().host, crate::js::UNCAUGHT, &msg);
     // The page console is off in release builds: the owner's log must still say which script
     // froze the browser and for how long.
     let ran_ms = crate::framelog::now_us().saturating_sub(ARMED_US.load(SeqCst)) / 1000;

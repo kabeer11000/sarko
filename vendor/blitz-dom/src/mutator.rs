@@ -178,7 +178,7 @@ impl DocumentMutator<'_> {
         // sarko patch: see BaseDocument::sarko_inline_handlers
         self.doc.sarko_inline_handlers |= attrs.iter().any(|a| a.name.ns == ns!() && a.name.local.starts_with("on"));
         let mut data = ElementData::new(name, attrs);
-        data.flush_style_attribute(self.doc.guard(), &self.doc.url.url_extra_data());
+        data.flush_style_attribute(self.doc.guard(), &self.doc.sarko_base.url_extra_data());
 
         // Stylo data is created by the style traversal (`ensure_data`): Stylo treats an
         // element having data as it having been styled.
@@ -383,7 +383,11 @@ impl DocumentMutator<'_> {
 
     pub fn set_attribute(&mut self, node_id: NodeId, name: QualName, value: &str) {
         let local = name.local.clone();
+        let base_gen = self.doc.sarko_base_gen;
         self.set_attribute_inner(node_id, name, value);
+        if self.doc.sarko_base_gen != base_gen {
+            self.doc.sarko_update_base(); // sarko patch: see BaseDocument::sarko_base
+        }
         // sarko patch: after every branch below (the class list is parsed there).
         self.doc.refresh_subtree_filter(node_id, &local);
     }
@@ -509,7 +513,7 @@ impl DocumentMutator<'_> {
             // sarko patch: see BaseDocument::sarko_next_style_block
             match self.doc.sarko_next_style_block.take() {
                 Some(block) => element.style_attribute = Some(style::servo_arc::Arc::new(self.doc.guard.wrap(block))),
-                None => element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data()),
+                None => element.flush_style_attribute(&self.doc.guard, &self.doc.sarko_base.url_extra_data()),
             }
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
             return;
@@ -588,6 +592,15 @@ impl DocumentMutator<'_> {
     }
 
     pub fn clear_attribute(&mut self, node_id: NodeId, name: QualName) {
+        // sarko patch: see BaseDocument::sarko_base
+        let base_gen = self.doc.sarko_base_gen;
+        self.clear_attribute_inner(node_id, name);
+        if self.doc.sarko_base_gen != base_gen {
+            self.doc.sarko_update_base();
+        }
+    }
+
+    fn clear_attribute_inner(&mut self, node_id: NodeId, name: QualName) {
         let node_is_in_document = self.doc.nodes[node_id].flags.is_in_document();
         self.sarko_named_attr(node_id, &name, node_is_in_document);
         if node_is_in_document {
@@ -710,7 +723,7 @@ impl DocumentMutator<'_> {
         }
 
         if name.ns == ns!() && *attr == local_name!("style") {
-            element.flush_style_attribute(&self.doc.guard, &self.doc.url.url_extra_data());
+            element.flush_style_attribute(&self.doc.guard, &self.doc.sarko_base.url_extra_data());
             node.set_restyle_hint(RestyleHint::RESTYLE_STYLE_ATTRIBUTE);
         } else if (tag, attr) == tag_and_attr!("canvas", "src") {
             self.recompute_is_animating = true;
@@ -1476,6 +1489,7 @@ impl<'doc> DocumentMutator<'doc> {
     }
 
     fn process_added_subtree(&mut self, node_id: NodeId) {
+        let base_gen = self.doc.sarko_base_gen; // sarko patch: see BaseDocument::sarko_base
         self.doc.iter_subtree_mut(node_id, |node_id, doc| {
             let node = &mut doc.nodes[node_id];
             node.flags.set(NodeFlags::IS_IN_DOCUMENT, true);
@@ -1509,11 +1523,6 @@ impl<'doc> DocumentMutator<'doc> {
             let tag = element.name.local.as_ref();
             match tag {
                 "title" => self.title_node = Some(node_id),
-                // sarko patch: <base href> (first one) rebases later sub-resource requests.
-                "base" if doc.sarko_base.is_none() => {
-                    let href = element.attr(local_name!("href"));
-                    doc.sarko_base = href.and_then(|h| doc.url.resolve_relative(h)).map(Into::into);
-                }
                 "style" => {
                     self.style_nodes.insert(node_id);
                 }
@@ -1559,10 +1568,15 @@ impl<'doc> DocumentMutator<'doc> {
             }
         });
 
+        // sarko patch: before the queued loads, which resolve against it
+        if self.doc.sarko_base_gen != base_gen {
+            self.doc.sarko_update_base();
+        }
         self.flush_eager_ops();
     }
 
     fn process_removed_subtree(&mut self, node_id: NodeId) {
+        let base_gen = self.doc.sarko_base_gen; // sarko patch: see BaseDocument::sarko_base
         self.doc.iter_subtree_mut(node_id, |node_id, doc| {
             doc.reset_node_scroll_state(node_id);
             // sarko patch: see BaseDocument::sarko_base_key
@@ -1570,11 +1584,6 @@ impl<'doc> DocumentMutator<'doc> {
             if node.flags.is_in_document() && node.data.is_element_with_tag_name(&local_name!("base")) {
                 doc.sarko_bases -= 1;
                 doc.sarko_base_gen += 1;
-                // ponytail: with another <base> left, or a changed href, requests keep the old
-                // base; find the first one again here if a page does that.
-                if doc.sarko_bases == 0 {
-                    doc.sarko_base = None;
-                }
             }
             doc.nodes[node_id]
                 .flags
@@ -1646,6 +1655,10 @@ impl<'doc> DocumentMutator<'doc> {
             }
         });
 
+        // sarko patch
+        if self.doc.sarko_base_gen != base_gen {
+            self.doc.sarko_update_base();
+        }
         self.flush_eager_ops();
     }
 
@@ -1835,6 +1848,7 @@ impl<'doc> DocumentMutator<'doc> {
             // sarko patch: the source went away: no request, no image.
             if self.doc.sarko_image_source.remove(&target_id).is_some() {
                 self.doc.sarko_image_ok.remove(&target_id);
+                self.doc.sarko_image_shown.remove(&target_id);
                 let node = &mut self.doc.nodes[target_id];
                 node.element_data_mut().unwrap().special_data = SpecialElementData::None;
                 node.clear_layout_cache();
@@ -1857,7 +1871,8 @@ impl<'doc> DocumentMutator<'doc> {
         };
 
         // Check cache first
-        if let Some(cached_image) = self.doc.image_cache.get(src.as_str()) {
+        let key = format!("{}{src}", self.doc.sarko_cors_key(target_id, &src)); // sarko patch
+        if let Some(cached_image) = self.doc.image_cache.get(&key) {
             #[cfg(feature = "tracing")]
             tracing::info!("Loading image {src} from cache");
             let node = &mut self.doc.nodes[target_id];
@@ -1865,6 +1880,7 @@ impl<'doc> DocumentMutator<'doc> {
                 SpecialElementData::Image(Box::new(cached_image.clone()));
             node.clear_layout_cache();
             node.insert_damage(ALL_DAMAGE);
+            self.doc.sarko_image_shown.insert(target_id, key);
             self.doc.sarko_image_result(target_id, true); // sarko patch: `load` even from cache
             return;
         }

@@ -45,6 +45,8 @@ pub type Files = Vec<(&'static str, &'static [u8])>;
 
 pub struct PendingFetch {
     pub(crate) tab: u64,
+    /// Blitz's id of the document that asks.
+    doc: usize,
     url: String,
     headers: Vec<(String, String)>,
     kind: crate::loading::Kind,
@@ -71,14 +73,14 @@ pub struct Waiting {
 pub struct TabNet(pub u64);
 
 impl NetProvider for TabNet {
-    fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
+    fn fetch(&self, doc: usize, request: Request, handler: Box<dyn NetHandler>) {
         let tab = self.0;
         arena::outside(|| {
             let url = request.url.to_string();
             // Blitz sets e.g. accept: text/css for stylesheets.
             let mut headers = request.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
             let kind = crate::loading::classify(&url, &mut headers);
-            QUEUE.lock().unwrap().push(PendingFetch { tab, url, headers, kind, handler });
+            QUEUE.lock().unwrap().push(PendingFetch { tab, doc, url, headers, kind, handler });
         });
     }
 }
@@ -839,10 +841,36 @@ impl App {
     }
 
     /// Send the sub-resource requests Blitz queued.
+    /// The client and URL of document `doc` (Blitz's id) of tab `tab`, for a CORS request. Ids
+    /// can repeat between a revived document and a newer frame: then the opaque client, which
+    /// may read only what is public.
+    fn asking(&self, tab: u64, doc: usize) -> (net::cors::Client, String) {
+        let t = self.tabs.iter().find(|t| t.id == tab);
+        let found = t.and_then(|t| Some((t.arena()?, t.root()? as *mut Root))).and_then(|(a, top)| {
+            a.enter(|| {
+                let mut docs = crate::frames::roots(top);
+                // SAFETY: roots() lists live documents of this tab.
+                docs.retain(|&d| unsafe { &*d }.doc.id() == doc);
+                match docs[..] {
+                    [d] => Some(arena::outside(|| (crate::frames::client(d), crate::web::page_url(d)))),
+                    _ => None,
+                }
+            })
+        });
+        found.unwrap_or_else(|| (net::cors::Client { origin: "null".into(), ..Default::default() }, String::new()))
+    }
+
     fn start_queued(&mut self) {
         let queued: Vec<PendingFetch> = std::mem::take(&mut *QUEUE.lock().unwrap());
         for p in queued {
             let mut headers = p.headers;
+            // `<img crossorigin>`: a CORS request of its document (tasks/networking.md).
+            let cors = headers.iter().position(|(k, _)| k == blitz_dom::net::SARKO_CROSSORIGIN_HEADER).map(|i| headers.remove(i).1);
+            if let Some(how) = &cors {
+                let (client, referer) = self.asking(p.tab, p.doc);
+                let how = if how == "include" { "cors include" } else { "cors same-origin" };
+                headers = net::cors::request_headers(&client.asking(how), &referer, headers);
+            }
             let iframe = headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("accept") && v.starts_with("text/html"));
             let initiator = match p.kind {
                 crate::loading::Kind::Other if iframe => "iframe",
@@ -852,7 +880,8 @@ impl App {
                 crate::loading::Kind::Other => "other",
             };
             let waiting = Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler, t0: crate::jsdom::now_ms(), initiator };
-            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
+            // (a preload is no CORS request)
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab && cors.is_none()) {
                 match t.load.adopt(&p.url, p.kind) {
                     crate::loading::Adopt::Flight(req) => {
                         self.handlers.insert(req, waiting);
@@ -871,7 +900,7 @@ impl App {
             if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab) {
                 t.pending += 1;
                 t.load.fetch_started(id, p.kind);
-                if t.url().starts_with("http") {
+                if cors.is_none() && t.url().starts_with("http") {
                     headers.push(("referer".into(), t.url().to_owned()));
                 }
             }
@@ -1135,7 +1164,9 @@ impl App {
                         let (text, _) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
                         handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
                     }
-                    Ok(r) if r.status < 400 => handler.bytes(if image { req_url.clone() } else { r.url.clone() }, Bytes::from(r.body.clone())),
+                    // (an image: the request URL, and where a redirect led; net.rs ImageHandler)
+                    Ok(r) if r.status < 400 && image && r.url != req_url => handler.bytes(format!("{}\n{req_url}", r.url), Bytes::from(r.body.clone())),
+                    Ok(r) if r.status < 400 => handler.bytes(r.url.clone(), Bytes::from(r.body.clone())),
                     Ok(r) => handler.error(req_url.clone(), format!("HTTP {}", r.status)),
                     Err(e) => handler.error(req_url.clone(), e.clone()),
                 }
@@ -1295,7 +1326,7 @@ impl App {
             let d = a.enter(|| {
                 let mut docs = crate::frames::all(p);
                 docs.push(p);
-                if docs.iter().any(|&f| crate::frames::has_blob_fetch(f)) {
+                if docs.iter().any(|&f| crate::frames::has_blob_fetch(f) || crate::frames::wants_step(f)) {
                     return Some(crate::jsdom::now_ms());
                 }
                 docs.into_iter().fold(crate::web::next_due(p), |d, f| earliest(d, crate::jsdom::next_due(f, focused, throttled)))

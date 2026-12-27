@@ -224,7 +224,7 @@ class GPUQueue extends GPUObjectBase {
     }
     else if (src && src.__sarko_id !== undefined) node = src.__sarko_id;
     if (node < 0 && !bytes) throw domErr('OperationError', 'unsupported copyExternalImageToTexture source');
-    N(OP.copyExternal, this[DEV][ID], json(d), node, bytes ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null, w, h);
+    if (N(OP.copyExternal, this[DEV][ID], json(d), node, bytes ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null, w, h) === false) throw domErr('SecurityError', 'The external image is from another origin');
     touch(this[DEV]);
   }
 }

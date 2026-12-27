@@ -69,6 +69,7 @@ dropped (ponytail).
 - `<dialog>` method, image-button coordinates (0,0), form-associated custom elements, `dirname`.
 - fetch responses expose only content-type; binary responses are UTF-8 decoded (engine path).
 - window.opener is a stub (no cross-tab scripting); the flag is set when the document is created.
+  `window.close()` closes a tab a page opened, never one the user opened (op 419).
 - Auth prompt only in the browser shell; sarko-host ignores challenges (needs a protocol event).
 - File dialog: no `accept` filter, no owner window; whole files (<= 64 MiB) copied into the arena.
 - Drag-and-drop of files not done.

@@ -21,7 +21,7 @@ const uncaught = (info, error = null) => {
     reporting = true;
     try { if (!wev.fire(g, new ErrorEvent('error', { ...info, error, cancelable: true }))) return; } finally { reporting = false; }
   }
-  if (SHARED) g.console.error(info.message + ' (' + info.filename + ':' + info.lineno + ')');
+  if (SHARED) N(1, 3, '[worker] ' + info.message + ' (' + info.filename + ':' + info.lineno + ')');
   else N(OP.workerUp, WID, C.pack(info).s, '', undefined, 1);
 };
 const report = (e) => {

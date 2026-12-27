@@ -236,11 +236,23 @@ hibernation with the queued request. The page's own headers are filtered in Rust
   sent as they are (they went out as "[object Blob]").
 - A refusal is logged (`net`, origins only); `SARKO_NET_LOG=1` names the URL.
 
+**Canvas origin-clean flag** (2026-12-27; `tests/cors/canvas.html`, run by `run.sh`)
+- An `<img>` pixel source is readable when its final URL is same-origin with the reading realm (a
+  sandboxed frame has no origin of its own), is `data:`/`blob:`, or came as a CORS response. The
+  image cache keys `crossorigin` images apart ("anonymous "/"include " + URL, vendor blitz-dom
+  `document.rs`), so a CORS copy and a plain copy of one URL never answer for each other; a
+  redirect records the URL the bytes came from (`sarko_image_from`).
+- `<img crossorigin>` is a CORS request with an Origin header; refused means `error`, nothing shown.
+  It never adopts a preload.
+- A canvas is tainted by drawing such an image, a tainted canvas or a tainted pattern, and stays so
+  until resized. `getImageData`, `toDataURL`, `toBlob` then throw SecurityError; `texImage2D` and
+  WebGPU's `copyExternalImageToTexture` refuse the source, as WebGL and WebGPU ask.
+- Not covered: `<video>` frames (cross-origin media is not tracked) and fonts.
+
 **Open** (what can still be read or sent across origins)
-- P0 Canvas: no origin-clean flag. `drawImage` / `texImage2D` / `createImageBitmap` of any image the
-  page can show, then `getImageData` / `toDataURL` / `readPixels`. Images are fetched no-cors with the
-  user's None cookies, so what leaks is images. Needs: `crossorigin` images as CORS requests, the
-  tainting kept per decoded image, a flag per canvas and WebGL texture.
+- CSP is not enforced at all: a `<script>` without the page's nonce runs, and `getAttribute('nonce')`
+  still shows it (Edge hides it). Seen on accounts.google.com; nothing breaks, but no injection is
+  stopped either. The port is planned (tasks/next-round.md, `content-security-policy` crate).
 - `document.cookie` in a frame below another site shows its first-party cookies; EventSource and
   WebSocket there send Lax ones (`stream.rs` knows no `embedded`).
 - Errors of cross-origin classic `<script>`s reach `window.onerror` unmuted; `crossorigin` on them is

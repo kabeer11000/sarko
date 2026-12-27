@@ -58,7 +58,12 @@
   const focused = () => { const id = N(1172); return id > 0 ? wrap(id) : null; };
   Object.defineProperty(globalThis, '__sarko_focus', { value: { activeIn, focused, blur: (d) => { blurring += d; } } });
   const Node = globalThis.Node, Element = globalThis.Element, Text = globalThis.Text;
-  const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+  // HTML "report an exception"; 3 = js.rs UNCAUGHT (local log), not the page's console.error.
+  const report = (e) => { if (globalThis.__sarko_uncaught(e)) N(OP.log, 3, String(e) + (e && e.stack ? '\n' + e.stack : '')); };
+  globalThis.reportError = globalThis.reportError || function reportError(e) {
+    if (!arguments.length) throw new TypeError("Failed to execute 'reportError': 1 argument required, but only 0 present.");
+    report(e);
+  };
 
   const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
     DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16 };
@@ -633,7 +638,7 @@
   }
 
   function upgrade(el, C) {
-    if (el.__ce) return;
+    if (el.__ce || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return; // custom elements are HTML elements
     // HTML "upgrade an element" step 5: a definition that disables shadow cannot take a host.
     if (C.__noShadow && N(46, el.__sarko_id, 1) >= 0) { el.__ce = 'failed'; report(new DOMException('Cannot upgrade a shadow host to a custom element that disables shadow.', 'NotSupportedError')); return; }
     el.__ce = 'pending';
@@ -776,19 +781,29 @@
   };
   D.path = (id) => N(49, id);
 
-  // Upgrade (and if connected, connect) every custom element in a subtree.
+  // Upgrade (and if connected, connect) every custom element in the subtrees of `ids`.
   // Insertion upgrades (and connects) custom elements only when the tree is connected (DOM
   // insertion steps); a detached tree or fragment keeps them undefined. `force`: clones and
   // imports into this document, which upgrade at creation (HTML create-an-element).
   // Polymer parses templates in detached fragments of the content's document: upgrading there
   // ran attributeChangedCallback on raw "[[binding]]" attributes (YouTube).
-  function react(rootId, connected, force) {
+  // Each element's reaction is chosen before any callback runs (DOM "insert" enqueues them all
+  // first): a callback that reaches a later element of the tree must not upgrade it early, which
+  // connected it a second time when its own turn came.
+  function react(ids, connected, force) {
     if (!registry.size || (!force && !connected)) return;
-    for (const id of candidates(rootId, false)) {
-      let el = B.cached(id);
-      if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
-      if (!el.__ce) { const tag = N(OP.tag, id); const C = defFor(tag, tag.includes('-') ? null : isOf(el, id)); if (C) upgrade(el, C); }
-      else if (connected && el.__ce === 'custom') call(el, 'connectedCallback');
+    const work = [];
+    for (const root of ids) {
+      for (const id of candidates(root, false)) {
+        let el = B.cached(id);
+        if (!el) { autoUpgrade = false; try { el = wrap(id); } finally { autoUpgrade = true; } }
+        if (!el.__ce || (connected && el.__ce === 'custom')) work.push(id, el, el.__ce);
+      }
+    }
+    for (let i = 0; i < work.length; i += 3) {
+      const id = work[i], el = work[i + 1];
+      if (work[i + 2]) call(el, 'connectedCallback');
+      else { const tag = N(OP.tag, id); const C = defFor(tag, tag.includes('-') ? null : isOf(el, id)); if (C) upgrade(el, C); }
     }
   }
   function customIn(id) {
@@ -868,8 +883,7 @@
     const gone = nodes.flatMap((n) => customIn(n.__sarko_id));
     const out = origInsert.call(this, c, r);
     for (const el of gone) call(el, 'disconnectedCallback');
-    const connected = this.isConnected;
-    for (const n of nodes) react(n.__sarko_id, connected);
+    react(nodes.map((n) => n.__sarko_id), this.isConnected);
     return out;
   });
   hooks.wrap('Node.appendChild', () => function (c) {
@@ -926,7 +940,7 @@
     if (c && !inert) {
       // A customized built-in copy has no is attribute to be found by: upgrade it directly.
       if (c.__is && !c.__ce) { const C = defFor(c.localName, c.__is); if (C) upgrade(c, C); }
-      react(c.__sarko_id, false, true);
+      react([c.__sarko_id], false, true);
     }
     return c;
   };
@@ -939,8 +953,10 @@
       set.call(this, v);
       for (const el of gone) call(el, 'disconnectedCallback');
       if (!custom()) return;
-      const connected = this.isConnected;
-      for (const n of Array.from(this.childNodes)) react(n.__sarko_id, connected); // (callbacks may change it)
+      autoUpgrade = false; // (listing the children would upgrade them: react() does, once)
+      let kids;
+      try { kids = Array.from(this.childNodes, (n) => n.__sarko_id); } finally { autoUpgrade = true; }
+      react(kids, this.isConnected);
     });
   }
   // The same accessor (its fast setter runs the Element.innerHTML chain while observed).
@@ -1037,7 +1053,7 @@
       if (registry.has(name)) return Promise.resolve(registry.get(name));
       return new Promise((res) => { const l = waiting.get(name) || []; l.push(res); waiting.set(name, l); });
     },
-    upgrade(root) { if (root) react(root.__sarko_id, false, true); },
+    upgrade(root) { if (root) react([root.__sarko_id], false, true); },
   };
   globalThis.CustomElementRegistry = function CustomElementRegistry() {};
 
@@ -1057,7 +1073,7 @@
     try { return created(N(OP.create, String(t), ns == null ? '' : String(ns))); } finally { pendingIs = null; } };
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
-  document.importNode = (n, deep) => { const c = wrap(N(43, n.__sarko_id, deep ? 1 : 0)); if (c) react(c.__sarko_id, false, true); return c; };
+  document.importNode = (n, deep) => { const c = wrap(N(43, n.__sarko_id, deep ? 1 : 0)); if (c) react([c.__sarko_id], false, true); return c; };
   document.adoptNode = (n) => { if (n.parentNode) n.remove(); return n; };
   document.createRange = () => ({
     setStart() {}, setEnd() {}, setStartBefore() {}, setEndAfter() {}, selectNode() {}, selectNodeContents() {}, collapse() {}, deleteContents() {},
@@ -1090,7 +1106,7 @@
       html.appendChild(body);
     }
     const q = (f) => (...a) => root[f](...a);
-    return { nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
+    return { root, nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
       contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__sarko_id, d ? 1 : 0))), adoptNode: document.adoptNode,
@@ -1273,6 +1289,13 @@
       set(v) { this.setAttribute('rel', String(v)); }, configurable: true, enumerable: true,
     });
   }
+  // iframe.sandbox: the same over `sandbox` ([PutForwards=value]). Missing, `f.sandbox = '...'`
+  // made a plain property and the frame ran unsandboxed.
+  const SANDBOX = ['allow-downloads', 'allow-forms', 'allow-modals', 'allow-orientation-lock', 'allow-pointer-lock', 'allow-popups', 'allow-popups-to-escape-sandbox', 'allow-presentation', 'allow-same-origin', 'allow-scripts', 'allow-top-navigation', 'allow-top-navigation-by-user-activation', 'allow-top-navigation-to-custom-protocols'];
+  Object.defineProperty(globalThis.HTMLIFrameElement.prototype, 'sandbox', {
+    get() { if (this.namespaceURI !== 'http://www.w3.org/1999/xhtml') return undefined; let l = relLists.get(this); if (!l) relLists.set(this, (l = new ClassList(this, 'sandbox', SANDBOX))); return l; },
+    set(v) { this.setAttribute('sandbox', String(v)); }, configurable: true, enumerable: true,
+  });
 })();
 
 (function () {
@@ -1307,7 +1330,7 @@
 })();
 
 (function () {
-  // CSSStyleSheet (constructable, not adoptable), DOMParser. Performance: webstd/perf.js.
+  // CSSStyleSheet (constructable, not adoptable). DOMParser: webstd/shadow.js. Performance: webstd/perf.js.
 
   // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
   // materialises it as a <style> element there, kept in sync on change; inside a shadow
@@ -1377,14 +1400,6 @@
   globalThis.StyleSheet = globalThis.StyleSheet || CSSStyleSheet;
   globalThis.CSSRule = globalThis.CSSRule || class CSSRule {};
 
-  globalThis.DOMParser = globalThis.DOMParser || class DOMParser {
-    parseFromString(s) {
-      const t = document.createElement('template');
-      t.innerHTML = String(s);
-      const f = t.content;
-      return { body: f, head: f, documentElement: f, title: '', querySelector: (q) => f.querySelector(q), querySelectorAll: (q) => f.querySelectorAll(q), getElementById: (id) => f.getElementById(id), getElementsByTagName: (n) => f.getElementsByTagName(n) };
-    }
-  };
   globalThis.XMLSerializer = globalThis.XMLSerializer || class XMLSerializer { serializeToString(n) { return n.outerHTML || n.textContent || ''; } };
 })();
 
@@ -1451,10 +1466,6 @@
       ev.isTrusted = true;
       return dispatchEvent(ev);
     } catch (x) { return true; } finally { reporting = false; }
-  };
-  globalThis.reportError = globalThis.reportError || function reportError(e) {
-    if (!arguments.length) throw new TypeError("Failed to execute 'reportError': 1 argument required, but only 0 present.");
-    if (globalThis.__sarko_uncaught(e)) console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
   };
 
   // Reflected attributes, on the interfaces that have them (a generic Element-level
@@ -1536,7 +1547,7 @@
   refl('HTMLFormElement', { action: S('action'), method: S('method'), target: S('target'), noValidate: B('novalidate'), elements: { get() { return this.querySelectorAll('input,select,textarea,button'); } }, submit() {}, reset() {}, requestSubmit() {} });
   refl('HTMLLabelElement', { htmlFor: S('for') });
   refl('HTMLMetaElement', { content: S('content'), charset: S('charset') });
-  refl('HTMLIFrameElement', { allowFullscreen: B('allowfullscreen'), loading: S('loading'), width: S('width'), height: S('height'), contentWindow: { get() { return null; } }, contentDocument: { get() { return null; } } });
+  refl('HTMLIFrameElement', { allow: S('allow'), allowFullscreen: B('allowfullscreen'), loading: S('loading'), width: S('width'), height: S('height'), contentWindow: { get() { return null; } }, contentDocument: { get() { return null; } } });
   // prelude's read-only name/type get setters.
   for (const p of ['name', 'type']) { const d = Object.getOwnPropertyDescriptor(EP, p); if (d && !d.set) Object.defineProperty(EP, p, { get: d.get, set(v) { this.setAttribute(p, v); }, configurable: true }); }
 
@@ -1632,7 +1643,7 @@
     for (const mo of Array.from(pending)) {
       pending.delete(mo);
       const recs = mo._q.splice(0);
-      if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { console.error(e); } }
+      if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { globalThis.reportError(e); } }
     }
   };
   // DOM "queue a mutation record": every observer interested through the target or (with

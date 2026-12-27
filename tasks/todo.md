@@ -112,7 +112,9 @@ Bar and numbers: tasks/datasheet-vs-edge.md. Gap list: tasks/chromium-gap.md.
 - [ ] YouTube: comments do not load (owner, 2026-12-26). Not reproduced; see tasks/real-sites.md.
 
 ## Owner report 2026-12-26 16:35: Gmail does not work (laptop), nothing in the logs
-- [ ] Write uncaught page errors and unhandled rejections to the local log (not telemetry: may hold page text).
+- [x] Uncaught page errors and unhandled rejections go to the local log: area `page-error`, on by default,
+      at most 60 lines a minute, never counted for telemetry (tasks/release-ux.md). To diagnose Gmail,
+      look for `page-error` in `<profile>/logs/` after reproducing.
 - [x] PerformanceObserver `largest-contentful-paint` (webstd/perf.js SUPPORTED); Edge has it.
 - [ ] Laptop telemetry: JS frames of 4-12 s, GPU start-up 2-12 s. Both need work.
 - [x] Painter panic on a gone node (vendor/blitz-paint/src/render.rs); in tree, not yet built or released.

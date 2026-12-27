@@ -6,6 +6,8 @@ const W = globalThis;
 const { transferable, send, deliver, mail } = W.__sarko_msg; // webstd/messaging.js
 delete W.__sarko_msg;
 const me = JSON.parse(N(OP.info)); // id, parent, origin, sandbox: fixed for this document
+// (location.origin is the URL's; a sandboxed frame's own origin is opaque)
+if (me.origin === 'null') Object.defineProperty(W, 'origin', { get: () => 'null', set(v) { Object.defineProperty(W, 'origin', { value: v, writable: true, configurable: true }); }, configurable: true });
 const views = new Map(); // frame id -> { target, view } as this realm sees that window
 // Every window object (global or stub) carries its frame id, so a window handed over from
 // another realm maps to this realm's view of it (window identity across realms).

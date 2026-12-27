@@ -53,6 +53,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("fileBytes", 409),
     ("clearFiles", 410),
     ("opener", 411),
+    ("close", 419),
     ("selected", 412),
     ("download", 413),
     ("encode", 414),
@@ -112,6 +113,8 @@ pub(crate) enum Op {
     Nav(NavRequest),
     /// window.open / target=_blank: (request, noopener).
     Open(NavRequest, bool),
+    /// window.close() in a tab a page opened.
+    Close,
     /// File dialog for an input: (node, multiple).
     Pick(u64, bool),
 }
@@ -465,6 +468,14 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         "opener" => Ret::Bool(peek(p).is_some_and(|s| s.opener)),
+        // HTML "script-closable": only tabs a page opened (never one the user opened).
+        "close" => {
+            let s = state(p);
+            if s.opener {
+                s.ops.push(Op::Close);
+            }
+            Ret::Bool(s.opener)
+        }
         "selected" => {
             let doc: &BaseDocument = &r.doc;
             match node(doc, arg(0)) {

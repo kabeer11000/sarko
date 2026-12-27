@@ -166,12 +166,17 @@
   try { Object.defineProperty(globalThis, 'event', { get: () => windowEvent, set(v) { Object.defineProperty(globalThis, 'event', { value: v, writable: true, configurable: true, enumerable: false }); }, configurable: true, enumerable: false }); } catch (e) {}
   // inline: whether the document has any on* content attribute (op 922, read once per
   // dispatch); without one no node of the path needs its handler attribute looked up.
+  // DOM "inner invoke": a trusted event no listener here took goes to listeners of its legacy
+  // name (mousewheel: Chromium's, which Google's Closure Library listens for).
+  const LEGACY = { __proto__: null, wheel: 'mousewheel', animationstart: 'webkitAnimationStart', animationiteration: 'webkitAnimationIteration', animationend: 'webkitAnimationEnd', transitionend: 'webkitTransitionEnd' };
   function invoke(key, target, ev, phase, part, inline = true) {
     phase = phase || 2;
     const which = part || phase;
     ev.currentTarget = target;
     ev.eventPhase = phase;
-    const l = lmap(key)?.get(ev.type);
+    const types = lmap(key), type = ev.type;
+    let l = types?.get(type);
+    if (types && !(l && l.length) && ev.isTrusted && LEGACY[type] && types.get(LEGACY[type])) l = types.get((ev.type = LEGACY[type]));
     if (l) {
       const run = (rec) => {
         if (rec.removed) return;
@@ -188,8 +193,9 @@
         ev.__passive = false;
       };
       const all = l.slice();
-      if (which !== 3) for (const rec of all) { if (ev.__stopNow) return; if (rec.capture) run(rec); }
-      if (which !== 1) for (const rec of all) { if (ev.__stopNow) return; if (!rec.capture) run(rec); }
+      if (which !== 3) for (const rec of all) { if (ev.__stopNow) break; if (rec.capture) run(rec); }
+      if (which !== 1) for (const rec of all) { if (ev.__stopNow) break; if (!rec.capture) run(rec); }
+      ev.type = type;
     }
     if (which === 1 || ev.__stopNow) return;
     // Targets without handler accessors (plain on<type> properties): after the listeners.

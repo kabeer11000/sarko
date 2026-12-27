@@ -21,7 +21,7 @@
 mod origin;
 pub mod selftest;
 
-pub(crate) use origin::{client, origin_str, storage_key};
+pub(crate) use origin::{client, image_readable, origin_str, storage_key};
 use origin::same_origin;
 
 use crate::engine::{App, Root};
@@ -471,6 +471,10 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let id = NodeId::from_u64(arg(0).num() as u64);
             if frame_of_node(p, id).is_none() {
                 root(p).doc.sarko_blank_iframe(id);
+                // The parser inserted it: its load event is long past (iframe-nosrc.html).
+                if let Some(c) = frame_of_node(p, id).filter(|_| root(p).js.parsed_iframes.contains(&id.as_u64())) {
+                    root(c).frame.load_fired = true;
+                }
             }
             match frame_of_node(p, id) {
                 Some(c) => {
@@ -682,6 +686,27 @@ pub fn on_revive(top: *mut Root, hidden: bool) {
     }
 }
 
+/// A child frame of `p` still loads: it delays the `load` event of `p` (HTML "delays the load
+/// event"), except a `loading=lazy` one.
+pub(crate) fn loading(p: *mut Root) -> bool {
+    iframes(p).into_iter().any(|n| {
+        (root(p).doc.sarko_iframe_loading(n) || frame_of_node(p, n).is_some_and(|c| !root(c).frame.load_fired))
+            && !attr(p, n, "loading").is_some_and(|v| v.eq_ignore_ascii_case("lazy"))
+    })
+}
+
+/// Frame `f` has something to do that no timer or response announces: its first step, or its
+/// `load` event (engine.rs `next_js_due`).
+pub fn wants_step(f: *mut Root) -> bool {
+    let l = &root(f).frame;
+    l.parent != 0 && (!l.started && may_start(f) || root(f).js.load_fired() && !l.load_fired)
+}
+
+fn may_start(f: *mut Root) -> bool {
+    let parent = root(f).frame.parent as *mut Root;
+    started(parent) && jsdom::frame_may_start(parent, root(f).frame.node)
+}
+
 /// Whether document `p` has begun to run its scripts: messages for it wait until then.
 pub(crate) fn started(p: *mut Root) -> bool {
     !is_frame(p) || root(p).frame.started
@@ -713,10 +738,12 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
         jsdom::run_scripts(f);
     }
     let mut scripts = Vec::new();
-    if !root(f).frame.started {
+    if !root(f).frame.started && may_start(f) {
         root(f).frame.started = true;
         if js_on && root(f).frame.sandbox & SCRIPTS != 0 {
             scripts = jsdom::collect_scripts(f);
+        } else {
+            jsdom::declarative_shadow(f); // the parser's work, scripts or not
         }
         jsdom::run_scripts(f);
     }
@@ -734,6 +761,9 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
         if root(parent).js.has_ctx() {
             js::call(root(parent).js.ctx as *mut js::Context, "__sarko_node_event", node as f64, Some("load"));
             root(parent).js.dirty = true;
+        }
+        if alive() {
+            jsdom::window_load(parent); // it may have waited for this frame only
         }
     }
     if !alive() {

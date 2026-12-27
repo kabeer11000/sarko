@@ -349,7 +349,8 @@ function texImage(ctx, sub, t, level, internal, r, dims, x = 0, y = 0, z = 0) {
   } else if (src !== null && src !== undefined) throw new TypeError('texImage: bad pixels');
   if (kind === 2 && data) data = bytes(data);
   if (kind === 1 && !data) kind = 0;
-  gl(ctx, 'texImage', t, level, internal, w | 0, h | 0, d | 0, border | 0, format, type, kind, data, node, +sub, x, y, z);
+  // WebGL 1.0 5.14.8: another origin's image is refused (Rust decides: false).
+  if (gl(ctx, 'texImage', t, level, internal, w | 0, h | 0, d | 0, border | 0, format, type, kind, data, node, +sub, x, y, z) === false) throw new DOMException(`Failed to execute '${sub ? 'texSubImage' : 'texImage'}${dims}D' on 'WebGLRenderingContext': The image element contains cross-origin data, and may not be loaded.`, 'SecurityError');
 }
 
 // WebGL 2 only.

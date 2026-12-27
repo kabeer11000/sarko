@@ -5,7 +5,7 @@
 // dispatcher, OP = op table (src/forms/mod.rs). Rust events arrive through
 // __sarko_forms(code, payload). Everything here lives in the tab's JS heap (arena).
 'use strict';
-const report = (e) => console.error(String(e) + (e && e.stack ? '\n' + e.stack : ''));
+const report = globalThis.reportError;
 const Ev = globalThis.Event;
 const mkEv = (name, extra) => {
   const C = class extends Ev {
@@ -769,6 +769,9 @@ const fireWin = (ev) => { ev.isTrusted = true; globalThis.dispatchEvent(ev); };
 // ---------------------------------------------------------------------------- windows
 const openerStub = { closed: false, postMessage() {}, focus() {}, blur() {}, close() {}, location: {} };
 try { Object.defineProperty(globalThis, 'opener', { get: () => (N(OP.opener) ? openerStub : null), set() {}, configurable: true }); } catch (e) {}
+// ponytail: the handle window.open returns and window.opener are stubs (no postMessage between
+// tabs, tasks/backlog.md); a popup can close itself.
+globalThis.close = function close() { if (N(OP.close)) Object.defineProperty(globalThis, 'closed', { value: true, configurable: true }); };
 globalThis.open = function (url = undefined, target = undefined, features = undefined) {
   url = url === undefined || url === null || url === '' ? 'about:blank' : String(url);
   target = target ? String(target) : '_blank';

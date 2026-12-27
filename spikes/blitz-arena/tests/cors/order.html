@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>frame order and base URL</title>
+<!-- A frame runs after the scripts before it and before the ones still on the network after it;
+     the page's load event waits for every frame, also one that cannot be reached. -->
+<script>
+const R = (window.__R = { done: false, failures: [], ran: ['order'] }), L = [];
+const is = (name, got, want) => { if (got !== want) R.failures.push(`${name}: got ${got}, want ${want}`); };
+</script>
+<iframe src="kid.html?a" onload="L.push('a loaded')"></iframe>
+<script src="slow.js?wait=700"></script>
+<iframe src="kid.html?b" onload="L.push('b loaded')"></iframe>
+<iframe src="kid.html?c&wait=1500" onload="L.push('c loaded')"></iframe>
+<iframe src="http://127.0.0.1:1/" onload="L.push('d loaded')"></iframe>
+<body><script>
+L.push('last');
+onload = async () => {
+  const at = (s) => L.indexOf(s);
+  is('all there', L.length, 9);
+  for (const [x, y] of [['a', 'slow'], ['slow', 'b'], ['last', 'b'], ['b', 'b loaded'], ['c', 'c loaded']]) if (at(x) < 0 || at(x) > at(y)) R.failures.push(`${x} after ${y}: ${L}`);
+  // <base>: what requests resolve against follows the first one in tree order (Referer-free: /seen
+  // lists the paths that reached bank.test).
+  const id = String(Math.random()).slice(2), dir = (n) => `http://bank.test:${location.port}/${n}${id}/`;
+  const base = (n) => { const b = document.createElement('base'); b.setAttribute('href', dir(n)); return b; };
+  const ask = (n) => { const i = document.createElement('img'); i.setAttribute('src', n); document.body.append(i); };
+  const a = base('one'), b = base('two');
+  document.head.append(a, b); ask('1');
+  a.setAttribute('href', dir('three')); ask('2');
+  a.removeAttribute('href'); ask('3');
+  a.setAttribute('href', dir('one')); a.remove(); ask('4');
+  document.head.prepend(a); ask('5');
+  document.head.append(a); ask('6');
+  const d = document.createElement('div'); d.style.cssText = 'width:9px;height:9px;background-image:url(7)'; document.body.append(d); d.offsetWidth;
+  await new Promise((r) => setTimeout(r, 2500));
+  a.remove(); b.remove();
+  const seen = (await (await fetch(`http://bank.test:${location.port}/seen`)).json()).filter((s) => s.includes(id)).map((s) => s.slice(5).replace(id, '')).sort((x, y) => x.slice(-1) - y.slice(-1)).join();
+  is('base', seen, 'one/1,three/2,two/3,two/4,one/5,two/6,two/7');
+  R.done = true;
+};
+</script>

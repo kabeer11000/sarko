@@ -117,6 +117,9 @@ class Path2D {
   addPath(p) { if (p instanceof Path2D) this.#c.push(...p.#c); }
   static { pathCmds = (p) => p.#c; }
 }
+// HTML: reading a bitmap whose origin-clean flag is false. Rust keeps the flag and refuses the
+// pixels (null).
+const tainted = (what, on) => new DOMException(`Failed to execute '${what}' on '${on}': ${what === 'getImageData' ? 'The canvas has been tainted by cross-origin data.' : 'Tainted canvases may not be exported.'}`, 'SecurityError');
 const radius = (r) => (Array.isArray(r) ? +(typeof r[0] === 'object' ? r[0].x : r[0]) || 0 : typeof r === 'object' && r ? +r.x || 0 : +r || 0);
 
 // SVG path data. ponytail: arcs (A) become straight lines to their end point.
@@ -264,6 +267,7 @@ class CanvasRenderingContext2D {
     this.#flush();
     const el = this.canvas;
     const s = N(OP.canvasRead, el.__sarko_id, el.width, el.height, x | 0, y | 0, w | 0, h | 0);
+    if (s === null) throw tainted('getImageData', 'CanvasRenderingContext2D');
     return new ImageData(new Uint8ClampedArray(C.unbin(s).buffer), w | 0, h | 0);
   }
   putImageData(d, x, y) {
@@ -310,11 +314,13 @@ function context(el) {
   if (!c) { c = new CanvasRenderingContext2D(el); ctxs.set(el, c); }
   return c;
 }
-function dataUrl(el, type) {
+function dataUrl(el, type, what = 'toDataURL') {
   const c = ctxs.get(el);
   if (c) flushIfQueued(c);
   // ponytail: always PNG (image/jpeg and image/webp requests get PNG too).
-  return N(OP.canvasUrl, el.__sarko_id, el.width, el.height);
+  const url = N(OP.canvasUrl, el.__sarko_id, el.width, el.height);
+  if (url === null) throw tainted(what, 'HTMLCanvasElement');
+  return url;
 }
 function resized(el) {
   const c = ctxs.get(el);

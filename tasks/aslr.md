@@ -145,6 +145,25 @@
   - Reproduce: copy browser.exe and browser.map twice, `editbin /REBASE:BASE=<addr>
     /DYNAMICBASE:NO` each, give both the same PE TimeDateStamp, then run the first with
     `SARKO_CHILD_EXE=<second> --selftest --jsrevive`.
+  - One-byte fields beside stale padding (fixed 2026-12-27, `stale_data`):
+    - Symptom: the reboot stand-in crashed 3/3 while painting borders (`draw_border_frame`, a jump
+      table indexed by 0xbf). The JS frames in the crash line were stale stack words.
+    - Cause: stylo's `Border` ends in one-byte enums. {right 1, bottom 1, left 1} beside padding that
+      held an old exe pointer reads as 0x7ff6_7001_0101, an address in read-only data, where
+      `in_body` does not look. The delta changed the third byte: 0x01 + 0xbe = 0xbf.
+    - No single change caused it. The released build has such words too (0x7ff766000000 10 times),
+      but not in a `Border`; what the padding holds depends on the build's layout and stack use.
+    - Fix: a word in the exe's data ranges whose low three bytes are all under 32 moves only if the
+      exe refers to that address (`os::data_refs`: every rel32 in .text at every byte offset, and the
+      base relocations). In the crashing tab 98% of the 229k words into exe data were referred to, and
+      none of the 31 small ones. ICU's data (.rodata) is exempt: live pointers go anywhere inside it.
+    - Cost: 24.8 ms once per process, only after the base moved (22k addresses, about 90 KB kept). A
+      cold disk was not measured. If that shows: write the list to disk like the DLL export lists.
+    - Proof: a control build with only this filter off crashed 4/4, with it on 9/9 PASS over three base
+      pairs. In a revived child the three `Border` words kept their bytes.
+    - Not covered: other small values in the third byte or above (a u16 or u32 of 32 or more), words
+      in ICU's range, exes for other OSes and arm64. A live pointer computed into the middle of a
+      table whose low three bytes are all small would not move; none was seen.
   - Remaining: any other u32 with stale padding whose value lands on read-only data still moves
     (negative floats at some bases), and DLL ranges are not filtered. Neither has been seen to
     fail. Pointer offsets recorded at hibernate by type, or cleared padding, would close both.

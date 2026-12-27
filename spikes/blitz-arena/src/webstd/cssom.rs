@@ -103,6 +103,10 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 9 => d.stylesheet_rule_style_remove_property(owner, &at, arg(3).str()).map_or_else(err, Ret::Str),
                 10 => d.stylesheet_rule_set_selector_text(owner, &at, arg(3).str()).map_or_else(err, |_| Ret::Undef),
                 11 => d.stylesheet_rule_style_set_css_text(owner, &at, arg(3).str()).map_or_else(err, |_| Ret::Undef),
+                14 => {
+                    d.sarko_parse_inert_style(owner);
+                    Ret::Undef
+                }
                 12 => Ret::Bool(d.stylesheet_disabled(owner)),
                 13 => Ret::Bool(d.set_stylesheet_disabled(owner, arg(3).int() != 0)),
                 _ => Ret::Num(d.stylesheet_generation() as f64),

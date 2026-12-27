@@ -24,6 +24,30 @@ reload, scroll or drag. The driver scripts are throwaway (`C:/sarko-build/live/`
 Diagnostics added: watchdog kills are logged as `warn` (target `js`: duration, script, line), and
 slow-frame lines split `js=` into `net= script= frames= sleep= devtools=`.
 
+## Google sign-in and Gmail survey (2026-12-27, signed out, headless)
+Loaded mail.google.com, accounts.google.com (sign-in, sign-up), google.com, search, Workspace, Calendar,
+Docs, Drive, Chat, Meet and Gmail Help; compared the API surface of accounts.google.com with headless Edge.
+Signed-in Gmail was not tested. Page errors left after the fixes: two, which Edge reports too
+(Google's own code: `solveSimpleChallenge` on the "unusual traffic" page, a rejection on Gmail Help).
+
+Fixed, each with a js.html, --interaction or --forms check:
+- `<style>` in a `createHTMLDocument()` / `DOMParser` document had `sheet === null` (google.com threw), and
+  its rules styled the live page. Mail and HTML sanitizers work in such documents, so a mail's CSS would
+  have restyled the app. It now has a CSSOM-only sheet (no @import, no font loads).
+- `DOMParser` returned a template fragment without `createElement`, `head` or `title`; now a whole HTML
+  or XML document. Not well-formed XML gives what was read, not `<parsererror>`.
+- `KeyboardEvent.which` and `MouseEvent.which` were always 0 (jQuery handlers), `wheelDelta*`, `layerX/Y`,
+  `fromElement`, `toElement` missing.
+- Listeners for `mousewheel` (Closure's wheel handler), `webkitAnimationEnd`, `webkitTransitionEnd` never ran.
+- `window.close/print/stop/status`, `document.designMode/dir/lastModified/prerendering`, `spellcheck`,
+  `inputMode`, `enterKeyHint`, `autocapitalize`, `autocorrect`, `scrollIntoViewIfNeeded` were missing.
+  `print()` only logs that printing is not supported.
+
+Checked and left alone: Trusted Types and ServiceWorker are absent and feature tests see that, so
+Google's code takes its fallback; CSP is not enforced (tasks/networking.md). Open: window.open/opener
+messaging (tasks/backlog.md, Networking), Web Locks, AudioContext, SVG `width.baseVal`, a frame's
+`document.defaultView` is not `===` its `contentWindow` seen from the parent.
+
 ## Measured (desktop, live, not logged in; network and A/B content vary run to run)
 - YouTube home cold 2.5 s (one 1.0 s long task; logged-out home has no videos). Search results:
   28 long tasks, mostly 60-250 ms, one 980 ms. Watch page: 44 long tasks. No watchdog kills.

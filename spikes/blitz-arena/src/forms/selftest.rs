@@ -462,8 +462,12 @@ pub fn run(app: &mut App, child: bool) -> bool {
         let p = r as *mut crate::engine::Root;
         a.enter(|| crate::jsdom::ensure_ctx(p));
         c.check("window.opener in the opened tab", eval(app, "!!window.opener") == "true", eval(app, "!!window.opener"));
-        app.close_tab(1);
-        app.activate(0);
+        eval(app, "window.close()");
+        pump(app, 30);
+        c.check("window.close() closes a tab a page opened", app.tabs.len() == 1 && app.active == 0, format!("{} tabs", app.tabs.len()));
+        eval(app, "window.close()");
+        pump(app, 30);
+        c.check("window.close() leaves the user's own tab", app.tabs.len() == 1 && url(app).starts_with(&base), url(app));
     } else {
         c.check("window.opener in the opened tab", false, "no tab opened");
     }

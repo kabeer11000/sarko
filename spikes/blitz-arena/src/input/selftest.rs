@@ -147,7 +147,9 @@ pub fn selftest(app: &mut App) -> bool {
     let page = app.tabs[0].root().unwrap().scroll;
     check("wheel scrolls overflow box, not page", boxy == 60.0 && page == 0.0, format!("box {boxy} page {page}"));
     app.pointer_move(hx, hy, none);
+    eval(app, "globalThis.wh = []; document.addEventListener('mousewheel', (e) => wh.push(e.type, e.wheelDelta, e.which), { passive: true });");
     app.wheel(hx, hy, 0.0, 100.0);
+    check("a mousewheel listener gets the turn (type, wheelDelta)", eval(app, "if (wh.join() !== 'mousewheel,-120,1') throw new Error('mousewheel: ' + wh)"), String::new());
     let page = app.tabs[0].root().unwrap().scroll;
     check("wheel scrolls page", page == 100.0, format!("page {page}"));
     let (_, sy) = at(app, "sel");
