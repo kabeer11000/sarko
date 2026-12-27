@@ -494,6 +494,69 @@ body { font-family: sans-serif; margin: 20px }
     f.remove(); d.remove();
     return miss && hit && still && renamed && notNamed && window.sknamed2 === undefined;
   })());
+  check('baseURI follows <base> insert, change, order and removal', (() => {
+    const b0 = document.baseURI, el = document.createElement('p'), B = (h) => { const b = document.createElement('base'); if (h) b.setAttribute('href', h); return b; };
+    const a = B('/one/'), c = B('/two/'), is = (p) => document.baseURI === new URL(p, location.href).href && el.baseURI === document.baseURI;
+    document.head.appendChild(a); const r = [is('/one/')];
+    document.body.appendChild(el); r.push(is('/one/')); // unrelated change
+    document.head.insertBefore(c, a); r.push(is('/two/'));
+    document.head.appendChild(c); r.push(is('/one/')); // moved behind
+    a.setAttribute('href', '/three/'); r.push(is('/three/'));
+    a.removeAttribute('href'); r.push(is('/two/'));
+    c.remove(); r.push(document.baseURI === b0);
+    const box = document.createElement('div'); box.innerHTML = '<base href="/four/">'; document.body.appendChild(box); r.push(is('/four/'));
+    box.textContent = ''; a.remove(); box.remove(); el.remove(); r.push(document.baseURI === b0);
+    return r.every(Boolean);
+  })());
+  check('native mutations report to observers and definitions that care, and only those', (() => {
+    const box = document.createElement('div'), kid = document.createElement('p'), other = document.createElement('p');
+    box.appendChild(kid); document.body.append(box, other);
+    const take = (mo) => mo.takeRecords().map((x) => x.type[0] + ':' + (x.attributeName || x.addedNodes.length + '-' + x.removedNodes.length)).join();
+    const change = () => { kid.setAttribute('data-a', '1'); kid.removeAttribute('data-a'); kid.textContent = 'x'; other.setAttribute('data-a', '1'); };
+    const r = [], eq = (a, b) => r.push(a === b), mo = new MutationObserver(() => {});
+    mo.observe(box, { attributes: true }); change(); eq(take(mo), ''); // neither subtree nor target
+    mo.observe(box, { attributes: true, subtree: true }); change(); eq(take(mo), 'a:data-a,a:data-a');
+    mo.observe(box, { childList: true, subtree: true }); change(); eq(take(mo), 'c:1-1');
+    const late = document.createElement('i'); box.appendChild(late); eq(take(mo), 'c:1-0');
+    late.appendChild(document.createElement('b')); eq(take(mo), 'c:1-0'); // inserted after observe()
+    late.remove(); eq(take(mo), 'c:0-1');
+    mo.disconnect(); change(); eq(take(mo), '');
+    const log = [], name = 'x-hook' + Date.now(), x = document.createElement(name); x.setAttribute('v', '0'); box.appendChild(x);
+    customElements.define(name, class extends HTMLElement {
+      static get observedAttributes() { return ['v']; }
+      connectedCallback() { log.push('in'); } disconnectedCallback() { log.push('out'); } attributeChangedCallback(n, a, b) { log.push(a + '>' + b); }
+    });
+    x.setAttribute('v', '1'); x.setAttribute('w', '1'); kid.setAttribute('v', '1'); other.appendChild(box); box.remove(); x.removeAttribute('v');
+    eq(log.join(), 'null>0,in,0>1,out,in,out,1>null');
+    other.remove();
+    return r.every(Boolean);
+  })());
+  check('observers of nodes with the same id in two documents both keep reporting', (() => {
+    const f = document.createElement('iframe'); document.body.appendChild(f);
+    const fd = f.contentDocument, a = new MutationObserver(() => {}), b = new MutationObserver(() => {}), p = document.createElement('p');
+    const hears = () => { document.body.appendChild(p); const n = a.takeRecords().length; p.remove(); a.takeRecords(); return n === 1; };
+    a.observe(document, { childList: true, subtree: true }); const r = [!!fd && fd !== document, hears()];
+    b.observe(fd, { attributes: true }); r.push(hears());
+    b.disconnect(); r.push(hears());
+    a.disconnect(); f.remove();
+    return r.every(Boolean);
+  })());
+  check('MutationObserver.observe of a non-node throws a TypeError and registers nothing', (() => {
+    const mo = new MutationObserver(() => {}), e = document.createElement('p');
+    const threw = [null, undefined, {}, 'p'].every((t) => { try { mo.observe(t, { attributes: true }); return false; } catch (x) { return x instanceof TypeError; } });
+    try { mo.observe(e, { attributes: true }); e.id = 'q'; const n = mo.takeRecords().length; mo.disconnect(); return threw && n === 1; } catch { return false; }
+  })());
+  check('custom elements set as fallback of a slot with assigned nodes upgrade', (() => {
+    const name = 'x-fallback' + Date.now(), log = [], host = document.createElement('div');
+    customElements.define(name, class extends HTMLElement { constructor() { super(); log.push('new'); } connectedCallback() { log.push('in'); } });
+    host.innerHTML = '<b>assigned</b>'; document.body.appendChild(host);
+    const slot = document.createElement('slot'); host.attachShadow({ mode: 'open' }).appendChild(slot);
+    const assigned = slot.assignedNodes().length === 1;
+    slot.innerHTML = '<' + name + '></' + name + '>'; // (reading the child would upgrade it)
+    const up = log[0] === 'new' && log[1] === 'in';
+    host.remove();
+    return assigned && up;
+  })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
   check('style sheets keyed by attribute apply to existing elements', (() => {

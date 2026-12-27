@@ -152,7 +152,7 @@ static NODE_TEXT_CONTENT: JSJitInfo = rt::getter_info(node_text_content, rt::PRO
 unsafe extern "C" fn node_text_content_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
     unsafe {
         let v = args.get(0);
-        if let Some(ok) = rt::hooked_set(cx, obj, 0, v) { return ok; }
+        if let Some(ok) = rt::hooked_set(cx, obj, 0, rt::Hook::Text, v) { return ok; }
         let n0 = v.get().is_null();
         rooted!(in(cx) let s0 = if n0 { std::ptr::null_mut() } else { rt::str_arg(cx, v.get()) });
         if !n0 && s0.get().is_null() { return false; }
@@ -177,7 +177,7 @@ unsafe extern "C" fn node_insert_before(cx: *mut JSContext, obj: HandleObject, t
     unsafe {
         let a = MArgs::of(args);
         let raw = rt::take_raw(obj);
-        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 1, &a) { return ok; } }
+        if !raw && rt::needs(obj, rt::Hook::Insert, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, 1, &a) { return ok; } }
         if !rt::need(cx, &a, 2, "insertBefore", "Node") { return false; }
         let Some(node) = rt::node_arg_req(cx, a.get(0), "insertBefore", "Node") else { return false };
         if !raw && node == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 1, &a) { return ok; } }
@@ -193,7 +193,7 @@ unsafe extern "C" fn node_append_child(cx: *mut JSContext, obj: HandleObject, th
     unsafe {
         let a = MArgs::of(args);
         let raw = rt::take_raw(obj);
-        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 2, &a) { return ok; } }
+        if !raw && rt::needs(obj, rt::Hook::Insert, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, 2, &a) { return ok; } }
         if !rt::need(cx, &a, 1, "appendChild", "Node") { return false; }
         let Some(node) = rt::node_arg_req(cx, a.get(0), "appendChild", "Node") else { return false };
         if !raw && node == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 2, &a) { return ok; } }
@@ -208,7 +208,7 @@ unsafe extern "C" fn node_remove_child(cx: *mut JSContext, obj: HandleObject, th
     unsafe {
         let a = MArgs::of(args);
         let raw = rt::take_raw(obj);
-        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 3, &a) { return ok; } }
+        if !raw && rt::needs(obj, rt::Hook::Remove, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, 3, &a) { return ok; } }
         if !rt::need(cx, &a, 1, "removeChild", "Node") { return false; }
         let Some(child) = rt::node_arg_req(cx, a.get(0), "removeChild", "Node") else { return false };
         if !raw && child == rt::FOREIGN { if let Some(ok) = rt::hooked(cx, obj, 3, &a) { return ok; } }
@@ -263,7 +263,7 @@ static ELEMENT_ID: JSJitInfo = rt::getter_info(element_id, rt::PROTO_ELEMENT, 1,
 unsafe extern "C" fn element_id_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
     unsafe {
         let v = args.get(0);
-        if let Some(ok) = rt::hooked_set(cx, obj, 4, v) { return ok; }
+        if let Some(ok) = rt::hooked_set(cx, obj, 4, rt::Hook::Attr, v) { return ok; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, v.get()));
         if s0.get().is_null() { return false; }
         let r = rt::chars(cx, s0.get(), |value| rt::apply(obj, this, |d, id| ElementImpl::set_id(d, id, value)));
@@ -279,7 +279,7 @@ static ELEMENT_CLASS_NAME: JSJitInfo = rt::getter_info(element_class_name, rt::P
 unsafe extern "C" fn element_class_name_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {
     unsafe {
         let v = args.get(0);
-        if let Some(ok) = rt::hooked_set(cx, obj, 5, v) { return ok; }
+        if let Some(ok) = rt::hooked_set(cx, obj, 5, rt::Hook::Attr, v) { return ok; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, v.get()));
         if s0.get().is_null() { return false; }
         let r = rt::chars(cx, s0.get(), |value| rt::apply(obj, this, |d, id| ElementImpl::set_class_name(d, id, value)));
@@ -304,7 +304,7 @@ unsafe extern "C" fn element_set_attribute(cx: *mut JSContext, obj: HandleObject
     unsafe {
         let a = MArgs::of(args);
         let raw = rt::take_raw(obj);
-        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 6, &a) { return ok; } }
+        if !raw && rt::needs(obj, rt::Hook::Attr, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, 6, &a) { return ok; } }
         if !rt::need(cx, &a, 2, "setAttribute", "Element") { return false; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, a.get(0)));
         if s0.get().is_null() { return false; }
@@ -321,7 +321,7 @@ unsafe extern "C" fn element_remove_attribute(cx: *mut JSContext, obj: HandleObj
     unsafe {
         let a = MArgs::of(args);
         let raw = rt::take_raw(obj);
-        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, 7, &a) { return ok; } }
+        if !raw && rt::needs(obj, rt::Hook::Attr, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, 7, &a) { return ok; } }
         if !rt::need(cx, &a, 1, "removeAttribute", "Element") { return false; }
         rooted!(in(cx) let s0 = rt::str_arg(cx, a.get(0)));
         if s0.get().is_null() { return false; }

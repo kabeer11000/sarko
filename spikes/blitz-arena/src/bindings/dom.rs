@@ -30,7 +30,6 @@ impl<'a> Dom<'a> {
         &self.r.doc
     }
 
-    /// JS id -> node (0 is the document); None for anything else or a node that is gone.
     /// Whether the subtree of `id` holds a custom element candidate.
     pub(super) fn has_custom(&self, id: Id) -> bool {
         let Some(n) = self.node(id) else { return false };
@@ -46,6 +45,23 @@ impl<'a> Dom<'a> {
         false
     }
 
+    /// The node above `id` as mutation records see it: its logical parent, or the host of a
+    /// shadow root.
+    pub(super) fn above(&self, id: Id) -> Option<Id> {
+        let n = self.node(id)?;
+        let sh = &self.r.js.shadow;
+        sh.parent(self.doc(), n).or_else(|| sh.hosts.get(&n.as_u64()).map(|&h| NodeId::from_u64(h))).map(|p| self.js(p))
+    }
+
+    /// Whether a child's subtree of `id` holds a custom element candidate.
+    pub(super) fn has_custom_below(&self, id: Id) -> bool {
+        self.node(id).is_some_and(|n| {
+            let k = self.kids(n);
+            (0..k.len()).filter_map(|i| k.at(i)).any(|c| self.has_custom(self.js(c)))
+        })
+    }
+
+    /// JS id -> node (0 is the document); None for anything else or a node that is gone.
     pub(super) fn node(&self, id: Id) -> Option<NodeId> {
         let doc = self.doc();
         let n = if id == 0.0 {

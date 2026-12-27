@@ -457,6 +457,10 @@ pub struct BaseDocument {
     // document, or its name attribute changes. The embedder caches window named lookups by
     // it (each miss was a document-wide query; frameworks probe window properties per event).
     pub sarko_named_gen: u64,
+    // sarko patch: the <base> elements in the document, and a counter of their arrivals,
+    // departures and href changes (see `sarko_base_key`).
+    pub(crate) sarko_bases: u32,
+    pub(crate) sarko_base_gen: u64,
     // sarko patch: set once any element of this document got an `on*` content attribute
     // (inline event handler), never cleared. Event dispatch in the embedder looks the handler
     // attribute up per node of the path only when it is set.
@@ -707,6 +711,8 @@ impl BaseDocument {
             tree_gen: 0, // sarko patch: see tree_gen
             sarko_iframe_gen: 0,
             sarko_named_gen: 0,
+            sarko_bases: 0, // sarko patch
+            sarko_base_gen: 0,
             sarko_inline_handlers: false,
             sarko_next_style_block: None,
             sarko_scroll_count: 0, // sarko patch: see sarko_scroll_count
@@ -1721,6 +1727,12 @@ impl BaseDocument {
     /// sarko patch: what relative sub-resource URLs resolve against (`<base href>`).
     pub fn sarko_base_url(&self) -> &url::Url {
         self.sarko_base.as_ref().unwrap_or(&self.url)
+    }
+
+    /// sarko patch: changes whenever another `<base href>` may have become the first one, so the
+    /// embedder walks for it only then. With several, a move reorders them: any tree change counts.
+    pub fn sarko_base_key(&self) -> f64 {
+        if self.sarko_bases > 1 { -1.0 - self.tree_gen as f64 } else { self.sarko_base_gen as f64 }
     }
 
     /// Iterate over the author stylesheets (from `<style>` and `<link>` nodes)

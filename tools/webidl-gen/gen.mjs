@@ -180,6 +180,8 @@ function emitRust(file, ifaces) {
     }
     L.push('}');
   }
+  // What a hook point's reactions and records depend on (bindings/hooks.rs `needs`).
+  const hookKind = (m) => 'rt::Hook::' + ({ textContent: 'Text', insertBefore: 'Insert', appendChild: 'Insert', removeChild: 'Remove' }[m.name] ?? 'Attr');
   // String argument conversion: rooted, linear; `nullable` maps null to None.
   const strArg = (k, v, nullable) => {
     if (!nullable) return [`        rooted!(in(cx) let s${k} = rt::str_arg(cx, ${v}));`, `        if s${k}.get().is_null() { return false; }`];
@@ -207,7 +209,7 @@ function emitRust(file, ifaces) {
         L.push(`unsafe extern "C" fn ${base}_set(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: JSJitSetterCallArgs) -> bool {`);
         L.push('    unsafe {');
         L.push('        let v = args.get(0);');
-        L.push(`        if let Some(ok) = rt::hooked_set(cx, obj, ${h}, v) { return ok; }`);
+        L.push(`        if let Some(ok) = rt::hooked_set(cx, obj, ${h}, ${hookKind(m)}, v) { return ok; }`);
         L.push(...strArg(0, 'v.get()', m.type.nullable));
         L.push(`        let r = ${borrow(0, 'value', m.type.nullable, `rt::apply(obj, this, |d, id| ${I.name}Impl::set_${snake(m.name)}(d, id, value))`)};`);
         L.push('        rt::finish_set(cx, obj, r)');
@@ -221,8 +223,8 @@ function emitRust(file, ifaces) {
       L.push(`unsafe extern "C" fn ${base}(cx: *mut JSContext, obj: HandleObject, this: *mut c_void, args: *const JSJitMethodCallArgs) -> bool {`);
       L.push('    unsafe {');
       L.push('        let a = MArgs::of(args);');
-      // A hook point: while observed, the JS hook runs instead (it calls back through B.raw).
-      if (h >= 0) L.push(`        let raw = rt::take_raw(obj);`, `        if !raw && rt::observed(obj) { if let Some(ok) = rt::hooked(cx, obj, ${h}, &a) { return ok; } }`);
+      // A hook point: where something observes it, the JS hook runs instead (it calls back through B.raw).
+      if (h >= 0) L.push(`        let raw = rt::take_raw(obj);`, `        if !raw && rt::needs(obj, ${hookKind(m)}, a.get(0)) { if let Some(ok) = rt::hooked(cx, obj, ${h}, &a) { return ok; } }`);
       if (n) L.push(`        if !rt::need(cx, &a, ${n}, "${m.name}", "${I.name}") { return false; }`);
       // WebIDL converts every argument, left to right, before the operation runs; strings are
       // rooted and linear, then borrowed (nothing can GC while they are borrowed).

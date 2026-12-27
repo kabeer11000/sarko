@@ -360,6 +360,88 @@ read_to_string of cookies.txt) showed up as 40-50% of the samples of the Lit and
 WebComponents-Complex profiles on both builds: a one-off open on the page thread, not looked
 into (web stream).
 
+## Round 8 (2026-12-27): live YouTube, five candidates measured one at a time
+Live watch page, windowed, GTX 1070 (no Intel UHD machine here; WARP stood in for a slow GPU),
+builds alternating, medians (range). Live runs vary a lot: only ranges that do not overlap count.
+
+**All kept changes together** (HEAD b48fe6a1 vs this tree, 5 runs each):
+| | before | after |
+|---|---|---|
+| wheel input delay p95 while scrolling, ms | 394 (367-641) | 274 (212-293) |
+| largest frame gap while scrolling, ms | 991 (936-1266) | 894 (877-915) |
+| private working set, MB | 696 (689-711) | 660 (606-678) |
+| long tasks during load, ms (overlap) | 4882 (4703-6373) | 4582 (4484-5909) |
+| long tasks during the scroll, ms (overlap) | 1859 (1769-3835) | 1886 (1382-2003) |
+| load event, ms (overlap) | 3324 (3146-3751) | 3331 (3180-3509) |
+
+**Against Edge**, same viewport (1200x780 at 1.25), 3 Edge and 4 sarko runs. Edge ran headless and its
+long tasks and frames come from page observers, sarko's from its frame log, so read those two
+rows as rough:
+| | sarko | Edge |
+|---|---|---|
+| load event, ms | 3336 | 4495 |
+| CPU during load, ms | 10258 | 21516 |
+| idle CPU, ms per s | 164 | 304 |
+| private working set, MB | 671 | 722 |
+| commit, MB | 1084 | 1062 |
+| wheel input delay p95, ms | 187 (177-282) | 190 (187-191) |
+| first paint, ms (Edge: first contentful) | 1404 | 780 |
+| long tasks during load, ms | 4584 | 2476 |
+| long tasks during the scroll, ms | 1673 | 700 |
+| largest frame gap in the scroll, ms | 952 | 427 |
+
+**Kept**
+1. baseURI: platform.js keys its cached base URL on op 926 (`sarko_base_key`: moves only when a
+   `<base>` is inserted, removed or gets another href), not on every tree change. The
+   `base[href]` walks (376 ms, 1275 per run in the profile) are gone. On its own the A/B stayed
+   inside the noise (scroll long tasks 1960 -> 1812 ms). `sarko_base_url()` was not usable: it
+   misses removal, href changes and pushState.
+2. Hook check per change instead of per realm (bindings.md "Hook points"). Micro, us per call
+   with an unrelated MutationObserver: setAttribute 2.72 -> 0.28, setAttribute+removeAttribute
+   5.12 -> 0.50, textContent 5.40 -> 0.94, insert+remove 5.94 -> 1.92. YouTube, 3 runs:
+   setAttribute 162 -> 80 ms, all DOM calls 1373 -> 1285 ms. **Worse:** under a subtree childList
+   observer insert+remove 6.78 -> 9.44 and of a custom element 9.02 -> 10.56 (one more crossing
+   from the native to the hook). Native records would remove it.
+3. Stencils over 4 MB (`DISK_ONLY`) leave the in-memory cache once their file is written:
+   private working set 707 (685-709) -> 659 (646-662) MB, 3 alternating runs.
+
+**Dropped, no gain** (patches in C:/sarko-build/lead-scratch/perf5, untracked)
+- Frame handoff that does not block the page thread (item2-handoff.patch): scroll long tasks
+  1647 -> 1720 ms on the GTX 1070 (5 runs), 1659 -> 1793 on WARP (3 runs), same frame count.
+  Not measured on an Intel UHD.
+- Eager off-thread parse of big bundles (item4-eager.patch): cold load event later in both A/Bs
+  (3184 -> 3600, 3265 -> 3606 ms), long tasks no clear change, warm visits noise.
+- Layout passes (item5-layout.patch: inline rounding, no Arc clones in the counter walk):
+  round_layout 173/195 -> 229-254 samples, resolve_counters 107/138 -> 101-114. A real gain needs
+  to skip clean subtrees, which touches every writer of layout results.
+
+**Review fixes** (each with a js.html check that fails without it): marks combine every
+registration with the same node id (ids are per document; an observed frame document silenced the
+page's own observers); `observe()` of a non-node throws before it registers; `innerHTML` on a slot
+with assigned nodes upgrades its new fallback again (`B.hasCustomBelow`, logical children).
+`sarko_base` is forgotten when the last `<base>` leaves: the new baseURI check left the page
+resolving every URL against its removed `<base>`, which failed 4 later checks that load files (AVIF,
+inserted script, IDL lengths, frame). js.html is read from the tree at run time, so an old exe
+fails them too. scripts/check.sh only wants 12 PASS lines and does not look for FAIL.
+
+**Checks.** jstest 126 PASS, 0 FAIL; jsrevive PASS with SARKO_SM_AUDIT=1; iframes 39/0;
+`--selftest` pixel-identical; `--stencil` PASS. WPT dom, custom-elements, html/dom,
+html/semantics/document-metadata, url, shadow-dom (1703 files): 93377 -> 93445, 0 lost; 66 of the
+68 gained are one file (Event-dispatch-single-activation-behavior) that timed out on the old build,
+so not a gain to claim. New js.html checks: baseURI and the hook check.
+
+**Open**
+- One freeze, seen once: a run under the SARKO_PROF_MAIN sampler stopped answering for 120 s. Not
+  seen in 16 more sampled runs nor in any run without the sampler. prof.rs describes a deadlock
+  of this kind in the sampler; not proven to be the cause.
+- `innerHTML` fires connectedCallback twice on a new custom element (reading `childNodes` upgrades
+  it, then `react` calls again), and clearing a slot's fallback while nodes are assigned fires no
+  disconnectedCallback. Both same before this round.
+- With another `<base>` left, or a changed href, requests keep resolving against the old one
+  (`document.baseURI` is right).
+- No transient registered observers: changes inside a removed subtree are not reported to the
+  observer of its old ancestor (DOM Standard, "remove"). Same before this round.
+
 ## PGO for releases (assessed, not done)
 Where: scripts/release-alpha.sh, around its one `cargo build`, in the same target dir.
 1. Once per machine: `rustup component add llvm-tools` (llvm-profdata is not installed).
@@ -379,8 +461,8 @@ parser) can gain. Gain unmeasured: A/B with scripts/perf/ab-bench.py before adop
    native EventTarget is the next large shim.
 2. DOMTokenList multi-token calls, `length` and iteration still use the JS tokenizer; a native
    indexed getter would also serve CSSStyleDeclaration indices (above).
-3. Under custom element definitions or MutationObservers, classList and style writes take the
-   JS paths (records and reactions); native records would remove the hook chain.
+3. Changes a MutationObserver or custom element does depend on still go through the JS hook chain;
+   native records would remove it (round 8: subtree childList observers got slower).
 4. Delazifications: encode on a worker to lift the 2 MB cap; module functions compiled eagerly
    (needs a patched mozjs build).
 5. innerHTML's extra UTF-8 copy: tried, no gain (speedometer.md). Source compression with helper

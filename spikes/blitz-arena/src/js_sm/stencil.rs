@@ -40,6 +40,8 @@ const MIN_OFFTHREAD: usize = 1 << 20;
 /// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
 const DISK_CAP: u64 = 256 << 20;
+/// Longer entries leave memory once their file is written (a page rarely decodes one twice).
+const DISK_ONLY: usize = 4 << 20;
 /// How long a script compiled on a miss collects delazifications before its entry is
 /// re-encoded (at the end of the first engine entry after that, or earlier at freeze).
 pub(crate) const COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -230,13 +232,17 @@ impl Cache {
         Some(e.bytes.clone())
     }
 
+    fn remove(&mut self, key: &Key) {
+        if let Some(e) = self.map.remove(key) {
+            self.bytes -= e.bytes.len();
+        }
+    }
+
     fn put(&mut self, key: Key, bytes: Arc<Vec<u8>>) {
         // ponytail: O(entries) scan per eviction; entries are scripts >= 4 KB (hundreds at most).
         while self.bytes + bytes.len() > CAP {
             let Some(old) = self.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| *k) else { break };
-            if let Some(e) = self.map.remove(&old) {
-                self.bytes -= e.bytes.len();
-            }
+            self.remove(&old);
         }
         self.tick += 1;
         self.bytes += bytes.len();
@@ -270,7 +276,9 @@ fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
             return None;
         };
         let bytes = Arc::new(file);
-        c.put(*key, bytes.clone());
+        if bytes.len() <= DISK_ONLY {
+            c.put(*key, bytes.clone());
+        }
         c.send(Job::Touch(*key));
         Some((bytes, 2))
     })
@@ -687,6 +695,9 @@ fn run_job(dir: &Path, job: Job, total: &mut Option<u64>, n: &mut u32) {
             if std::fs::write(&tmp, &*bytes).is_err() || std::fs::rename(&tmp, dir.join(file_name(&key))).is_err() {
                 let _ = std::fs::remove_file(&tmp);
                 return;
+            }
+            if bytes.len() > DISK_ONLY {
+                with_cache(|c| c.remove(&key));
             }
             let t = total.get_or_insert_with(|| evict(dir, u64::MAX));
             *t += bytes.len() as u64;

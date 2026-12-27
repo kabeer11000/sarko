@@ -3,7 +3,7 @@
 //! JSNative: no op dispatcher, one crossing per call, the attribute read in place and written
 //! once.
 //!
-//! Hook points: mutations run natively only while the realm is unobserved (no custom element
+//! Hook points: mutations run natively only while the element is unobserved (no custom element
 //! definitions, no MutationObservers); prelude.js takes its JS path otherwise, so reactions
 //! and records stay exact. That path also throws for invalid tokens.
 
@@ -81,7 +81,7 @@ fn class_list(r: &mut Root, n: NodeId, mode: i32, token: &str, force: Option<boo
 }
 
 /// `tokens(element, mode, token, force)`: the result, or undefined when the JS path has to
-/// run (not an element, observed realm, invalid token).
+/// run (not an element, an observed one, invalid token).
 pub(super) unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
@@ -93,7 +93,7 @@ pub(super) unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut V
             return true;
         }
         rooted!(in(cx) let obj = o);
-        if mode != 0 && hooks::observed(obj.handle().into()) {
+        if mode != 0 && hooks::needs(obj.handle().into(), hooks::Hook::Attr, UndefinedValue()) {
             return true;
         }
         rooted!(in(cx) let s = convert::str_arg(cx, token));

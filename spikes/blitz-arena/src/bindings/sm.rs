@@ -35,12 +35,12 @@ use std::ptr::{null, null_mut};
 
 // The generated ops reach everything through this module (`rt`).
 pub use super::convert::*;
-pub use super::hooks::{finish_set, hooked, hooked_set, mutated, observed, take_raw};
+pub use super::hooks::{finish_set, hooked, hooked_set, mutated, needs, take_raw, Hook};
 
 // ---------------------------------------------------------------------------------------
 // Classes and DOM callbacks
 
-const SLOT_ID: u32 = 0;
+pub(super) const SLOT_ID: u32 = 0;
 pub(super) const SLOT_CTX: u32 = 1;
 
 const fn class(name: &'static CStr) -> JSClass {
@@ -132,8 +132,8 @@ pub struct RealmDom {
     make: Heap<Value>,
     /// NodeList.prototype and HTMLCollection.prototype (boot JS, `setListProtos`).
     pub(super) lists: [Heap<*mut JSObject>; 2],
-    /// Custom element definitions or MutationObservers exist: hook points call `hooks`.
-    pub(super) observed: bool,
+    /// Which nodes custom element reactions or MutationObservers care about.
+    pub(super) watch: super::hooks::Watch,
     /// The next hook point entered skips the check (set by `raw` for its one call).
     pub(super) raw: bool,
     /// The JS hook per hook point (generated HOOK_NAMES order; platform.js hook table).
@@ -338,6 +338,18 @@ unsafe extern "C" fn has_custom(cx: *mut JSContext, argc: u32, vp: *mut Value) -
     }
 }
 
+/// `hasCustomBelow(id)`: the same for the logical children of node `id`.
+unsafe extern "C" fn has_custom_below(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
+    unsafe {
+        let args = CallArgs::from_vp(vp, argc);
+        let ctx = current_ctx(cx);
+        let id = args.get(0).get();
+        let found = !ctx.is_null() && !(*ctx).host.is_null() && id.is_number() && Dom::of((*ctx).host).has_custom_below(id.to_number());
+        args.rval().set(BooleanValue(found));
+        true
+    }
+}
+
 /// `path(id)`: the event path of node `id` as an Array of reflectors (the node, then its
 /// ancestors), or null when shadow roots exist (webstd/shadow.js builds the retargeted path).
 /// One crossing per dispatch instead of an id list plus a wrapper lookup per node.
@@ -446,16 +458,20 @@ pub unsafe fn define(cx: *mut JSContext, global: HandleObject, name: &CStr) -> b
             return false;
         }
         type N = unsafe extern "C" fn(*mut JSContext, u32, *mut Value) -> bool;
-        let natives: [(&CStr, N, u32); 10] = [
+        let natives: [(&CStr, N, u32); 14] = [
             (c"path", path, 1),
             (c"tokens", super::tokens::native, 4),
             (c"hasCustom", has_custom, 1),
+            (c"hasCustomBelow", has_custom_below, 1),
             (c"reflect", reflect, 2),
             (c"cached", cached, 1),
             (c"setMake", set_make, 1),
             (c"install", install, 0),
             (c"setListProtos", set_list_protos, 2),
             (c"observe", super::hooks::observe, 2),
+            (c"watch", super::hooks::watch, 3),
+            (c"reactive", super::hooks::reactive, 1),
+            (c"watched", super::hooks::watched, 2),
             (c"raw", super::hooks::raw, 2),
         ];
         for (n, f, nargs) in natives {

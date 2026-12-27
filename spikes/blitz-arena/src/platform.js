@@ -585,6 +585,7 @@
   // constructor, clones): node ids, which op 41's candidate walk (hyphen or is attribute)
   // cannot see. Ids of dropped nodes stay until reused; candidates() checks __is again.
   const isNoAttr = new Set();
+  const noAttr = (id) => { isNoAttr.add(id); B.reactive(); }; // the natives cannot see them either
   // Op 41 plus those elements, in tree order: custom element candidates in the composed
   // subtree of rootId (none when `connected` and the root is not connected).
   const candidates = (rootId, connected) => {
@@ -617,12 +618,14 @@
         const el = upgrading;
         upgrading = null;
         Object.setPrototypeOf(el, new.target.prototype);
+        if (new.target.__observed?.size || el.constructor.__observed?.size) B.reactive(el.__sarko_id);
         return el;
       }
       const name = names.get(new.target);
       if (!name) throw new TypeError('Illegal constructor');
       const el = B.reflect(N(OP.create, local.get(name) || name), new.target.prototype);
-      if (local.has(name)) { el.__is = name; isNoAttr.add(el.__sarko_id); }
+      if (local.has(name)) { el.__is = name; noAttr(el.__sarko_id); }
+      if (new.target.__observed?.size || el.constructor.__observed?.size) B.reactive(el.__sarko_id);
       el.__ce = 'custom';
       N(OP.defined, el.__sarko_id, 1);
       return el;
@@ -763,7 +766,7 @@
       let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
       if (C === undefined || svgClass[tag] !== undefined) C = N(63, id) === SVG_NS ? svgClass[tag] || SVGElement : C || HTMLElement;
       o = B.reflect(id, C.prototype);
-      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; isNoAttr.add(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
+      if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; noAttr(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
@@ -796,15 +799,14 @@
   }
 
   // The hook table (tasks/bindings.md "Hook points"): one entry per [CEReactions] entry point
-  // that custom elements or MutationObserver hook. `fast` is the member while the realm has no
-  // custom element definition and no MutationObserver: the generated native (src/bindings),
-  // or boot JS that checks the flag itself. `chain` is the hooked member: the custom element
-  // and MutationObserver wrappers (hooks.wrap, in that order) over `base`, which runs the
-  // operation (natives: B.raw, one call without the hook check). sync() puts one or the other
-  // on the prototype and tells the natives (B.observe), which run `chain` themselves while
-  // observed: a reference to a member taken before a swap stays correct. A member the page
-  // replaced is left alone. The table, the flag and the hooks live in the JS heap and the
-  // realm's RealmDom (tab arena), so they survive hibernation.
+  // that custom elements or MutationObserver hook. `chain` is the hooked member: the custom
+  // element and MutationObserver wrappers (hooks.wrap, in that order) over `base`, which runs the
+  // operation (natives: B.raw, one call without the hook check). The generated natives
+  // (src/bindings) stay on the prototype and run `chain` themselves when a reaction or a record
+  // depends on the change (bindings/hooks.rs `needs`). Boot JS members have none of that: `fast`
+  // checks the flag, and sync() puts `fast` or `chain` on the prototype unless the page replaced
+  // it. The table, the flag and the hooks live in the JS heap and the realm's RealmDom (tab
+  // arena), so they survive hibernation.
   const NP = Node.prototype, EP = Element.prototype;
   const table = new Map(); // 'Interface.member' -> entry
   let hookOn = false;
@@ -812,7 +814,7 @@
   const install = (e, f) => { if (e.set) Object.defineProperty(e.proto, e.name, { set: f }); else e.proto[e.name] = f; e.live = f; };
   // `base` given: `fast` is a native hook point; else `fast` is boot JS, wrapped to check the flag.
   function hookPoint(key, proto, name, set, base) {
-    const e = { proto, name, set, fast: null, chain: null, live: null };
+    const e = { proto, name, set, native: !!base, fast: null, chain: null, live: null };
     const own = current(e);
     if (base) e.fast = own;
     else { base = own; e.fast = function (a) { return hookOn ? e.chain.call(this, a) : own.call(this, a); }; }
@@ -820,18 +822,19 @@
     install(e, e.fast);
     table.set(key, e);
   }
-  hooks.wrap = (key, f) => { const e = table.get(key); e.chain = f(e.chain); if (hookOn && current(e) === e.live) install(e, e.chain); };
+  hooks.wrap = (key, f) => { const e = table.get(key); e.chain = f(e.chain); if (hookOn && !e.native && current(e) === e.live) install(e, e.chain); };
+  hooks.B = B;
   hooks.observers = () => 0; // MutationObserver registrations (set below)
   const chains = () => { const o = {}; for (const [k, e] of table) o[k] = e.chain; return o; };
   // After the last hooks.wrap (end of boot): the natives also need the hooks while unobserved,
   // for nodes of another document (adopted by the insertBefore chain).
-  hooks.register = () => B.observe(hookOn, chains());
+  hooks.register = () => B.observe(registry.size > 0, chains());
   hooks.sync = () => {
     const on = registry.size > 0 || hooks.observers() > 0;
+    if (registry.size === 1) B.observe(true, chains());
     if (on === hookOn) return;
     hookOn = on;
-    B.observe(on, chains());
-    for (const e of table.values()) if (current(e) === e.live) install(e, on ? e.chain : e.fast);
+    for (const e of table.values()) if (!e.native && current(e) === e.live) install(e, on ? e.chain : e.fast);
   };
   const adopt = globalThis.__sarko_adopt; delete globalThis.__sarko_adopt;
   Object.defineProperty(globalThis, '__sarko_hooks', { value: hooks, configurable: true }); // MutationObserver, below
@@ -847,6 +850,7 @@
     hookPoint('Node.removeChild', NP, 'removeChild', false, function (c) { return arguments.length === 1 ? B.raw(rm, this, c) : B.raw(rm, this, ...arguments); });
     hookPoint('Node.textContent', NP, 'textContent', true, function (v) { B.raw(text, this, v); });
     hookPoint('Element.setAttribute', EP, 'setAttribute', false, function (k, v) { return arguments.length === 2 ? B.raw(setA, this, k, v) : B.raw(setA, this, ...arguments); });
+    D.attrWatched = B.watched;
     D.fastSetAttr = table.get('Element.setAttribute').fast; // webstd/dom.js inline style native path
     hookPoint('Element.removeAttribute', EP, 'removeAttribute', false, function (k) { return arguments.length === 1 ? B.raw(rmA, this, k) : B.raw(rmA, this, ...arguments); });
     hookPoint('Element.id', EP, 'id', true, function (v) { this.setAttribute('id', v); });
@@ -928,10 +932,13 @@
   };
   for (const key of ['Element.innerHTML', 'Node.textContent']) {
     hooks.wrap(key, (set) => function (v) {
+      // (logical children: a slot's fallback while nodes are assigned to it, too)
+      const custom = () => isNoAttr.size > 0 || B.hasCustomBelow(this.__sarko_id);
       if (!registry.size || this.nodeType === 3 || this.nodeType === 7 || this.nodeType === 8) return set.call(this, v);
-      const gone = this.childNodes.flatMap((n) => customIn(n.__sarko_id));
+      const gone = custom() ? this.childNodes.flatMap((n) => customIn(n.__sarko_id)) : [];
       set.call(this, v);
       for (const el of gone) call(el, 'disconnectedCallback');
+      if (!custom()) return;
       const connected = this.isConnected;
       for (const n of Array.from(this.childNodes)) react(n.__sarko_id, connected); // (callbacks may change it)
     });
@@ -1564,11 +1571,11 @@
   });
   // Document base URL (HTML 2.4.1): the first <base href> in tree order parsed against the
   // fallback base URL (the document URL; inert documents use the window's), else the fallback.
-  // The window's document caches it per tree generation (op 920, which also counts attribute
-  // changes) and location (pushState): URL resolution asks on every src/href read (Reddit: 33
-  // walks per load).
-  let baseGen = -1, baseHref = '', baseLoc = '';
-  const treeGen = globalThis.__sarko_webstd.N.bind(null, 920); // webstd/observers.js deletes the handle later
+  // The window's document caches it until a <base> comes, goes or changes (op 926) or the location
+  // does (pushState): URL resolution asks on every src/href read (YouTube: a walk of 10,000
+  // nodes per read after each DOM change).
+  let baseGen = NaN, baseHref = '', baseLoc = '';
+  const baseKey = globalThis.__sarko_webstd.N.bind(null, 926); // webstd/observers.js deletes the handle later
   const findBase = (doc) => {
     const b = doc && typeof doc.querySelector === 'function' ? doc.querySelector('base[href]') : null;
     if (b) try { return new URL(b.getAttribute('href'), location.href).href; } catch (e) { /* fallback */ }
@@ -1576,7 +1583,7 @@
   };
   const baseOf = (doc) => {
     if (doc !== document) return findBase(doc);
-    const gen = treeGen(), loc = location.href;
+    const gen = baseKey(), loc = location.href;
     if (gen !== baseGen || loc !== baseLoc) { baseGen = gen; baseLoc = loc; baseHref = findBase(doc); }
     return baseHref;
   };
@@ -1610,6 +1617,13 @@
   // (O(depth)), not every registration (React commits make thousands of mutations).
   const byTarget = new Map();
   hooks.observers = () => regs.length;
+  // Tell the natives which records `target` needs (bindings/hooks.rs): attributes 1, childList
+  // 2, characterData 4; times 8 with subtree. Ids are per document (0: the document itself), so
+  // a mark covers every registration whose target has that id (one in a frame, say).
+  const B = hooks.B;
+  const maskOf = (rs) => { let m = 0; for (const { o } of rs) { const k = (o.attributes ? 1 : 0) | (o.childList ? 2 : 0) | (o.characterData ? 4 : 0); m |= o.subtree ? k | k << 3 : k; } return m; };
+  const mark = (id) => B.watch(id, maskOf(regs.filter((r) => r.target.__sarko_id === id)), maskOf(regs) & 56);
+  const wanted = (n, kinds) => regs.length > 0 && B.watched(n.__sarko_id, kinds);
   const NativePromise = Promise;
   const pending = new Set();
   let scheduled = false;
@@ -1644,6 +1658,8 @@
   class MutationObserver {
     constructor(cb) { this._cb = cb; this._q = []; }
     observe(target, o) {
+      // (nodeType, not instanceof: a frame's nodes have their own Node)
+      if (!target || typeof target !== 'object' || typeof target.nodeType !== 'number') throw new TypeError("Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'.");
       o = Object.assign({}, o);
       if (o.attributeOldValue || o.attributeFilter) o.attributes = o.attributes !== false;
       if (o.characterDataOldValue) o.characterData = o.characterData !== false;
@@ -1655,6 +1671,7 @@
         const rs = byTarget.get(target);
         if (rs) rs.push(nr); else byTarget.set(target, [nr]);
       }
+      mark(target.__sarko_id);
       hooks.sync();
     }
     // The last disconnect turns the hook points back to their fast members (hooks.sync).
@@ -1667,6 +1684,7 @@
         const k = rs ? rs.indexOf(r) : -1;
         if (k >= 0) rs.splice(k, 1);
         if (rs && !rs.length) byTarget.delete(r.target);
+        mark(r.target.__sarko_id);
       }
       this._q = []; pending.delete(this); hooks.sync();
     }
@@ -1682,7 +1700,7 @@
   // The wrapper keeps the member's WebIDL length (removeChild/removeAttribute 1, insertBefore/setAttribute 2).
   const wrapMethod = (key, f) => hooks.wrap(key, (orig) => f.length > 2 ? function (a, b) { return f.call(this, orig, a, b); } : function (a, b = undefined) { return f.call(this, orig, a, b); });
   wrapMethod('Node.insertBefore', function (orig, c, ref) {
-    if (!regs.length) return orig.call(this, c, ref);
+    if (!wanted(this, 2) && !(c && c.parentNode && wanted(c.parentNode, 2))) return orig.call(this, c, ref);
     const nodes = c && c.nodeType === 11 ? Array.from(c.childNodes) : [c]; // (a live list empties on insert)
     const oldParent = c && c.nodeType !== 11 ? c.parentNode : null;
     const oldNext = oldParent ? c.nextSibling : null, oldPrev = oldParent ? c.previousSibling : null;
@@ -1692,7 +1710,7 @@
     return out;
   });
   wrapMethod('Node.removeChild', function (orig, c) {
-    if (!regs.length) return orig.call(this, c);
+    if (!wanted(this, 2)) return orig.call(this, c);
     const prev = c.previousSibling, next = c.nextSibling;
     const out = orig.call(this, c);
     queue('childList', this, { removedNodes: [c], previousSibling: prev, nextSibling: next }, child);
@@ -1700,14 +1718,14 @@
   });
   const attr = (name) => (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name));
   wrapMethod('Element.setAttribute', function (orig, k, v) {
-    if (!regs.length) return orig.call(this, k, v);
+    if (!wanted(this, 1)) return orig.call(this, k, v);
     const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k, v);
     queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
     return out;
   });
   wrapMethod('Element.removeAttribute', function (orig, k) {
-    if (!regs.length) return orig.call(this, k);
+    if (!wanted(this, 1)) return orig.call(this, k);
     const name = Element.__attrKey(this, k), old = this.getAttribute(name);
     const out = orig.call(this, k);
     if (old !== null) queue('attributes', this, { attributeName: name, oldValue: old }, attr(name));
@@ -1716,7 +1734,7 @@
   for (const [proto, key] of [[NP, 'textContent'], [EP, 'innerHTML']]) {
     const get = Object.getOwnPropertyDescriptor(proto, key).get;
     hooks.wrap(key === 'textContent' ? 'Node.textContent' : 'Element.innerHTML', (set) => function (v) {
-      if (!regs.length) return set.call(this, v);
+      if (!wanted(this, 6)) return set.call(this, v);
       const t = this.nodeType;
       if (t === 3 || t === 7 || t === 8) {
         const old = get.call(this);

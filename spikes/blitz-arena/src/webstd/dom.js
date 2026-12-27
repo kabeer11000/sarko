@@ -315,10 +315,10 @@
         const key = 3 + SEP + t + SEP + k + SEP + v + SEP + i;
         const hit = memo.get(key);
         // A repeated write (same text, property and value) is answered by the memo. A new one
-        // goes native while setAttribute is the native fast member (no hooks to run, no page
-        // override): the element's parsed block is changed and serialized once, and the
+        // goes native while nothing observes the element's attributes and setAttribute is ours
+        // (no page override): the element's parsed block is changed and serialized once, and the
         // attribute set skips the reparse (op 924: new text, false unchanged, null invalid).
-        if (hit !== undefined || PD.fastSetAttr === undefined || EP.setAttribute !== PD.fastSetAttr || !(el.__sarko_id >= 0)) { write(t, hit !== undefined ? hit : D(3, t, k, v, i)); return; }
+        if (hit !== undefined || PD.fastSetAttr === undefined || EP.setAttribute !== PD.fastSetAttr || !(el.__sarko_id >= 0) || PD.attrWatched(el.__sarko_id, 1)) { write(t, hit !== undefined ? hit : D(3, t, k, v, i)); return; }
         const r = N(924, el.__sarko_id, k, v, i);
         if (memo.size >= 512) memo.clear();
         memo.set(key, r === false ? t : r);

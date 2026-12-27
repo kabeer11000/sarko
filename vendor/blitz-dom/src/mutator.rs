@@ -572,6 +572,10 @@ impl DocumentMutator<'_> {
     /// sarko patch: see BaseDocument::sarko_named_gen. Before the change, so a name
     /// attribute being removed still counts; the tag alone decides (cheap, rare).
     fn sarko_named_attr(&mut self, node_id: NodeId, name: &QualName, in_document: bool) {
+        // See BaseDocument::sarko_base_key.
+        if in_document && name.local == local_name!("href") && self.doc.nodes[node_id].data.is_element_with_tag_name(&local_name!("base")) {
+            self.doc.sarko_base_gen += 1;
+        }
         if in_document && name.ns == ns!() && name.local == local_name!("name") {
             let named_kind = self.doc.nodes[node_id].element_data().is_some_and(|e| {
                 e.name.ns == ns!(html)
@@ -1484,6 +1488,11 @@ impl<'doc> DocumentMutator<'doc> {
             if BaseDocument::sarko_is_named(&doc.nodes[node_id]) {
                 doc.sarko_named_gen += 1; // sarko patch: see BaseDocument::sarko_named_gen
             }
+            // sarko patch: see BaseDocument::sarko_base_key
+            if doc.nodes[node_id].data.is_element_with_tag_name(&local_name!("base")) {
+                doc.sarko_bases += 1;
+                doc.sarko_base_gen += 1;
+            }
 
             let node = &mut doc.nodes[node_id];
             let NodeData::Element(ref mut element) = node.data else {
@@ -1556,6 +1565,17 @@ impl<'doc> DocumentMutator<'doc> {
     fn process_removed_subtree(&mut self, node_id: NodeId) {
         self.doc.iter_subtree_mut(node_id, |node_id, doc| {
             doc.reset_node_scroll_state(node_id);
+            // sarko patch: see BaseDocument::sarko_base_key
+            let node = &doc.nodes[node_id];
+            if node.flags.is_in_document() && node.data.is_element_with_tag_name(&local_name!("base")) {
+                doc.sarko_bases -= 1;
+                doc.sarko_base_gen += 1;
+                // ponytail: with another <base> left, or a changed href, requests keep the old
+                // base; find the first one again here if a page does that.
+                if doc.sarko_bases == 0 {
+                    doc.sarko_base = None;
+                }
+            }
             doc.nodes[node_id]
                 .flags
                 .set(NodeFlags::IS_IN_DOCUMENT, false);

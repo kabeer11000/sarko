@@ -254,7 +254,8 @@ hibernation with the queued request. The page's own headers are filtered in Rust
 - Too strict: several `Accept` (or other safelisted) entries are joined before the 128-byte limit
   is applied, so together over 128 bytes they cause a preflight (Fetch counts them one by one).
 - Not CORS, found by its test: in a quiet headless tab each follow-up fetch() of a frame takes about 1 s
-  (it waits for the idle tick), before this change too.
+  (cause not found), before this change too. Headless only (2026-12-27, 12 fetches in a row): windowed
+  2-18 ms each in a frame, 1-2 ms in the page; headless 14-20 ms in the page, frame not done in 15 s.
 - The preflight cache is not cleared by a network error and not partitioned by top-level site.
 
 **Tests.** `cargo test -p sarko net::` (local servers: checks, preflights, redirects, cache);

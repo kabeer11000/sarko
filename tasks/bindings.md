@@ -61,15 +61,24 @@ only path (no `SARKO_BINDINGS` switch any more).
 
 ## Hook points (bindings3, 2026-12-15)
 Custom element reactions and MutationObserver records come from JS (platform.js), but the
-members they hook are native. The hook point keeps the unobserved path native end to end:
+members they hook are native. The hook point keeps the unobserved path native end to end.
+**Since 2026-12-27 the check is per change, not per realm** (numbers: perf-js.md round 8): the
+natives stay on the prototypes and `hooks::needs(obj, kind, argument)` asks RealmDom's `Watch`
+whether a reaction or record depends on this very change. `Watch` holds the observers' targets
+with their record kinds (`B.watch(id, kinds, deep)`, from observe/disconnect; ids are per
+document, so a mark is the union over all targets with that id), the elements whose
+definition has observedAttributes (`B.reactive(id)`), and whether definitions exist; subtree
+registrations are found by walking the ancestors, custom elements in a moved subtree by
+`has_custom_below`. It may say yes too often (the JS chain checks exactly), never too rarely.
+The two bullets below say where that replaced the realm-wide `observed` flag:
 - IDL: every `[CEReactions]` member is a hook point: Node.textContent (setter),
   insertBefore, appendChild, removeChild (now native, `[Throws]`), Element.id and className
   (native setters), setAttribute, removeAttribute. The generator numbers them
   (generated `HOOK_NAMES`) and emits the check; writable attributes get native setters
   (`setter_info`, `prop_rw`, `generic_setter`).
-- Native side (`bindings/hooks.rs`): RealmDom (SmCtx, tab arena) holds `observed`, `raw` and
-  one JS hook function per hook point. A hook point's op first takes `raw`; unless set, if the
-  realm is observed it calls the hook (`this` = reflector, the call's own arguments) and
+- Native side (`bindings/hooks.rs`): RealmDom (SmCtx, tab arena) holds `watch`, `raw` and
+  one JS hook function per hook point. A hook point's op first takes `raw`; unless set, if
+  `needs` says so it calls the hook (`this` = reflector, the call's own arguments) and
   returns its result. A node argument of another document (FOREIGN) also goes to the hook,
   observed or not: the JS chain adopts (copies) it first. `B.raw(f, this, ...args)` is the
   hooks' way back into the native: it sets `raw` on `this`'s realm, the op takes it on entry
@@ -79,11 +88,9 @@ members they hook are native. The hook point keeps the unobserved path native en
   boot JS): `fast` (the native; for boot JS members a wrapper that checks the flag), `chain`
   (custom element wrapper, then MutationObserver wrapper, over `base` = B.raw of the native,
   with adoption for insertBefore). `hooks.sync()` runs on customElements.define,
-  MutationObserver.observe and disconnect: observed = definitions exist or registrations
-  exist; it calls `B.observe(on, chains)` and swaps the prototype members (only where the
-  prototype still holds the member the table put there; a page override stays). The last
-  disconnect swaps back (definitions are never removed, so a realm with custom elements stays
-  observed). `hooks.register()` at the end of boot gives the natives the chains while
+  MutationObserver.observe and disconnect and calls `B.observe(definitions exist, chains)`.
+  Only the boot JS members (innerHTML) are still swapped on the prototype (only where it still
+  holds the member the table put there; a page override stays). `hooks.register()` at the end of boot gives the natives the chains while
   unobserved too (adoption of other documents' nodes).
 - References taken before a swap stay correct: media.js keeps the setAttribute native it took
   at boot; a page's captured `Node.prototype.appendChild` runs the hooks through the native's

@@ -33,9 +33,11 @@ echo "$out" | grep -q "PASS swapped snapshots" || fail "browser --selftest (swap
 echo "$out" | grep -q "PASS session checkpoint" || fail "browser --selftest (session checkpoint)"
 ok "browser --selftest"
 
-n=$("$browser" --selftest --jstest 2>&1 | grep -c "PASS")
+out=$("$browser" --selftest --jstest 2>&1)
+n=$(echo "$out" | grep -c "PASS")
+echo "$out" | grep -q "FAIL" && fail "browser --jstest: $(echo "$out" | grep "FAIL" | head -5)"
 [ "$n" -ge 12 ] || fail "browser --jstest ($n/12)"
-ok "browser --jstest ($n/12)"
+ok "browser --jstest ($n passed)"
 
 "$browser" --selftest --jsrevive 2>&1 | grep -q "JSREVIVE PASS" || fail "browser --jsrevive"
 ok "browser --jsrevive"

@@ -1592,6 +1592,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         // live HTMLCollections (platform.js) recompute their items only when it moved.
         920 => Ret::Num(doc.tree_gen as f64),
         921 => Ret::Num(doc.sarko_named_gen as f64), // window named access cache key (webstd/dom.js)
+        926 => Ret::Num(doc.sarko_base_key()), // document.baseURI cache key (platform.js)
         922 => Ret::Bool(doc.sarko_inline_handlers), // any on* content attribute so far (prelude.js dispatch)
         // Inline style setProperty on the element's parsed block (blitz-dom
         // sarko_inline_style_set; webstd/dom.js): id, property, value, important.
