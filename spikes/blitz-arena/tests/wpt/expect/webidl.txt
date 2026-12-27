@@ -36,9 +36,8 @@
 	PASS	inherits from Error: prototype-side
 	PASS	toString() behavior from Error.prototype applies as expected
 /webidl/ecmascript-binding/es-exceptions/DOMException-is-error.any.html	OK	1/1
-/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html	OK	7/9
+/webidl/ecmascript-binding/es-exceptions/DOMException-stack-accessor.any.html	OK	8/9
 	FAIL	Error.prototype.stack setter ignores Error.prototype itself
-	FAIL	thrown DOMException from DOM API has a stack property that is a string
 /webidl/ecmascript-binding/es-exceptions/exceptions.html	OK	8/12
 	FAIL	In iframe: exception.hasOwnProperty("message")
 	FAIL	In iframe: exception.hasOwnProperty("name")
@@ -57,8 +56,7 @@
 	FAIL	instanceof must return false across different globals, for platform objects
 /webidl/ecmascript-binding/interface-object-set-receiver.html	OK	2/2
 /webidl/ecmascript-binding/interface-object.html	OK	4/4
-/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html	OK	1/2
-	FAIL	Direct [[Set]] preserves [[Enumerable]]: false property attribute
+/webidl/ecmascript-binding/interface-prototype-constructor-set-receiver.html	OK	2/2
 /webidl/ecmascript-binding/interface-prototype-object.html	OK	0/1	passes
 /webidl/ecmascript-binding/invalid-this-value-cross-realm.html	OK	0/3	passes
 /webidl/ecmascript-binding/iterator-invalidation-foreach.html	OK	3/3
@@ -89,22 +87,19 @@
 	FAIL	Overriding target of [PutForwards] attribute
 	FAIL	Setting area.relList to noreferrer is reflected in rel
 	FAIL	TypeError when getter of [PutForwards] attribute returns non-object
-/webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html	OK	5/8
-	FAIL	window.innerWidth setter throws TypeError if called on non-configurable accessor property
-	FAIL	window.outerHeight setter throws TypeError if called on non-configurable non-writable data property
+/webidl/ecmascript-binding/replaceable-setter-throws-if-defineownproperty-fails.html	OK	7/8
 	FAIL	window.screen setter throws TypeError if called on non-configurable non-writable data property
 /webidl/ecmascript-binding/sequence-conversion.html	OK	3/8	passes
 	PASS	A holey array with fallback to an accessor on the prototype
 	PASS	A string array in sequence<sequence> or record
 	PASS	An array
-/webidl/ecmascript-binding/setter-argument.html	OK	10/17
+/webidl/ecmascript-binding/setter-argument.html	OK	11/17
 	FAIL	Object attribute setter called with undefined should behave in the same way as no arguments
 	FAIL	Object attribute setter should treat no arguments as undefined
 	FAIL	[LegacyLenientSetter] setter called with undefined should behave in the same way as no arguments
 	FAIL	[LegacyLenientSetter] setter should treat no arguments as undefined
 	FAIL	[PutForward] setter called with undefined should behave in the same way as no arguments
 	FAIL	[PutForward] setter should treat no arguments as undefined
-	FAIL	[Replaceable] setter should treat no arguments as undefined
 /webidl/ecmascript-binding/window-named-properties-object.html	OK	4/13	passes
 	PASS	[[GetOwnProperty]] (named property visibility algorithm)
 	PASS	[[HasProperty]]

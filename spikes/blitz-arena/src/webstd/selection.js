@@ -719,7 +719,7 @@
       defaultView: { value: null }, readyState: { value: 'complete' },
       createRange: { value: () => { const r = new Range(); r.setStart(root, 0); return r; } },
       createProcessingInstruction: { value: document.createProcessingInstruction },
-      implementation: { get() { return this.__impl || (this.__impl = Object.create(Object.getPrototypeOf(impl), Object.getOwnPropertyDescriptors(impl))); } },
+      implementation: { get() { return this.__impl || (this.__impl = Object.create(Object.getPrototypeOf(impl), { ...Object.getOwnPropertyDescriptors(impl), __doc: { value: this } })); } },
     };
     for (const k of docMethods) if (typeof d[k] === 'function') props[k] = { value: d[k], writable: true, configurable: true };
     Object.defineProperties(root, props);
@@ -747,7 +747,11 @@
     if (p && !(k in XMLDocument.prototype)) Object.defineProperty(XMLDocument.prototype, k, p);
   }
   Object.defineProperty(globalThis, 'XMLDocument', { value: XMLDocument, writable: true, configurable: true });
-  impl.createDocument = function (ns, qname, doctype) {
+  impl.createDocument = function (ns, qname, doctype = null) {
+    need(arguments, 2, 'createDocument');
+    if (doctype !== null && !(doctype instanceof globalThis.DocumentType)) throw new TypeError("Failed to execute 'createDocument' on 'DOMImplementation': parameter 3 is not of type 'DocumentType'.");
+    ns = ns === undefined || ns === '' ? null : ns === null ? null : String(ns);
+    qname = qname === null ? '' : String(qname);
     // Its type follows the namespace, and only HTML ones make HTML elements; names keep their case.
     const kind = { 'http://www.w3.org/1999/xhtml': 'application/xhtml+xml', 'http://www.w3.org/2000/svg': 'image/svg+xml' }[ns] || 'application/xml';
     const d = asDocument(origXML.call(this, ''), kind);
@@ -756,17 +760,24 @@
     // ponytail: a name with a colon takes the HTML path (createElement does not split it).
     d.createElement = (name) => (String(name).includes(':') ? create(name) : createNS(kind === 'application/xhtml+xml' ? ns : null, name));
     d.removeChild(d.documentElement);
-    if (doctype) d.appendChild(doctype);
-    if (qname) d.appendChild(d.createElementNS(ns, String(qname)));
+    if (doctype) {
+      Object.defineProperty(doctype, 'ownerDocument', { value: d, configurable: true });
+      d.appendChild(doctype);
+    }
+    if (qname) d.appendChild(d.createElementNS(ns, qname));
     return d;
   };
   // https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype (a comment natively:
   // no children, length 0, rejected as a range boundary by the nodeType check above).
   impl.createDocumentType = function (name, publicId, systemId) {
     need(arguments, 3, 'createDocumentType');
+    name = String(name);
+    if (/[\t\n\f\r \0>]/.test(name)) throw new DOMException("Failed to execute 'createDocumentType' on 'DOMImplementation': '" + name + "' is not a valid doctype name.", 'InvalidCharacterError');
     const n = document.createComment('');
     Object.setPrototypeOf(n, globalThis.DocumentType.prototype);
     Object.defineProperties(n, { nodeType: { value: 10 }, nodeName: { value: String(name) }, name: { value: String(name) }, publicId: { value: String(publicId) }, systemId: { value: String(systemId) } });
+    // Only another document's doctype needs its own: the page's inherits Node's getter.
+    if (this.__doc) Object.defineProperty(n, 'ownerDocument', { value: this.__doc, configurable: true });
     // A doctype has no children: https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
     for (const k of ['insertBefore', 'appendChild', 'replaceChild']) {
       Object.defineProperty(n, k, { value: function (c) {
@@ -776,6 +787,10 @@
     }
     return n;
   };
+  // Cloning and importing a doctype (natively a comment) keeps its names.
+  globalThis.DocumentType.prototype.cloneNode = function () { return impl.createDocumentType(this.name, this.publicId, this.systemId); };
+  const importAny = document.importNode;
+  document.importNode = (n, deep) => (n && n.nodeType === 10 ? n.cloneNode() : importAny(n, deep));
   // The document's doctype: Blitz's parser drops it, so the document gets one as its first
   // child, as in browsers (document.childNodes is [doctype, html]; ranges count it).
   // ponytail: always "html", also for quirks-mode pages; upgrade path: a native doctype node

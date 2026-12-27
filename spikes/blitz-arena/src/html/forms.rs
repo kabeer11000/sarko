@@ -86,10 +86,7 @@ fn sanitize(t: &str, v: &str, e: &ElementData) -> String {
         "email" => strip(v).trim_matches(WS).to_string(),
         "number" => if dates::parse_float(v).is_some() { v.to_string() } else { String::new() },
         "range" => dates::fmt_num(range_value(e, dates::parse_float(v))),
-        "color" => {
-            let ok = v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit());
-            if ok { v.to_ascii_lowercase() } else { "#000000".into() }
-        }
+        "color" => color_value(e, v),
         "date" => if dates::parse_date(v).is_some() { v.to_string() } else { String::new() },
         "month" => if dates::parse_month(v).is_some() { v.to_string() } else { String::new() },
         "week" => if dates::parse_week(v).is_some() { v.to_string() } else { String::new() },
@@ -97,6 +94,29 @@ fn sanitize(t: &str, v: &str, e: &ElementData) -> String {
         "datetime-local" => dates::parse_local(v).map(|(d, ms)| dates::fmt_local(d, ms)).unwrap_or_default(),
         _ => v.to_string(),
     }
+}
+
+/// The color state's sanitization: any CSS color, written in the control's `colorspace`, with
+/// its `alpha` (else opaque); black when it does not parse.
+fn color_value(e: &ElementData, v: &str) -> String {
+    use vello::peniko::color::{parse_color, DisplayP3, Srgb};
+    let alpha = e.has_attr(blitz_dom::LocalName::from("alpha"));
+    let p3 = e.attr(blitz_dom::LocalName::from("colorspace")).is_some_and(|s| s.eq_ignore_ascii_case("display-p3"));
+    let c = parse_color(v.trim_matches(WS)).ok();
+    let [r, g, b, a] = c.map_or([0.0, 0.0, 0.0, 1.0], |c| if p3 { c.to_alpha_color::<DisplayP3>().components } else { c.to_alpha_color::<Srgb>().components });
+    let a = if alpha { (a.clamp(0.0, 1.0) * 255.0).round() / 255.0 } else { 1.0 };
+    let n = |x: f32| {
+        let s = format!("{x:.6}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    if !p3 && !alpha {
+        let h = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+        return format!("#{:02x}{:02x}{:02x}", h(r), h(g), h(b));
+    }
+    let [r, g, b] = if p3 { [r, g, b] } else { [r, g, b].map(|x| x.clamp(0.0, 1.0)) };
+    let space = if p3 { "display-p3" } else { "srgb" };
+    let tail = if a < 1.0 { format!(" / {}", n(a)) } else { String::new() };
+    format!("color({space} {} {} {}{tail})", n(r), n(g), n(b))
 }
 
 fn attr_num(e: &ElementData, a: blitz_dom::LocalName) -> Option<f64> {

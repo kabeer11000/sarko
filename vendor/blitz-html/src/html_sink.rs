@@ -274,8 +274,12 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
         self.mutr().create_comment_node(&text)
     }
 
-    fn create_pi(&self, _target: StrTendril, _data: StrTendril) -> Self::Handle {
-        self.mutr().create_comment_node("")
+    // sarko patch: processing instructions of XML documents (the XML declaration is not one).
+    fn create_pi(&self, target: StrTendril, data: StrTendril) -> Self::Handle {
+        if target.eq_ignore_ascii_case("xml") {
+            return self.mutr().create_comment_node("");
+        }
+        self.mutr().create_pi_node(&target, &data)
     }
 
     fn append(&self, parent_id: &Self::Handle, child: NodeOrText<Self::Handle>) {

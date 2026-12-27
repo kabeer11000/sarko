@@ -16,12 +16,12 @@
 /navigation-timing/nav2-data-uri.html	TIMEOUT	0/1
 /navigation-timing/nav2-test-attributes-exist.html	OK	1/1
 /navigation-timing/nav2-test-attributes-values.html	OK	1/1
-/navigation-timing/nav2-test-document-open.html	TIMEOUT	0/1	passes
+/navigation-timing/nav2-test-document-open.html	OK	1/1
 /navigation-timing/nav2-test-document-replaced.html	TIMEOUT	0/1	passes
-/navigation-timing/nav2-test-frame-removed.html	TIMEOUT	0/1
+/navigation-timing/nav2-test-frame-removed.html	OK	1/1
 /navigation-timing/nav2-test-instance-accessible-from-the-start.html	OK	1/1
 /navigation-timing/nav2-test-instance-accessors.html	OK	1/1
-/navigation-timing/nav2-test-navigate-iframe.html	TIMEOUT	0/1	passes
+/navigation-timing/nav2-test-navigate-iframe.html	OK	1/1
 /navigation-timing/nav2-test-navigate-within-document.html	OK	1/1
 /navigation-timing/nav2-test-navigation-type-backforward.html	TIMEOUT	0/1	passes
 /navigation-timing/nav2-test-navigation-type-navigate.html	OK	1/1
@@ -38,33 +38,36 @@
 /navigation-timing/redirect-tao.html	TIMEOUT	0/8	passes
 /navigation-timing/supported-navigation-type.window.html	OK	2/2
 /navigation-timing/test-document-onload.html	OK	3/3
-/navigation-timing/test-document-open.html	TIMEOUT	1/1
+/navigation-timing/test-document-open.html	OK	21/21
 /navigation-timing/test-document-readiness-exist.html	OK	3/3
 /navigation-timing/test-navigate-within-document.html	OK	22/22
 /navigation-timing/test-navigation-attributes-exist.html	OK	4/4
 /navigation-timing/test-navigation-redirectCount-none.html	OK	5/5
-/navigation-timing/test-navigation-type-backforward.html	TIMEOUT	2/2
+/navigation-timing/test-navigation-type-backforward.html	OK	3/5
+	FAIL	window.performance.navigation.type == TYPE_BACK_FORWARD after history.back()
+	FAIL	window.performance.navigation.type == TYPE_BACK_FORWARD after history.forward()
 /navigation-timing/test-navigation-type-enums.html	OK	10/10
-/navigation-timing/test-navigation-type-reload.html	OK	12/23
-	FAIL	Reload connectEnd > Original connectEnd
-	FAIL	Reload connectStart > Original connectStart
-	FAIL	Reload domLoading > Original domLoading
-	FAIL	Reload domainLookupEnd > Original domainLookupEnd
-	FAIL	Reload domainLookupStart > Original domainLookupStart
-	FAIL	Reload fetchStart > Original fetchStart
-	FAIL	Reload navigationStart > Original navigationStart
-	FAIL	Reload requestStart > Original requestStart
-	FAIL	Reload responseEnd > Original responseEnd
-	FAIL	Reload responseStart > Original responseStart
+/navigation-timing/test-navigation-type-reload.html	OK	22/23
 	FAIL	window.performance.navigation.type == TYPE_RELOAD
 /navigation-timing/test-no-previous-document.html	OK	5/5
 /navigation-timing/test-performance-attributes-exist-in-object.html	TIMEOUT	0/1
 /navigation-timing/test-performance-attributes-exist.html	OK	3/3
 /navigation-timing/test-readwrite.html	ERROR	2/2
 /navigation-timing/test-timing-attributes-exist.html	OK	22/22
-/navigation-timing/test-timing-attributes-order.html	TIMEOUT	2/2
+/navigation-timing/test-timing-attributes-order.html	OK	46/58
+	FAIL	window.performance.timing.domComplete > 0
+	FAIL	window.performance.timing.domContentLoadedEventEnd > 0
+	FAIL	window.performance.timing.domContentLoadedEventStart > 0
+	FAIL	window.performance.timing.domInteractive > 0
+	FAIL	window.performance.timing.domInteractive >= window.performance.timing.responseEnd
+	FAIL	window.performance.timing.domInteractive difference with window.performance.timing.responseEnd is 0 or at least 5 microseconds
+	FAIL	window.performance.timing.loadEventEnd > 0
+	FAIL	window.performance.timing.loadEventStart > 0
+	FAIL	window.performance.timing.unloadEventEnd > 0
+	FAIL	window.performance.timing.unloadEventStart > 0
+	FAIL	window.performance.timing.unloadEventStart >= window.performance.timing.navigationStart
+	FAIL	window.performance.timing.unloadEventStart difference with window.performance.timing.navigationStart is 0 or at least 5 microseconds
 /navigation-timing/test-timing-client-redirect.html	OK	7/7
-/navigation-timing/test-timing-reload.html	OK	2/13	passes
-	PASS	window.performance is defined
-	PASS	window.performance.navigation is defined
+/navigation-timing/test-timing-reload.html	OK	12/13
+	FAIL	window.performance.navigation.type == TYPE_RELOAD
 /navigation-timing/test-unique-performance-objects.html	OK	3/3

@@ -9,7 +9,7 @@
 /performance-timeline/droppedentriescount.any.html	OK	3/5
 	FAIL	Dropped entries only surfaced on the first callback.
 	FAIL	Dropped entries surfaced after an observe() call!
-/performance-timeline/get-invalid-entries.html	TIMEOUT	0/1	passes
+/performance-timeline/get-invalid-entries.html	OK	1/1
 /performance-timeline/getEntriesByName-sort.html	OK	1/1
 /performance-timeline/getEntriesByName-type.html	OK	1/1
 /performance-timeline/idlharness.any.html	OK	56/57
@@ -52,4 +52,4 @@
 /performance-timeline/supportedEntryTypes.any.html	OK	2/2
 /performance-timeline/timing-removed-iframe.html	OK	1/1
 /performance-timeline/webtiming-resolution.any.html	OK	2/2
-/performance-timeline/worker-with-performance-observer.html	OK	0/1	passes
+/performance-timeline/worker-with-performance-observer.html	OK	1/1

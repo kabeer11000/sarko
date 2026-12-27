@@ -379,8 +379,14 @@ impl Node {
         match &self.data {
             NodeData::Document(_) => {}
             // sarko patch: comments serialize as `<!--data-->` (HTML fragment serialization).
-            NodeData::Comment { contents } => {
-                if !opts.xml_namespaces && !matches!(style, OutputStyle::Pretty) {
+            NodeData::Comment { contents, pi } => {
+                if let Some(target) = pi {
+                    writer.push_str("<?");
+                    writer.push_str(target);
+                    writer.push(' ');
+                    writer.push_str(contents);
+                    writer.push_str(if opts.xml_namespaces { "?>" } else { ">" });
+                } else if !opts.xml_namespaces && !matches!(style, OutputStyle::Pretty) {
                     writer.push_str("<!--");
                     writer.push_str(contents);
                     writer.push_str("-->");

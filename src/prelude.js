@@ -497,7 +497,7 @@
       return want;
     }
     replace(a, b) { a = token(a); b = token(b); const l = this.list; const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this.put([...new Set(l)].join(' ')); return true; }
-    supports(t) { if (!this.supported) return true; return this.supported.includes(String(t).toLowerCase()); }
+    supports(t) { if (!this.supported) throw new TypeError('DOMTokenList has no supported tokens.'); return this.supported.includes(String(t).toLowerCase()); }
     forEach(fn, self) { this.list.forEach(fn, self); }
     toString() { return this.raw || ''; }
     get value() { return this.raw || ''; }
@@ -523,7 +523,7 @@
 
   class Element extends Node {
     get namespaceURI() { return N(OP.ns, this.__sarko_id) || null; }
-    toggleAttribute(k, f) { const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
+    toggleAttribute(k, f) { k = String(k); if (!k || /[\t\n\f\r \0/=>]/.test(k)) throw new DOMException("'" + k + "' is not a valid attribute name.", 'InvalidCharacterError'); const h = this.hasAttribute(k); const w = f === undefined ? !h : !!f; w ? this.setAttribute(k, '') : this.removeAttribute(k); return w; }
     getAttributeNames() { const s = N(OP.attrNames, this.__sarko_id); return s ? s.split('\x1f').filter((n) => !n.startsWith('sarko-')) : []; } // shadow/styles.rs's marks
     get attributes() { return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) })); }
     // [SameObject]

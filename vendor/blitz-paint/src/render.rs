@@ -1410,6 +1410,24 @@ impl ElementCx<'_, '_> {
                 });
 
             let kept_lines = text_layout.clamped_lines.unwrap_or(usize::MAX).min(text_layout.layout.len());
+            // sarko patch: cells start at fractional positions in their table (column widths come
+            // from text) and layout snaps boxes to whole pixels. Text keeps the column's fraction.
+            // Sticky cells stay snapped (their backgrounds must meet their text).
+            let mut pos = pos;
+            let mut x = 0.0;
+            let mut fraction = 0.0;
+            let mut n = Some(self.node);
+            while let Some(c) = n {
+                x += c.unrounded_layout().location.x;
+                n = c.layout_parent.get().and_then(|p| self.context.dom.get_node(p));
+                // Cells (anonymous ones too) are the layout children of the table's grid.
+                // Nested tables: the outermost cell's sum wins.
+                if n.and_then(|p| p.element_data()).is_some_and(|e| matches!(e.special_data, blitz_dom::node::SpecialElementData::TableRoot(_))) {
+                    let sticky = c.primary_styles().is_some_and(|s| s.clone_position() == style::computed_values::position::T::Sticky);
+                    fraction = if sticky { 0.0 } else { x - x.round() };
+                }
+            }
+            pos.x += fraction as f64;
             let base = self.transform * Affine::translate((pos.x * self.scale, pos.y * self.scale));
             // sarko patch: vertical writing modes turn the lines (blitz-dom layout/writing_mode.rs).
             for (lines, turn) in line_groups(self.node, text_layout, kept_lines, self.scale as f32) {

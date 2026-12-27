@@ -655,11 +655,12 @@
     if (o != null && o.behavior !== undefined && !['auto', 'instant', 'smooth'].includes(String(o.behavior))) throw new TypeError("Failed to read the 'behavior' property from 'ScrollOptions': The provided value '" + o.behavior + "' is not a valid enum value of type ScrollBehavior.");
     return [pick('left'), pick('top')];
   };
-  const scrollWin = (by, method) => function (...a) { const [x, y] = scrollArgs(a, by, 'Window', method); N(OP.scroll, -1, x, y, by ? 1 : 0); };
+  const scrollWin = (by, method) => function (...a) { const [x, y] = scrollArgs(a, by, 'Window', method); N(OP.scroll, -1, x, y, by ? 1 : 0); return Promise.resolve({ interrupted: false }); };
   const scrollEl = (by, method) => function (...a) {
     const [x, y] = scrollArgs(a, by, 'Element', method);
     if (isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat')) N(OP.scroll, -1, x, y, by ? 1 : 0);
     else N(OP.scroll, this.__sarko_id, x, y, by ? 1 : 0);
+    return Promise.resolve({ interrupted: false }); // scrolling is instant (CSSOM View)
   };
   W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
   // window.focus()/blur(): one top-level window per tab, always the focused one, so the
@@ -680,6 +681,7 @@
       block = read('block', 0); inline = read('inline', 3);
     }
     N(67, this.__sarko_id, block, inline);
+    return Promise.resolve({ interrupted: false });
   };
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');

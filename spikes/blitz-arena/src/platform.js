@@ -182,12 +182,72 @@
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
   class Comment extends CharacterData { constructor(data) { return document.createComment(data === undefined ? '' : data); } }
   class CDATASection extends Text {}
-  // A processing instruction is a comment node natively (Blitz has no PI nodes) with this
-  // prototype: nodeType 7, nodeName = target.
+  // A processing instruction is a comment node natively with a target (nodeType 7, nodeName =
+  // target). Its attributes are the pseudo-attributes of its data, parsed when asked
+  // (https://dom.spec.whatwg.org/#interface-processinginstruction, XML Name and Char).
+  const NAME_START = ':A-Z_a-z\\xC0-\\xD6\\xD8-\\xF6\\xF8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
+  const XML_NAME = '[' + NAME_START + '][' + NAME_START + '\\-.0-9\\xB7\\u0300-\\u036F\\u203F\\u2040]*';
+  const NAME_RE = new RegExp('^' + XML_NAME + '$', 'u');
+  const NOT_CHAR = /[^\t\n\r -\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+  const PSEUDO = new RegExp('[ \\t\\r\\n]*(' + XML_NAME + ')[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:"([^"<]*)"|\'([^\'<]*)\')', 'uy');
+  const REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  // null: a malformed reference.
+  const unref = (v) => {
+    let bad = false;
+    const out = v.replace(/&(?:#([0-9]+);|#x([0-9a-fA-F]+);|(amp|lt|gt|quot|apos);|)/g, (m, d, h, n) => {
+      if (n) return REFS[n];
+      const c = d ? parseInt(d, 10) : h ? parseInt(h, 16) : NaN;
+      if (!(c <= 0x10FFFF) || NOT_CHAR.test(String.fromCodePoint(c))) { bad = true; return ''; }
+      return String.fromCodePoint(c);
+    });
+    return bad ? null : out;
+  };
+  const pseudo = (data) => {
+    const out = new Map();
+    let at = 0;
+    while (!/^[ \t\r\n]*$/.test(data.slice(at))) {
+      // Attributes are separated by white space.
+      if (at && !/^[ \t\r\n]/.test(data.slice(at))) return new Map();
+      PSEUDO.lastIndex = at;
+      const m = PSEUDO.exec(data);
+      if (!m || out.has(m[1])) return new Map();
+      const v = unref(m[2] ?? m[3]);
+      if (v === null) return new Map();
+      out.set(m[1], v);
+      at = PSEUDO.lastIndex;
+    }
+    return out;
+  };
+  const ESC = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
+  const write = (pi, attrs) => { pi.data = Array.from(attrs, ([n, v]) => n + '="' + v.replace(/[&"<>]/g, (c) => ESC[c]) + '"').join(' '); };
+  const piName = (n) => { if (!NAME_RE.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", 'InvalidCharacterError'); };
   class ProcessingInstruction extends CharacterData {
-    get nodeType() { return 7; }
-    get nodeName() { return this.__target; }
-    get target() { return this.__target; }
+    get target() { return this.nodeName; }
+    hasAttributes() { return pseudo(this.data).size > 0; }
+    getAttributeNames() { return Array.from(pseudo(this.data).keys()); }
+    getAttribute(name) { return pseudo(this.data).get(String(name)) ?? null; }
+    hasAttribute(name) { return pseudo(this.data).has(String(name)); }
+    setAttribute(name, value) {
+      name = String(name); value = String(value);
+      piName(name);
+      if (NOT_CHAR.test(value)) throw new DOMException('The value is not valid.', 'InvalidCharacterError');
+      write(this, pseudo(this.data).set(name, value));
+    }
+    removeAttribute(name) { const a = pseudo(this.data); if (a.delete(String(name))) write(this, a); }
+    toggleAttribute(name, force) {
+      name = String(name);
+      piName(name);
+      const a = pseudo(this.data);
+      if (a.has(name)) {
+        if (force !== undefined && force) return true;
+        a.delete(name);
+        write(this, a);
+        return false;
+      }
+      if (force !== undefined && !force) return false;
+      write(this, a.set(name, ''));
+      return true;
+    }
   }
   class DocumentType extends Node {}
   // Attr (https://dom.spec.whatwg.org/#interface-attr): one object per element and name (cached,
@@ -286,7 +346,7 @@
     constructor() { return document.createDocumentFragment(); }
     get nodeType() { return 11; }
     get nodeName() { return '#document-fragment'; }
-    getElementById(id) { return this.querySelector('#' + CSS.escape(String(id))); }
+    getElementById(id) { id = String(id); return id ? this.querySelector('#' + CSS.escape(id)) : null; }
   }
   // --- ChildNode / ParentNode mixins (https://dom.spec.whatwg.org/#interface-childnode) ---
   // "Convert nodes into a node": strings become Text nodes; several nodes go in a fragment.
@@ -562,10 +622,7 @@
     if (arguments.length < 2) throw new TypeError("Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
     target = String(target); data = String(data);
     if (!/^[:A-Z_a-zÀ-￿][:A-Z_a-zÀ-￿.0-9·-]*$/.test(target) || data.includes("?>")) throw new DOMException("The target or data is not valid.", "InvalidCharacterError");
-    const pi = document.createComment(data);
-    Object.setPrototypeOf(pi, ProcessingInstruction.prototype);
-    Object.defineProperty(pi, "__target", { value: target });
-    return pi;
+    return wrap(N(42, data, target));
   };
   // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
   Element.prototype.getElementsByTagNameNS = function (ns, local) {
@@ -799,7 +856,7 @@
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
       return o;
     }
-    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : Node).prototype);
+    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : t === 7 ? ProcessingInstruction : Node).prototype);
   };
   D.path = (id) => N(49, id);
 
@@ -1093,7 +1150,7 @@
   const created = (id) => { creating = true; try { return wrap(id); } finally { creating = false; } };
   // ElementCreationOptions { is }: the is value of a customized built-in.
   const isOpt = (o) => (o !== null && typeof o === 'object' && o.is !== undefined ? String(o.is) : null);
-  document.createElement = (t, o) => { pendingIs = isOpt(o); try { return created(N(OP.create, String(t))); } finally { pendingIs = null; } };
+  document.createElement = (t, o) => { t = String(t); if (!validName.test(t) && t !== '#document-fragment' && t !== '#fragment') throw new DOMException("Failed to execute 'createElement' on 'Document': The tag name provided ('" + t + "') is not a valid name.", 'InvalidCharacterError'); pendingIs = isOpt(o); try { return created(N(OP.create, t)); } finally { pendingIs = null; } };
   // https://dom.spec.whatwg.org/#validate-and-extract (element names)
   const XMLNS = 'http://www.w3.org/2000/xmlns/';
   const validName = /^(?:[A-Za-z][^\0\t\n\f\r />]*|[:_\u0080-\u{10ffff}][A-Za-z0-9\-.:_\u0080-\u{10ffff}]*)$/u;
@@ -1546,7 +1603,7 @@
   const field = { required: B('required'), readOnly: B('readonly'), multiple: B('multiple'), placeholder: S('placeholder'), pattern: S('pattern'), min: S('min'), max: S('max'), step: S('step'), accept: S('accept'),
     autocomplete: S('autocomplete'), inputMode: S('inputmode'), enterKeyHint: S('enterkeyhint'), maxLength: I('maxlength', -1), minLength: I('minlength', -1), size: I('size', 20), indeterminate: B('indeterminate'),
     defaultChecked: B('checked'), formNoValidate: B('formnovalidate'), alt: S('alt'), form: { get() { return this.closest('form'); } } };
-  refl('HTMLInputElement', field);
+  refl('HTMLInputElement', Object.assign({ alpha: B('alpha'), colorSpace: { get() { return String(this.getAttribute('colorspace')).toLowerCase() === 'display-p3' ? 'display-p3' : 'limited-srgb'; }, set(v) { this.setAttribute('colorspace', v); } } }, field));
   refl('HTMLTextAreaElement', Object.assign({}, field, { rows: I('rows', 2), cols: I('cols', 20) }));
   refl('HTMLSelectElement', { required: B('required'), multiple: B('multiple'), size: I('size', 0) });
   refl('HTMLButtonElement', { formNoValidate: B('formnovalidate') });

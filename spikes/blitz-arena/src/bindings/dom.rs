@@ -203,7 +203,7 @@ impl NodeImpl for Dom<'_> {
             Some(NodeData::Document(_)) => 9,
             Some(NodeData::Element(_)) | Some(NodeData::AnonymousBlock(_)) => 1,
             Some(NodeData::Text(_)) => 3,
-            Some(NodeData::Comment { .. }) => 8,
+            Some(NodeData::Comment { pi, .. }) => if pi.is_some() { 7 } else { 8 },
             _ => 0,
         }
     }
@@ -216,7 +216,8 @@ impl NodeImpl for Dom<'_> {
             // HTML uppercase: only for elements in the HTML namespace (an HTML document).
             NodeData::Element(e) => Name::Qual { local: e.name.local.clone(), prefix: e.name.prefix.clone(), upper: e.name.ns == ns!(html) },
             NodeData::Text(_) => Name::Lit("#text"),
-            NodeData::Comment { .. } => Name::Lit("#comment"),
+            NodeData::Comment { pi: None, .. } => Name::Lit("#comment"),
+            NodeData::Comment { pi: Some(t), .. } => Name::Owned(t.clone()),
             NodeData::Document(_) => Name::Lit("#document"),
             _ => Name::Lit(""),
         }
@@ -272,7 +273,7 @@ impl NodeImpl for Dom<'_> {
         let sh = &self.r.js.shadow;
         Some(match &doc.get_node(n)?.data {
             NodeData::Document(_) => return None,
-            NodeData::Comment { contents } => contents.clone(),
+            NodeData::Comment { contents, .. } => contents.clone(),
             _ if sh.active() => {
                 let mut out = String::new();
                 sh.text(doc, n, &mut out);

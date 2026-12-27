@@ -1,20 +1,36 @@
 # WPT baseline for compression/ (scripts/wpt/report.py update; format in its docstring).
-/compression/compression-bad-chunks.any.html	OK	0/28	passes
-/compression/compression-constructor-error.any.html	OK	0/3	passes
-/compression/compression-including-empty-chunk.any.html	OK	0/12	passes
-/compression/compression-large-flush-output.any.html	OK	0/4	passes
-/compression/compression-multiple-chunks.any.html	OK	0/60	passes
+/compression/compression-bad-chunks.any.html	OK	20/28
+	FAIL	chunk of type SharedArrayBuffer should error the stream for brotli
+	FAIL	chunk of type SharedArrayBuffer should error the stream for deflate
+	FAIL	chunk of type SharedArrayBuffer should error the stream for deflate-raw
+	FAIL	chunk of type SharedArrayBuffer should error the stream for gzip
+	FAIL	chunk of type shared Uint8Array should error the stream for brotli
+	FAIL	chunk of type shared Uint8Array should error the stream for deflate
+	FAIL	chunk of type shared Uint8Array should error the stream for deflate-raw
+	FAIL	chunk of type shared Uint8Array should error the stream for gzip
+/compression/compression-constructor-error.any.html	OK	3/3
+/compression/compression-including-empty-chunk.any.html	OK	12/12
+/compression/compression-large-flush-output.any.html	OK	4/4
+/compression/compression-multiple-chunks.any.html	OK	60/60
 /compression/compression-output-length.any.html	OK	0/4	passes
-/compression/compression-stream.any.html	OK	0/13	passes
-/compression/compression-with-detach.any.html	OK	0/1	passes
-/compression/decompression-bad-chunks.any.html	OK	0/36	passes
-/compression/decompression-brotli-large-window.tentative.any.html	OK	0/1	passes
-/compression/decompression-buffersource.any.html	OK	0/48	passes
-/compression/decompression-constructor-error.any.html	OK	0/3	passes
-/compression/decompression-correct-input.any.html	OK	0/4	passes
-/compression/decompression-corrupt-input.any.html	OK	0/29	passes
-/compression/decompression-empty-input.any.html	OK	0/4	passes
-/compression/decompression-extra-input.any.html	OK	0/4	passes
-/compression/decompression-split-chunk.any.html	OK	0/60	passes
-/compression/decompression-uint8array-output.any.html	OK	0/4	passes
-/compression/decompression-with-detach.any.html	OK	0/1	passes
+/compression/compression-stream.any.html	OK	13/13
+/compression/compression-with-detach.any.html	OK	1/1
+/compression/decompression-bad-chunks.any.html	OK	28/36
+	FAIL	chunk of type SharedArrayBuffer should error the stream for brotli
+	FAIL	chunk of type SharedArrayBuffer should error the stream for deflate
+	FAIL	chunk of type SharedArrayBuffer should error the stream for deflate-raw
+	FAIL	chunk of type SharedArrayBuffer should error the stream for gzip
+	FAIL	chunk of type shared Uint8Array should error the stream for brotli
+	FAIL	chunk of type shared Uint8Array should error the stream for deflate
+	FAIL	chunk of type shared Uint8Array should error the stream for deflate-raw
+	FAIL	chunk of type shared Uint8Array should error the stream for gzip
+/compression/decompression-brotli-large-window.tentative.any.html	OK	1/1
+/compression/decompression-buffersource.any.html	OK	48/48
+/compression/decompression-constructor-error.any.html	OK	3/3
+/compression/decompression-correct-input.any.html	OK	4/4
+/compression/decompression-corrupt-input.any.html	OK	29/29
+/compression/decompression-empty-input.any.html	OK	4/4
+/compression/decompression-extra-input.any.html	OK	4/4
+/compression/decompression-split-chunk.any.html	OK	60/60
+/compression/decompression-uint8array-output.any.html	OK	4/4
+/compression/decompression-with-detach.any.html	OK	1/1

@@ -104,7 +104,53 @@
 	FAIL	Redispatching DOMContentLoaded event after being dispatched
 	FAIL	Redispatching mouseup event whose default action dispatches a click event
 /dom/events/Event-dispatch-reenter.html	OK	1/1
-/dom/events/Event-dispatch-single-activation-behavior.html	TIMEOUT	0/1
+/dom/events/Event-dispatch-single-activation-behavior.html	TIMEOUT	46/132	passes
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=reset></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><BUTTON type=submit></BUTTON></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=image></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=reset></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <FORM><INPUT type=submit></INPUT></FORM> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <INPUT type=radio></INPUT>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <INPUT type=checkbox></INPUT> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <A></A>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <AREA></AREA>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <DETAILS><SUMMARY></SUMMARY></DETAILS>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <FORM><BUTTON type=reset></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <FORM><BUTTON type=submit></BUTTON></FORM>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <INPUT type=checkbox></INPUT>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <LABEL><BUTTON type=button></BUTTON></LABEL>, only child should be activated.
+	PASS	When clicking child <INPUT type=radio></INPUT> of parent <LABEL><INPUT type=checkbox></INPUT><SPAN></SPAN></LABEL>, only child should be activated.
 /dom/events/Event-dispatch-target-moved.html	OK	1/1
 /dom/events/Event-dispatch-target-removed.html	OK	1/1
 /dom/events/Event-dispatch-throwing-multiple-globals.html	OK	0/2	passes
@@ -305,12 +351,7 @@
 	PASS	onanimationend and onwebkitanimationend are not aliases
 	PASS	onwebkitanimationend event handler should trigger for an animation
 /dom/events/webkit-animation-iteration-event.html	OK	13/13
-/dom/events/webkit-animation-start-event.html	TIMEOUT	5/13	passes
-	PASS	dispatchEvent of a webkitAnimationStart event does not trigger an unprefixed event handler or listener
-	PASS	dispatchEvent of a webkitAnimationStart event does trigger a prefixed event handler or listener
-	PASS	dispatchEvent of an animationstart event does not trigger a prefixed event handler or listener
-	PASS	onanimationstart and onwebkitanimationstart are not aliases
-	PASS	onwebkitanimationstart event handler should trigger for an animation
+/dom/events/webkit-animation-start-event.html	OK	13/13
 /dom/events/webkit-transition-end-event.html	TIMEOUT	4/13	passes
 	PASS	dispatchEvent of a webkitTransitionEnd event does not trigger an unprefixed event handler or listener
 	PASS	dispatchEvent of a webkitTransitionEnd event does trigger a prefixed event handler or listener
@@ -320,7 +361,7 @@
 /dom/events/window-event-restored-after-throwing-onerror.html	OK	1/1
 /dom/historical-mutation-events.html	OK	10/10
 /dom/historical.html	OK	80/80
-/dom/idlharness.window.html?exclude=Node	ERROR	844/1373
+/dom/idlharness.window.html?exclude=Node	ERROR	852/1373
 	FAIL	AbortController interface: attribute signal
 	FAIL	AbortController interface: new AbortController() must inherit property "signal" with the proper type
 	FAIL	AbortController interface: operation abort(optional any)
@@ -395,7 +436,6 @@
 	FAIL	DOMTokenList interface: calling contains(DOMString) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: calling item(unsigned long) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: calling replace(DOMString, DOMString) on document.body.classList with too few arguments must throw TypeError
-	FAIL	DOMTokenList interface: calling supports(DOMString) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: calling toggle(DOMString, optional boolean) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: existence and properties of interface object
 	FAIL	DOMTokenList interface: iterable<DOMString>
@@ -722,13 +762,6 @@
 	FAIL	ProcessingInstruction interface: operation removeAttribute(DOMString)
 	FAIL	ProcessingInstruction interface: operation setAttribute(DOMString, DOMString)
 	FAIL	ProcessingInstruction interface: operation toggleAttribute(DOMString, optional boolean)
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "getAttribute(DOMString)" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "getAttributeNames()" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "hasAttribute(DOMString)" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "hasAttributes()" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "removeAttribute(DOMString)" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "setAttribute(DOMString, DOMString)" with the proper type
-	FAIL	ProcessingInstruction interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "toggleAttribute(DOMString, optional boolean)" with the proper type
 	FAIL	Range interface: attribute commonAncestorContainer
 	FAIL	Range interface: constant END_TO_END on interface object
 	FAIL	Range interface: constant END_TO_END on interface prototype object
@@ -1026,7 +1059,7 @@
 	FAIL	new Comment(): null
 /dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	4/5
 	FAIL	new DOMImplementation() throws
-/dom/nodes/DOMImplementation-createDocument.html	OK	335/434
+/dom/nodes/DOMImplementation-createDocument.html	OK	350/434
 	FAIL	createDocument test: "/","f1oo",null,null
 	FAIL	createDocument test: "/","f:oo",null,null
 	FAIL	createDocument test: "/","foo",null,null
@@ -1035,7 +1068,6 @@
 	FAIL	createDocument test: "/","xmlfoo",null,null
 	FAIL	createDocument test: "/","xmlfoo:bar",null,null
 	FAIL	createDocument test: "foo","bar",DocumentType node <!DOCTYPE foo>,null
-	FAIL	createDocument test: "foo",null,DocumentType node <!DOCTYPE foo>,null
 	FAIL	createDocument test: "foo:","f1oo",null,null
 	FAIL	createDocument test: "foo:","f:oo",null,null
 	FAIL	createDocument test: "foo:","foo",null,null
@@ -1087,13 +1119,6 @@
 	FAIL	createDocument test: "http://www.w3.org/XML/1998/namespace","xml:foo",null,null
 	FAIL	createDocument test: "http://www.w3.org/XML/1998/namespace","xmlfoo",null,null
 	FAIL	createDocument test: "http://www.w3.org/XML/1998/namespace","xmlfoo:bar",null,null
-	FAIL	createDocument test: characterSet aliases for "http://example.com/","fo<o",null
-	FAIL	createDocument test: characterSet aliases for null,"f<oo",null
-	FAIL	createDocument test: metadata for "http://example.com/","fo<o",null
-	FAIL	createDocument test: metadata for null,"f<oo",null
-	FAIL	createDocument test: null,"",DocumentType node <!DOCTYPE html -//W3C//DTD XHTML 1.0 Transitional//EN http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd>
-	FAIL	createDocument test: null,"",DocumentType node <!DOCTYPE math -//W3C//DTD MathML 2.0//EN http://www.w3.org/Math/DTD/mathml2/mathml2.dtd>
-	FAIL	createDocument test: null,"",DocumentType node <!DOCTYPE svg -//W3C//DTD SVG 1.1//EN http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd>
 	FAIL	createDocument test: null,"\\ufffffoo",null,null
 	FAIL	createDocument test: null,"f1oo",null,null
 	FAIL	createDocument test: null,"f<oo",null,null
@@ -1111,12 +1136,6 @@
 	FAIL	createDocument test: null,"xmlfoo",null,null
 	FAIL	createDocument test: null,";foo",null,null
 	FAIL	createDocument test: null,"ெfoo",null,null
-	FAIL	createDocument test: null,null,DocumentType node <!DOCTYPE bar>,null
-	FAIL	createDocument test: null,null,DocumentType node <!DOCTYPE baz>,null
-	FAIL	createDocument test: null,null,DocumentType node <!DOCTYPE foo>,null
-	FAIL	createDocument test: null,null,DocumentType node <!DOCTYPE html>,null
-	FAIL	createDocument test: null,null,DocumentType node <!DOCTYPE quz>,null
-	FAIL	createDocument test: null,null,false,function "function TypeError() {\n    [native code]\n}"
 	FAIL	createDocument test: null,undefined,null,null
 	FAIL	createDocument test: undefined,"f1oo",null,null
 	FAIL	createDocument test: undefined,"foo",null,null
@@ -1125,9 +1144,7 @@
 	FAIL	createDocument test: undefined,"xmlfoo",null,null
 	FAIL	createDocument test: undefined,undefined,null,null
 	FAIL	createDocument test: undefined,undefined,undefined,null
-	FAIL	createDocument with missing arguments
-/dom/nodes/DOMImplementation-createDocumentType.html	OK	1/82	passes
-	PASS	DOMImplementation.createDocumentType(qualifiedName, publicId, systemId)
+/dom/nodes/DOMImplementation-createDocumentType.html	OK	82/82
 /dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html	OK	1/1
 /dom/nodes/DOMImplementation-createHTMLDocument.html	OK	4/13	passes
 	PASS	createHTMLDocument(): URL parsing
@@ -1192,10 +1209,31 @@
 /dom/nodes/Document-createComment.html	OK	4/6
 	FAIL	createComment(null)
 	FAIL	createComment(undefined)
-/dom/nodes/Document-createElement.html	OK	40/147	passes
+/dom/nodes/Document-createElement.html	OK	71/147	passes
+	PASS	createElement("") in HTML document
+	PASS	createElement("") in XHTML document
+	PASS	createElement("") in XML document
+	PASS	createElement("-foo") in HTML document
+	PASS	createElement("-foo") in XHTML document
+	PASS	createElement("-foo") in XML document
+	PASS	createElement(".foo") in HTML document
+	PASS	createElement(".foo") in XHTML document
+	PASS	createElement(".foo") in XML document
+	PASS	createElement("1:foo") in HTML document
+	PASS	createElement("1:foo") in XHTML document
+	PASS	createElement("1:foo") in XML document
+	PASS	createElement("1foo") in HTML document
+	PASS	createElement("1foo") in XHTML document
+	PASS	createElement("1foo") in XML document
 	PASS	createElement(":") in HTML document
 	PASS	createElement(":") in XHTML document
 	PASS	createElement(":foo") in HTML document
+	PASS	createElement("<foo") in HTML document
+	PASS	createElement("<foo") in XHTML document
+	PASS	createElement("<foo") in XML document
+	PASS	createElement("<foo>") in HTML document
+	PASS	createElement("<foo>") in XHTML document
+	PASS	createElement("<foo>") in XML document
 	PASS	createElement("FOO") in HTML document
 	PASS	createElement("\\ufffffoo") in HTML document
 	PASS	createElement("f1oo") in HTML document
@@ -1203,7 +1241,11 @@
 	PASS	createElement("f::oo:") in HTML document
 	PASS	createElement("f:o:o") in HTML document
 	PASS	createElement("f:oo") in HTML document
+	PASS	createElement("f<oo") in HTML document
 	PASS	createElement("f\\uffffoo") in HTML document
+	PASS	createElement("fo o") in HTML document
+	PASS	createElement("fo o") in XHTML document
+	PASS	createElement("fo o") in XML document
 	PASS	createElement("foo") in HTML document
 	PASS	createElement("foo1") in HTML document
 	PASS	createElement("foo:") in HTML document
@@ -1211,6 +1253,9 @@
 	PASS	createElement("foo:_") in HTML document
 	PASS	createElement("foo:fooெ") in HTML document
 	PASS	createElement("foo:ெ") in HTML document
+	PASS	createElement("foo>") in HTML document
+	PASS	createElement("foo>") in XHTML document
+	PASS	createElement("foo>") in XML document
 	PASS	createElement("foo\\uffff") in HTML document
 	PASS	createElement("foo}") in HTML document
 	PASS	createElement("fooெ") in HTML document
@@ -1226,6 +1271,9 @@
 	PASS	createElement("xmlfoo:bar") in HTML document
 	PASS	createElement("xmlns") in HTML document
 	PASS	createElement("xmlns:foo") in HTML document
+	PASS	createElement("}foo") in HTML document
+	PASS	createElement("}foo") in XHTML document
+	PASS	createElement("}foo") in XML document
 	PASS	createElement("İnput") in HTML document
 	PASS	createElement("ınput") in HTML document
 	PASS	createElement("̀") in HTML document
@@ -1233,16 +1281,10 @@
 	PASS	createElement("̀foo") in HTML document
 	PASS	createElement(null) in HTML document
 	PASS	createElement(undefined) in HTML document
-/dom/nodes/Document-createElementNS.html	OK	584/596
+/dom/nodes/Document-createElementNS.html	OK	590/596
 	FAIL	Lower-case non-HTML element with a prefix
 	FAIL	Lower-case non-HTML element without a prefix
 	FAIL	Upper-case HTML element without a prefix
-	FAIL	createElementNS test in HTML document: "http://example.com/","fo<o",null
-	FAIL	createElementNS test in HTML document: null,"f<oo",null
-	FAIL	createElementNS test in XHTML document: "http://example.com/","fo<o",null
-	FAIL	createElementNS test in XHTML document: null,"f<oo",null
-	FAIL	createElementNS test in XML document: "http://example.com/","fo<o",null
-	FAIL	createElementNS test in XML document: null,"f<oo",null
 	FAIL	empty string namespace
 	FAIL	null namespace
 	FAIL	undefined namespace
@@ -1269,11 +1311,11 @@
 /dom/nodes/Document-getElementsByTagNameNS.html	OK	14/14
 /dom/nodes/Document-implementation.html	OK	1/2
 	FAIL	Getting implementation off the same document
-/dom/nodes/Document-importNode.html	OK	0/7	passes
+/dom/nodes/Document-importNode.html	OK	2/7	passes
+	PASS	Import a DocumentType node that has a parent.
+	PASS	Import a DocumentType node.
 /dom/nodes/DocumentFragment-constructor.html	OK	2/2
-/dom/nodes/DocumentFragment-getElementById.html	OK	4/6
-	FAIL	Empty string ID values
-	FAIL	It must return null when there are no matches
+/dom/nodes/DocumentFragment-getElementById.html	OK	6/6
 /dom/nodes/DocumentFragment-querySelectorAll-after-modification.html	OK	1/1
 /dom/nodes/DocumentType-literal.html	OK	0/1	passes
 /dom/nodes/DocumentType-remove.html	OK	4/4
@@ -1284,12 +1326,7 @@
 /dom/nodes/Element-childElementCount.html	OK	1/1
 /dom/nodes/Element-children.html	OK	1/2
 	FAIL	HTMLCollection edge cases 1
-/dom/nodes/Element-classlist.html	OK	1385/1420
-	FAIL	.supports() must throw TypeError (HTML node)
-	FAIL	.supports() must throw TypeError (MathML node)
-	FAIL	.supports() must throw TypeError (XHTML node)
-	FAIL	.supports() must throw TypeError (XML node with null namespace)
-	FAIL	.supports() must throw TypeError (foo node)
+/dom/nodes/Element-classlist.html	OK	1390/1420
 	FAIL	classList.item() when set to "   a  a b" (HTML node)
 	FAIL	classList.item() when set to "   a  a b" (MathML node)
 	FAIL	classList.item() when set to "   a  a b" (XHTML node)
@@ -1417,12 +1454,10 @@
 /dom/nodes/Node-cloneNode-svg.html	OK	2/4
 	FAIL	cloned <svg>'s xmlns:xlink attribute should have the right properties
 	FAIL	cloned <use>'s xlink:href attribute should have the right properties
-/dom/nodes/Node-cloneNode.html	OK	129/135
+/dom/nodes/Node-cloneNode.html	OK	131/135
 	FAIL	Node with custom prototype
 	FAIL	createElement(unknown)
-	FAIL	createProcessingInstruction
 	FAIL	implementation.createDocument
-	FAIL	implementation.createDocumentType
 	FAIL	implementation.createHTMLDocument
 /dom/nodes/Node-compareDocumentPosition.html	ERROR	0/1
 /dom/nodes/Node-constants.html	OK	0/8	passes
@@ -1644,7 +1679,7 @@
 /dom/nodes/attributes-namednodemap.html	OK	6/8
 	FAIL	setNamedItem and removeNamedItem on `attributes` should add and remove fields from `attributes`
 	FAIL	setNamedItem and removeNamedItem on `attributes` should not interfere with existing method names
-/dom/nodes/attributes.html	OK	22/67	passes
+/dom/nodes/attributes.html	OK	23/67	passes
 	PASS	Attribute values should not be parsed.
 	PASS	Attributes should work in document fragments.
 	PASS	Basic functionality of getAttributeNode/getAttributeNodeNS
@@ -1657,6 +1692,7 @@
 	PASS	Style attributes are not normalized
 	PASS	Toggling element with inline style should make inline style disappear
 	PASS	Unset attributes return null
+	PASS	When qualifiedName does not match the Name production, an INVALID_CHARACTER_ERR exception is to be thrown. (toggleAttribute)
 	PASS	null and the empty string should result in a null namespace.
 	PASS	setAttribute should not change the order of previously set attributes.
 	PASS	setAttribute should not throw even if a load is not allowed
@@ -1953,7 +1989,9 @@
 /dom/nodes/moveBefore/stylesheet-cascade-order.html	OK	0/1	passes
 /dom/nodes/moveBefore/stylesheet-no-refetch.html	OK	0/1	passes
 /dom/nodes/moveBefore/throws-exception.html	OK	1/1
-/dom/nodes/name-validation.html	OK	0/5	passes
+/dom/nodes/name-validation.html	OK	2/5	passes
+	PASS	Valid and invalid characters in createDocumentType.
+	PASS	Valid and invalid characters in createElement.
 /dom/nodes/namespaced-attribute-mutations.html	OK	10/24	passes
 	PASS	A namespaced multiple attribute does not reset a select
 	PASS	A namespaced src attribute does not prepare a script
@@ -1974,10 +2012,265 @@
 /dom/nodes/prepend-on-Document.html	OK	2/5	passes
 	PASS	Document.prepend() with only one element as an argument, on a Document having no child.
 	PASS	Document.prepend() without any argument, on a Document having no child.
-/dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	0/136	passes
-/dom/nodes/processing-instruction-attributes-greater-than.html	OK	0/21	passes
-/dom/nodes/processing-instruction-attributes.html	OK	0/755	passes
-/dom/nodes/processing-instruction-toggleAttribute.html	OK	0/16	passes
+/dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	64/136	passes
+	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: html-dom)
+	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: xml-dom)
+	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: xml-parser)
+	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: html-dom)
+	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-dom)
+	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-parser)
+	PASS	Cloned processing instruction has an independent attribute list (source: html-dom)
+	PASS	Cloned processing instruction has an independent attribute list (source: xml-dom)
+	PASS	Cloned processing instruction has an independent attribute list (source: xml-parser)
+	PASS	Deep cloning a parent preserves processing instruction attributes (source: html-dom)
+	PASS	Deep cloning a parent preserves processing instruction attributes (source: xml-dom)
+	PASS	Deep cloning a parent preserves processing instruction attributes (source: xml-parser)
+	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: html-dom)
+	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-dom)
+	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-parser)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: html-dom)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-dom)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-parser)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: html-dom)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-dom)
+	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-parser)
+	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: html-dom)
+	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-dom)
+	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-parser)
+	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: html-dom)
+	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-dom)
+	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-parser)
+	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: html-dom)
+	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
+	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
+	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: html-dom)
+	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
+	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
+	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: html-dom)
+	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
+	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
+	PASS	appendData() updates processing instruction attributes (source: html-dom)
+	PASS	appendData() updates processing instruction attributes (source: xml-dom)
+	PASS	appendData() updates processing instruction attributes (source: xml-parser)
+	PASS	cloneNode() does not normalize whitespace in data (source: html-dom)
+	PASS	cloneNode() does not normalize whitespace in data (source: xml-dom)
+	PASS	cloneNode() does not normalize whitespace in data (source: xml-parser)
+	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: html-dom)
+	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-dom)
+	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-parser)
+	PASS	cloneNode() preserves processing instruction attributes (source: html-dom)
+	PASS	cloneNode() preserves processing instruction attributes (source: xml-dom)
+	PASS	cloneNode() preserves processing instruction attributes (source: xml-parser)
+	PASS	cloneNode() reflects attributes modified before cloning (source: html-dom)
+	PASS	cloneNode() reflects attributes modified before cloning (source: xml-dom)
+	PASS	cloneNode() reflects attributes modified before cloning (source: xml-parser)
+	PASS	cloneNode() unescapes character references written by setAttribute() (source: html-dom)
+	PASS	cloneNode() unescapes character references written by setAttribute() (source: xml-dom)
+	PASS	cloneNode() unescapes character references written by setAttribute() (source: xml-parser)
+	PASS	deleteData() updates processing instruction attributes (source: html-dom)
+	PASS	deleteData() updates processing instruction attributes (source: xml-dom)
+	PASS	deleteData() updates processing instruction attributes (source: xml-parser)
+	PASS	importNode() preserves processing instruction attributes (source: xml-parser)
+	PASS	insertData() updates processing instruction attributes (source: html-dom)
+	PASS	insertData() updates processing instruction attributes (source: xml-dom)
+	PASS	insertData() updates processing instruction attributes (source: xml-parser)
+	PASS	replaceData() updates processing instruction attributes (source: html-dom)
+	PASS	replaceData() updates processing instruction attributes (source: xml-dom)
+	PASS	replaceData() updates processing instruction attributes (source: xml-parser)
+/dom/nodes/processing-instruction-attributes-greater-than.html	OK	21/21
+/dom/nodes/processing-instruction-attributes.html	OK	564/755
+	FAIL	Distinct attribute name (source: html-parser): ABC and abc
+	FAIL	Distinct attribute name (source: html-parser): abC and abc
+	FAIL	Distinct attribute name (source: html-parser): x123A and x123a
+	FAIL	Invalid attribute name: " x" (source: html-parser)
+	FAIL	Invalid attribute name: "" (source: html-parser)
+	FAIL	Invalid attribute name: "$" (source: html-parser)
+	FAIL	Invalid attribute name: "$foo" (source: html-parser)
+	FAIL	Invalid attribute name: "-" (source: html-parser)
+	FAIL	Invalid attribute name: "-foo" (source: html-parser)
+	FAIL	Invalid attribute name: "." (source: html-parser)
+	FAIL	Invalid attribute name: ".foo" (source: html-parser)
+	FAIL	Invalid attribute name: "/" (source: html-parser)
+	FAIL	Invalid attribute name: "/x/" (source: html-parser)
+	FAIL	Invalid attribute name: "0" (source: html-parser)
+	FAIL	Invalid attribute name: "0foo" (source: html-parser)
+	FAIL	Invalid attribute name: "=" (source: html-parser)
+	FAIL	Invalid attribute name: "=x" (source: html-parser)
+	FAIL	Invalid attribute name: ">" (source: html-parser)
+	FAIL	Invalid attribute name: ">x" (source: html-parser)
+	FAIL	Invalid attribute name: "U+d800" (source: html-parser)
+	FAIL	Invalid attribute name: "\\0x" (source: html-parser)
+	FAIL	Invalid attribute name: "\\fx" (source: html-parser)
+	FAIL	Invalid attribute name: "\\nx" (source: html-parser)
+	FAIL	Invalid attribute name: "\\rx" (source: html-parser)
+	FAIL	Invalid attribute name: "\\tx" (source: html-parser)
+	FAIL	Invalid attribute name: "\\ufffe" (source: html-parser)
+	FAIL	Invalid attribute name: "\\uffff" (source: html-parser)
+	FAIL	Invalid attribute name: "a$b" (source: html-parser)
+	FAIL	Invalid attribute name: "a&b" (source: html-parser)
+	FAIL	Invalid attribute name: "a'b" (source: html-parser)
+	FAIL	Invalid attribute name: "a<b" (source: html-parser)
+	FAIL	Invalid attribute name: "a=" (source: html-parser)
+	FAIL	Invalid attribute name: "a?b" (source: html-parser)
+	FAIL	Invalid attribute name: "a\\"b" (source: html-parser)
+	FAIL	Invalid attribute name: "aª" (source: html-parser)
+	FAIL	Invalid attribute name: "aº" (source: html-parser)
+	FAIL	Invalid attribute name: "a×" (source: html-parser)
+	FAIL	Invalid attribute name: "a÷" (source: html-parser)
+	FAIL	Invalid attribute name: "b>" (source: html-parser)
+	FAIL	Invalid attribute name: "x " (source: html-parser)
+	FAIL	Invalid attribute name: "x/" (source: html-parser)
+	FAIL	Invalid attribute name: "x\\0" (source: html-parser)
+	FAIL	Invalid attribute name: "x\\f" (source: html-parser)
+	FAIL	Invalid attribute name: "x\\n" (source: html-parser)
+	FAIL	Invalid attribute name: "x\\r" (source: html-parser)
+	FAIL	Invalid attribute name: "x\\t" (source: html-parser)
+	FAIL	Invalid attribute name: "ª" (source: html-parser)
+	FAIL	Invalid attribute name: "·" (source: html-parser)
+	FAIL	Invalid attribute name: "·a" (source: html-parser)
+	FAIL	Invalid attribute name: "º" (source: html-parser)
+	FAIL	Invalid attribute name: "×" (source: html-parser)
+	FAIL	Invalid attribute name: "÷" (source: html-parser)
+	FAIL	Invalid attribute name: "̀a" (source: html-parser)
+	FAIL	Invalid attribute name: ";" (source: html-parser)
+	FAIL	Invalid attribute name: " " (source: html-parser)
+	FAIL	Invalid attribute name: "‿a" (source: html-parser)
+	FAIL	Invalid attribute name: "󰀀" (source: html-parser)
+	FAIL	Invalid attribute name: "􏿿" (source: html-parser)
+	FAIL	Invalid attribute value: "U+d800" (source: html-parser)
+	FAIL	Invalid attribute value: "U+dc00U+d800" (source: html-parser)
+	FAIL	Invalid attribute value: "U+dfff" (source: html-parser)
+	FAIL	Invalid attribute value: "\\0" (source: html-parser)
+	FAIL	Invalid attribute value: "\\b" (source: html-parser)
+	FAIL	Invalid attribute value: "\\f" (source: html-parser)
+	FAIL	Invalid attribute value: "\\ufffe" (source: html-parser)
+	FAIL	Invalid attribute value: "\\uffff" (source: html-parser)
+	FAIL	Invalid attribute value: "\\v" (source: html-parser)
+	FAIL	Invalid attribute value: "\\x0e" (source: html-parser)
+	FAIL	Invalid attribute value: "\\x1f" (source: html-parser)
+	FAIL	Invalid attribute value: "aU+d800b" (source: html-parser)
+	FAIL	Invalid attribute value: "a\\0b" (source: html-parser)
+	FAIL	Invalid attribute value: "a\\ufffeb" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "$=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "$foo=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "-a=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: ".a=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "1a=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a$b=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&# 65;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#+65;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#0;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#1;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#4294967361;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#65\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#X41;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#x100000041;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#x110000;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#x;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#xDFFF;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#xFFFE;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&#xZZ;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&AMP;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&amp\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"&unknown;\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "a=\\"<\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "·a=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "×=\\"1\\"" (source: html-parser)
+	FAIL	Invalid pseudo-attribute: "󰀀=\\"1\\"" (source: html-parser)
+	FAIL	Malformed pseudo-attributes "junk name=\\"p\\"" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\" =\\"q\\"" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\" junk" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\" name=\\"q\\"" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\" other=" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\" other=\\"q" yield no attributes (source: html-parser)
+	FAIL	Malformed pseudo-attributes "name=\\"p\\"other=\\"q\\"" yield no attributes (source: html-parser)
+	FAIL	Processing instruction attribute mutation from html-parser
+	FAIL	Processing instruction attribute parsing allows _ in attribute names from html-parser
+	FAIL	Processing instruction attribute parsing rejects unquoted attributes from html-parser
+	FAIL	Processing instruction in main parser
+	FAIL	Processing instruction toggleAttribute from html-parser
+	FAIL	Removing a non-existent PI attribute doesn't normalize data from html-parser
+	FAIL	U+0000 NULL in processing instruction data invalidates pseudo-attributes from html-dom
+	FAIL	U+0000 NULL in processing instruction data invalidates pseudo-attributes from xml-dom
+	FAIL	U+0000 NULL in processing instruction data is replaced with U+FFFD in HTML parser
+	FAIL	Valid attribute name: ":" (source: html-parser)
+	FAIL	Valid attribute name: ":foo" (source: html-parser)
+	FAIL	Valid attribute name: "\\ufffd" (source: html-parser)
+	FAIL	Valid attribute name: "_" (source: html-parser)
+	FAIL	Valid attribute name: "_bar" (source: html-parser)
+	FAIL	Valid attribute name: "a-b" (source: html-parser)
+	FAIL	Valid attribute name: "a.b" (source: html-parser)
+	FAIL	Valid attribute name: "a0" (source: html-parser)
+	FAIL	Valid attribute name: "a:b" (source: html-parser)
+	FAIL	Valid attribute name: "a:b:c" (source: html-parser)
+	FAIL	Valid attribute name: "a_b" (source: html-parser)
+	FAIL	Valid attribute name: "a·b" (source: html-parser)
+	FAIL	Valid attribute name: "àb" (source: html-parser)
+	FAIL	Valid attribute name: "a‿b" (source: html-parser)
+	FAIL	Valid attribute name: "foo:" (source: html-parser)
+	FAIL	Valid attribute name: "À" (source: html-parser)
+	FAIL	Valid attribute name: "Ͱ" (source: html-parser)
+	FAIL	Valid attribute name: "、" (source: html-parser)
+	FAIL	Valid attribute name: "𐀀" (source: html-parser)
+	FAIL	Valid attribute name: "😀" (source: html-parser)
+	FAIL	Valid attribute name: "󯿿" (source: html-parser)
+	FAIL	Valid attribute value: " " (source: html-parser)
+	FAIL	Valid attribute value: "" (source: html-parser)
+	FAIL	Valid attribute value: "&" (source: html-parser)
+	FAIL	Valid attribute value: "'" (source: html-parser)
+	FAIL	Valid attribute value: "<" (source: html-parser)
+	FAIL	Valid attribute value: "=" (source: html-parser)
+	FAIL	Valid attribute value: ">" (source: html-parser)
+	FAIL	Valid attribute value: "\\"" (source: html-parser)
+	FAIL	Valid attribute value: "\\n" (source: html-parser)
+	FAIL	Valid attribute value: "\\r" (source: html-parser)
+	FAIL	Valid attribute value: "\\t" (source: html-parser)
+	FAIL	Valid attribute value: "\\ufffd" (source: html-parser)
+	FAIL	Valid attribute value: "" (source: html-parser)
+	FAIL	Valid attribute value: "" (source: html-parser)
+	FAIL	Valid attribute value: " " (source: html-parser)
+	FAIL	Valid attribute value: "퟿" (source: html-parser)
+	FAIL	Valid attribute value: "" (source: html-parser)
+	FAIL	Valid attribute value: "﷐" (source: html-parser)
+	FAIL	Valid attribute value: "𐀀" (source: html-parser)
+	FAIL	Valid attribute value: "󰀀" (source: html-parser)
+	FAIL	Valid attribute value: "􏿾" (source: html-parser)
+	FAIL	Valid attribute value: "􏿿" (source: html-parser)
+	FAIL	Valid pseudo-attribute: ":a=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "\\ufffd=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "_a=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a-b=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a.b=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a0=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a:-b=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a:b=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#00065;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#38;lt;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#65;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#9;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#x10000;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#x10FFFF;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#x41;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#x4A;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#x4a;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#xFDD0;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&#xFFFD;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&amp;#65;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&amp;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&apos;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&gt;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&lt;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"&quot;\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\">\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"a\\nb\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a=\\"a\\tb\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "a·=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "À=\\"1\\"" (source: html-parser)
+	FAIL	Valid pseudo-attribute: "𐀀=\\"1\\"" (source: html-parser)
+/dom/nodes/processing-instruction-toggleAttribute.html	OK	16/16
 /dom/nodes/query-target-in-load-event.html	OK	0/1	passes
 /dom/nodes/querySelector-empty-id.html	OK	1/1
 /dom/nodes/querySelector-id-nth-child.html	OK	2/2

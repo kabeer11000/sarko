@@ -1,8 +1,8 @@
 # WPT baseline for wasm/ (scripts/wpt/report.py update; format in its docstring).
-/wasm/jsapi/constructor/compile.any.html	TIMEOUT	0/1
-/wasm/jsapi/constructor/instantiate-bad-imports.any.html	OK	80/80
-/wasm/jsapi/constructor/instantiate.any.html	TIMEOUT	0/1
-/wasm/jsapi/constructor/multi-value.any.html	TIMEOUT	0/1
+/wasm/jsapi/constructor/compile.any.html	OK	9/9
+/wasm/jsapi/constructor/instantiate-bad-imports.any.html	OK	212/212
+/wasm/jsapi/constructor/instantiate.any.html	OK	57/57
+/wasm/jsapi/constructor/multi-value.any.html	OK	3/3
 /wasm/jsapi/constructor/toStringTag.any.html	OK	4/4
 /wasm/jsapi/constructor/validate.any.html	OK	62/62
 /wasm/jsapi/custom-descriptors/configure-all.tentative.any.html	ERROR	0/1
@@ -25,12 +25,12 @@
 /wasm/jsapi/esm-integration/string-constants.tentative.any.html	OK	0/1	passes
 /wasm/jsapi/esm-integration/v128-tdz.tentative.any.html	OK	0/1	passes
 /wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.html	OK	0/1	passes
-/wasm/jsapi/exception/basic.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/exception/basic.tentative.any.html	OK	5/5
 /wasm/jsapi/exception/constructor.tentative.any.html	OK	5/6
 	FAIL	length
 /wasm/jsapi/exception/getArg.tentative.any.html	OK	4/5
 	FAIL	Getting out-of-range argument
-/wasm/jsapi/exception/identity.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/exception/identity.tentative.any.html	OK	1/1
 /wasm/jsapi/exception/is.tentative.any.html	OK	3/3
 /wasm/jsapi/exception/toString.tentative.any.html	OK	2/2
 /wasm/jsapi/function/call.tentative.any.html	OK	0/2	passes
@@ -58,15 +58,13 @@
 /wasm/jsapi/global/value-get-set.any.html	OK	67/68
 	FAIL	Calling setter without argument
 /wasm/jsapi/global/valueOf.any.html	OK	2/2
-/wasm/jsapi/idlharness.any.html	TIMEOUT	0/1
-/wasm/jsapi/instance/constructor-bad-imports.any.html	OK	80/80
-/wasm/jsapi/instance/constructor-caching.any.html	OK	0/1	passes
-/wasm/jsapi/instance/constructor.any.html	OK	24/29
-	FAIL	No imports
-	FAIL	getter order for imports object
-	FAIL	imports
-	FAIL	imports with empty module names
-	FAIL	imports with empty names
+/wasm/jsapi/idlharness.any.html	OK	88/91
+	FAIL	Exception interface object length
+	FAIL	Exception interface: attribute stack
+	FAIL	Table interface: operation set(AddressValue, optional any)
+/wasm/jsapi/instance/constructor-bad-imports.any.html	OK	106/106
+/wasm/jsapi/instance/constructor-caching.any.html	OK	1/1
+/wasm/jsapi/instance/constructor.any.html	OK	29/29
 /wasm/jsapi/instance/exports.any.html	OK	4/4
 /wasm/jsapi/instance/toString.any.html	OK	2/2
 /wasm/jsapi/interface.any.html	OK	71/72
@@ -77,27 +75,18 @@
 /wasm/jsapi/jspi/js-promise-integration.any.html	OK	13/13
 /wasm/jsapi/jspi/notraps.any.html	OK	3/3
 /wasm/jsapi/jspi/rejects.any.html	OK	5/5
-/wasm/jsapi/memory/buffer.any.html	OK	1/4	passes
-	PASS	Branding
+/wasm/jsapi/memory/buffer.any.html	OK	4/4
 /wasm/jsapi/memory/constructor-shared.tentative.any.html	OK	1/3	passes
 	PASS	Shared memory without maximum
 /wasm/jsapi/memory/constructor-types.tentative.any.html	OK	0/3	passes
-/wasm/jsapi/memory/constructor.any.html	OK	19/24
-	FAIL	Non-zero initial
-	FAIL	Order of evaluation for descriptor
-	FAIL	Proxy descriptor
-	FAIL	Stray argument
-	FAIL	Zero initial
-/wasm/jsapi/memory/grow.any.html	OK	1/19	passes
-	PASS	Branding
+/wasm/jsapi/memory/constructor.any.html	OK	24/24
+/wasm/jsapi/memory/grow.any.html	OK	18/19
+	FAIL	Growing shared memory does not detach old buffer
 /wasm/jsapi/memory/to-fixed-length-buffer-shared.any.html	OK	0/1	passes
-/wasm/jsapi/memory/to-fixed-length-buffer.any.html	OK	1/2
-	FAIL	toFixedLengthBuffer caching behavior
+/wasm/jsapi/memory/to-fixed-length-buffer.any.html	OK	2/2
 /wasm/jsapi/memory/to-resizable-buffer-shared.any.html	OK	0/3	passes
-/wasm/jsapi/memory/to-resizable-buffer.any.html	OK	1/5	passes
-	PASS	API surface
-/wasm/jsapi/memory/toString.any.html	OK	1/2
-	FAIL	Object.prototype.toString on an Memory
+/wasm/jsapi/memory/to-resizable-buffer.any.html	OK	5/5
+/wasm/jsapi/memory/toString.any.html	OK	2/2
 /wasm/jsapi/memory/type.tentative.any.html	OK	0/6	passes
 /wasm/jsapi/module/constructor.any.html	OK	10/10
 /wasm/jsapi/module/customSections.any.html	OK	10/11
@@ -107,24 +96,8 @@
 /wasm/jsapi/module/moduleSource.tentative.any.html	OK	1/4	passes
 	PASS	AbstractModuleSource is not a global
 /wasm/jsapi/module/toString.any.html	OK	2/2
-/wasm/jsapi/proto-from-ctor-realm.html	OK	105/120
-	FAIL	WebAssembly.Memory: Proxy of Proxy of cross-realm NewTarget with `-0` prototype
-	FAIL	WebAssembly.Memory: Proxy of bound cross-realm NewTarget with `NaN` prototype
-	FAIL	WebAssembly.Memory: Proxy of cross-realm NewTarget with `true` prototype
-	FAIL	WebAssembly.Memory: bound Proxy of cross-realm NewTarget with `false` prototype
-	FAIL	WebAssembly.Memory: bound bound cross-realm NewTarget with `null` prototype
-	FAIL	WebAssembly.Memory: bound cross-realm NewTarget with `undefined` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `""` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `"str"` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `-1` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `0` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `false` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `null` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `symbol "Symbol()"` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `true` prototype
-	FAIL	WebAssembly.Memory: cross-realm NewTarget with `undefined` prototype
-/wasm/jsapi/prototypes.any.html	OK	4/5
-	FAIL	_Memory
+/wasm/jsapi/proto-from-ctor-realm.html	OK	120/120
+/wasm/jsapi/prototypes.any.html	OK	5/5
 /wasm/jsapi/table/constructor-types.tentative.any.html	OK	0/3	passes
 /wasm/jsapi/table/constructor.any.html	OK	32/32
 /wasm/jsapi/table/get-set.any.html	OK	32/32
@@ -133,6 +106,6 @@
 /wasm/jsapi/table/toString.any.html	OK	2/2
 /wasm/jsapi/table/type.tentative.any.html	OK	0/4	passes
 /wasm/jsapi/tag/constructor.tentative.any.html	OK	6/6
-/wasm/jsapi/tag/identity.tentative.any.html	TIMEOUT	0/1
+/wasm/jsapi/tag/identity.tentative.any.html	OK	3/3
 /wasm/jsapi/tag/toString.tentative.any.html	OK	2/2
 /wasm/jsapi/tag/type.tentative.any.html	OK	0/3	passes

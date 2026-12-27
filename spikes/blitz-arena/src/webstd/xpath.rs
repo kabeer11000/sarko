@@ -527,7 +527,7 @@ impl Eval<'_> {
         }
         match &node.data {
             NodeData::Text(t) => t.content.clone(),
-            NodeData::Comment { contents } => contents.clone(),
+            NodeData::Comment { contents, .. } => contents.clone(),
             _ => {
                 let mut all = Vec::new();
                 self.descendants(n, &mut all);

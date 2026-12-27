@@ -179,6 +179,8 @@ impl ToJs for String {
 pub enum Name {
     Lit(&'static str),
     Qual { local: blitz_dom::LocalName, prefix: Option<blitz_dom::Prefix>, upper: bool },
+    /// Not cached (processing instruction targets).
+    Owned(String),
 }
 const NAME_CACHE: usize = 64;
 
@@ -186,6 +188,7 @@ impl ToJs for Name {
     unsafe fn to_js(self, cx: *mut JSContext, ctx: *mut SmCtx, rval: MutableHandleValue) -> bool {
         let key = match &self {
             Name::Lit(s) => Some((s.as_ptr() as u64, 0, 2u8)),
+            Name::Owned(_) => None,
             Name::Qual { local, prefix, upper } => {
                 let p = prefix.as_ref().map_or(Some(0), |p| (!p.is_dynamic()).then(|| p.unsafe_data()));
                 p.filter(|_| !local.is_dynamic()).map(|p| (local.unsafe_data(), p, *upper as u8))
@@ -202,6 +205,7 @@ impl ToJs for Name {
         let mut buf = [0u8; 128];
         let text: std::borrow::Cow<str> = match &self {
             Name::Lit(s) => (*s).into(),
+            Name::Owned(s) => s.as_str().into(),
             Name::Qual { local, prefix, upper } => {
                 let (p, l): (&str, &str) = (prefix.as_ref().map_or("", |p| p), local);
                 let len = p.len() + (!p.is_empty()) as usize + l.len();

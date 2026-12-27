@@ -11,7 +11,7 @@
 /encoding/idlharness.any.html	OK	57/57
 /encoding/iso-2022-jp-decoder.any.html	OK	38/38
 /encoding/iso-2022-jp-encoder.html	OK	12/12
-/encoding/legacy-mb-japanese/iso-2022-jp/iso2022jp-encode-form-errors-stateful.html	TIMEOUT	0/1	passes
+/encoding/legacy-mb-japanese/iso-2022-jp/iso2022jp-encode-form-errors-stateful.html	OK	1/1
 /encoding/legacy-mb-schinese/gb18030/gb18030-decoder.any.html	OK	275/275
 /encoding/legacy-mb-schinese/gb18030/gb18030-encoder.html	OK	254/254
 /encoding/legacy-mb-schinese/gbk/gbk-decoder.any.html	OK	82/82
@@ -23,7 +23,7 @@
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?4001-5000	OK	1000/1000
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?5001-6000	OK	1000/1000
 /encoding/legacy-mb-tchinese/big5/big5-encode-form-errors-pua.html?6001-last	OK	399/399
-/encoding/remove-only-one-bom.html	OK	2/2
+/encoding/remove-only-one-bom.html	OK	3/3
 /encoding/replacement-encodings.any.html	OK	12/12
 /encoding/single-byte-encode-form.html	OK	28/28
 /encoding/sniffing.html	OK	1/1
@@ -61,5 +61,13 @@
 /encoding/textencoder-constructor-non-utf.any.html	OK	79/79
 /encoding/textencoder-utf16-surrogates.any.html	OK	7/7
 /encoding/unsupported-encodings.any.html	OK	14/14
-/encoding/utf-32-from-win1252.html	OK	0/8	passes
-/encoding/utf-32.html	OK	0/8	passes
+/encoding/utf-32-from-win1252.html	OK	4/8
+	FAIL	Expect resources/utf-32-big-endian-bom.xml to parse as UTF-8
+	FAIL	Expect resources/utf-32-big-endian-nobom.xml to parse as UTF-8
+	FAIL	Expect resources/utf-32-little-endian-bom.xml to parse as UTF-16LE
+	FAIL	Expect resources/utf-32-little-endian-nobom.xml to parse as UTF-8
+/encoding/utf-32.html	OK	4/8
+	FAIL	Expect resources/utf-32-big-endian-bom.xml to parse as UTF-8
+	FAIL	Expect resources/utf-32-big-endian-nobom.xml to parse as UTF-8
+	FAIL	Expect resources/utf-32-little-endian-bom.xml to parse as UTF-16LE
+	FAIL	Expect resources/utf-32-little-endian-nobom.xml to parse as UTF-8

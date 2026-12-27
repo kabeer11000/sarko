@@ -1479,7 +1479,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         8 => Ret::Str(match node_ok(doc, 0) {
             Some(n) => match &doc.get_node(n).unwrap().data {
-                NodeData::Comment { contents } => contents.clone(),
+                NodeData::Comment { contents, .. } => contents.clone(),
                 _ if sh.active() => {
                     let mut out = String::new();
                     sh.text(doc, n, &mut out);
@@ -1547,7 +1547,8 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         14 => {
             let tag = arg(0).str().to_ascii_lowercase();
             let tag = if tag == "#fragment" { "sarko-fragment".to_string() } else { tag };
-            if tag.is_empty() || tag.contains(|c: char| c.is_whitespace() || c == '<' || c == '>') {
+            // (names are validated by createElement / createElementNS in platform.js)
+            if tag.is_empty() || tag.starts_with('<') || tag.contains(|c: char| c.is_ascii_whitespace() || c == '>' || c == '\0') {
                 return Ret::Throw(format!("invalid tag name '{tag}'"));
             }
             // createElement (no namespace argument): HTML, lower-cased. createElementNS: the
@@ -1828,7 +1829,11 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             list(out)
         }
-        42 => num(Some(doc.mutate().create_comment_node(arg(0).str()))),
+        // createComment(data), createProcessingInstruction(data, target)
+        42 => num(Some(match a.get(1) {
+            Some(t) => doc.mutate().create_pi_node(t.str(), arg(0).str()),
+            None => doc.mutate().create_comment_node(arg(0).str()),
+        })),
         43 => match node_ok(doc, 0) {
             // With shadow roots around, clone the logical tree (shadow-dom: shadow/html.rs).
             Some(n) if sh.active() => num(sh.clone_node(doc, n, arg(1).int() != 0)),

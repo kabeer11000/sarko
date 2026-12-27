@@ -127,7 +127,7 @@ pub fn prev_sibling(r: &Root, n: N) -> Option<N> {
 pub fn data(r: &Root, n: N) -> &str {
     match r.doc.get_node(n).map(|x| &x.data) {
         Some(NodeData::Text(t)) => &t.content,
-        Some(NodeData::Comment { contents }) => contents,
+        Some(NodeData::Comment { contents, .. }) => contents,
         _ => "",
     }
 }

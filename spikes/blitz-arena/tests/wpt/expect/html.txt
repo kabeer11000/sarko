@@ -181,7 +181,7 @@
 /html/canvas/element/manual/draw-element-image/update-element-geometry-get-bounding-client-rect.tentative.html	ERROR	0/8	passes
 /html/canvas/element/manual/draw-element-image/video.tentative.html	OK	0/1	passes
 /html/canvas/element/manual/drawing-images-to-the-canvas/desynchronized-crossorigin-snapshot-isolation.html	TIMEOUT	0/10	passes
-/html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_canvas.html	OK	131/151
+/html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_canvas.html	OK	139/151
 	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 19,19 should be blue.
 	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 20,20 should be black.
 	FAIL	Test scenario 10: sx = 0, sy = 0, sw = 50, sh = 50, dx = 0, dy = 0, dw = 200, dh = 200 --- Pixel 20,99 should be black.
@@ -194,14 +194,6 @@
 	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 0,25 should be red.
 	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,0 should be red.
 	FAIL	Test scenario 8: sx = 25, sy = 25, sw = 50, sh = 50, dx = 0, dy = 0, dw = 50, dh = 50 --- Pixel 25,25 should be red.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 50,50 should be blue.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 50,99 should be blue.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 55,55 should be black.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 55,94 should be black.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 94,55 should be black.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 94,94 should be black.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 99,50 should be blue.
-	FAIL	Test scenario 9: sx = 0, sy = 0, sw = 50, sh = 50, dx = 100, dy = 100, dw = -50, dh = -50 --- Pixel 99,99 should be blue.
 /html/canvas/element/manual/drawing-images-to-the-canvas/drawimage_html_image.html	OK	124/127
 	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 69,69 should be red.
 	FAIL	Test scenario 12: sx = -20, sy = -20, sw = 50, sh = 50, dx = 20, dy = 20, dw = 125, dh = 125 --- Pixel 69,99 should be red.
@@ -459,7 +451,8 @@
 /html/dom/documents/resource-metadata-management/document-cookie.html	OK	3/5
 	FAIL	A null char
 	FAIL	getting cookie for a cookie-averse document returns empty string, setting does nothing
-/html/dom/documents/resource-metadata-management/document-lastModified-01.html	OK	0/3	passes
+/html/dom/documents/resource-metadata-management/document-lastModified-01.html	OK	2/3
+	FAIL	Date returned by lastModified is current after timeout.
 /html/dom/documents/resource-metadata-management/document-promises-with-defer-script.tentative.html	ERROR	0/1
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded-of-parsed-document.tentative.html	TIMEOUT	0/2	passes
 /html/dom/documents/resource-metadata-management/document-promises-with-document-open-inside-domcontentloaded.tentative.html	OK	0/1	passes
@@ -549,7 +542,7 @@
 /html/dom/elements/name-content-attribute-and-property.html	OK	141/141
 /html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html	OK	9/9
 /html/dom/elements/the-innertext-and-outertext-properties/getter-first-letter-marker-multicol.html	OK	1/1
-/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	218/276
+/html/dom/elements/the-innertext-and-outertext-properties/getter.html	OK	228/276
 	FAIL	::first-letter styles applied ("<div class='first-letter-uppercase' style='width:0'>abc def")
 	FAIL	::first-line styles applied ("<div class='first-line-uppercase' style='width:0'>abc def")
 	FAIL	::first-line styles applied ("<div class='first-line-uppercase'>abc")
@@ -557,7 +550,6 @@
 	FAIL	<br> content ignored ("<div><br class='poke'>")
 	FAIL	<canvas> contents ignored ("<canvas>abc")
 	FAIL	<canvas> contents ignored ("<div><canvas>abc")
-	FAIL	<canvas> should not collapse following space ("<div><canvas></canvas> abc")
 	FAIL	<div> in <option> ("<select><option class='poke-div'>123</select>")
 	FAIL	<iframe> contents ignored ("<div><iframe>abc")
 	FAIL	<iframe> contents ignored ("<iframe><div id='target'>abc")
@@ -580,10 +572,7 @@
 	FAIL	<video> contents ignored ("<div><video>abc")
 	FAIL	<video> contents ignored ("<video>abc")
 	FAIL	Ignoring non-rendered table whitespace ("<div><table style='white-space:pre'>  <td>abc</td>  </table>")
-	FAIL	Internal whitespace collapsed ("<div style='white-space:pre-line'>abc  def")
 	FAIL	Invisible <p> doesn't induce extra line breaks ("<div style='visibility:hidden'><p><span style='visibility:visible'>abc</span></p>\\n<div style='visibility:visible'>def</div>")
-	FAIL	Leading whitesapce should not be collapsed ("<div><img> abc")
-	FAIL	Leading whitespace removed ("<div style='white-space:pre-line'> abc")
 	FAIL	Leading/trailing space removal at display:inline-block boundary ("<div>123<span style='display:inline-block'> abc </span>def")
 	FAIL	Leading/trailing space removal at display:inline-flex boundary ("<div>123<span style='display:inline-flex'> abc </span>def")
 	FAIL	Leading/trailing space removal at display:inline-grid boundary ("<div>123<span style='display:inline-grid'> abc </span>def")
@@ -591,15 +580,9 @@
 	FAIL	Shadow DOM contents ignored ("<div><div class='shadow'>")
 	FAIL	Tab-separated table cells ("<div><div class='itable'><span class='cell'>abc</span>\\n<span class='cell'>def</span></div>")
 	FAIL	Tab-separated table cells ("<div><div class='table'><span class='cell'>abc</span>\\n<span class='cell'>def</span></div>")
-	FAIL	Trailing whitesapce should not be collapsed ("<div>abc <img>")
-	FAIL	Trailing whitespace removed ("<div style='white-space:pre-line'>abc ")
-	FAIL	Whitespace around <img> should not be collapsed ("<div>abc <img width=1 height=1> def")
-	FAIL	Whitespace around <img> should not be collapsed ("<div>abc <img> def")
-	FAIL	Whitespace around <input> should not be collapsed ("<div>abc <input> def")
 	FAIL	Whitespace around inline-block should not be collapsed ("<div>abc <span style='display:inline-block'></span> def")
 	FAIL	Whitespace around inline-flex should not be collapsed ("<div>abc <span style='display:inline-flex'></span> def")
 	FAIL	Whitespace around inline-grid should not be collapsed ("<div>abc <span style='display:inline-grid'></span> def")
-	FAIL	\\t converted to space ("<div style='white-space:pre-line'>abc\\tdef")
 	FAIL	empty <optgroup> in <div> ("<div>a<optgroup></optgroup>bc")
 	FAIL	empty <optgroup> in <select> ("<div>a<select><optgroup></select>bc")
 	FAIL	empty <option> in <div> ("<div>a<option></option>bc")
@@ -611,113 +594,16 @@
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-setter.html	OK	124/126
 	FAIL	innerText not supported on MathML elements
 	FAIL	innerText not supported on MathML elements, detached
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-whitespace-pre-line.html	OK	1/2
-	FAIL	innerText has collapsed whitespace but preserved newlines with pre-line
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-whitespace-pre-line.html	OK	2/2
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=normal	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=normal&contenteditable=plaintext-only	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=normal&contenteditable=true	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre&contenteditable=plaintext-only	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre&contenteditable=true	OK	79/79
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line	OK	32/79	passes
-	PASS	CR after <br> should be invisible if it's collapsible
-	PASS	CR after <div> should be invisible if it's collapsible
-	PASS	CR after <hr> should be invisible if it's collapsible
-	PASS	CR before <br> should be invisible if it's collapsible
-	PASS	CR before <div> should be invisible if it's collapsible
-	PASS	CR before <hr> should be invisible if it's collapsible
-	PASS	CR between <br>s should be invisible if it's collapsible
-	PASS	CR between <div>s should be invisible if it's collapsible
-	PASS	CR between <hr>s should be invisible if it's collapsible
-	PASS	Leading CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Leading CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Leading linefeed should not appear if it's collapsible
-	PASS	Leading linefeeds should not appear if they are collapsible
-	PASS	Only multiple collapsible CRs should be invisible
-	PASS	Only multiple collapsible linefeeds should be invisible
-	PASS	Only single collapsible CR should be invisible
-	PASS	Only single collapsible linefeed should be invisible
-	PASS	Single collapsible CR should be converted to an ASCII space, or otherwise, a linefeed
-	PASS	Single collapsible linefeed should be converted to an ASCII space
-	PASS	Trailing CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Trailing CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Trailing linefeed should not appear if it's collapsible
-	PASS	Trailing linefeeds should not appear if they are collapsible
-	PASS	linefeed after <br> should be invisible if it's collapsible
-	PASS	linefeed after <div> should be invisible if it's collapsible
-	PASS	linefeed after <hr> should be invisible if it's collapsible
-	PASS	linefeed before <br> should be invisible if it's collapsible
-	PASS	linefeed before <div> should be invisible if it's collapsible
-	PASS	linefeed before <hr> should be invisible if it's collapsible
-	PASS	linefeed between <br>s should be invisible if it's collapsible
-	PASS	linefeed between <div>s should be invisible if it's collapsible
-	PASS	linefeed between <hr>s should be invisible if it's collapsible
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line&contenteditable=plaintext-only	OK	32/79	passes
-	PASS	CR after <br> should be invisible if it's collapsible
-	PASS	CR after <div> should be invisible if it's collapsible
-	PASS	CR after <hr> should be invisible if it's collapsible
-	PASS	CR before <br> should be invisible if it's collapsible
-	PASS	CR before <div> should be invisible if it's collapsible
-	PASS	CR before <hr> should be invisible if it's collapsible
-	PASS	CR between <br>s should be invisible if it's collapsible
-	PASS	CR between <div>s should be invisible if it's collapsible
-	PASS	CR between <hr>s should be invisible if it's collapsible
-	PASS	Leading CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Leading CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Leading linefeed should not appear if it's collapsible
-	PASS	Leading linefeeds should not appear if they are collapsible
-	PASS	Only multiple collapsible CRs should be invisible
-	PASS	Only multiple collapsible linefeeds should be invisible
-	PASS	Only single collapsible CR should be invisible
-	PASS	Only single collapsible linefeed should be invisible
-	PASS	Single collapsible CR should be converted to an ASCII space, or otherwise, a linefeed
-	PASS	Single collapsible linefeed should be converted to an ASCII space
-	PASS	Trailing CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Trailing CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Trailing linefeed should not appear if it's collapsible
-	PASS	Trailing linefeeds should not appear if they are collapsible
-	PASS	linefeed after <br> should be invisible if it's collapsible
-	PASS	linefeed after <div> should be invisible if it's collapsible
-	PASS	linefeed after <hr> should be invisible if it's collapsible
-	PASS	linefeed before <br> should be invisible if it's collapsible
-	PASS	linefeed before <div> should be invisible if it's collapsible
-	PASS	linefeed before <hr> should be invisible if it's collapsible
-	PASS	linefeed between <br>s should be invisible if it's collapsible
-	PASS	linefeed between <div>s should be invisible if it's collapsible
-	PASS	linefeed between <hr>s should be invisible if it's collapsible
-/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line&contenteditable=true	OK	32/79	passes
-	PASS	CR after <br> should be invisible if it's collapsible
-	PASS	CR after <div> should be invisible if it's collapsible
-	PASS	CR after <hr> should be invisible if it's collapsible
-	PASS	CR before <br> should be invisible if it's collapsible
-	PASS	CR before <div> should be invisible if it's collapsible
-	PASS	CR before <hr> should be invisible if it's collapsible
-	PASS	CR between <br>s should be invisible if it's collapsible
-	PASS	CR between <div>s should be invisible if it's collapsible
-	PASS	CR between <hr>s should be invisible if it's collapsible
-	PASS	Leading CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Leading CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Leading linefeed should not appear if it's collapsible
-	PASS	Leading linefeeds should not appear if they are collapsible
-	PASS	Only multiple collapsible CRs should be invisible
-	PASS	Only multiple collapsible linefeeds should be invisible
-	PASS	Only single collapsible CR should be invisible
-	PASS	Only single collapsible linefeed should be invisible
-	PASS	Single collapsible CR should be converted to an ASCII space, or otherwise, a linefeed
-	PASS	Single collapsible linefeed should be converted to an ASCII space
-	PASS	Trailing CR should be normalized to LF and should not appear if linefeeds are collapsible
-	PASS	Trailing CRs should be normalized to LFs and should not appear if linefeeds are collapsible
-	PASS	Trailing linefeed should not appear if it's collapsible
-	PASS	Trailing linefeeds should not appear if they are collapsible
-	PASS	linefeed after <br> should be invisible if it's collapsible
-	PASS	linefeed after <div> should be invisible if it's collapsible
-	PASS	linefeed after <hr> should be invisible if it's collapsible
-	PASS	linefeed before <br> should be invisible if it's collapsible
-	PASS	linefeed before <div> should be invisible if it's collapsible
-	PASS	linefeed before <hr> should be invisible if it's collapsible
-	PASS	linefeed between <br>s should be invisible if it's collapsible
-	PASS	linefeed between <div>s should be invisible if it's collapsible
-	PASS	linefeed between <hr>s should be invisible if it's collapsible
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line	OK	79/79
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line&contenteditable=plaintext-only	OK	79/79
+/html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-line&contenteditable=true	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap&contenteditable=plaintext-only	OK	79/79
 /html/dom/elements/the-innertext-and-outertext-properties/innertext-with-white-spaces.html?white-space=pre-wrap&contenteditable=true	OK	79/79
@@ -2431,7 +2317,7 @@
 	FAIL	img src and srcset omitted on image after it started a load
 	TIMEOUT	invalid URL
 /html/semantics/embedded-content/the-img-element/invalid-src.html	TIMEOUT	0/2	passes
-/html/semantics/embedded-content/the-img-element/invisible-image.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/invisible-image.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/many-same-src.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/natural-size-orientation.html	OK	3/3
@@ -2749,7 +2635,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-window-onload.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-deferred.html	OK	1/1
-/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	CRASH	0/1
+/html/semantics/embedded-content/the-video-element/video-loading-load-preload-auto-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-load-preload-metadata-deferred.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-poster-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-tabindex.html	OK	1/1
@@ -3081,36 +2967,11 @@
 	FAIL	input[type=week] click() consumes user activation
 /html/semantics/forms/the-input-element/clone.html	OK	19/19
 /html/semantics/forms/the-input-element/cloning-steps.html	OK	68/68
-/html/semantics/forms/the-input-element/color-attributes.window.html	OK	0/2	passes
-/html/semantics/forms/the-input-element/color.html	OK	15/28
+/html/semantics/forms/the-input-element/color-attributes.window.html	OK	2/2
+/html/semantics/forms/the-input-element/color.html	OK	26/28
 	FAIL	System colors are parsed
 	FAIL	Valid color: AccentColor
-	FAIL	Valid color: color(display-p3 .5 0 0)
-	FAIL	Valid color: color(display-p3 1 0 0)
-	FAIL	Valid color: hsl(150deg 100 53.5)
-	FAIL	Valid color: keyword bisque
-	FAIL	Valid color: keyword crimson
-	FAIL	Valid color: leading space
-	FAIL	Valid color: leading+trailing spaces
-	FAIL	Valid color: rgb(1,1,1)
-	FAIL	Valid color: rgb(1,1,1,1)
-	FAIL	Valid color: trailing space
-	FAIL	Valid simple color: 4 characters long
-/html/semantics/forms/the-input-element/color.window.html	OK	14/196	passes
-	PASS	Testing '#0F0F0F' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#FFFFFF' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#FFFFFὊ9' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#ffffff ' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#ffffff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#ffffff;' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing '#gggggg' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing 'currentColor' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing 'fffffff' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing 'foobar' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing 'inherit' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing 'transparent' with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing no value with color space 'limited-srgb' and  without alpha (setAttribute("value"))
-	PASS	Testing the empty string with color space 'limited-srgb' and  without alpha (setAttribute("value"))
+/html/semantics/forms/the-input-element/color.window.html	OK	196/196
 /html/semantics/forms/the-input-element/date-readonly-keyboard.html	OK	1/1
 /html/semantics/forms/the-input-element/date.html	OK	6/6
 /html/semantics/forms/the-input-element/datetime-local-trailing-zeros.html	OK	1/1

@@ -369,9 +369,7 @@
 	PASS	shadowRootCustomElementRegistry reflects as string
 /custom-elements/registries/upgrade.html	OK	4/5
 	FAIL	Elements inside a template contents DocumentFragment node
-/custom-elements/registries/valid-custom-element-names.html	OK	2369/2371
-	FAIL	attachShadow() succeeds for a valid custom element name
-	FAIL	document.createElement() creates an HTMLElement for a valid custom element name
+/custom-elements/registries/valid-custom-element-names.html	OK	2371/2371
 /custom-elements/shadow-descendant-lifecycle-order.html	OK	1/2
 	FAIL	Upgrade, connection, removal, and adoption visit closed and nested shadow trees before light children
 /custom-elements/state/ElementInternals-states.html	OK	4/4

@@ -63,9 +63,15 @@
 	FAIL	scrollBy with an invalid ScrollToOptions argument
 	FAIL	scrollTo with 1 non-dictionary argument
 	FAIL	scrollTo with an invalid ScrollToOptions argument
-/css/cssom-view/element-scroll-promise-after-removal.html	TIMEOUT	0/5	passes
+/css/cssom-view/element-scroll-promise-after-removal.html	TIMEOUT	3/5
+	NOTRUN	Element.scrollBy promise after iframe removal
+	TIMEOUT	Element.scrollIntoView promise after inner scroller removal
 /css/cssom-view/element-scroll-promise-interruption.html	OK	0/14	passes
-/css/cssom-view/element-scroll-promises.html	OK	0/24	passes
+/css/cssom-view/element-scroll-promises.html	OK	20/24
+	FAIL	Element.scroll(smooth): promise behavior
+	FAIL	Element.scrollBy(smooth): promise behavior
+	FAIL	Element.scrollIntoView(smooth): promise behavior
+	FAIL	Element.scrollTo(smooth): promise behavior
 /css/cssom-view/elementFromPoint-001.html	OK	1/1
 /css/cssom-view/elementFromPoint-002.html	OK	1/1
 /css/cssom-view/elementFromPoint-003.html	OK	1/1
@@ -582,7 +588,10 @@
 	FAIL	scrollTo with 1 non-dictionary argument
 	FAIL	scrollTo with an invalid ScrollToOptions argument
 /css/cssom-view/window-scroll-promise-interruption.html	OK	0/4	passes
-/css/cssom-view/window-scroll-promises.html	OK	0/18	passes
+/css/cssom-view/window-scroll-promises.html	OK	15/18
+	FAIL	Window.scroll(smooth): promise behavior
+	FAIL	Window.scrollBy(smooth): promise behavior
+	FAIL	Window.scrollTo(smooth): promise behavior
 /css/cssom/CSS-escape-numeric-id.html	OK	2/2
 /css/cssom/CSS-namespace-object-class-string.html	OK	0/4	passes
 /css/cssom/CSS-supports.html	OK	11/11

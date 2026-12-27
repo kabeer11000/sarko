@@ -1,5 +1,32 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## DOM, editing, forms, innerText, table text (2026-12-28, not committed)
+
+Reftests (full run): 14662 / 18969 (recorded before: 14636); content-visibility-084 and two
+clip-path animation tests failed in that run and are flaky (their PASS stays in the baseline).
+Testharness subtests gained against the previous build: dom/nodes +812, html/semantics/forms +195,
+innertext +150, editing +76, element-scroll +23. Full testharness run: 322131 / 351820 (includes
+many tests the baselines do not list).
+
+- Processing instructions are real nodes (nodeType 7, serialised, pseudo-attributes);
+  createElement / createDocument / createDocumentType validate as DOM says.
+- input type=color sanitises any CSS colour (with `alpha`, `colorspace`); queryCommandEnabled is
+  false inside <select>; innerText handles pre-line and inline replaced elements.
+- scroll methods return a resolved promise; drawImage normalises negative sizes.
+- Table cell text keeps the column's fractional x (outermost table wins, sticky cells stay
+  snapped). CSS2/tables 299 / 373. A wider variant gained 17 more but lost other table tests.
+
+Selftests: default, `--jstest` 143, `--forms` 53, `--interaction` 46, `--anim` 37, `--jsrevive`,
+`--media` 27, `--process` 30, `sarko-host` pass. Not run: `bench`, `cargo test`.
+
+Seen while comparing, in the base build too: a `loading=lazy` image can load before first layout
+(move-element-and-scroll is a race), video loading=lazy tests crash at random, charset
+inheritance tests fail only under full-run load.
+
+Looked at, not done: position-relative-table-* (inline-block baseline of an empty-cell table),
+abspos inside an inline containing block, inline static position, ::marker, display-p3 canvas
+(reference PNGs not imported), template-for, idlharness enumerability and brand checks.
+
 ## Animation events, scriptless handler attributes, display:contents, paint order (2026-12-27, not committed)
 
 css/ + html/ reftests (full runs): 14593 -> **14636** of 18969 (+46, -3; the 3 and about a dozen

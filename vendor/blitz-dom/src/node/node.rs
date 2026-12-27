@@ -1043,6 +1043,9 @@ pub enum NodeData {
     Comment {
         /// The textual content of the comment
         contents: String,
+        // sarko patch: Some(target) for a processing instruction (no layout or paint, like a
+        // comment), so clones and ranges keep it.
+        pi: Option<String>,
     },
     // /// A `DOCTYPE` with name, public id, and system id. See
     // /// [document type declaration on wikipedia][https://en.wikipedia.org/wiki/Document_type_declaration]

@@ -82,7 +82,7 @@
 /editing/other/delete-in-child-of-html.tentative.html?designMode=on&method=forwarddelete	OK	2/11	passes
 	PASS	forwarddelete from <div> following visible <head> element should be merged with the visible <style> in the <head>
 	PASS	forwarddelete from <div> following visible <script> element should be merged with the visible <script> in the <head>
-/editing/other/delete-in-inline-editing-host-under-shadow-root.html	OK	0/4	passes
+/editing/other/delete-in-inline-editing-host-under-shadow-root.html	OK	4/4
 /editing/other/delete-in-last-definition-list-item-when-parent-list-is-editing-host.html?action=Backspace	OK	3/8	passes
 	PASS	Backspace in "<dl contenteditable><dd>{}</dd></dl>"
 	PASS	Backspace in "<dl contenteditable><dl><dd>{}</dd></dl></dl>"
@@ -100,8 +100,7 @@
 	FAIL	Backspace in "<ul contenteditable><dl><dt>{}</dt></dl></ul>"
 /editing/other/delete-in-last-list-item-when-parent-list-is-editing-host.html?list=ul&action=Delete	OK	1/7	passes
 	PASS	Delete in "<ul contenteditable><li>{}</li></ul>"
-/editing/other/delete-in-shadow-hosted-in-body.html	OK	2/3
-	FAIL	<div contenteditable> in shadow of the <body>
+/editing/other/delete-in-shadow-hosted-in-body.html	OK	3/3
 /editing/other/delete-object-fallback.html?block-content-range	OK	1/1
 /editing/other/delete-object-fallback.html?caret	OK	1/1
 /editing/other/delete-object-fallback.html?forward	OK	1/1
@@ -201,9 +200,7 @@
 	FAIL	<textarea> is hidden by "keydown" event listener
 	FAIL	<textarea> is hidden by "keypress" event listener
 /editing/other/editable-state-and-focus-in-assigned-slot-dom.tentative.html	OK	1/1
-/editing/other/editable-state-and-focus-in-shadow-dom-in-designMode.tentative.html	OK	17/29
-	FAIL	SelectAll in the <div contenteditable> in the closed shadow DOM
-	FAIL	SelectAll in the <div contenteditable> in the open shadow DOM
+/editing/other/editable-state-and-focus-in-shadow-dom-in-designMode.tentative.html	OK	19/29
 	FAIL	SelectAll in the closed shadow DOM
 	FAIL	SelectAll in the open shadow DOM
 	FAIL	Typing "A" after Collapse selection into text in <div contenteditable> in the closed shadow DOM
@@ -214,34 +211,19 @@
 	FAIL	Typing "A" after Set focus to <object> in the open shadow DOM
 	FAIL	Typing "A" after Set focus to <p tabindex="0"> in the closed shadow DOM
 	FAIL	Typing "A" after Set focus to <p tabindex="0"> in the open shadow DOM
-/editing/other/editing-around-select-element.tentative.html?delete	OK	9/37	passes
-	PASS	Test execCommand with selection around select element
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>ab[c</p><select multiple><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>ab[c</p><select><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>abc</p>{<select multiple><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>abc</p>{<select multiple><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>abc</p>{<select><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select> element itself should be removable
-	PASS	execCommand(delete, false, "") in <div contenteditable><p>abc</p>{<select><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select> element itself should be removable
-	PASS	execCommand(delete, false, "") in <div contenteditable><select multiple><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
-	PASS	execCommand(delete, false, "") in <div contenteditable><select><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
-/editing/other/editing-around-select-element.tentative.html?forwardDelete	OK	11/37	passes
-	PASS	Test execCommand with selection around select element
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>ab[c</p><select multiple><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>ab[c</p><select><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p><select multiple><option>d[]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p><select><option>d[]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p>{<select multiple><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p>{<select multiple><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p>{<select><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select> element itself should be removable
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><p>abc</p>{<select><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select> element itself should be removable
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><select multiple><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
-	PASS	execCommand(forwardDelete, false, "") in <div contenteditable><select><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
-/editing/other/editing-around-select-element.tentative.html?insertText	OK	5/37	passes
-	PASS	Test execCommand with selection around select element
-	PASS	execCommand(insertText, false, "XYZ") in <div contenteditable><p>ab[c</p><select multiple><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(insertText, false, "XYZ") in <div contenteditable><p>ab[c</p><select><option>d]ef</option></select></div>: shouldn't modify in <option>
-	PASS	execCommand(insertText, false, "XYZ") in <div contenteditable><select multiple><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
-	PASS	execCommand(insertText, false, "XYZ") in <div contenteditable><select><option>ab[c</option></select><p>d]ef</p></div>: shouldn't modify in <option>
+/editing/other/editing-around-select-element.tentative.html?delete	OK	35/37
+	FAIL	execCommand(delete, false, "") in <optgroup contenteditable><option>{abc}</option><option>def</option></optgroup>: shouldn't delete <option>s nor optgroup
+	FAIL	execCommand(delete, false, "") in <option contenteditable>{abc}</option>: shouldn't modify <option>
+/editing/other/editing-around-select-element.tentative.html?forwardDelete	OK	35/37
+	FAIL	execCommand(forwardDelete, false, "") in <optgroup contenteditable><option>{abc}</option><option>def</option></optgroup>: shouldn't delete <option>s nor optgroup
+	FAIL	execCommand(forwardDelete, false, "") in <option contenteditable>{abc}</option>: shouldn't modify <option>
+/editing/other/editing-around-select-element.tentative.html?insertText	OK	31/37
+	FAIL	execCommand(insertText, false, "XYZ") in <div contenteditable><p>abc</p>{<select multiple><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
+	FAIL	execCommand(insertText, false, "XYZ") in <div contenteditable><p>abc</p>{<select multiple><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select multiple> element itself should be removable
+	FAIL	execCommand(insertText, false, "XYZ") in <div contenteditable><p>abc</p>{<select><optgroup><option>def</option><option>ghi</option></optgroup></select>}<p>jkl</p></div>: <select> element itself should be removable
+	FAIL	execCommand(insertText, false, "XYZ") in <div contenteditable><p>abc</p>{<select><option>def</option><option>ghi</option></select>}<p>jkl</p></div>: <select> element itself should be removable
+	FAIL	execCommand(insertText, false, "XYZ") in <optgroup contenteditable><option>{abc}</option><option>def</option></optgroup>: shouldn't delete <option>s nor optgroup
+	FAIL	execCommand(insertText, false, "XYZ") in <option contenteditable>{abc}</option>: shouldn't modify <option>
 /editing/other/editing-div-outside-body.html?body	OK	11/11
 /editing/other/editing-div-outside-body.html?designMode	OK	11/11
 /editing/other/editing-div-outside-body.html?div-in-body	OK	11/11

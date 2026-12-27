@@ -145,7 +145,7 @@ impl Shadow {
         enum Copy {
             El(blitz_dom::QualName, Vec<blitz_dom::Attribute>),
             Text(String),
-            Comment(String),
+            Comment(String, Option<String>),
             Other,
         }
         let node = doc.get_node(n)?;
@@ -153,14 +153,15 @@ impl Shadow {
         let what = match &node.data {
             NodeData::Element(e) => Copy::El(e.name.clone(), e.attrs.to_vec()),
             NodeData::Text(t) => Copy::Text(t.content.clone()),
-            NodeData::Comment { contents } => Copy::Comment(contents.clone()),
+            NodeData::Comment { contents, pi } => Copy::Comment(contents.clone(), pi.clone()),
             _ => Copy::Other,
         };
         let mut m = doc.mutate();
         let copy = match what {
             Copy::El(name, attrs) => m.create_element(name, attrs),
             Copy::Text(s) => m.create_text_node(&s),
-            Copy::Comment(s) => m.create_comment_node(&s),
+            Copy::Comment(s, None) => m.create_comment_node(&s),
+            Copy::Comment(s, Some(target)) => m.create_pi_node(&target, &s),
             Copy::Other => return Some(m.deep_clone_node(n)),
         };
         drop(m);
@@ -302,11 +303,14 @@ impl Shadow {
                     escape(&t.content, false, out);
                 }
             }
-            NodeData::Comment { contents } => {
-                out.push_str("<!--");
-                out.push_str(contents);
-                out.push_str("-->");
-            }
+            NodeData::Comment { contents, pi } => match pi {
+                Some(target) => {
+                    out.extend(["<?", target, " ", contents, ">"]);
+                }
+                None => {
+                    out.extend(["<!--", contents, "-->"]);
+                }
+            },
             _ => {}
         }
     }

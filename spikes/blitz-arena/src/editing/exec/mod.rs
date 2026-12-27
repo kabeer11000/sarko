@@ -204,6 +204,19 @@ fn enabled_inner(r: &mut Root, c: &str) -> bool {
     if !ok(r, s.node) || !ok(r, e.node) {
         return false;
     }
+    // Nothing under a <select> is edited (browsers do not let users select there; script can).
+    let in_select = |r: &Root, mut n: Option<N>| {
+        while let Some(x) = n {
+            if util::is_tag(r, Some(x), "select") {
+                return true;
+            }
+            n = super::dom::parent(r, x);
+        }
+        false
+    };
+    if in_select(r, Some(s.node)) || in_select(r, Some(e.node)) {
+        return false;
+    }
     let mut a = Some(range::common_ancestor(r, s, e));
     while let Some(x) = a {
         if util::is_editing_host(r, Some(x)) {

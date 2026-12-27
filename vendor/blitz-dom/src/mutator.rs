@@ -167,6 +167,15 @@ impl DocumentMutator<'_> {
     pub fn create_comment_node(&mut self, contents: &str) -> NodeId {
         self.doc.create_node(NodeData::Comment {
             contents: contents.to_string(),
+            pi: None,
+        })
+    }
+
+    // sarko patch: processing instructions.
+    pub fn create_pi_node(&mut self, target: &str, data: &str) -> NodeId {
+        self.doc.create_node(NodeData::Comment {
+            contents: data.to_string(),
+            pi: Some(target.to_string()),
         })
     }
 
@@ -248,7 +257,7 @@ impl DocumentMutator<'_> {
         let text = match node.data {
             NodeData::Text(ref mut text) => text,
             // Comments are not rendered, so changing one doesn't damage anything
-            NodeData::Comment { ref mut contents } => {
+            NodeData::Comment { ref mut contents, .. } => {
                 if *contents != value {
                     *contents = value.to_string();
                     if node_is_in_document {
@@ -2624,7 +2633,7 @@ mod test {
         );
         assert!(matches!(
             &mutator.doc.get_node(comment).unwrap().data,
-            NodeData::Comment { contents } if contents == "g"
+            NodeData::Comment { contents, .. } if contents == "g"
         ));
 
         // Moving a node reports its removal and insertion

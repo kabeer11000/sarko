@@ -252,6 +252,8 @@ class CanvasRenderingContext2D {
   drawImage(img, ...a) {
     if (!img || img.__sarko_id === undefined) return;
     if (img.tagName === 'CANVAS' || img.localName === 'canvas') { const o = ctxs.get(img); if (o && o.#q.length) o.#flush(); }
+    // A negative width or height names the same rectangle from its other edge: no mirroring.
+    for (const i of a.length >= 8 ? [0, 1, 4, 5] : a.length >= 4 ? [0, 1] : []) if (+a[i + 2] < 0) { a[i] = +a[i] + +a[i + 2]; a[i + 2] = -a[i + 2]; }
     let v;
     if (a.length >= 8) v = a.slice(0, 8);
     else if (a.length >= 4) v = [0, 0, -1, -1, a[0], a[1], a[2], a[3]];
