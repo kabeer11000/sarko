@@ -100,6 +100,22 @@ body { font-family: sans-serif; margin: 20px }
   check('history.pushState borrowed from an iframe changes this window (' + location.hash + ')', location.hash === '#otherRealm');
   history.replaceState(null, '', beforePush);
   realm.remove();
+  // WebIDL layout: where members live and how they are defined.
+  const prop = (o, k) => Object.getOwnPropertyDescriptor(o, k) || {};
+  const throws = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
+  check('History members are on History.prototype and check their this', ['length', 'state', 'scrollRestoration', 'pushState', 'replaceState', 'back', 'forward', 'go'].every((k) => Object.hasOwn(History.prototype, k) && !Object.hasOwn(history, k) && prop(History.prototype, k).enumerable) && throws(() => History.prototype.go.call({})) && throws(() => prop(History.prototype, 'length').get.call({})) && throws(() => new History()) && Object.getOwnPropertyNames(history).length === 0);
+  check('offset* and innerText are HTMLElement members, not Element', ['offsetParent', 'offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight', 'innerText', 'outerText'].every((k) => Object.hasOwn(HTMLElement.prototype, k) && !(k in Element.prototype) && prop(HTMLElement.prototype, k).enumerable) && !('offsetWidth' in document.createElementNS('http://www.w3.org/2000/svg', 'svg')));
+  check('Location is an interface with unforgeable own members', location instanceof Location && document.location === location && Object.prototype.toString.call(location) === '[object Location]' && throws(() => new Location()) && ['href', 'assign', 'replace', 'reload', 'toString', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'ancestorOrigins'].every((k) => Object.hasOwn(location, k) && prop(location, k).enumerable && !prop(location, k).configurable) && !prop(window, 'location').configurable && Object.getOwnPropertyNames(Location.prototype).join() === 'constructor' && prop(location, 'valueOf').value === Object.prototype.valueOf && throws(() => location.assign()));
+  check('WebGL members are on the two context prototypes', [WebGLRenderingContext, WebGL2RenderingContext].every((C) => Object.getPrototypeOf(C.prototype) === Object.prototype && Object.getPrototypeOf(C) === Function.prototype && ['canvas', 'getError', 'getExtension', 'isContextLost', 'drawingBufferWidth', 'clear'].every((k) => Object.hasOwn(C.prototype, k) && prop(C.prototype, k).enumerable)) && throws(() => WebGLRenderingContext.prototype.getError.call({})));
+  const replaced = ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'scrollX', 'scrollY', 'pageXOffset', 'pageYOffset'].map((k) => {
+    const d = prop(window, k), shape = !!(d.get && d.set && d.enumerable && d.configurable);
+    window[k] = 'mine';
+    const set = window[k] === 'mine' && prop(window, k).writable === true;
+    const root = k !== 'innerWidth' || document.documentElement.clientWidth === d.get.call(window);
+    Object.defineProperty(window, k, d);
+    return shape && set && root;
+  });
+  check('window viewport and scroll attributes are [Replaceable] (' + replaced + ')', replaced.every(Boolean));
   // Unloaded images keep their width/height ratio (no reflow when the pixels arrive).
   const sized = document.body.appendChild(document.createElement('img'));
   sized.width = 200; sized.height = 100; sized.style.cssText = 'display:block;width:100px;height:auto';
@@ -1181,7 +1197,7 @@ body { font-family: sans-serif; margin: 20px }
           else if (typeof C === 'function') ops(C.prototype, lengths[n], n);
         }
         ops(Window.prototype, lengths.EventTarget, 'EventTarget');
-        for (const [o, n] of [[history, 'History'], [navigator, 'Navigator'], [customElements, 'CustomElementRegistry'], [document, 'Document']]) ops(o, lengths[n], n);
+        for (const [o, n] of [[location, 'Location'], [navigator, 'Navigator'], [customElements, 'CustomElementRegistry'], [document, 'Document']]) ops(o, lengths[n], n);
         for (const n in ctors) { const C = own(window, n) && own(window, n).value; if (typeof C === 'function' && C.length !== ctors[n]) bad.push('new ' + n + ' ' + C.length + '/' + ctors[n]); }
         if (bad.length) console.log('IDL length mismatches: ' + bad.join(', '));
         r(bad.length === 0);

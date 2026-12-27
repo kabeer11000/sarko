@@ -269,7 +269,7 @@
 	PASS	createImageBitmap with an ImageData source and a value of 0 int resizeWidth
 	PASS	createImageBitmap with an undecodable blob source.
 /html/canvas/element/manual/imagebitmap/createImageBitmap-resolves-in-task.any.html	ERROR	0/34	passes
-/html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	ERROR	0/12	passes
+/html/canvas/element/manual/imagebitmap/createImageBitmap-serializable.html	CRASH	0/1
 /html/canvas/element/manual/imagebitmap/createImageBitmap-sizeOverflow.html	OK	5/7
 	FAIL	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big height
 	FAIL	createImageBitmap throws an InvalidStateError error with big imageBitmap scaled up in big width
@@ -1001,7 +1001,8 @@
 /html/dom/render-blocking/script-inserted-module-script.html	ERROR	0/2	passes
 /html/dom/render-blocking/script-inserted-script.html	OK	1/2
 	FAIL	Rendering is blocked before render-blocking resources are loaded
-/html/dom/render-blocking/script-inserted-style-element.html	OK	0/2	passes
+/html/dom/render-blocking/script-inserted-style-element.html	OK	1/2
+	FAIL	Render-blocking stylesheet is applied
 /html/dom/render-blocking/script-inserted-stylesheet-link.html	OK	1/2
 	FAIL	Rendering is blocked before render-blocking resources are loaded
 /html/dom/render-blocking/stylesheet-link-href-change-keeps-blocking.html	OK	0/1	passes
@@ -2175,7 +2176,7 @@
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-not-rendered.html	OK	0/1	passes
-/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-source-deferred.html	CRASH	0/1
+/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-source-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-window-onload.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-load-deferred.html	CRASH	0/1
@@ -2366,9 +2367,7 @@
 /html/semantics/embedded-content/the-img-element/decode/image-decode-iframe.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-img-element/decode/image-decode-image-document.html	ERROR	0/1	passes
 /html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes-svg.tentative.html	OK	0/6	passes
-/html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes.html	OK	6/8
-	FAIL	HTMLImageElement.prototype.decode(), src/srcset mutation tests. src changes fail decode; following bad decode fails.
-	FAIL	HTMLImageElement.prototype.decode(), src/srcset mutation tests. srcset changes fail decode; following bad decode fails.
+/html/semantics/embedded-content/the-img-element/decode/image-decode-path-changes.html	OK	8/8
 /html/semantics/embedded-content/the-img-element/decode/image-decode-picture.html	OK	8/8
 /html/semantics/embedded-content/the-img-element/decode/image-decode-svg.tentative.html	OK	0/13	passes
 /html/semantics/embedded-content/the-img-element/decode/image-decode-with-quick-attach-svg.tentative.html	OK	0/1	passes
@@ -2398,26 +2397,26 @@
 /html/semantics/embedded-content/the-img-element/image-base-url.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-eager.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-available.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url-2.html	ERROR	0/1
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url-2.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-base-url.html	ERROR	0/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-below-viewport-dynamic.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-different-crossorigin.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-empty-src.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-script-disabled-iframe.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-far.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal-far.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-horizontal.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-2.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-3.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-4.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested-5.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller-nested.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-scroller.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-in-viewport-dynamic.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-document.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	0/1	passes
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	ERROR	0/4	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-srcset.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-to-eager.html	OK	0/1	passes
@@ -2437,7 +2436,7 @@
 /html/semantics/embedded-content/the-img-element/invalid-src.html	TIMEOUT	0/2	passes
 /html/semantics/embedded-content/the-img-element/invisible-image.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/many-same-src.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/move-element-and-scroll.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/natural-size-orientation.html	OK	3/3
 /html/semantics/embedded-content/the-img-element/naturalWidth-naturalHeight-width-height.html	OK	177/258
 	FAIL	SVG image with height attr, no natural dimensions
@@ -2747,7 +2746,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-load-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	CRASH	0/1
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-poster-deferred.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
@@ -3084,29 +3083,7 @@
 	FAIL	input[type=time] click() consumes user activation
 	FAIL	input[type=week] click() consumes user activation
 /html/semantics/forms/the-input-element/clone.html	OK	19/19
-/html/semantics/forms/the-input-element/cloning-steps.html	OK	46/68
-	FAIL	input[type=button] element's indeterminateness should be cloned
-	FAIL	input[type=checkbox] element's indeterminateness should be cloned
-	FAIL	input[type=color] element's indeterminateness should be cloned
-	FAIL	input[type=date] element's indeterminateness should be cloned
-	FAIL	input[type=datetime-local] element's indeterminateness should be cloned
-	FAIL	input[type=email] element's indeterminateness should be cloned
-	FAIL	input[type=file] element's indeterminateness should be cloned
-	FAIL	input[type=hidden] element's indeterminateness should be cloned
-	FAIL	input[type=image] element's indeterminateness should be cloned
-	FAIL	input[type=month] element's indeterminateness should be cloned
-	FAIL	input[type=number] element's indeterminateness should be cloned
-	FAIL	input[type=password] element's indeterminateness should be cloned
-	FAIL	input[type=radio] element's indeterminateness should be cloned
-	FAIL	input[type=range] element's indeterminateness should be cloned
-	FAIL	input[type=reset] element's indeterminateness should be cloned
-	FAIL	input[type=search] element's indeterminateness should be cloned
-	FAIL	input[type=submit] element's indeterminateness should be cloned
-	FAIL	input[type=tel] element's indeterminateness should be cloned
-	FAIL	input[type=text] element's indeterminateness should be cloned
-	FAIL	input[type=time] element's indeterminateness should be cloned
-	FAIL	input[type=url] element's indeterminateness should be cloned
-	FAIL	input[type=week] element's indeterminateness should be cloned
+/html/semantics/forms/the-input-element/cloning-steps.html	OK	68/68
 /html/semantics/forms/the-input-element/color-attributes.window.html	OK	0/2	passes
 /html/semantics/forms/the-input-element/color.html	OK	15/28
 	FAIL	System colors are parsed
@@ -5169,8 +5146,7 @@
 /html/semantics/selectors/pseudo-classes/valid-invalid.html	OK	30/30
 /html/semantics/tabular-data/attributes-common-to-td-and-th-elements/cellIndex.html	OK	6/6
 /html/semantics/tabular-data/historical.html	OK	5/5
-/html/semantics/tabular-data/processing-model-1/col-span-limits.html	OK	4/5
-	FAIL	col span of 1001 must be treated as 1000
+/html/semantics/tabular-data/processing-model-1/col-span-limits.html	OK	5/5
 /html/semantics/tabular-data/processing-model-1/rowspan-0-quirks.html	OK	2/2
 /html/semantics/tabular-data/processing-model-1/rowspan-0.html	OK	2/2
 /html/semantics/tabular-data/processing-model-1/span-limits.html	OK	6/6
@@ -5716,7 +5692,7 @@
 /html/webappapis/animation-frames/nested-raf-not-sync.html	OK	1/1
 /html/webappapis/animation-frames/no-interference-timers.html	OK	5/5
 /html/webappapis/animation-frames/same-dispatch-time.html	OK	1/1
-/html/webappapis/animation-frames/spurious-frame-callbacks-optimization.html	OK	0/1	passes
+/html/webappapis/animation-frames/spurious-frame-callbacks-optimization.html	OK	1/1
 /html/webappapis/atob/base64.any.html	OK	380/380
 /html/webappapis/dynamic-markup-insertion/closing-the-input-stream/load-event-after-location-set-during-write.window.html	OK	0/1	passes
 /html/webappapis/dynamic-markup-insertion/document-write/001.html	OK	0/1	passes
@@ -5909,57 +5885,25 @@
 /html/webappapis/scripting/events/compile-event-handler-settings-objects.html	TIMEOUT	1/3	passes
 	PASS	The Function instance must be created in the Realm of the node document
 /html/webappapis/scripting/events/compile-event-handler-symbol-unscopables.html	OK	0/3	passes
-/html/webappapis/scripting/events/event-handler-all-global-events.html	OK	359/375
-	FAIL	onwebkitanimationend: dispatching an Event at a <meta> element must trigger element.onwebkitanimationend
-	FAIL	onwebkitanimationend: must be on the appropriate locations for GlobalEventHandlers
-	FAIL	onwebkitanimationend: the content attribute must be compiled into a function as the corresponding property
-	FAIL	onwebkitanimationend: the default value must be null
-	FAIL	onwebkitanimationiteration: dispatching an Event at a <meta> element must trigger element.onwebkitanimationiteration
-	FAIL	onwebkitanimationiteration: must be on the appropriate locations for GlobalEventHandlers
-	FAIL	onwebkitanimationiteration: the content attribute must be compiled into a function as the corresponding property
-	FAIL	onwebkitanimationiteration: the default value must be null
-	FAIL	onwebkitanimationstart: dispatching an Event at a <meta> element must trigger element.onwebkitanimationstart
-	FAIL	onwebkitanimationstart: must be on the appropriate locations for GlobalEventHandlers
-	FAIL	onwebkitanimationstart: the content attribute must be compiled into a function as the corresponding property
-	FAIL	onwebkitanimationstart: the default value must be null
-	FAIL	onwebkittransitionend: dispatching an Event at a <meta> element must trigger element.onwebkittransitionend
-	FAIL	onwebkittransitionend: must be on the appropriate locations for GlobalEventHandlers
-	FAIL	onwebkittransitionend: the content attribute must be compiled into a function as the corresponding property
-	FAIL	onwebkittransitionend: the default value must be null
-/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	110/118
-	FAIL	not shadowed webkitanimationend (document.createElement("body"))
-	FAIL	not shadowed webkitanimationiteration (document.createElement("body"))
-	FAIL	not shadowed webkitanimationstart (document.createElement("body"))
-	FAIL	not shadowed webkittransitionend (document.createElement("body"))
+/html/webappapis/scripting/events/event-handler-all-global-events.html	OK	375/375
+/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	114/118
 	FAIL	shadowed pagereveal (document.createElement("body"))
 	FAIL	shadowed pagereveal removal (document.createElement("body"))
 	FAIL	shadowed pageswap (document.createElement("body"))
 	FAIL	shadowed pageswap removal (document.createElement("body"))
-/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	130/140
-	FAIL	not shadowed webkitanimationend (document.body)
-	FAIL	not shadowed webkitanimationiteration (document.body)
-	FAIL	not shadowed webkitanimationstart (document.body)
-	FAIL	not shadowed webkittransitionend (document.body)
+/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	134/140
 	FAIL	shadowed pagereveal (document.body)
 	FAIL	shadowed pagereveal on body fires when event dispatched on window
 	FAIL	shadowed pagereveal removal (document.body)
 	FAIL	shadowed pageswap (document.body)
 	FAIL	shadowed pageswap on body fires when event dispatched on window
 	FAIL	shadowed pageswap removal (document.body)
-/html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html	OK	110/118
-	FAIL	not shadowed webkitanimationend (document.createElement("frameset"))
-	FAIL	not shadowed webkitanimationiteration (document.createElement("frameset"))
-	FAIL	not shadowed webkitanimationstart (document.createElement("frameset"))
-	FAIL	not shadowed webkittransitionend (document.createElement("frameset"))
+/html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html	OK	114/118
 	FAIL	shadowed pagereveal (document.createElement("frameset"))
 	FAIL	shadowed pagereveal removal (document.createElement("frameset"))
 	FAIL	shadowed pageswap (document.createElement("frameset"))
 	FAIL	shadowed pageswap removal (document.createElement("frameset"))
-/html/webappapis/scripting/events/event-handler-attributes-frameset-window.html	OK	130/140
-	FAIL	not shadowed webkitanimationend (document.body)
-	FAIL	not shadowed webkitanimationiteration (document.body)
-	FAIL	not shadowed webkitanimationstart (document.body)
-	FAIL	not shadowed webkittransitionend (document.body)
+/html/webappapis/scripting/events/event-handler-attributes-frameset-window.html	OK	134/140
 	FAIL	shadowed pagereveal (document.body)
 	FAIL	shadowed pagereveal on body fires when event dispatched on window
 	FAIL	shadowed pagereveal removal (document.body)
@@ -5967,25 +5911,17 @@
 	FAIL	shadowed pageswap on body fires when event dispatched on window
 	FAIL	shadowed pageswap removal (document.body)
 /html/webappapis/scripting/events/event-handler-attributes-no-bc.html	OK	0/3	passes
-/html/webappapis/scripting/events/event-handler-attributes-window-frameset.html	OK	110/118
-	FAIL	not shadowed webkitanimationend (window)
-	FAIL	not shadowed webkitanimationiteration (window)
-	FAIL	not shadowed webkitanimationstart (window)
-	FAIL	not shadowed webkittransitionend (window)
+/html/webappapis/scripting/events/event-handler-attributes-window-frameset.html	OK	114/118
 	FAIL	shadowed pagereveal (window)
 	FAIL	shadowed pagereveal removal (window)
 	FAIL	shadowed pageswap (window)
 	FAIL	shadowed pageswap removal (window)
-/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	110/118
-	FAIL	not shadowed webkitanimationend (window)
-	FAIL	not shadowed webkitanimationiteration (window)
-	FAIL	not shadowed webkitanimationstart (window)
-	FAIL	not shadowed webkittransitionend (window)
+/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	114/118
 	FAIL	shadowed pagereveal (window)
 	FAIL	shadowed pagereveal removal (window)
 	FAIL	shadowed pageswap (window)
 	FAIL	shadowed pageswap removal (window)
-/html/webappapis/scripting/events/event-handler-attributes-windowless-body.html	OK	132/236
+/html/webappapis/scripting/events/event-handler-attributes-windowless-body.html	OK	140/236
 	FAIL	Ignore setting of afterprint window event handlers on windowless body
 	FAIL	Ignore setting of afterprint window event handlers on windowless frameset
 	FAIL	Ignore setting of beforeprint window event handlers on windowless body
@@ -6082,14 +6018,6 @@
 	FAIL	Return null when getting the unhandledrejection event handler of a windowless frameset
 	FAIL	Return null when getting the unload event handler of a windowless body
 	FAIL	Return null when getting the unload event handler of a windowless frameset
-	FAIL	webkitanimationend is unaffected on a windowless body
-	FAIL	webkitanimationend is unaffected on a windowless frameset
-	FAIL	webkitanimationiteration is unaffected on a windowless body
-	FAIL	webkitanimationiteration is unaffected on a windowless frameset
-	FAIL	webkitanimationstart is unaffected on a windowless body
-	FAIL	webkitanimationstart is unaffected on a windowless frameset
-	FAIL	webkittransitionend is unaffected on a windowless body
-	FAIL	webkittransitionend is unaffected on a windowless frameset
 /html/webappapis/scripting/events/event-handler-handleEvent-ignored.html	OK	2/2
 /html/webappapis/scripting/events/event-handler-idl-attribute-realm.window.html	OK	0/2	passes
 /html/webappapis/scripting/events/event-handler-javascript.html	OK	1/1

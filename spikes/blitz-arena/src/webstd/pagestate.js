@@ -9,6 +9,7 @@
   const g = globalThis;
   const N = g.__sarko_pagestate_native;
   delete g.__sarko_pagestate_native;
+  const [scrollX, scrollY] = ['scrollX', 'scrollY'].map((k) => (Object.getOwnPropertyDescriptor(g, k) || {}).get); // pages may replace them
   if (typeof N !== 'function' || !g.document) return;
   const MAX = 256 << 10;
   const SKIP = new Set(['password', 'hidden', 'file', 'submit', 'button', 'reset', 'image']);
@@ -36,7 +37,7 @@
         s[n] = sessionStorage.getItem(n);
       }
     } catch (_) {}
-    const at = { x: g.scrollX || 0, y: g.scrollY || 0, f };
+    const at = { x: scrollX(), y: scrollY(), f };
     let out = JSON.stringify(Object.assign({ s }, at));
     if (out.length > MAX) out = JSON.stringify(Object.assign({ s: {} }, at));
     N(1230, out.length > MAX ? '' : out);

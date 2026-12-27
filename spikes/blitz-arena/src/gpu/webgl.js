@@ -15,7 +15,7 @@ const K = K2;
 const ID = Symbol('gl id'), CTX = Symbol('gl context'), GEN = Symbol('gl generation'), LOC = Symbol('gl location');
 // The context owning each canvas (getContext returns it again; other context kinds are refused).
 const owners = new WeakMap();
-// Context state lives in Base's private field; free functions below reach it through st().
+// Context state lives in a private field (Slot below); st() reaches it.
 const TOKEN = {};
 let st;
 const illegal = () => { throw new TypeError('Illegal constructor'); };
@@ -62,26 +62,33 @@ const bytes = (v, off = 0, len) => {
   return new Uint8Array(v.buffer, v.byteOffset + off * el, Math.max(0, n) * el);
 };
 
-class Base {
+// The context's state, a private field stamped on the context object (reading it from anything
+// else throws a TypeError, which is the brand check).
+class Stamp { constructor(o) { return o; } }
+class Slot extends Stamp {
   #s;
-  constructor(token, state) { if (token !== TOKEN) illegal(); this.#s = state; }
-  get canvas() { return this.#s.canvas; }
-  get drawingBufferWidth() { return this.#s.lost ? 0 : Math.max(1, this.#s.canvas.width | 0); }
-  get drawingBufferHeight() { return this.#s.lost ? 0 : Math.max(1, this.#s.canvas.height | 0); }
-  get drawingBufferColorSpace() { return 'srgb'; }
-  getContextAttributes() { return this.#s.lost ? null : Object.assign({}, this.#s.attrs); }
-  isContextLost() { return this.#s.lost; }
-  getError() { const s = this.#s; if (s.lostError) { s.lostError = false; return K.CONTEXT_LOST_WEBGL; } return s.lost ? K.NO_ERROR : gl(this, 'getError'); }
-  getSupportedExtensions() { return this.#s.lost ? null : String(gl(this, 'getSupportedExtensions')).split(','); }
+  constructor(o, state) { super(o); this.#s = state; }
+  static { st = (x) => x.#s; }
+}
+// The WebGLRenderingContextBase members WebGL 1 and 2 both include (WebGL IDL mixins): copied
+// onto both prototypes below, since neither interface inherits from the other.
+const shared = {
+  get canvas() { return st(this).canvas; },
+  get drawingBufferWidth() { return st(this).lost ? 0 : Math.max(1, st(this).canvas.width | 0); },
+  get drawingBufferHeight() { return st(this).lost ? 0 : Math.max(1, st(this).canvas.height | 0); },
+  get drawingBufferColorSpace() { st(this); return 'srgb'; },
+  getContextAttributes() { const s = st(this); return s.lost ? null : Object.assign({}, s.attrs); },
+  isContextLost() { return st(this).lost; },
+  getError() { const s = st(this); if (s.lostError) { s.lostError = false; return K.CONTEXT_LOST_WEBGL; } return s.lost ? K.NO_ERROR : gl(this, 'getError'); },
+  getSupportedExtensions() { return st(this).lost ? null : String(gl(this, 'getSupportedExtensions')).split(','); },
   getExtension(name) {
-    const s = this.#s;
+    const s = st(this);
     if (s.lost) return null;
     const n = gl(this, 'getExtension', String(name));
     if (!n) return null;
     return s.exts[n] || (s.exts[n] = extension(this, n));
-  }
-  static { st = (x) => x.#s; }
-}
+  },
+};
 // One GL call (null once the context is lost).
 const gl = (x, f, ...a) => { const s = st(x); return s.lost ? null : N(OP.gl, s.id, F[f], ...a); };
 const err = (x, e) => { gl(x, 'synthError', e); };
@@ -496,10 +503,11 @@ function restore(ctx) {
   }, 0);
 }
 
-const WebGLRenderingContext = { WebGLRenderingContext: class extends Base {} }.WebGLRenderingContext;
-const WebGL2RenderingContext = { WebGL2RenderingContext: class extends Base {} }.WebGL2RenderingContext;
+const contextClass = (name) => ({ [name]: class { constructor(token, state) { if (token !== TOKEN) illegal(); new Slot(this, state); } } })[name];
+const WebGLRenderingContext = contextClass('WebGLRenderingContext');
+const WebGL2RenderingContext = contextClass('WebGL2RenderingContext');
 for (const [Ctor, Kt, methods] of [[WebGLRenderingContext, K1, [M]], [WebGL2RenderingContext, K2, [M, M2]]]) {
-  for (const src of methods) for (const k of Object.keys(src)) Object.defineProperty(Ctor.prototype, k, { value: src[k], writable: true, configurable: true, enumerable: true });
+  for (const src of [shared, ...methods]) Object.defineProperties(Ctor.prototype, Object.getOwnPropertyDescriptors(src));
   for (const [k, v] of Object.entries(Kt)) {
     Object.defineProperty(Ctor, k, { value: v, enumerable: true });
     Object.defineProperty(Ctor.prototype, k, { value: v, enumerable: true });

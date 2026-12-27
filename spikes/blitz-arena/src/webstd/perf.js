@@ -439,7 +439,7 @@
       if (!looking.timer) { looking.timer = true; setTimeout(() => { looking.timer = false; look(t); }, looking.next - t0 + 1); }
       return;
     }
-    const vw = W.innerWidth, vh = W.innerHeight;
+    const vw = N(OP.viewport, 0), vh = N(OP.viewport, 1);
     let best = null;
     const see = (el, url) => {
       const r = el.getBoundingClientRect(), w = Math.min(r.right, vw) - Math.max(r.left, 0), h = Math.min(r.bottom, vh) - Math.max(r.top, 0);

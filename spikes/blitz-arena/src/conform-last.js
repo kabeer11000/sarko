@@ -105,7 +105,7 @@
     if (d && 'value' in d) required(g, k, d, winLen[k], 'Window');
   }
   if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
-  if (g.history) conform(g.history);
+  if (g.History) conform(g.History.prototype);
   if (g.location) conform(g.location);
   for (const n of Object.keys(lengths)) {
     if (n === 'Window') continue;
@@ -142,5 +142,11 @@
   // Operations boot scripts put on the singletons themselves (and EventTarget's, moved onto
   // Window.prototype above) get the same argument checks.
   if (WP) len(WP, lengths.EventTarget, 'EventTarget');
-  for (const [o, n] of [[g.history, 'History'], [g.navigator, 'Navigator'], [g.customElements, 'CustomElementRegistry'], [g.document, 'Document']]) if (o) len(o, lengths[n], n);
+  for (const [o, n] of [[g.location, 'Location'], [g.navigator, 'Navigator'], [g.customElements, 'CustomElementRegistry'], [g.document, 'Document']]) if (o) len(o, lengths[n], n);
+  // Location is [LegacyUnforgeable] (WebIDL 3.7.6): nothing redefines it or its members.
+  const L = g.location;
+  if (L) {
+    for (const k of Reflect.ownKeys(L)) Object.defineProperty(L, k, 'value' in Object.getOwnPropertyDescriptor(L, k) ? { writable: false, configurable: false } : { configurable: false });
+    Object.defineProperty(g, 'location', { enumerable: true, configurable: false });
+  }
 })();

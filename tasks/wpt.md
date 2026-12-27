@@ -1,5 +1,39 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## `:nth-child(of S)`, resolved insets, checkVisibility, webkit event handlers (2026-12-27, not committed)
+
+css/ + html/ reftests 14531 -> 14596 by the baselines (+65, 63 of them css/selectors; the full run
+measured 14593 of 18969 with shadow-dom, load flakes included). Testharness (html, dom, cssom,
+cssom-view, custom-elements, shadow-dom, selection, uievents, pointerevents) +255 subtests.
+
+- `:nth-child(An+B of S)` was off (stylo pref). blitz-dom `snapshot_node_impl` restyles the parent's
+  descendants when an attribute or state changes under a parent with such a rule.
+- Sticky percentage insets resolve against the scroll container's content box (+144).
+- `Element.checkVisibility` returned true always.
+- `onwebkitanimationstart/iteration/end`, `onwebkittransitionend`; input `indeterminate` is cloned
+  (root of the clone only).
+
+Lost: webkit-animation-end/start-event "listener should trigger for an animation" (2). The file now
+gets far enough to start a second animation with the same keyframes on a new element, whose events
+never arrive (pre-existing: the base build times out the same way later in the file), and the
+harness timeout cuts off the rest. Next: that bug (src/anim).
+
+`--selftest`, `--jstest` (137 PASS), `--forms`, `--interaction`, `--anim` pass. Not run:
+`--jsrevive`, `--media`, `--process`, `sarko-host`, `bench`, `cargo test`.
+
+Looked at and left: display-p3 canvas (~940 subtests) fails because the test PNGs are not imported;
+form-submission enctype files need the Python server; idlharness misses are scattered missing APIs.
+Candidates: constructable stylesheet gaps (~40, real sites), `::marker` styles (~30 reftests),
+static position of inline-level absolute boxes in block context (~10).
+## WebIDL layout: History, Location, offset*, WebGL, window attributes (2026-12-27, not committed)
+
+History members on History.prototype; a Location interface with unforgeable own members (also
+document.location); offset*, innerText, outerText on HTMLElement; WebGL members on both context
+prototypes; innerWidth/Height, outerWidth/Height, scroll and page offsets [Replaceable] (boot
+scripts read N(OP.viewport) or the getter kept at boot). `--jstest` 142, `--jsrevive` pass; WPT
++4 subtests (innerText, document.open), 0 lost that HEAD passes reliably. Not done: brand checks
+on offset* and Window getters (idlharness), the other [Replaceable] attributes (screenX, screen).
+
 ## Vertical text, collapsed borders, tab stops, bidi, canvas images; DOM reflection (2026-12-27, not committed)
 
 | | HEAD 9ef04d72 | now | gained | lost |

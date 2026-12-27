@@ -708,23 +708,36 @@ function changeState(state, url, replace) {
 // pushState / replaceState act on their `this`: a page may borrow them from another window
 // (YouTube calls a fresh iframe's history.pushState on window.history).
 const CHANGE = Symbol.for('sarko.history');
-const history = {
-  get length() { return N(OP.histInfo)[1]; },
-  get state() { return stateVal; },
-  scrollRestoration: 'auto',
-  pushState(state, _title, url) { (this?.[CHANGE] || changeState)(state, url, false); },
-  replaceState(state, _title, url) { (this?.[CHANGE] || changeState)(state, url, true); },
-  back() { N(OP.go, -1); },
-  forward() { N(OP.go, 1); },
-  go(n = undefined) { N(OP.go, Number(n) | 0); },
+// HTML 7.2.5 History: members on History.prototype, acting on their `this` through the slot
+// each window's history object carries.
+const illegal = () => { throw new TypeError('Illegal invocation'); };
+const slot = (h) => h?.[CHANGE] || illegal();
+let restoration = 'auto';
+const windowHistory = {
+  change: changeState,
+  length: () => N(OP.histInfo)[1],
+  state: () => stateVal,
+  go: (n) => N(OP.go, n),
+  restoration: (v) => (v === undefined ? restoration : v === 'auto' || v === 'manual' ? (restoration = v) : restoration),
 };
-globalThis.History = Object.hasOwn(globalThis, 'History') ? globalThis.History : function History() {};
-Object.setPrototypeOf(history, globalThis.History.prototype);
-Object.defineProperty(history, CHANGE, { value: changeState });
+class History {
+  constructor() { throw new TypeError('Illegal constructor'); }
+  get length() { return slot(this).length(); }
+  get state() { return slot(this).state(); }
+  get scrollRestoration() { return slot(this).restoration(); }
+  set scrollRestoration(v) { slot(this).restoration(String(v)); }
+  pushState(state, _title, url = undefined) { slot(this).change(state, url, false); }
+  replaceState(state, _title, url = undefined) { slot(this).change(state, url, true); }
+  back() { slot(this).go(-1); }
+  forward() { slot(this).go(1); }
+  go(n = undefined) { slot(this).go(Number(n) | 0); }
+}
+for (const k of Object.getOwnPropertyNames(History.prototype)) if (k !== 'constructor') Object.defineProperty(History.prototype, k, { enumerable: true });
+globalThis.History = History;
+const history = Object.create(History.prototype, { [CHANGE]: { value: windowHistory } });
 try { Object.defineProperty(globalThis, 'history', { get: () => history, set() {}, configurable: true }); } catch (e) { globalThis.history = history; }
 
 // ---------------------------------------------------------------------------- location
-const oldLoc = globalThis.location;
 const here = () => N(OP.location);
 // After a fragment navigation (HTML "update document for history step application"):
 // popstate now, hashchange as a task. Hash routers (React Router's HashRouter) listen to
@@ -748,16 +761,23 @@ function go(url, replace) {
   }
 }
 const parts = () => new URL(here());
-const location = {
+// The Location object is prelude.js's (document.location returns it too), given its real
+// members here. They are [LegacyUnforgeable]: own properties of the instance, which
+// conform-last.js makes non-configurable.
+const location = globalThis.location;
+for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors({
   get href() { return here(); },
   set href(v) { go(v, false); },
   assign(v) { go(v, false); },
   replace(v) { go(v, true); },
   reload() { N(OP.go, 0); },
   toString() { return here(); },
-  valueOf() { return this; },
   get ancestorOrigins() { return []; },
-};
+}))) Object.defineProperty(location, k, d);
+Object.defineProperty(location, 'valueOf', { value: Object.prototype.valueOf, configurable: true });
+Object.defineProperty(location, Symbol.toPrimitive, { value: undefined, configurable: true });
+globalThis.Location = function Location() { throw new TypeError('Illegal constructor'); };
+Object.setPrototypeOf(location, globalThis.Location.prototype);
 for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
   Object.defineProperty(location, k, {
     get() { const u = parts(); return k === 'origin' ? (u.protocol === 'file:' ? 'null' : u.origin) : u[k]; },
@@ -771,11 +791,6 @@ for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', '
   });
 }
 Object.defineProperty(globalThis, 'location', { get: () => location, set: (v) => go(v, false), configurable: true });
-// document.location keeps prelude's object: route its methods here too.
-if (oldLoc && oldLoc !== location) {
-  for (const k of ['assign', 'replace', 'reload', 'toString']) oldLoc[k] = location[k];
-  try { Object.defineProperty(oldLoc, 'href', { get: () => here(), set: (v) => go(v, false), configurable: true }); } catch (e) {}
-}
 const fireWin = (ev) => { ev.isTrusted = true; globalThis.dispatchEvent(ev); };
 
 // ---------------------------------------------------------------------------- windows

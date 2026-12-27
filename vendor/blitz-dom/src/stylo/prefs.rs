@@ -28,6 +28,8 @@ pub(crate) fn init_stylo_prefs() {
         // invalidation applies. Without it `div:has(p)` was a SyntaxError and such rules were
         // dropped (Chromium has shipped :has since 105).
         style_config::set_pref!("layout.css.has-selector.enabled", true);
+        // sarko patch: `:nth-child(An+B of S)` (Selectors 4; mutator.rs keeps the NTH_OF flag).
+        style_config::set_pref!("layout.css.nth-child-of.enabled", true);
         #[cfg(feature = "writing-mode")]
         {
             style_config::set_pref!("layout.css.writing-mode.enabled", true);

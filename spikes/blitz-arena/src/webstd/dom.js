@@ -27,7 +27,7 @@
     'durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout ' +
     'mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend ' +
     'securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend ' +
-    'animationiteration animationcancel transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture beforematch command contextlost contextrestored').split(' ');
+    'animationiteration animationcancel webkitanimationstart webkitanimationiteration webkitanimationend webkittransitionend transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture beforematch command contextlost contextrestored').split(' ');
   const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
   // Accessors that register the handler as a listener (prelude.js defineHandlers).
   const defineHandlers = W.__sarko_handlers; // later boot scripts use it too; conform-last.js deletes it
@@ -628,18 +628,20 @@
   }
 
   // ------------------------------------------------------------------ CSSOM View geometry
+  const HP = W.HTMLElement.prototype; // offset* are HTMLElement members, client* and scroll* Element's
+  const vp = (k) => N(OP.viewport, k); // not W.innerWidth: the page may have replaced it
   const G = (el) => N(OP.geom, el.__sarko_id) || [];
   const isRoot = (el) => el === document.documentElement;
   const isBody = (el) => el === document.body;
-  def(EP, 'offsetLeft', { get() { return Math.round(G(this)[0] || 0); } });
-  def(EP, 'offsetTop', { get() { return Math.round(G(this)[1] || 0); } });
-  def(EP, 'offsetWidth', { get() { return Math.round(G(this)[2] || 0); } });
-  def(EP, 'offsetHeight', { get() { return Math.round(G(this)[3] || 0); } });
-  def(EP, 'offsetParent', { get() { if (isRoot(this) || isBody(this)) return null; const p = G(this)[4]; return p >= 0 ? wrap(p) : null; } });
+  def(HP, 'offsetLeft', { enumerable: true, get() { return Math.round(G(this)[0] || 0); } });
+  def(HP, 'offsetTop', { enumerable: true, get() { return Math.round(G(this)[1] || 0); } });
+  def(HP, 'offsetWidth', { enumerable: true, get() { return Math.round(G(this)[2] || 0); } });
+  def(HP, 'offsetHeight', { enumerable: true, get() { return Math.round(G(this)[3] || 0); } });
+  def(HP, 'offsetParent', { enumerable: true, get() { if (isRoot(this) || isBody(this)) return null; const p = G(this)[4]; return p >= 0 ? wrap(p) : null; } });
   def(EP, 'clientLeft', { get() { return Math.round(G(this)[5] || 0); } });
   def(EP, 'clientTop', { get() { return Math.round(G(this)[6] || 0); } });
-  def(EP, 'clientWidth', { get() { return isRoot(this) ? W.innerWidth : Math.round(G(this)[7] || 0); } });
-  def(EP, 'clientHeight', { get() { return isRoot(this) ? W.innerHeight : Math.round(G(this)[8] || 0); } });
+  def(EP, 'clientWidth', { get() { return isRoot(this) ? vp(0) : Math.round(G(this)[7] || 0); } });
+  def(EP, 'clientHeight', { get() { return isRoot(this) ? vp(1) : Math.round(G(this)[8] || 0); } });
   def(EP, 'scrollWidth', { get() { return Math.round(G(this)[9] || 0); } });
   def(EP, 'scrollHeight', { get() { return Math.round(G(this)[10] || 0); } });
   // Scrolling (CSSOM View): native op `scroll` (node or -1 = viewport, x, y, by); NaN keeps
@@ -681,10 +683,8 @@
   };
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');
-  def(EP, 'scrollLeft', { get() { return viewportEl(this) ? W.scrollX : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, fin(v), NaN, 0); } });
-  def(EP, 'scrollTop', { get() { return viewportEl(this) ? W.scrollY : isBody(this) ? 0 : G(this)[12] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, NaN, fin(v), 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, NaN, fin(v), 0); } });
-  def(W, 'scrollX', { get: () => N(OP.viewport, 3) });
-  def(W, 'pageXOffset', { get: () => N(OP.viewport, 3) });
+  def(EP, 'scrollLeft', { get() { return viewportEl(this) ? vp(3) : isBody(this) ? 0 : G(this)[11] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, fin(v), NaN, 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, fin(v), NaN, 0); } });
+  def(EP, 'scrollTop', { get() { return viewportEl(this) ? vp(2) : isBody(this) ? 0 : G(this)[12] || 0; }, set(v) { if (viewportEl(this)) N(OP.scroll, -1, NaN, fin(v), 0); else if (!isBody(this)) N(OP.scroll, this.__sarko_id, NaN, fin(v), 0); } });
   class DOMRectReadOnly {
     constructor(x, y, w, h) { this.x = +x || 0; this.y = +y || 0; this.width = +w || 0; this.height = +h || 0; }
     get left() { return Math.min(this.x, this.x + this.width); }

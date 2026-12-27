@@ -22,12 +22,9 @@
 	FAIL	constructor of "change" event
 /css/cssom-view/Screen-pixelDepth-Screen-colorDepth001.html	OK	2/2
 /css/cssom-view/background-change-during-smooth-scroll.html	OK	1/1
-/css/cssom-view/checkVisibility.html	OK	5/21	passes
-	PASS	checkVisibility on content-visibility:auto element.
-	PASS	checkVisibility on content-visibility:hidden element after forced layout update.
-	PASS	checkVisibility on nested content-visibility:auto containers reports that the content is visible.
-	PASS	checkVisibility on option and optgroup elements in a list box.
-	PASS	checkVisibility on root element with content-visibility: hidden returns true.
+/css/cssom-view/checkVisibility.html	OK	19/21
+	FAIL	checkVisibility on content-visibility:auto element which is outside the viewport.
+	FAIL	checkVisibility on content-visibility:auto with visibility:hidden inside.
 /css/cssom-view/client-props-inline-list-item.html	OK	1/1
 /css/cssom-view/client-props-input.html	OK	0/1	passes
 /css/cssom-view/client-props-root.html	OK	1/1
@@ -131,8 +128,10 @@
 /css/cssom-view/getBoundingClientRect-empty-inline.html	OK	0/1	passes
 /css/cssom-view/getBoundingClientRect-newline.html	OK	0/1	passes
 /css/cssom-view/getBoundingClientRect-scroll.html	OK	6/6
-/css/cssom-view/getBoundingClientRect-shy.html	OK	1/12	passes
+/css/cssom-view/getBoundingClientRect-shy.html	OK	3/12	passes
 	PASS	Collapsed soft-hyphen in a span should be 0 width.
+	PASS	Range 0-5 should not include the hyphen.
+	PASS	Range 1-6 should not include the hyphen.
 /css/cssom-view/getBoundingClientRect-svg.html	OK	3/3
 /css/cssom-view/getBoundingClientRect-zoom.html	OK	5/5
 /css/cssom-view/getClientRects-br-htb-ltr.html	OK	0/1	passes
@@ -834,152 +833,8 @@
 /css/cssom/getComputedStyle-insets-relpos-inline-002.html	OK	0/4	passes
 /css/cssom/getComputedStyle-insets-relpos-inline.html	OK	0/4	passes
 /css/cssom/getComputedStyle-insets-static.html	OK	216/216
-/css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	OK	180/252
-	FAIL	horizontal-tb ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl rtl - calc() is absolutized into pixels
-/css/cssom/getComputedStyle-insets-sticky.html	OK	180/252
-	FAIL	horizontal-tb ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	horizontal-tb rtl inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-lr rtl inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl ltr inside vertical-rl rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside horizontal-tb rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-lr rtl - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl ltr - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl ltr - calc() is absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl rtl - Percentages are absolutized into pixels
-	FAIL	vertical-rl rtl inside vertical-rl rtl - calc() is absolutized into pixels
+/css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	OK	252/252
+/css/cssom/getComputedStyle-insets-sticky.html	OK	252/252
 /css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	OK	1/1
 /css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	OK	1/1
 /css/cssom/getComputedStyle-line-height.html	OK	4/4

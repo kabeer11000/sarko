@@ -126,7 +126,7 @@
       const g = target.isConnected && (!root || (root.nodeType === 9 ? root === target.ownerDocument : root.isConnected && root.ownerDocument === target.ownerDocument)) ? N(OP.intersect, target.__sarko_id, rootId, s.sm) : null;
       let rb = g ? applyMargin([g[5], g[6], g[7], g[8]], s.rootMargin) : null;
       if (!rb) {
-        const vw = W.innerWidth, vh = W.innerHeight;
+        const vw = N(OP.viewport, 0), vh = N(OP.viewport, 1);
         rb = root && root.nodeType === 1 ? null : applyMargin([0, 0, vw, vh], s.rootMargin);
       }
       if (g && g[0] & 1 && g[0] & 2) {

@@ -780,3 +780,12 @@ Instagram glitch screenshot. Gate panes/bing flags: always A/B against the relea
 Released -20261227-3 (9ef04d72: canvas origin-clean, script order, CE reactions, one-byte rebase hole).
 Running: one WPT agent (writing-mode first). Then review, check.sh, release.
 Gate notes: bing-images idle CPU is noise (compare with the released exe).
+
+## Checkpoint 2026-12-27 18:20
+Released: alpha-20261227-4 (c996a6f0, stability + WPT) and -5 (afefd06a, shader cache, first paint,
+forms freeze, process-mode codec crash). Build VM i-04763c7be2e676b8c running (stop when the queue
+is empty; `ssh sarko-linux`, `scripts/linux-vm/run.sh <stream>`). Slim-named worktrees in
+C:/sarko-wt are full checkouts (startup: 4 GiB arena OOM; procfix: IDL placement; ytload: WPT).
+vmfix holds an unmerged `--probe` proxy tweak (C:/sarko-build/lead-scratch/vmfix.patch); the
+VM-exe Reddit crash is still not reproduced. Next: API plan in tasks/embed.md (stage 0 first),
+idle CPU re-measure on a quiet machine.

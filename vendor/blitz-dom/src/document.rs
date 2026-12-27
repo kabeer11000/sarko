@@ -2327,6 +2327,20 @@ impl BaseDocument {
             return;
         }
 
+        // sarko patch: `:nth-child(of S)` indexes of siblings move when this element starts or
+        // stops matching S. ponytail: every sibling restyles on any attribute or state change
+        // under a parent with such a rule; match S before and after if that shows in a profile.
+        if let Some(parent) = node.parent
+            && self.nodes[parent]
+                .selector_flags()
+                .get()
+                .contains(selectors::matching::ElementSelectorFlags::HAS_SLOW_SELECTOR_NTH_OF)
+        {
+            self.nodes[parent].set_restyle_hint(RestyleHint::RESTYLE_DESCENDANTS);
+            self.nodes[parent].set_dirty_descendants();
+        }
+        let node = &mut self.nodes[node_id];
+
         let opaque_node_id = node.opaque();
         node.set_has_snapshot(true);
         node.snapshot_handled()

@@ -138,6 +138,9 @@ impl Tab {
     }
 }
 
+/// A tab with less than this left in its slot is unloaded (`discard_full`).
+const SLOT_HEADROOM: usize = 256 << 20;
+
 /// Vello output is premultiplied RGBA; composite it over the white initial canvas.
 #[inline]
 pub fn blend_white(c: &[u8]) -> u32 {
@@ -1275,6 +1278,7 @@ impl App {
             crate::session::apply_restore(t); // page state of a tab that reloaded instead of reviving
         }
         let mut navs = Vec::new();
+        let mut full = Vec::new();
         let mut dirty_active = false;
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
@@ -1300,6 +1304,9 @@ impl App {
                     navs.push((i, outside_copy(&nav)));
                 }
             });
+            if arena::stats::used(a.slot()) > arena::SLOT_SIZE - SLOT_HEADROOM {
+                full.push(i);
+            }
             let r = unsafe { &mut *p };
             if r.js.dirty | std::mem::take(&mut r.js.repaint) {
                 r.js.dirty = false;
@@ -1313,9 +1320,34 @@ impl App {
             let from = self.tabs[i].url().to_string();
             self.load_from(i, url, true, Some(from));
         }
+        for i in full {
+            self.discard_full(i);
+        }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
         let _part = crate::framelog::scope(crate::framelog::Part::Frames);
         crate::frames::tick(self); // iframes: frame scripts, timers, messages, loads, navigations
+    }
+
+    /// Running out of its arena would abort the whole browser: unload a tab that is close,
+    /// keeping URL and history. The shown one loads again at once.
+    /// ponytail: checked between turns, so one task allocating more than SLOT_HEADROOM still
+    /// aborts (SARKO_PROCESS=1 contains that); `top` also counts free blocks.
+    fn discard_full(&mut self, i: usize) {
+        let id = self.tabs[i].id;
+        let Some(slot) = self.tabs[i].arena().map(|a| a.slot()) else { return };
+        log::warn!(target: "hibernate", "tab {id} filled its memory slot: unloading it");
+        crate::bfcache::unloading(self, i, false);
+        crate::gpu::on_close(slot);
+        crate::media::on_close(slot);
+        self.forget_handlers(id);
+        let t = &mut self.tabs[i];
+        t.load.abandon();
+        (t.doc_req, t.pending) = (None, 0);
+        t.state = State::Blank;
+        t.note = "used too much memory; reloads when shown".into();
+        if i == self.active {
+            self.ensure_live();
+        }
     }
 
     /// Wall-clock ms at which some live tab next needs tick_js (timers, animation frames of

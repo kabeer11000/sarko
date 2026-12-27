@@ -56,6 +56,7 @@
 
   // HTML 6.8 / 6.10: editing hints of every HTML element.
   const HP = g.HTMLElement.prototype;
+  const [innerW, innerH] = ['innerWidth', 'innerHeight'].map((k) => Object.getOwnPropertyDescriptor(g, k).get); // pages may replace them
   const oneOf = (attr, values, missing, invalid = missing) => ({
     get() { const v = this.getAttribute(attr); if (v === null) return missing; const l = v.toLowerCase(); return values.includes(l) ? l : invalid; },
     set(v) { this.setAttribute(attr, v); },
@@ -75,7 +76,7 @@
   for (const k in hints) if (!(k in HP)) Object.defineProperty(HP, k, { ...hints[k], enumerable: true, configurable: true });
   own(g.Element.prototype, 'scrollIntoViewIfNeeded', function scrollIntoViewIfNeeded(center = true) {
     const r = this.getBoundingClientRect();
-    if (r.top < 0 || r.left < 0 || r.bottom > g.innerHeight || r.right > g.innerWidth) this.scrollIntoView({ block: center ? 'center' : 'nearest', inline: center ? 'center' : 'nearest' });
+    if (r.top < 0 || r.left < 0 || r.bottom > innerH() || r.right > innerW()) this.scrollIntoView({ block: center ? 'center' : 'nearest', inline: center ? 'center' : 'nearest' });
   });
 
   // Notifications API (https://notifications.spec.whatwg.org/), secure contexts only.

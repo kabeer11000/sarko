@@ -131,6 +131,8 @@ pub struct JsState {
     pub editing: crate::editing::State,
     /// Popover/dialog hook state (src/html, wpt-html).
     pub html: crate::html::State,
+    /// Slot bytes used at the last GC for detached nodes (web::reap).
+    pub(crate) gc_top: usize,
 }
 
 impl JsState {

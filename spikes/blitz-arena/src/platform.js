@@ -139,17 +139,34 @@
   Element.prototype.setPointerCapture = function (id) { capture(this, id, 0); };
   Element.prototype.releasePointerCapture = function (id) { capture(this, id, 1); };
   Element.prototype.hasPointerCapture = function (id) { return capture(this, id, 2); };
-  Element.prototype.checkVisibility = function () { return true; };
+  // CSSOM View. ponytail: content-visibility:auto boxes off screen count as visible.
+  Element.prototype.checkVisibility = function (options = undefined) {
+    const o = options || {};
+    if (!this.isConnected) return false;
+    for (let el = this, p; el; el = p) {
+      const s = getComputedStyle(el);
+      // (list box options are drawn by their select and have no computed display of their own)
+      const listed = el.localName === 'option' || el.localName === 'optgroup';
+      if ((s.display === 'none' && (!listed || el.hidden || el.style.display === 'none')) || (el === this && s.display === 'contents')) return false;
+      if (el === this && (o.checkVisibilityCSS || o.visibilityProperty) && s.visibility !== 'visible') return false;
+      if ((o.checkOpacity || o.opacityProperty) && Number(s.opacity) === 0) return false;
+      if (el !== this && el !== document.documentElement && s.contentVisibility === 'hidden') return false;
+      p = el.assignedSlot || el.parentElement || (el.parentNode && el.parentNode.host) || null;
+      if (!el.assignedSlot && el.parentElement) {
+        if (p.shadowRoot) return false; // a light child no slot takes
+        if (p.localName === 'details' && !p.open && el !== p.querySelector(':scope > summary')) return false;
+      }
+    }
+    return true;
+  };
   Object.defineProperty(Element.prototype, 'outerHTML', {
     get() { const t = this.localName; const at = this.getAttributeNames().map((k) => ' ' + k + '="' + String(this.getAttribute(k)).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"').join(''); return '<' + t + at + '>' + this.innerHTML + '</' + t + '>'; },
     set(v) { const p = this.parentNode; if (!p) return; const t = document.createElement('template'); t.innerHTML = v; p.insertBefore(t.content, this); this.remove(); },
     configurable: true,
   });
   for (const k of ['scrollTop', 'scrollLeft']) Object.defineProperty(Element.prototype, k, { get() { return 0; }, set() {}, configurable: true });
-  for (const [k, i] of [['offsetTop', 1], ['offsetLeft', 0]]) Object.defineProperty(Element.prototype, k, { get() { return this.getBoundingClientRect()[i ? 'top' : 'left']; }, configurable: true });
   for (const k of ['scrollWidth', 'clientWidth']) Object.defineProperty(Element.prototype, k, { get() { return this.getBoundingClientRect().width; }, configurable: true });
   for (const k of ['scrollHeight', 'clientHeight']) Object.defineProperty(Element.prototype, k, { get() { return this.getBoundingClientRect().height; }, configurable: true });
-  Object.defineProperty(Element.prototype, 'offsetParent', { get() { return this.parentElement; }, configurable: true });
 
   const need = (a, n, m) => { if (a.length < n) throw new TypeError("Failed to execute '" + m + "' on 'CharacterData': " + n + " arguments required, but only " + a.length + " present."); };
   class CharacterData extends Node {
@@ -637,6 +654,12 @@
     }
   }
 
+  // HTMLElement members (prelude.js defines them on its Element class, before this one exists).
+  for (const k of ['innerText', 'outerText']) {
+    Object.defineProperty(HTMLElement.prototype, k, { ...Object.getOwnPropertyDescriptor(Element.prototype, k), enumerable: true });
+    delete Element.prototype[k];
+  }
+
   function upgrade(el, C) {
     if (el.__ce || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return; // custom elements are HTML elements
     // HTML "upgrade an element" step 5: a definition that disables shadow cannot take a host.
@@ -938,6 +961,7 @@
     pendingIs = this.__is || null; // HTML clone: the copy keeps the is value
     const c = wrap(N(43, this.__sarko_id, deep ? 1 : 0));
     pendingIs = null;
+    if (c && this.__ind) c.indeterminate = true; // HTML input cloning steps (the root only)
     if (c && !inert) {
       // A customized built-in copy has no is attribute to be found by: upgrade it directly.
       if (c.__is && !c.__ce) { const C = defFor(c.localName, c.__is); if (C) upgrade(c, C); }

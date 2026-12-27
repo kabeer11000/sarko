@@ -185,6 +185,7 @@ pub(crate) struct Owner {
 /// Canvas bitmap growth that asks for a GC: bitmaps live outside the JS heap, so the GC does
 /// not see them, and detached canvases are only freed once their reflectors are collected.
 const CANVAS_GC_BYTES: usize = 64 << 20;
+const NODE_GC_BYTES: usize = 256 << 20;
 
 impl WebState {
     pub(crate) fn key(&self) -> Key {
@@ -400,6 +401,7 @@ fn events(key: Key, want: impl Fn(&Event) -> bool) -> Vec<Event> {
 /// App::tick_js, per live tab inside its arena: network events, worker messages and
 /// timers, canvas rasterization.
 pub fn tick(p: *mut Root) {
+    reap(p);
     let Some(s) = peek(p) else { return };
     let mine = events(s.key(), |_| true);
     for e in mine {
@@ -420,27 +422,46 @@ pub fn tick(p: *mut Root) {
         arena::outside(|| drop(e)); // made on the system heap
     }
     worker::tick(p);
-    if root(p).js.has_ctx() {
-        let ctx = root(p).js.ctx as *mut js::Context;
-        for id in crate::js::take_dead_nodes(ctx) {
-            canvas::drop_canvas(p, id as u64);
-        }
-        // Scratch canvases (drawn, read, dropped) hold MBs each outside the JS heap: once
-        // they grew by CANVAS_GC_BYTES since the last GC, collect so dead ones are freed.
-        if let Some(s) = peek(p) {
-            let bytes: usize = s.canvases.values().map(canvas::bytes).sum();
-            s.gc_mark = s.gc_mark.min(bytes);
-            if bytes > s.gc_mark + CANVAS_GC_BYTES {
-                s.gc_mark = bytes;
-                crate::js::collect_garbage(ctx);
-                for id in crate::js::take_dead_nodes(ctx) {
-                    canvas::drop_canvas(p, id as u64);
-                }
-            }
-        }
-    }
     if canvas::raster_dirty(p) {
         root(p).js.dirty = true;
+    }
+}
+
+/// Drop the nodes whose weak reflectors died (bindings/sm.rs `weak`), collecting first when
+/// memory outside the JS heap, which the GC does not see, grew a lot.
+fn reap(p: *mut Root) {
+    if !root(p).js.has_ctx() {
+        return;
+    }
+    let ctx = root(p).js.ctx as *mut js::Context;
+    let mut collect = false;
+    if let Some(s) = peek(p) {
+        // Scratch canvases (drawn, read, dropped) hold MBs each.
+        let bytes: usize = s.canvases.values().map(canvas::bytes).sum();
+        s.gc_mark = s.gc_mark.min(bytes);
+        if bytes > s.gc_mark + CANVAS_GC_BYTES {
+            s.gc_mark = bytes;
+            collect = true;
+        }
+    }
+    // Detached nodes: the slot's top grew (it stands still while freed nodes are reused).
+    if let Some(slot) = arena::current_slot() {
+        let top = arena::stats::used(slot);
+        if top > root(p).js.gc_top + NODE_GC_BYTES {
+            root(p).js.gc_top = top;
+            collect = true;
+        }
+    }
+    if collect {
+        crate::js::collect_garbage(ctx);
+    }
+    for id in crate::js::take_dead_nodes(ctx) {
+        canvas::drop_canvas(p, id as u64);
+        let n = blitz_dom::NodeId::from_u64(id as u64);
+        // Still detached, and no reflector made since it died.
+        if root(p).doc.get_node(n).is_some_and(|n| n.parent.is_none()) && !crate::js::has_reflector(ctx, id) {
+            root(p).doc.mutate().remove_and_drop_node(n);
+        }
     }
 }
 

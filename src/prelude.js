@@ -126,6 +126,10 @@
   // so the handler runs in registration order among the listeners and keeps its place when
   // it changes. webstd/dom.js defines them for window, document and elements.
   const HANDLER = Symbol('event handler');
+  // The legacy handler attributes whose event type is not the attribute's name in lower case.
+  const WEBKIT_TYPE = { __proto__: null, webkitanimationstart: 'webkitAnimationStart', webkitanimationiteration: 'webkitAnimationIteration', webkitanimationend: 'webkitAnimationEnd', webkittransitionend: 'webkitTransitionEnd' };
+  const WEBKIT_NAME = { __proto__: null };
+  for (const n in WEBKIT_TYPE) WEBKIT_NAME[WEBKIT_TYPE[n]] = n;
   // Handlers per target, off the object: a property lookup on the target walked the prototype
   // chain on every read of an unset handler, and for window that ends in the named-access
   // proxy (webstd/dom.js), a document query per read.
@@ -166,9 +170,9 @@
           if (v && !r.fn) {
             r.fn = function (ev) { runHandler(this, ev, handlerOf(r, key)); };
             r.fn[HANDLER] = true;
-            this.addEventListener(h, r.fn);
+            this.addEventListener(WEBKIT_TYPE[h] || h, r.fn);
           } else if (!v && r.fn) {
-            this.removeEventListener(h, r.fn);
+            this.removeEventListener(WEBKIT_TYPE[h] || h, r.fn);
             r.fn = null;
           }
         },
@@ -246,7 +250,8 @@
       // HTML: <body onload=...> (and the other window-reflecting body handlers) target the window.
       // The IDL attribute, once set, replaces the content attribute's handler.
       const set = handlerMaps.get(target);
-      const code = typeof key === 'number' && set && set.has(ev.type) ? null : N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + ev.type);
+      const name = WEBKIT_NAME[ev.type] || ev.type;
+      const code = typeof key === 'number' && set && set.has(name) ? null : N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + name);
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
         catch (e) { report(e); }
@@ -586,10 +591,6 @@
       const [x, y, w, h] = N(OP.rect, this.__sarko_id);
       return { x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h };
     }
-    get offsetWidth() { return this.getBoundingClientRect().width; }
-    get offsetHeight() { return this.getBoundingClientRect().height; }
-    get clientWidth() { return this.offsetWidth; }
-    get clientHeight() { return this.offsetHeight; }
     focus() { N(1170, this.__sarko_id); } // input/focus.rs: the focusing steps, synchronously
     blur() { N(1171, this.__sarko_id); }
     // HTML click(): nothing on a disabled form control or during its own click.
@@ -647,6 +648,7 @@
         if (part === 'origin') return (m[1] || '') + '//' + (m[2] || '') + (m[3] ? ':' + m[3] : '');
         return map[part] || '';
       },
+      configurable: true, enumerable: true, // forms.js redefines them
     });
   }
 
@@ -812,15 +814,19 @@
   // The native members, over the JS classes above ([CEReactions] ones are hook points:
   // platform.js hook table).
   B.install();
-  for (const p of ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight']) {
-    Object.defineProperty(window, p, { get: () => N(OP.viewport, p.endsWith('Width') ? 0 : 1) });
-  }
   window.screen = { get width() { return window.innerWidth; }, get height() { return window.innerHeight; } };
-  // CSSOM View: device pixels per CSS pixel (display scale x zoom). Pages size canvas backing
-  // stores and pick srcset candidates by it; a fixed 1 made both blurry at 125% and up.
-  Object.defineProperty(window, 'devicePixelRatio', { get: () => N(OP.viewport, 4), set(v) { Object.defineProperty(window, 'devicePixelRatio', { value: v, writable: true, configurable: true }); }, configurable: true, enumerable: true });
-  Object.defineProperty(window, 'scrollY', { get: () => N(OP.viewport, 2) });
-  Object.defineProperty(window, 'pageYOffset', { get: () => N(OP.viewport, 2) });
+  // CSSOM View's [Replaceable] window attributes: own, enumerable accessors of the global
+  // whose setter replaces the property. Boot scripts keep the original getter (or call N),
+  // so a page's replacement does not change what the engine reports elsewhere.
+  const replaceable = (k, op) => Object.defineProperty(window, k, {
+    get: () => N(OP.viewport, op),
+    set(v) { Object.defineProperty(window, k, { value: v, writable: true, enumerable: true, configurable: true }); },
+    enumerable: true, configurable: true,
+  });
+  // devicePixelRatio: device pixels per CSS pixel (display scale x zoom). Pages size canvas
+  // backing stores and pick srcset candidates by it; a fixed 1 made both blurry at 125% and up.
+  for (const [k, op] of [['innerWidth', 0], ['innerHeight', 1], ['outerWidth', 0], ['outerHeight', 1], ['devicePixelRatio', 4],
+    ['scrollX', 3], ['pageXOffset', 3], ['scrollY', 2], ['pageYOffset', 2]]) replaceable(k, op);
 
   // hooks: one object shared by every copy of this handle, for boot scripts that plug into each
   // other (webstd/perf.js: frameTime, rt, renderSteps).

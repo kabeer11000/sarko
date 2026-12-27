@@ -181,7 +181,7 @@ impl RealmDom {
             for c in self.chunks.iter().flatten() {
                 for h in c.iter() {
                     let o = h.get();
-                    if !o.is_null() && slot(o, SLOT_ID).is_number() && !weak(host, slot(o, SLOT_ID).to_number()) {
+                    if !o.is_null() && slot(o, SLOT_ID).is_number() && !self.weak(host, slot(o, SLOT_ID).to_number()) {
                         h.trace(trc);
                     }
                 }
@@ -209,7 +209,7 @@ impl RealmDom {
                         continue;
                     }
                     let id = v.to_number();
-                    if weak(host, id) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
+                    if self.weak(host, id) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
                         self.dead.borrow_mut().push(id);
                     }
                 }
@@ -228,21 +228,52 @@ impl RealmDom {
     }
 }
 
-/// Whether the reflector of node `id` is weak: a `<canvas>` with no parent and no children,
-/// which script can reach only through that reflector. Once it dies the canvas is garbage, and
-/// its bitmap (WebState.canvases, in the tab arena) is freed (web::drop_dead_canvases); before
-/// this every scratch canvas a page ever drew stayed for the life of the tab.
-/// ponytail: only such canvases; making every detached subtree collectable needs expando
-/// preservation and freeing the nodes (tasks/sitefix.md).
-unsafe fn weak(host: *mut c_void, id: Id) -> bool {
-    if host.is_null() || id <= 0.0 {
-        return false;
+impl RealmDom {
+    /// Whether the reflector of node `id` is weak: a node with no parent which script can reach
+    /// only through that reflector. Once it dies the node is garbage and is dropped with its
+    /// subtree (web::reap). Two kinds: a childless `<canvas>` (its bitmap is freed too), and a
+    /// subtree of inert HTML elements and text with no other reflector and no shadow tree. A
+    /// page replacing rows it built with createElement otherwise filled its 4 GiB slot.
+    /// ponytail: inert tags only (an image, a script or media may still fire events with
+    /// nothing else referring to it), and no subtree with a second reflector in it; the general
+    /// form needs expando preservation (tasks/sitefix.md).
+    unsafe fn weak(&self, host: *mut c_void, id: Id) -> bool {
+        if host.is_null() || id <= 0.0 {
+            return false;
+        }
+        // Safety: a live host is the Root of the realm's tab (js_sm::SmCtx), read-only here.
+        let root = unsafe { &*(host as *const crate::engine::Root) };
+        let (doc, sh) = (&root.doc, &root.js.shadow);
+        let top = blitz_dom::NodeId::from_u64(id as u64);
+        let Some(n) = doc.get_node(top).filter(|n| n.parent.is_none() && top != doc.root_node().id) else { return false };
+        if n.children.is_empty() && n.element_data().is_some_and(|e| &*e.name.local == "canvas") {
+            return true;
+        }
+        let mut stack = vec![top];
+        while let Some(x) = stack.pop() {
+            let k = x.as_u64();
+            if sh.roots.contains_key(&k) || sh.hosts.contains_key(&k) || sh.lparent.contains_key(&k) || sh.manual_of.contains_key(&k) {
+                return false;
+            }
+            let Some(n) = doc.get_node(x) else { return false };
+            let inert = match &n.data {
+                blitz_dom::node::NodeData::Text(_) | blitz_dom::node::NodeData::Comment { .. } => true,
+                blitz_dom::node::NodeData::Element(e) => matches!(
+                    &*e.name.local,
+                    "div" | "span" | "p" | "a" | "b" | "i" | "em" | "strong" | "small" | "br" | "ul" | "ol" | "li"
+                        | "table" | "thead" | "tbody" | "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                        | "section" | "article" | "header" | "footer" | "nav" | "label" | "time" | "code" | "pre"
+                ),
+                _ => false,
+            };
+            // `k as f64` is the id as script holds it (jsdom to_js).
+            if !inert || (x != top && !self.get(crate::jsdom::to_js(x)).is_null()) {
+                return false;
+            }
+            stack.extend(n.children.iter().copied());
+        }
+        true
     }
-    // Safety: a live host is the Root of the realm's tab (js_sm::SmCtx), read-only here.
-    let doc = unsafe { &(*(host as *const crate::engine::Root)).doc };
-    doc.get_node(blitz_dom::NodeId::from_u64(id as u64)).is_some_and(|n| {
-        n.parent.is_none() && n.children.is_empty() && n.element_data().is_some_and(|e| &*e.name.local == "canvas")
-    })
 }
 
 /// The SmCtx of the realm the code runs in.

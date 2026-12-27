@@ -218,12 +218,16 @@ Measured with the bench + corpus, not by feel:
   after the WebAssembly check, before the next check printed. Next: loop the gate, 20+ runs per build.
   10 of 10 passed on two later builds of 2026-12-27; the next crash logs the state of its address
   (logging/fault.rs). If that is a decommitted JIT pool page, try without pool decommit.
-- [todo] P1 one tab can fill its 4 GiB arena slot, which aborts the browser (2026-12-27; also in
-  alpha-20261227-3: stress insta-s49). `scripts/stress/stress.mjs --mode wake --seed 47`: 2 of 3 runs, after
-  about 2.5 minutes of sleeping and waking big sites; the log says `CRASH out of memory at arena: 704 bytes`,
-  slot full, no commit error. Next: log each tab's `used()` and `alloc_stats` per wake to see what
-  grows (live heap, free large blocks, or address space carved with `reserve_in`), then unload the
-  tab instead of aborting.
+- [done] P1 one tab can fill its 4 GiB arena slot, which aborted the browser (2026-12-27; stress
+  `--mode wake --seed 47`). Cause: the stress `dom` page; reflectors are strong, so rows built with
+  createElement and then replaced were never freed (1.9 GB live). Detached inert subtrees are now
+  weak and dropped after GC (bindings/sm.rs `weak`, web/mod.rs `reap`); a tab within 256 MB of
+  its slot's end is unloaded (engine.rs `discard_full`). 6 of 6 runs pass, that tab's top stays
+  under 3.0 GB.
+- [todo] P2 slot headroom: the JIT code pool reserves about 2 GB of every 4 GiB slot, and Twitch
+  reserves 1.2 GB more (top 3.6 GB right after load). Cap the pool or enlarge slots.
+- [todo] P2 detached subtrees with more than one reflector, or with images, forms, custom elements
+  or shadow trees, are still never freed (sitefix.md).
 - [todo] P2 jsrevive's "selector queries add no heap pointers" audit is flaky (base fails 1 of
   3 under load; any blitz-dom code change shifts it): node ThinVecs on the system heap
   (speedometer.md, sp-react "What remains").
@@ -408,4 +412,4 @@ three.js demo and Google, console output:
   body is read before compiling. `SharedArrayBuffer` is still absent (no cross-origin isolation),
   so threaded wasm cannot run.
 
-- Idle CPU check (2026-12-27, release after alpha-20261227-3): A/B vs -3 on a busy machine read panes 585/478/415 vs 462/418/387 ms/s, icon-kitchen 103/39/23 vs 21/21/29. Re-measure on a quiet machine; suspect the guard polling while a slot is busy (render_gpu.rs).
+- Idle CPU check (2026-12-27, release after alpha-20261227-3): A/B vs -3 on a busy machine read panes 585/478/415 vs 462/418/387 ms/s, icon-kitchen 103/39/23 vs 21/21/29. Re-measure on a quiet machine; suspect the guard polling while a slot is busy (render_gpu.rs). RESOLVED same day: quiet-machine medians new/-5/-3 panes 395/395/372, icon-kitchen 23/23/23, bing 75/88/78.

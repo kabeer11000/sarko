@@ -8,6 +8,8 @@
   'use strict';
   const W = globalThis;
   const ET = W.EventTarget;
+  // The window's own getters, kept from boot: pages may replace the properties.
+  const [innerW, innerH, scrollX, scrollY] = ['innerWidth', 'innerHeight', 'scrollX', 'scrollY'].map((k) => Object.getOwnPropertyDescriptor(W, k).get);
   // An accessor whose getter is named 'get <k>', as WebIDL attributes are.
   const acc = (proto, k, fn) => Object.defineProperty(proto, k, { get: Object.getOwnPropertyDescriptor({ get [k]() { return fn.call(this); } }, k).get, enumerable: true, configurable: true });
   const method = (proto, k, value) => Object.defineProperty(proto, k, { value, writable: true, enumerable: true, configurable: true });
@@ -68,10 +70,10 @@
   const root = () => W.document && W.document.documentElement;
   acc(VisualViewport.prototype, 'offsetLeft', () => 0);
   acc(VisualViewport.prototype, 'offsetTop', () => 0);
-  acc(VisualViewport.prototype, 'pageLeft', () => W.scrollX || 0);
-  acc(VisualViewport.prototype, 'pageTop', () => W.scrollY || 0);
-  acc(VisualViewport.prototype, 'width', () => { const r = root(); return (r && r.clientWidth) || W.innerWidth; });
-  acc(VisualViewport.prototype, 'height', () => { const r = root(); return (r && r.clientHeight) || W.innerHeight; });
+  acc(VisualViewport.prototype, 'pageLeft', () => scrollX());
+  acc(VisualViewport.prototype, 'pageTop', () => scrollY());
+  acc(VisualViewport.prototype, 'width', () => { const r = root(); return (r && r.clientWidth) || innerW(); });
+  acc(VisualViewport.prototype, 'height', () => { const r = root(); return (r && r.clientHeight) || innerH(); });
   acc(VisualViewport.prototype, 'scale', () => 1);
   for (const t of ['resize', 'scroll', 'scrollend']) onAttr(VisualViewport.prototype, t);
   iface(VisualViewport, 'VisualViewport');

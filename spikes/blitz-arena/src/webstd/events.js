@@ -79,6 +79,7 @@
 })();
 
 (function () {
+  const { N, OP } = globalThis.__sarko_dom; // MouseEvent.pageX: the engine's scroll offset
   // UI event interfaces, legacy init*Event and document.createEvent.
   const E = globalThis.Event.prototype;
   E.initEvent = function (type, bubbles, cancelable) { if (this.__dispatching) return; this.__uninit = false; this.type = String(type); this.bubbles = !!bubbles; this.cancelable = !!cancelable; this.defaultPrevented = false; this.__stop = this.__stopNow = false; };
@@ -177,8 +178,8 @@
     wheelDelta() { return this.wheelDeltaY || this.wheelDeltaX; },
   });
   Object.defineProperties(ME, {
-    pageX: { get() { return this.clientX + (window.scrollX || 0); }, configurable: true },
-    pageY: { get() { return this.clientY + (window.scrollY || 0); }, configurable: true },
+    pageX: { get() { return this.clientX + N(OP.viewport, 3); }, configurable: true },
+    pageY: { get() { return this.clientY + N(OP.viewport, 2); }, configurable: true },
     x: { get() { return this.clientX; }, configurable: true },
     y: { get() { return this.clientY; }, configurable: true },
     offsetX: { get() { const r = this.target && this.target.getBoundingClientRect ? this.target.getBoundingClientRect() : null; return r ? this.clientX - r.left : this.clientX; }, configurable: true },

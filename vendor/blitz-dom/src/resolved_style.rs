@@ -749,8 +749,9 @@ impl BaseDocument {
                         }
                         if let Some(scroller) = ancestor {
                             let l = scroller.final_layout();
-                            let width = l.size.width - l.border.left - l.border.right;
-                            let height = l.size.height - l.border.top - l.border.bottom;
+                            // The scroll container's content box, as browsers resolve them.
+                            let width = l.size.width - l.border.left - l.border.right - l.padding.left - l.padding.right;
+                            let height = l.size.height - l.border.top - l.border.bottom - l.padding.top - l.padding.bottom;
                             let pos_styles = styles.get_position();
                             let used = match property_name {
                                 "top" => resolve_inset(&pos_styles.top, height),
