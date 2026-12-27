@@ -1633,7 +1633,12 @@ fn run() {
         let alone = blitz_arena::offthread::target();
         if alone != scrolled_alone {
             let (x, y) = blitz_arena::offthread::point();
+            let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
             app.wheel((x as f64 / scale) as f32, (y as f64 / scale) as f32, 0.0, alone - scrolled_alone);
+            // Shown before the page could cancel it (it was busy): it scrolls all the same.
+            if blitz_arena::offthread::take_forced() && app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
+                app.scroll_by(alone - scrolled_alone);
+            }
             scrolled_alone = alone;
             app.content_dirty = true; // a frame must say it is applied, whether or not it moved
         }

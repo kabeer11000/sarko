@@ -292,7 +292,7 @@ still there), a revive in another process dangles.
 - UI thread (`offthread.rs`, `bin/browser_parts/ui_window.rs`, `dnd::os::VIA_WINDOW_THREAD`):
   process statics with numbers, rectangles, a wake closure and a fn pointer, all on the system
   heap. Nothing points into an arena and no arena data depends on them; the window thread never
-  enters one. `offthread::page` copies plain numbers out of the tab (stack array inside `enter`).
+  enters one. `offthread::page` copies plain numbers out of the tab (stack array inside `enter`). `offthread::FORCED` (2026-12-28) is a flag between window and engine thread.
 
 ## 2026-12-26: swinging heap hits on a cold YouTube home load (release, ASLR, `--probe`)
 

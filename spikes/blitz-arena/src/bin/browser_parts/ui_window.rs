@@ -56,6 +56,11 @@ struct State {
     clicks: VecDeque<((f32, f32), [bool; 5], u64)>,
     wheel: f32,
     keys: Vec<Ev>,
+    /// The turns in `wheel`: since when they wait, and where the last was (client device px).
+    wheel_since: Option<Instant>,
+    wheel_at: (f32, f32),
+    /// The engine let a turn wait too long and has not run since: no more waiting.
+    stuck: bool,
 }
 
 struct Shared {
@@ -246,6 +251,7 @@ impl Window {
         let (keys, click, buttons, more) = {
             let mut s = self.shared.state();
             self.wheel = std::mem::take(&mut s.wheel);
+            (s.wheel_since, s.stuck) = (None, false);
             let click = s.clicks.pop_front();
             // Keys typed after a press that is not executed yet wait a turn: the engine reads
             // keys before buttons, and the press decides where they go.
@@ -442,7 +448,7 @@ fn pump(mut window: minifb::Window, shared: &Shared) {
             task(&mut window);
         }
         let hwnd = window.get_window_handle() as usize;
-        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick).min(click.as_mut().map_or(u32::MAX, |c| c.tick(hwnd)));
+        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick).min(click.as_mut().map_or(u32::MAX, |c| c.tick(hwnd))).min(overdue(shared));
         // SAFETY: a standard message loop on the thread that owns the window.
         unsafe {
             // QS_ALLINPUT includes sent messages (resize, close), delivered during the wait.
@@ -481,9 +487,36 @@ fn wheel(window: &mut minifb::Window, shared: &Shared, msg: &MSG) {
     // SAFETY: plain query on our window.
     unsafe { ScreenToClient(msg.hwnd, &mut p) };
     // MK_CONTROL: zoom. The engine loop's distance is 6 px a unit (browser.rs).
-    if msg.wParam & 8 != 0 || !offthread::wheel(p.x as f32, p.y as f32, -units as f64 * 6.0) {
-        shared.state().wheel += units;
+    let at = (p.x as f32, p.y as f32);
+    let zoom = msg.wParam & 8 != 0;
+    let mut s = shared.state();
+    if zoom {
+        s.wheel_since = None;
     }
+    if zoom || !offthread::wheel(at.0, at.1, -units as f64 * 6.0, s.stuck) {
+        s.wheel += units;
+        if !zoom {
+            s.wheel_at = at;
+            s.wheel_since.get_or_insert_with(Instant::now);
+        }
+    }
+}
+
+/// Turns the engine has not taken within `offthread::WAIT` (a page that may cancel them, or one
+/// the render thread cannot scroll): scroll what can be. Returns how long until the next look
+/// (ms).
+fn overdue(shared: &Shared) -> u32 {
+    let mut s = shared.state();
+    let Some(since) = s.wheel_since else { return u32::MAX };
+    let left = offthread::WAIT.saturating_sub(since.elapsed());
+    if !left.is_zero() {
+        return left.as_millis() as u32 + 1;
+    }
+    s.wheel_since = None;
+    if offthread::wheel(s.wheel_at.0, s.wheel_at.1, -s.wheel as f64 * 6.0, true) {
+        (s.wheel, s.stuck) = (0.0, true);
+    }
+    u32::MAX
 }
 
 /// SARKO_UI_SCROLL_TEST (module doc).

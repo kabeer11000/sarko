@@ -41,7 +41,7 @@ const MAX_SIGS: usize = 100;
 /// sarko's own areas (log targets). A new area must be added here, or it logs errors only.
 pub const AREAS: &[&str] = &[
     "anim", "boot", "crash", "devtools", "dnd", "dom", "editing", "embed", "gpu", "hibernate", "host", "image", "input", "js", "media", "net", "page-console", "page-error", "probe", "process", "prof", "render", "session",
-    "startup", "telemetry", "update",
+    "startup", "telemetry", "ui", "update",
 ];
 const RELEASE_DEFAULT: &str = "warn,startup=info,session=info,update=info,telemetry=info,page-console=off";
 const TEST_DEFAULT: &str = "info";

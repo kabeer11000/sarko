@@ -28,7 +28,8 @@ impl Scrollable {
         let Some(p) = &self.page else { return 0 };
         let pending = smooth - p.acked;
         let room = self.band as i64 - self.rect.3 as i64 - self.shift;
-        let css = pending.clamp((-p.scroll).min(0.0), (p.max - p.scroll).max(0.0));
+        let (lo, hi) = (p.range.0.max(0.0), p.range.1.min(p.max));
+        let css = pending.clamp((lo - p.scroll).min(0.0), (hi - p.scroll).max(0.0));
         (((p.scroll + css) * p.k).round() as i64 - (p.scroll * p.k).round() as i64).clamp(-self.shift, room.max(0))
     }
 
@@ -36,7 +37,9 @@ impl Scrollable {
         let page = self.page.as_ref()?;
         let (x, y, w, h) = (self.rect.0 as f32, self.rect.1 as f32, self.rect.2 as f32, self.rect.3 as f32);
         let dy = self.dy as f32;
-        Some(offthread::Hint { rect: [x, y, x + w, y + h], blockers: page.blockers.iter().map(|b| [b[0] + x, b[1] + y - dy, b[2] + x, b[3] + y - dy]).collect() })
+        // A box may be fixed or scrolled: cover both places.
+        let blockers = page.blockers.iter().map(|b| [b[0] + x, b[1] + y - dy.max(0.0), b[2] + x, b[3] + y - dy.min(0.0)]).collect();
+        Some(offthread::Hint { rect: [x, y, x + w, y + h], blockers, blocking: page.blocking })
     }
 }
 
@@ -54,7 +57,7 @@ impl GpuRender {
 
     /// Redraw the shown page without a new frame from the engine: further scrolled (the layers
     /// composite at another offset) or with a newer video frame. Present paces it.
-    pub(super) fn redraw(&mut self) {
+    pub(crate) fn redraw(&mut self) {
         let Some(mut s) = self.scrollable.take() else { return };
         if s.page.is_some() {
             self.step();

@@ -32,6 +32,11 @@ pub(crate) struct PositionedState {
     subjects: Vec<Positioned>,
     /// (box, offset) currently added to its layout: unrounded, then rounded.
     applied: Vec<(NodeId, (f32, f32))>,
+    /// sarko patch: sticky boxes that move with the viewport scroll right now.
+    followers: Vec<NodeId>,
+    /// sarko patch: how far the viewport may scroll (up, down, CSS px) with `followers`
+    /// staying what it is (`None`: no sticky box limits it).
+    slack: Option<(f32, f32)>,
 }
 
 /// Start and end of a box on one axis.
@@ -126,13 +131,62 @@ impl BaseDocument {
         self.sarko_positioned.subjects = subjects;
     }
 
+    /// sarko patch: whether `id` is a stuck sticky box: it stays put while the page scrolls.
+    pub fn sarko_sticky_follows(&self, id: NodeId) -> bool {
+        self.sarko_positioned.followers.contains(&id)
+    }
+
+    /// sarko patch: how far the viewport can scroll up and down (CSS px) before a sticky box
+    /// sticks or unsticks.
+    pub fn sarko_sticky_slack(&self) -> (f32, f32) {
+        self.sarko_positioned.slack.unwrap_or((f32::MAX, f32::MAX))
+    }
+
+    /// How sticky box `s` behaves as the viewport scrolls: does
+    /// it follow (the offset grows with the scroll), and for how far up and down does that hold.
+    // ponytail (sarko): about 30 evaluations per viewport-sticky box per layout; if a page with
+    // hundreds shows in a profile, solve the three linear pieces in `stick` directly.
+    fn sticky_scroll(&self, s: &Positioned) -> (bool, f32, f32) {
+        const FAR: f32 = 16384.0;
+        let at = |delta: f32| self.position_offset(s, delta).map_or(0.0, |o| o.1);
+        // Unrounded, like the offsets it is compared with.
+        let d = at(0.0);
+        let follows = at(1.0) - d > 0.5;
+        let slope = if follows { 1.0 } else { 0.0 };
+        // The offset is piecewise linear in the scroll (slopes 0, 1, 0): the deviation from
+        // the current slope only grows with the distance, so it can be bisected.
+        let reach = |sign: f32| {
+            let holds = |x: f32| (at(sign * x) - d - slope * sign * x).abs() < 0.75;
+            if holds(FAR) {
+                return f32::MAX;
+            }
+            let (mut lo, mut hi) = (0.0, FAR);
+            while hi - lo > 0.5 {
+                let mid = (lo + hi) / 2.0;
+                if holds(mid) { lo = mid } else { hi = mid }
+            }
+            lo.floor()
+        };
+        (follows, reach(-1.0), reach(1.0))
+    }
+
     pub(crate) fn apply_position_offsets(&mut self) {
+        self.sarko_positioned.followers.clear();
+        self.sarko_positioned.slack = None;
         if self.sarko_positioned.subjects.is_empty() {
             return;
         }
         let subjects = std::mem::take(&mut self.sarko_positioned.subjects);
         for s in &subjects {
-            let Some((dx, dy)) = self.position_offset(s) else { continue };
+            let Some((dx, dy)) = self.position_offset(s, 0.0) else { continue };
+            if self.nodes.get(s.subject).and_then(|n| n.primary_styles()).is_some_and(|st| st.get_box().position == Position::Sticky) {
+                let (follows, up, down) = self.sticky_scroll(s);
+                if follows {
+                    self.sarko_positioned.followers.extend_from_slice(&s.targets);
+                }
+                let (u, w) = self.sarko_positioned.slack.unwrap_or((f32::MAX, f32::MAX));
+                self.sarko_positioned.slack = Some((u.min(up), w.min(down)));
+            }
             let k = self.sarko_rounded_k.max(1.0);
             let (dx, dy) = ((dx * k).round() / k, (dy * k).round() / k);
             if dx == 0.0 && dy == 0.0 {
@@ -167,7 +221,9 @@ impl BaseDocument {
         }
     }
 
-    fn position_offset(&self, s: &Positioned) -> Option<(f32, f32)> {
+    /// `delta`: with the viewport scrolled this much further (boxes of other scrollports and
+    /// in fixed boxes do not see it).
+    fn position_offset(&self, s: &Positioned, delta: f32) -> Option<(f32, f32)> {
         let styles = self.nodes.get(s.subject)?.primary_styles()?;
         let position = styles.get_box().position;
         // The boxes' union in the scroller's content.
@@ -201,7 +257,7 @@ impl BaseDocument {
             None => {
                 let scroll = if fixed { crate::Point::ZERO } else { self.viewport_scroll() };
                 let (w, h) = (self.viewport.window_size.0 as f32 / scale, self.viewport.window_size.1 as f32 / scale);
-                let (x, y) = (scroll.x as f32, scroll.y as f32);
+                let (x, y) = (scroll.x as f32, scroll.y as f32 + if fixed { 0.0 } else { delta });
                 (Span { start: x, end: x + w }, Span { start: y, end: y + h })
             }
         };

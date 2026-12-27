@@ -167,9 +167,67 @@ First try before that (own layers on the band design, cut as full-band items): p
    layers only for running transform/opacity animations, the layer raster kept and the
    animated matrix/alpha applied when compositing (needs the animated value outside Stylo's
    restyle, or a cheap per-frame sample).
-4. **Compositor thread with scroll off the main thread**: the window's message pump is on
-   the main thread (minifb), so async scroll needs input on another thread first; then the
-   render thread can present at a new band shift while page JS runs, syncing scroll back.
+4. Async scroll: done for the wheel (section below); what is left is listed there.
 5. Frame latency 1 vs 2 (`SARKO_FRAME_LATENCY`): needs an input-to-photon measurement.
 6. No iGPU here: run `bench --only scroll` on an Intel/AMD iGPU laptop (Vulkan and DX12) and
    under `start /affinity F`.
+
+## Async scroll (2026-12-28)
+
+The wheel path off the main thread existed (src/offthread.rs, window thread -> render thread ->
+composite of the retained layers at another offset), but ordinary pages did not qualify: any
+`position: sticky` box anywhere, any non-passive wheel listener ever added, any backdrop-filter,
+and every partial or composited animation frame turned it off. Changed:
+
+- Sticky: blitz-dom records after each layout which sticky boxes follow the viewport and how far
+  it may scroll before one sticks or unsticks (`sarko_sticky_follows`, `sarko_sticky_slack`).
+  Followers are layered like fixed boxes; the render thread scrolls only inside that range, and
+  past it waits for the engine.
+- Non-passive wheel listeners: the engine gets the turn; if it has not taken it in 100 ms
+  (`offthread::WAIT`) the render thread scrolls, and until the engine runs again later turns go
+  straight there. Such a turn can no longer be cancelled (Chrome's intervention): the page still
+  gets the event, and if it did not move, it is scrolled. A blocking page with nothing to scroll
+  (a map) keeps every turn.
+- A backdrop in a fixed or stuck box no longer disables it (one over scrolled content does).
+- Partial and composited animation frames keep the last whole frame's page scrollable.
+- The band keeps headroom ahead: it moves when under half a margin is left in the direction of
+  travel (then 1.5 margins ahead). Same memory.
+- The `ui` log area was missing, so the scroll test's report never showed.
+
+Proof: `scripts/perf/async-scroll.sh <browser.exe>` (own window, wheel messages posted to it,
+page busy 1 s of every 1.5 s, 8 s at 4 px per 16 ms; GTX 1070, 60 Hz). Present interval p99 /
+max ms, redraws drawn by the render thread:
+
+| page | SARKO_RENDER_THREAD=0 (engine only) | now |
+|---|---|---|
+| sticky header | 1003 / 1008, 0 | 18.0 / 19.5, 360 |
+| non-passive wheel listener | 1006 / 1009, 0 | 19.1 / 100.5, 230 |
+| sticky header + CSS animation | 1006 / 1018, 0 | 18.5 / 20.0, 358 |
+
+Real sites, same hook for 10 s: Wikipedia article max 29.5 ms, github.com/servo/servo 73 ms,
+HN 18 ms. The Guardian took no turn (0; not diagnosed: a consent iframe under the pointer or a
+layer fallback are the suspects). Pixels: render/scroll_check.rs compares a render-thread scroll
+with an engine frame at the same position (stuck header, stuck table head, fixed blur) and the
+layered page at rest with the one-scene renderer.
+
+Still on the main thread, in order of value:
+1. Past the band or a sticky boundary the page stops until the engine answers (at most about
+   1.5 margins = 0.75 viewport ahead). Next step: a taller band, or move sticky items alone.
+2. Scrollbar drag, keyboard scrolling, nested scrollers, horizontal wheel.
+3. Pages with a backdrop over scrolled content, fixed backgrounds, over 32 own-scrolling boxes,
+   a layer fallback, or churn (margin 0 for 60 frames).
+4. Hover does not update during a stall; an animation steps back to the last whole frame while
+   scrolled alone; the scrollbar thumb is stale.
+5. Process per tab (SARKO_PROCESS=1) and the CPU renderer: unchanged, engine scroll only.
+6. Other OSes: the window thread is Windows only; elsewhere today's path.
+7. Not measured on the owner's iGPU. A follower adds up to two composite items (full-size
+   passes), where its rows used to be re-rastered each scrolled frame.
+
+Cost on the engine side: bench --only scroll, master d7ab9b7b vs this, 5 alternating rounds for
+Wikipedia and GitHub, median main-thread ms p50 / p95: Wikipedia 3.17 / 6.21 -> 3.49 / 6.80,
+GitHub 3.84 / 7.65 -> 4.20 / 8.31 (+9-10%; identical binaries vary +-30% between rounds here).
+
+Gates (2026-12-28): render lib tests and all lib tests 160/0; --selftest, --process, --anim 33/0,
+--interaction 0 failed, --forms 46/0, --media 22/0, --jsrevive, --jstest (js errors 0); --chrome
+79/1 (DevTools front end: the VM build had no .fetched/devtools archive). Not run: sarko-host
+--selftest, bench hib/mem, cargo test -p sarko (root crate untouched).

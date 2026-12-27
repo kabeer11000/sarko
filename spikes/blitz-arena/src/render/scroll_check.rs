@@ -1,7 +1,7 @@
 //! A scrolled frame that renders only the changed rows (render/scroll.rs) shows the same pixels
 //! as one that renders everything again. Read back from the GPU renderer; skipped without a GPU.
 
-use super::{Backend, Renderer, Want};
+use super::{Backend, Link, Renderer, Want};
 use crate::arena::Arena;
 use blitz_dom::{DocumentConfig, Point};
 use blitz_html::HtmlDocument;
@@ -74,5 +74,96 @@ fn partial_scroll_frames_match_full_ones() {
         }
         assert!(spans > 0, "scale {scale}: no frame rendered single rows");
         assert!(saved >= 8, "scale {scale}: only {saved} frames rendered part of the page");
+    }
+}
+
+/// The render side moving the shown page by itself (src/offthread.rs) shows the pixels the
+/// engine would paint at that scroll: stuck sticky boxes and a blurred fixed box stay put, and
+/// the offset stops where a sticky box would stick.
+#[test]
+fn a_scroll_without_the_engine_matches_an_engine_frame() {
+    let mut alone = Renderer::offscreen(Want::Gpu, W, H);
+    if !matches!(alone.backend, Backend::Gpu(_)) {
+        return;
+    }
+    let mut full = Renderer::offscreen(Want::Gpu, W, H);
+    // Inline, but keeping the shown page scrollable as the render thread does.
+    if let Backend::Gpu(g) = &mut alone.backend
+        && let Link::Inline(r) = &mut g.link
+    {
+        r.threaded = true;
+    }
+    // As one scene, no layers: what the layered page at rest must look like.
+    let mut one = Renderer::offscreen(Want::Gpu, W, H).without_layers();
+    let arena = Arena::create().expect("arena");
+    let cells = "<tr><td>a</td><td>b</td><td>c</td></tr>".repeat(30);
+    let rows: String = (0..60).map(|i| format!("<div class=c>Row {i}: the quick brown fox jumps over the lazy dog.</div>")).collect();
+    let html = format!(
+        "<html><head><style>body{{margin:0;background:#eef;font:15px/1.4 sans-serif}}\
+         header{{position:sticky;top:0;background:#246;color:#fff;padding:10px}}\
+         nav{{position:sticky;top:60px;float:right;width:120px;background:#c93;padding:8px}}\
+         .f{{position:fixed;right:12px;bottom:12px;width:60px;height:40px;background:rgba(200,40,40,.4);backdrop-filter:blur(3px)}}\
+         th{{position:sticky;top:44px;background:#9c9;width:90px}}\
+         .c{{margin:12px 160px 12px 12px;padding:8px;background:#fff;border:1px solid #99a}}</style></head>\
+         <body><header>Sticky header</header><div style='height:200px'>top</div><nav>Sticky side</nav><table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead>{cells}</table>{rows}<div class=f></div></body></html>"
+    );
+    let config = DocumentConfig { viewport: Some(Viewport::new(W, H, 1.0, ColorScheme::Light)), ..Default::default() };
+    let mut doc = HtmlDocument::from_html(&html, config);
+    doc.resolve_at_time_origin();
+    let region = (0, 0, W, H);
+    // From, by: the side box sticks at 242 - 60 px.
+    for (from, by) in [(0.0, 100.0), (400.0, 150.0), (400.0, -100.0), (100.0, 300.0)] {
+        doc.set_viewport_scroll(Point { x: 0.0, y: from });
+        doc.resolve_at_time_origin();
+        let (up, down) = doc.sarko_sticky_slack();
+        let acked = crate::offthread::target();
+        let page = crate::offthread::Page { scroll: from, max: 1e6, k: 1.0, acked, range: (from - up as f64, from + down as f64), blocking: false, blockers: Vec::new() };
+        let mut pixels = vec![0u32; (W * H) as usize];
+        for _ in 0..3 {
+            alone.set_scroll_page(Some(page.clone()));
+            alone.paint_document(&arena, &mut doc, region);
+            let shown = alone.present().is_some();
+            if !alone.take_repaint() && shown {
+                break;
+            }
+        }
+        crate::offthread::set_hint(Some(crate::offthread::Hint { rect: [0.0, 0.0, W as f32, H as f32], blockers: Vec::new(), blocking: false }));
+        assert!(crate::offthread::wheel(10.0, 10.0, by, false));
+        let Backend::Gpu(g) = &mut alone.backend else { return };
+        let Link::Inline(r) = &mut g.link else { panic!("offscreen with readback runs inline") };
+        for _ in 0..40 {
+            r.redraw();
+        }
+        assert!(r.read_back(&mut pixels, (W, H)));
+        let moved = by.clamp((-(up as f64)).min(0.0), down as f64);
+        doc.set_viewport_scroll(Point { x: 0.0, y: from + moved });
+        doc.resolve_at_time_origin();
+        let mut want = None;
+        for _ in 0..3 {
+            if let Backend::Gpu(g) = &mut full.backend {
+                g.layer_state = Default::default();
+            }
+            full.paint_document(&arena, &mut doc, region);
+            want = full.present().map(<[u32]>::to_vec);
+            if !full.take_repaint() && want.is_some() {
+                break;
+            }
+        }
+        let want = want.expect("pixels");
+        let diff: Vec<usize> = (0..want.len()).filter(|&i| (0..3).any(|k| ((want[i] >> (8 * k)) & 255).abs_diff((pixels[i] >> (8 * k)) & 255) > 2)).collect();
+        assert!(diff.is_empty(), "from {from} by {by} (moved {moved}, slack {up} {down}): {} pixels differ, first at {:?}", diff.len(), diff.first().map(|&i| (i % W as usize, i / W as usize)));
+        assert!(moved != 0.0, "from {from} by {by}: nothing moved (slack {up} {down})");
+        let mut rest = None;
+        for _ in 0..3 {
+            one.paint_document(&arena, &mut doc, region);
+            rest = one.present().map(<[u32]>::to_vec);
+            if !one.take_repaint() && rest.is_some() {
+                break;
+            }
+        }
+        let rest = rest.expect("pixels");
+        let diff = (0..want.len()).filter(|&i| (0..3).any(|k| ((want[i] >> (8 * k)) & 255).abs_diff((rest[i] >> (8 * k)) & 255) > 2)).count();
+        // The blurred fixed box is filtered by another path in one scene.
+        assert!(diff < 60 * 40, "at {}: layers differ from one scene in {diff} pixels", from + moved);
     }
 }

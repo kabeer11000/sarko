@@ -108,6 +108,8 @@ pub(crate) struct State {
     /// Band top (CSS px) and margin (CSS px) of the last frame.
     origin: f64,
     margin: f64,
+    /// Scroll of the last frame, device px.
+    last: f64,
     /// Frames left without a margin: scrolled content was rendered whole although the band did
     /// not move (something changes all over it), so painting more than the viewport each frame
     /// is wasted. Counted down so a margin change (itself a band move) does not flip it back.
@@ -305,9 +307,20 @@ impl<'p> LayerPainter<'p> {
         }
         let cmds = std::mem::take(&mut self.rec.commands);
         if cmds.iter().any(is_draw) {
-            self.items.push(Rec::Run(self.space(), cmds));
+            self.run(cmds);
         }
         self.rec.commands.extend(self.open.iter().map(|(c, _)| c.clone()));
+    }
+
+    /// Add a run; one that follows a run of the same space joins it (adjacent stuck table
+    /// cells would otherwise be an item, a full-size texture, each).
+    fn run(&mut self, mut cmds: Vec<RenderCommand>) {
+        let space = self.space();
+        match self.items.last_mut() {
+            // Not across a detached element's place (`at`).
+            Some(Rec::Run(s, last)) if *s == space && self.shared.borrow().detach.is_none() => last.append(&mut cmds),
+            _ => self.items.push(Rec::Run(space, cmds)),
+        }
     }
 
     /// Apply posted markers (before the command that follows them).
@@ -382,7 +395,7 @@ impl<'p> LayerPainter<'p> {
         self.markers();
         let cmds = std::mem::take(&mut self.rec.commands);
         if cmds.iter().any(is_draw) {
-            self.items.push(Rec::Run(self.space(), cmds));
+            self.run(cmds);
         }
         self.items
     }
@@ -602,9 +615,16 @@ pub(crate) fn paint(
     let margin = margin_dev / scale;
     let s_dev = (scroll.y * scale).round();
     let shift_now = s_dev - (state.origin * scale).round();
-    let moved = margin != state.margin || shift_now < 0.0 || shift_now > 2.0 * margin_dev;
+    // Keep headroom in the direction of travel: the render thread scrolls inside the band
+    // while the page is busy (src/offthread.rs). The band moves when less than half a margin is
+    // left ahead, and then has one and a half ahead.
+    let down = s_dev - state.last;
+    state.last = s_dev;
+    let low = (down > 0.0 && shift_now > 1.5 * margin_dev) || (down < 0.0 && shift_now < 0.5 * margin_dev && state.origin > 0.0);
+    let moved = margin != state.margin || shift_now < 0.0 || shift_now > 2.0 * margin_dev || low;
     if moved {
-        state.origin = (s_dev - margin_dev.min(s_dev)) / scale;
+        let above = if down > 0.0 { 0.5 } else if down < 0.0 { 1.5 } else { 1.0 };
+        state.origin = (s_dev - (margin_dev * above).floor().min(s_dev)) / scale;
         state.margin = margin;
     }
     let band_h = h + 2 * margin_dev as u32;

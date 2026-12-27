@@ -1051,9 +1051,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
         // (Node::stacks_below_containing_block) is a viewport run too; if that container has an
         // opacity/clip layer open, the layer painter reopens it in viewport space, so its clip
         // can be off while scrolling. Not marking it cost bing-images 2x render time (re-raster).
+        // A stuck sticky box stays put like a fixed one (blitz-dom layout/sticky.rs).
         let fixed = !self.nested
-            && node.is_fixed()
-            && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element());
+            && (node.is_fixed() && node.containing_block().and_then(|id| tree.get(id)).is_some_and(|cb| cb.is_root_element())
+                || self.dom.as_ref().sarko_sticky_follows(node_id));
         if fixed {
             crate::effects::gpu_fixed(true);
         }

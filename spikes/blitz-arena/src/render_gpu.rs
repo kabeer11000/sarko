@@ -194,7 +194,7 @@ pub(crate) struct GpuRender {
     /// A frame was not shown (overflow found while waiting for a readback, surface rebuilt).
     pub repaint: bool,
     /// On its own thread: only then can it scroll without the engine (src/offthread.rs).
-    threaded: bool,
+    pub(crate) threaded: bool,
     /// The shown page, if it may be scrolled alone, and `offthread::target` as far as the
     /// smooth scroll has come.
     scrollable: Option<Scrollable>,
@@ -348,13 +348,18 @@ impl GpuRender {
         self.forget_hidden(); // it may have waited for counters
         self.acked = f.press_acked;
         // Scrolled ahead of the engine (src/offthread.rs): show this frame where the page is by
-        // now, if it may move alone.
+        // now, if it may move alone. An animation or partial repaint leaves the layers as they
+        // are, so the page of the last whole frame stays scrollable (a redraw composites that
+        // frame: the animation steps back until the engine's next one).
+        let kept = (f.layers.is_none() && !f.list.overlay && (f.anim.is_some() || f.partial.is_some())).then(|| self.scrollable.take()).flatten();
         self.scrollable = None;
         let alone = self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none() && !f.list.overlay;
         let scroll = f.scroll.take();
         let scrollable = f.layers.as_ref().filter(|_| alone).and_then(|lf| {
             let rect = f.list.layers.iter().find(|l| matches!(l.content, render_list::Content::Page))?.rect;
-            let fixed = lf.items.iter().any(|i| matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3;
+            // A backdrop over scrolled content has its region in the viewport: only the engine
+            // moves it. One in a fixed or stuck box stays where it is.
+            let fixed = lf.items.iter().any(|i| i.band && matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3;
             let page = scroll.filter(|_| !fixed);
             let fills = f.list.layers.iter().filter_map(|l| match l.content {
                 render_list::Content::Solid(rgb) if render_list::intersects(l.rect, rect) => Some((l.rect, rgb)),
@@ -362,7 +367,10 @@ impl GpuRender {
             }).collect();
             Some(Scrollable { page, rect, size: (w, h), band: lf.band, shift: lf.shift, fills, dy: 0 })
         });
-        let scrollable = scrollable.map(|mut s| {
+        let scrollable = scrollable.or(kept).map(|mut s| {
+            if f.layers.is_none() {
+                return s;
+            }
             if s.page.is_some() {
                 self.step();
                 s.dy = s.offset(self.smooth);
@@ -414,6 +422,7 @@ impl GpuRender {
             match self.anim.render(a, &mut self.vello, &mut self.guard, &self.device, &self.queue) {
                 Ok(false) if self.skip_on && f.list.layers.is_empty() => {
                     self.mark();
+                    self.scrollable = scrollable;
                     return self.skipped();
                 }
                 Ok(_) => self.held.clear(), // `shown` changes under the held layers
@@ -570,7 +579,7 @@ impl GpuRender {
             self.show(&mut f.times, (w, h));
             return false;
         }
-        let (device, queue) = (&self.device, &self.queue);
+        let device = &self.device;
         match &mut self.target {
             Target::Surface { .. } | Target::Layers { .. } => unreachable!("shown above"),
             Target::Offscreen { readback: None, .. } => {
@@ -584,34 +593,39 @@ impl GpuRender {
                 }
                 false
             }
-            Target::Offscreen { readback: Some(buf), .. } => {
-                let stride = (w * 4).next_multiple_of(256);
-                let mut enc = device.create_command_encoder(&Default::default());
-                enc.copy_texture_to_buffer(
-                    self.shown.texture().as_image_copy(),
-                    wgpu::TexelCopyBufferInfo {
-                        buffer: buf,
-                        layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: None },
-                    },
-                    wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                );
-                queue.submit([enc.finish()]);
-                let slice = buf.slice(..);
-                slice.map_async(wgpu::MapMode::Read, |_| {});
-                let _ = device.poll(wgpu::PollType::wait_indefinitely());
-                {
-                    let Ok(data) = slice.get_mapped_range() else { return false };
-                    for (row, px_row) in out.chunks_exact_mut(w as usize).enumerate() {
-                        let src = &data[row * stride as usize..][..w as usize * 4];
-                        for (px, c) in px_row.iter_mut().zip(src.chunks_exact(4)) {
-                            *px = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
-                        }
-                    }
+            Target::Offscreen { readback: Some(_), .. } => self.read_back(out, (w, h)),
+        }
+    }
+
+    /// Copy the shown frame into `out` (0RGB); false without a readback buffer.
+    pub(crate) fn read_back(&mut self, out: &mut [u32], (w, h): (u32, u32)) -> bool {
+        let (device, queue) = (&self.device, &self.queue);
+        let Target::Offscreen { readback: Some(buf), .. } = &self.target else { return false };
+        let stride = (w * 4).next_multiple_of(256);
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            self.shown.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: None },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        queue.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        {
+            let Ok(data) = slice.get_mapped_range() else { return false };
+            for (row, px_row) in out.chunks_exact_mut(w as usize).enumerate() {
+                let src = &data[row * stride as usize..][..w as usize * 4];
+                for (px, c) in px_row.iter_mut().zip(src.chunks_exact(4)) {
+                    *px = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
                 }
-                buf.unmap();
-                true
             }
         }
+        buf.unmap();
+        true
     }
 
     /// Put the shown frame on screen (window targets).
