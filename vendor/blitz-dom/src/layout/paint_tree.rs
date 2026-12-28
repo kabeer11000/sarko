@@ -253,6 +253,7 @@ impl BaseDocument {
     /// own lists are still valid and the entries they contributed to the
     /// enclosing stacking context are replayed from `Node::sc_contribution_cache`.
     pub(crate) fn build_paint_tree(&mut self, root_id: NodeId) {
+        self.scratch.hoisted_through.clear();
         self.build_paint_tree_impl(root_id, None);
     }
 
@@ -357,10 +358,25 @@ impl BaseDocument {
                 })
                 .collect();
             hoisted_past_parent.sort_by_key(|&(anchor, _)| anchor);
+            // sarko patch: a `z-index: auto` positioned box between such a box and this one is
+            // no stacking context, so its positioned descendants belong to this level: it must
+            // not keep them, or they paint below the hoisted box though they come after it
+            // (Gmail: a fixed theme layer covered the whole app).
+            for &(_, id) in &hoisted_past_parent {
+                let mut current = self.nodes[id].layout_parent.get();
+                while let Some(ancestor) = current.filter(|&a| a != node_id) {
+                    self.scratch.hoisted_through.insert(ancestor);
+                    current = self.nodes.get(ancestor).and_then(|n| n.layout_parent.get());
+                }
+            }
             let mut next_hoisted = 0;
 
-            let is_layer_root =
-                stacking_context.is_none() || self.nodes[node_id].is_paint_layer_root();
+            let is_layer_root = stacking_context.is_none() || {
+                let node = &self.nodes[node_id];
+                node.is_paint_layer_root()
+                    && (node.clips_or_keeps_descendants()
+                        || !self.scratch.hoisted_through.contains(&node_id))
+            };
             let keyed_base = self.scratch.keyed_children.len();
 
             for (index, &child_id) in children.iter().enumerate() {
@@ -524,10 +540,20 @@ impl Node {
         let Some(style) = self.primary_styles() else {
             return true;
         };
+        style.clone_position() != Position::Static || self.clips_or_keeps_descendants()
+    }
+
+    /// Whether this box's positioned descendants must paint inside it for a reason other than
+    /// its own position.
+    fn clips_or_keeps_descendants(&self) -> bool {
+        use style::values::computed::{Contain, Overflow};
+
+        let Some(style) = self.primary_styles() else {
+            return true;
+        };
         let box_style = style.get_box();
-        style.clone_position() != Position::Static
-            // sarko patch: a multi-column box keeps its positioned descendants in its slices.
-            || style.get_column().is_multicol()
+        // sarko patch: a multi-column box keeps its positioned descendants in its slices.
+        style.get_column().is_multicol()
             || !matches!(box_style.overflow_x, Overflow::Visible)
             || !matches!(box_style.overflow_y, Overflow::Visible)
             || box_style.slow_clone_contain().contains(Contain::PAINT)

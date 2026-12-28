@@ -154,6 +154,13 @@ body { font-family: sans-serif; margin: 20px }
   document.body.appendChild(pop);
   check('fixed box stacks in its ancestor stacking context (hit test)', document.elementFromPoint(10, 10) === pop.lastChild.firstChild && document.elementFromPoint(300, 300) === pop.firstChild);
   pop.remove();
+  // A fixed layer under a relative box with no z-index does not cover that box's later
+  // positioned content (Gmail's theme layers).
+  const app = document.createElement('div'); app.style.cssText = 'position:absolute;left:0;top:0;width:100%';
+  app.innerHTML = '<div><div style="position:fixed;left:0;top:0;width:100%;height:100%;background:#ddd"></div></div><div><div style="position:relative;left:0;top:0;width:100%;height:60px;background:#0a0"></div></div>';
+  document.body.appendChild(app);
+  check('fixed layer paints under later positioned content', document.elementFromPoint(10, 10) === app.lastChild.firstChild);
+  app.remove();
   // Hit testing respects overflow clipping: the second tile's image reaches back over the first
   // tile but is clipped to its own tile (reCAPTCHA's image grid).
   const tiles = document.createElement('div'); tiles.style.cssText = 'position:fixed;left:0;top:0;z-index:99;display:flex';
