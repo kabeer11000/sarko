@@ -58,7 +58,7 @@
 /xhr/getresponseheader.any.html	OK	1/6	passes
 	PASS	getResponseHeader('content-length') expects 0
 /xhr/historical.html	OK	3/3
-/xhr/idlharness.any.html	OK	137/196
+/xhr/idlharness.any.html	OK	141/196
 	FAIL	FormData interface object length
 	FAIL	FormData interface: calling append(USVString, Blob, optional USVString) on new FormData() with too few arguments must throw TypeError
 	FAIL	FormData interface: calling append(USVString, Blob, optional USVString) on new FormData(form) with too few arguments must throw TypeError
@@ -87,10 +87,6 @@
 	FAIL	FormData interface: iterable<USVString, FormDataEntryValue>
 	FAIL	FormData interface: operation append(USVString, Blob, optional USVString)
 	FAIL	FormData interface: operation append(USVString, USVString)
-	FAIL	FormData interface: operation delete(USVString)
-	FAIL	FormData interface: operation get(USVString)
-	FAIL	FormData interface: operation getAll(USVString)
-	FAIL	FormData interface: operation has(USVString)
 	FAIL	FormData interface: operation set(USVString, Blob, optional USVString)
 	FAIL	FormData interface: operation set(USVString, USVString)
 	FAIL	XMLHttpRequest interface: attribute onreadystatechange

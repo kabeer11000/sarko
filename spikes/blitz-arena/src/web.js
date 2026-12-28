@@ -80,11 +80,12 @@ if (globalThis.HTMLCanvasElement) {
   P.toDataURL = function (type = undefined) { return canvasApi().dataUrl(this, type); };
   P.toBlob = function (cb, type) { const url = canvasApi().dataUrl(this, type, 'toBlob'); setTimeout(() => cb(new Blob([url.slice(url.indexOf(',') + 1)], { type: 'image/png' })), 0); };
   P.transferControlToOffscreen = undefined;
-  for (const k of ['width', 'height']) {
+  // Reflected unsigned long with a default (HTML's rules for parsing non-negative integers).
+  for (const [k, dflt] of [['width', 300], ['height', 150]]) {
     Object.defineProperty(P, k, {
-      get() { const v = parseInt(this.getAttribute(k), 10); return v >= 0 ? v : k === 'width' ? 300 : 150; },
-      set(v) { this.setAttribute(k, String(Math.max(0, v | 0))); if (canvasMod) canvasMod.resized(this); },
-      configurable: true,
+      get() { const m = /^[\t\n\f\r ]*(?:\+|-(?=0+(?!\d)))?(\d+)/.exec(this.getAttribute(k) ?? ''); const v = m ? Number(m[1]) : dflt; return v <= 2147483647 ? v : dflt; },
+      set(v) { v >>>= 0; this.setAttribute(k, String(v > 2147483647 ? dflt : v)); if (canvasMod) canvasMod.resized(this); },
+      configurable: true, enumerable: true,
     });
   }
 }

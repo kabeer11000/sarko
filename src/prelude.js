@@ -230,17 +230,22 @@
         try {
           const fn = rec.fn;
           if (typeof fn === 'function') fn.call(target, ev);
-          else if (typeof fn.handleEvent === 'function') fn.handleEvent(ev);
+          else {
+            const handle = fn.handleEvent; // one Get per dispatch; not callable is reported
+            if (typeof handle !== 'function') throw new TypeError("Failed to handle event: 'handleEvent' is not a function.");
+            handle.call(fn, ev);
+          }
         } catch (e) { report(e); }
         windowEvent = outer;
         ev.__passive = false;
       };
       const all = l.slice();
       if (which !== 3) for (const rec of all) { if (ev.__stopNow) break; if (rec.capture) run(rec); }
-      if (which !== 1) for (const rec of all) { if (ev.__stopNow) break; if (!rec.capture) run(rec); }
+      // At the target, stopPropagation in a capture listener also cancels the bubble ones.
+      if (which !== 1 && !(which === 2 && ev.__stop)) for (const rec of all) { if (ev.__stopNow) break; if (!rec.capture) run(rec); }
       ev.type = type;
     }
-    if (which === 1 || ev.__stopNow) return;
+    if (which === 1 || ev.__stopNow || (which === 2 && ev.__stop)) return;
     // Targets without handler accessors (plain on<type> properties): after the listeners.
     // Not for nodes (numeric keys): their event handlers are the accessors on Element and
     // Document prototypes (webstd/dom.js), which run as listeners, and an expando
@@ -323,7 +328,6 @@
     checkDispatch(ev);
     ev.__dispatching = true;
     ev.target = target;
-    ev.__stop = ev.__stopNow = false;
     let path = [];
     // Without shadow roots B.path gives the reflectors of the node and its ancestors in one
     // call. D.path (webstd/shadow.js): { ids, targets, flags, after } when shadow roots exist
@@ -359,6 +363,7 @@
       for (let i = 1; i < keys.length && !ev.__stop; i++) { if (!ev.bubbles && !own(i)) continue; if (!live(i)) continue; at(i); invoke(keys[i], objs[i], ev, own(i) ? 2 : 3, 3, inline); }
     } finally {
       ev.__dispatching = false;
+      ev.__stop = ev.__stopNow = false;
       ev.eventPhase = 0;
       ev.currentTarget = null;
       if (sp) { ev.target = sp.after; if (sp.rels) setRelated(ev, sp.afterRel); }
@@ -370,10 +375,9 @@
     checkDispatch(ev);
     ev.__dispatching = true;
     ev.target = target;
-    ev.__stop = ev.__stopNow = false;
     ev.__path = [target];
-    try { invoke(key, target, ev, 2); }
-    finally { ev.__dispatching = false; ev.eventPhase = 0; ev.currentTarget = null; }
+    try { if (!ev.__stop) invoke(key, target, ev, 2); }
+    finally { ev.__dispatching = ev.__stop = ev.__stopNow = false; ev.eventPhase = 0; ev.currentTarget = null; }
     return !ev.defaultPrevented;
   }
 
@@ -594,7 +598,7 @@
       const [x, y, w, h] = N(OP.rect, this.__sarko_id);
       return { x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h };
     }
-    focus() { N(1170, this.__sarko_id); } // input/focus.rs: the focusing steps, synchronously
+    focus(options) { const v = options?.focusVisible; N(1170, this.__sarko_id, v === undefined ? -1 : +!!v); } // input/focus.rs: the focusing steps, synchronously
     blur() { N(1171, this.__sarko_id); }
     // HTML click(): nothing on a disabled form control or during its own click.
     click() {

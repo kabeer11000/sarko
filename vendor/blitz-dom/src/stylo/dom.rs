@@ -367,7 +367,7 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::FocusWithin => {
                 self.element_state().contains(ElementState::FOCUS_WITHIN)
             }
-            NonTSPseudoClass::FocusVisible => false,
+            NonTSPseudoClass::FocusVisible => self.element_state().contains(ElementState::FOCUSRING), // sarko patch: see sarko_pointer_focus
             // sarko patch: the Fullscreen API's fullscreen flag (BaseDocument::sarko_set_fullscreen)
             NonTSPseudoClass::Fullscreen => self.element_state().contains(ElementState::FULLSCREEN),
             NonTSPseudoClass::Hover => self.element_state().contains(ElementState::HOVER),
@@ -385,7 +385,7 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::ReadWrite => self.sarko_read_write(), // sarko patch
             NonTSPseudoClass::ReadOnly => !self.sarko_read_write(), // sarko patch
             NonTSPseudoClass::ServoNonZeroBorder => false,
-            NonTSPseudoClass::Target => false,
+            NonTSPseudoClass::Target => self.element_state().contains(ElementState::URLTARGET), // sarko patch
             NonTSPseudoClass::Visited => false,
             NonTSPseudoClass::Autofill => false,
             NonTSPseudoClass::Default => false,

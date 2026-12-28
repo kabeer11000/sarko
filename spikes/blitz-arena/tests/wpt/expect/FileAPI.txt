@@ -21,7 +21,7 @@
 /FileAPI/blob/Blob-slice.any.html	OK	150/150
 /FileAPI/blob/Blob-stream.any.html	OK	6/6
 /FileAPI/blob/Blob-text.any.html	OK	16/16
-/FileAPI/blob/Blob-textStream.any.html	OK	0/8	passes
+/FileAPI/blob/Blob-textStream.any.html	OK	8/8
 /FileAPI/file/File-constructor-endings.any.html	OK	11/11
 /FileAPI/file/File-constructor-endings.html	OK	34/34
 /FileAPI/file/File-constructor.any.html	OK	51/51
@@ -40,94 +40,45 @@
 /FileAPI/fileReader.any.html	OK	4/4
 /FileAPI/filelist-section/filelist.html	OK	6/7
 	FAIL	Check if FileList.length is 0
-/FileAPI/idlharness.any.html	OK	57/111
+/FileAPI/idlharness.any.html	OK	91/111
 	FAIL	Blob interface object length
-	FAIL	Blob interface: attribute size
 	FAIL	Blob interface: attribute type
-	FAIL	Blob interface: new Blob(["TEST"]) must inherit property "textStream()" with the proper type
 	FAIL	Blob interface: new Blob(["TEST"]) must inherit property "type" with the proper type
-	FAIL	Blob interface: new File(["myFileBits"], "myFileName") must inherit property "textStream()" with the proper type
 	FAIL	Blob interface: new File(["myFileBits"], "myFileName") must inherit property "type" with the proper type
 	FAIL	Blob interface: operation arrayBuffer()
 	FAIL	Blob interface: operation bytes()
 	FAIL	Blob interface: operation slice(optional long long, optional long long, optional DOMString)
 	FAIL	Blob interface: operation stream()
 	FAIL	Blob interface: operation text()
-	FAIL	Blob interface: operation textStream()
 	FAIL	File interface: attribute lastModified
 	FAIL	File interface: attribute name
 	FAIL	File interface: new File(["myFileBits"], "myFileName") must inherit property "lastModified" with the proper type
 	FAIL	File interface: new File(["myFileBits"], "myFileName") must inherit property "name" with the proper type
 	FAIL	FileList interface object length
-	FAIL	FileList interface: attribute length
-	FAIL	FileList interface: operation item(unsigned long)
-	FAIL	FileReader interface: attribute error
 	FAIL	FileReader interface: attribute onabort
 	FAIL	FileReader interface: attribute onerror
 	FAIL	FileReader interface: attribute onload
 	FAIL	FileReader interface: attribute onloadend
 	FAIL	FileReader interface: attribute onloadstart
 	FAIL	FileReader interface: attribute onprogress
-	FAIL	FileReader interface: attribute readyState
-	FAIL	FileReader interface: attribute result
-	FAIL	FileReader interface: constant DONE on interface object
-	FAIL	FileReader interface: constant DONE on interface prototype object
-	FAIL	FileReader interface: constant EMPTY on interface object
-	FAIL	FileReader interface: constant EMPTY on interface prototype object
-	FAIL	FileReader interface: constant LOADING on interface object
-	FAIL	FileReader interface: constant LOADING on interface prototype object
-	FAIL	FileReader interface: existence and properties of interface object
-	FAIL	FileReader interface: existence and properties of interface prototype object
-	FAIL	FileReader interface: new FileReader() must inherit property "DONE" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "EMPTY" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "LOADING" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "error" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onabort" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onerror" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onload" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onloadend" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onloadstart" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "onprogress" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "readyState" with the proper type
-	FAIL	FileReader interface: new FileReader() must inherit property "result" with the proper type
-	FAIL	FileReader interface: operation abort()
-	FAIL	FileReader interface: operation readAsArrayBuffer(Blob)
-	FAIL	FileReader interface: operation readAsBinaryString(Blob)
-	FAIL	FileReader interface: operation readAsDataURL(Blob)
-	FAIL	FileReader interface: operation readAsText(Blob, optional DOMString)
-/FileAPI/idlharness.html	OK	32/69	passes
-	PASS	Blob interface object name
-	PASS	Blob interface: existence and properties of interface object
-	PASS	Blob interface: existence and properties of interface prototype object
-	PASS	Blob interface: existence and properties of interface prototype object's "constructor" property
-	PASS	Blob interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	File interface object length
-	PASS	File interface object name
-	PASS	File interface: existence and properties of interface object
-	PASS	File interface: existence and properties of interface prototype object
-	PASS	File interface: existence and properties of interface prototype object's "constructor" property
-	PASS	File interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	FileList interface object name
-	PASS	FileList interface: document.querySelector("#fileChooser").files must inherit property "item(unsigned long)" with the proper type
-	PASS	FileList interface: document.querySelector("#fileChooser").files must inherit property "length" with the proper type
-	PASS	FileList interface: existence and properties of interface object
-	PASS	FileList interface: existence and properties of interface prototype object
-	PASS	FileList interface: existence and properties of interface prototype object's "constructor" property
-	PASS	FileList interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	FileList must be primary interface of document.querySelector("#fileChooser").files
-	PASS	FileReader interface object length
-	PASS	FileReader interface object name
-	PASS	FileReader interface: existence and properties of interface prototype object's "constructor" property
-	PASS	FileReader interface: existence and properties of interface prototype object's @@unscopables property
-	PASS	FileReaderSync interface: existence and properties of interface object
-	PASS	Partial interface URL: member names are unique
-	PASS	Partial interface URL: original interface defined
-	PASS	Partial interface URL: valid exposure set
-	PASS	Stringification of document.querySelector("#fileChooser").files
-	PASS	URL interface: operation createObjectURL((Blob or MediaSource))
-	PASS	URL interface: operation revokeObjectURL(DOMString)
-	PASS	idl_test setup
-	PASS	idl_test validation
+/FileAPI/idlharness.html	OK	52/69
+	FAIL	Blob interface object length
+	FAIL	Blob interface: attribute type
+	FAIL	Blob interface: operation arrayBuffer()
+	FAIL	Blob interface: operation bytes()
+	FAIL	Blob interface: operation slice(optional long long, optional long long, optional DOMString)
+	FAIL	Blob interface: operation stream()
+	FAIL	Blob interface: operation text()
+	FAIL	File interface: attribute lastModified
+	FAIL	File interface: attribute name
+	FAIL	FileList interface object length
+	FAIL	FileList interface: calling item(unsigned long) on document.querySelector("#fileChooser").files with too few arguments must throw TypeError
+	FAIL	FileReader interface: attribute onabort
+	FAIL	FileReader interface: attribute onerror
+	FAIL	FileReader interface: attribute onload
+	FAIL	FileReader interface: attribute onloadend
+	FAIL	FileReader interface: attribute onloadstart
+	FAIL	FileReader interface: attribute onprogress
 /FileAPI/reading-data-section/Determining-Encoding.any.html	OK	4/6
 	FAIL	Blob Determing Encoding with UTF-16BE BOM
 	FAIL	Blob Determing Encoding with UTF-16LE BOM
@@ -136,17 +87,17 @@
 	NOTRUN	A new read in a load handler suppresses the old read loadend
 	NOTRUN	A new read in an abort handler before loadstart suppresses the old read
 	TIMEOUT	A new read in an abort handler suppresses the old read loadend
-/FileAPI/reading-data-section/filereader_abort.any.html	OK	0/3	passes
+/FileAPI/reading-data-section/filereader_abort.any.html	OK	1/3	passes
+	PASS	Aborting before read
 /FileAPI/reading-data-section/filereader_error.any.html	OK	1/1
 /FileAPI/reading-data-section/filereader_events.any.html	OK	0/2	passes
-/FileAPI/reading-data-section/filereader_readAsArrayBuffer.any.html	OK	0/1	passes
-/FileAPI/reading-data-section/filereader_readAsBinaryString.any.html	OK	0/1	passes
-/FileAPI/reading-data-section/filereader_readAsDataURL.any.html	OK	3/4
-	FAIL	FileReader readyState during readAsDataURL
+/FileAPI/reading-data-section/filereader_readAsArrayBuffer.any.html	OK	1/1
+/FileAPI/reading-data-section/filereader_readAsBinaryString.any.html	OK	1/1
+/FileAPI/reading-data-section/filereader_readAsDataURL.any.html	OK	4/4
 /FileAPI/reading-data-section/filereader_readAsDataURL.html	OK	1/1
-/FileAPI/reading-data-section/filereader_readAsText.any.html	OK	0/2	passes
+/FileAPI/reading-data-section/filereader_readAsText.any.html	OK	2/2
 /FileAPI/reading-data-section/filereader_readAsText_blob_type_charset.any.html	OK	3/3
-/FileAPI/reading-data-section/filereader_readystate.any.html	OK	0/1	passes
+/FileAPI/reading-data-section/filereader_readystate.any.html	OK	1/1
 /FileAPI/reading-data-section/filereader_result.any.html	OK	4/12	passes
 	PASS	readAsArrayBuffer
 	PASS	readAsBinaryString

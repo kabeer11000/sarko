@@ -88,7 +88,7 @@
   const better = new Set(['as', 'cols', 'crossOrigin', 'decoding', 'formEnctype', 'formMethod', 'maxLength', 'minLength', 'poster', 'preload', 'referrerPolicy', 'rows', 'size', 'start']);
   const betterOn = { form: ['autocomplete'], li: ['value'], object: ['type'], video: ['width', 'height'] };
   const define = (P, name, d) => {
-    if (d.customGetter) return;
+    if (d.customGetter || name === 'nonce') return; // nonce: a slot (platform.js), not reflected
     const o = accessor(d, d.domAttrName || name.toLowerCase(), name);
     const acc = o && Object.getOwnPropertyDescriptor(o, name);
     if (acc) Object.defineProperty(P, name, { get: acc.get, set: acc.set, enumerable: true, configurable: true });

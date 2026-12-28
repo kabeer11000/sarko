@@ -424,47 +424,89 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
     Ret::Bytes(dest)
 }
 
-/// blitFramebuffer, color only, nearest (ponytail: CPU copy through RGBA8; depth/stencil and
-/// linear filtering are not blitted).
+/// blitFramebuffer, color only (ponytail: CPU sampling through RGBA8; depth/stencil are not
+/// blitted). Pixels whose source lies outside the read buffer stay untouched (GLES 3.0.6
+/// section 4.3.2); sRGB sources are filtered in linear space.
 pub fn blit(o: &mut GlOut, c: &mut Ctx, a: &A) {
-    let s = [a.i(0), a.i(1), a.i(2), a.i(3)];
+    let s = [a.i(0), a.i(1), a.i(2), a.i(3)].map(f64::from);
     let d = [a.i(4), a.i(5), a.i(6), a.i(7)];
     let mask = a.u(8);
-    if mask & COLOR_BUFFER_BIT == 0 {
+    let linear = a.u(9) == LINEAR;
+    if mask & COLOR_BUFFER_BIT == 0 || d[0] == d[2] || d[1] == d[3] {
         return;
     }
-    let (sw, sh) = ((s[2] - s[0]).unsigned_abs(), (s[3] - s[1]).unsigned_abs());
-    let src = read_rgba(o, c, s[0].min(s[2]), s[1].min(s[3]), sw, sh);
+    let Some(read) = targets(o, c, true) else { return };
+    let Some(Some(src_col)) = read.colors.into_iter().next() else { return };
+    let (rw, rh) = (f64::from(read.size.0), f64::from(read.size.1));
     let Some(t) = targets(o, c, false) else { return };
-    let (dx0, dx1, dy0, dy1) = (d[0].min(d[2]), d[0].max(d[2]), d[1].min(d[3]), d[1].max(d[3]));
-    let (fx, fy) = ((s[2] < s[0]) != (d[2] < d[0]), (s[3] < s[1]) != (d[3] < d[1]));
-    let cx0 = dx0.max(0);
-    let cy0 = dy0.max(0);
-    let cx1 = dx1.min(t.size.0 as i32);
-    let cy1 = dy1.min(t.size.1 as i32);
-    if cx1 <= cx0 || cy1 <= cy0 || sw == 0 || sh == 0 {
+    let Some([sx, sy, sw, sh]) = scissor(c, t.size) else { return };
+    // Source coordinate of destination pixel centre `p` on one axis.
+    let map = |p: i32, d0: i32, d1: i32, s0: f64, s1: f64| s0 + (f64::from(p - d0) + 0.5) * (s1 - s0) / f64::from(d1 - d0);
+    // The destination pixels in [lo, hi) with a source inside [0, size): one interval.
+    let span = |lo: i32, hi: i32, d0: i32, d1: i32, s0: f64, s1: f64, size: f64| {
+        let inside = |p: &i32| (0.0..size).contains(&map(*p, d0, d1, s0, s1));
+        let first = (lo..hi).find(inside)?;
+        let last = (first..hi).rev().find(inside)?;
+        Some((first, last + 1))
+    };
+    let (sx0, sy0) = (sx as i32, sy as i32);
+    let Some((cx0, cx1)) = span(d[0].min(d[2]).max(sx0), d[0].max(d[2]).min(sx0 + sw as i32), d[0], d[2], s[0], s[2], rw) else { return };
+    let Some((cy0, cy1)) = span(d[1].min(d[3]).max(sy0), d[1].max(d[3]).min(sy0 + sh as i32), d[1], d[3], s[1], s[3], rh) else { return };
+    // The source texels the samples touch.
+    let bx = (s[0].min(s[2]) - 1.0).max(0.0) as i32;
+    let by = (s[1].min(s[3]) - 1.0).max(0.0) as i32;
+    let bw = ((s[0].max(s[2]) + 1.0).min(rw) as i32 - bx).max(0) as u32;
+    let bh = ((s[1].max(s[3]) + 1.0).min(rh) as i32 - by).max(0) as u32;
+    if bw == 0 || bh == 0 {
         return;
     }
-    let (w, h) = ((cx1 - cx0) as u32, (cy1 - cy0) as u32);
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    for y in cy0..cy1 {
-        for x in cx0..cx1 {
-            let mut u = (((x - dx0) as f64 + 0.5) * sw as f64 / (dx1 - dx0) as f64) as u32;
-            let mut v = (((y - dy0) as f64 + 0.5) * sh as f64 / (dy1 - dy0) as f64) as u32;
-            if fx {
-                u = sw - 1 - u.min(sw - 1);
-            }
-            if fy {
-                v = sh - 1 - v.min(sh - 1);
-            }
-            let i = ((v.min(sh - 1) * sw + u.min(sw - 1)) * 4) as usize;
-            px.extend_from_slice(&src[i..i + 4]);
+    let src = read_rgba(o, c, bx, by, bw, bh);
+    let texel = |x: i32, y: i32| {
+        let x = (x - bx).clamp(0, bw as i32 - 1) as usize;
+        let y = (y - by).clamp(0, bh as i32 - 1) as usize;
+        let i = (y * bw as usize + x) * 4;
+        [src[i], src[i + 1], src[i + 2], src[i + 3]]
+    };
+    let src_srgb = src_col.format.is_srgb();
+    let decode: [f32; 256] = std::array::from_fn(|v| {
+        let v = v as f32 / 255.0;
+        if !src_srgb {
+            v
+        } else if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
         }
-    }
+    });
+    let (w, h) = ((cx1 - cx0) as u32, (cy1 - cy0) as u32);
     o.flush();
     for col in t.colors.iter().flatten() {
         if !matches!(col.format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb) {
             continue;
+        }
+        let dst_srgb = col.format.is_srgb();
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for y in cy0..cy1 {
+            let v = map(y, d[1], d[3], s[1], s[3]);
+            for x in cx0..cx1 {
+                let u = map(x, d[0], d[2], s[0], s[2]);
+                if !linear && src_srgb == dst_srgb {
+                    px.extend_from_slice(&texel(u.floor() as i32, v.floor() as i32));
+                    continue;
+                }
+                let (u, v) = if linear { (u - 0.5, v - 0.5) } else { (u.floor(), v.floor()) };
+                let (x0, y0) = (u.floor() as i32, v.floor() as i32);
+                let (ax, ay) = ((u - u.floor()) as f32, (v - v.floor()) as f32);
+                let taps = [texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1)];
+                let weights = [(1.0 - ax) * (1.0 - ay), ax * (1.0 - ay), (1.0 - ax) * ay, ax * ay];
+                for ch in 0..4 {
+                    let mut l: f32 = taps.iter().zip(weights).map(|(t, k)| if ch < 3 { decode[t[ch] as usize] * k } else { f32::from(t[ch]) / 255.0 * k }).sum();
+                    if dst_srgb && ch < 3 {
+                        l = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+                    }
+                    px.push((l.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+                }
+            }
         }
         o.dev.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &col.tex, mip_level: col.level, origin: wgpu::Origin3d { x: cx0 as u32, y: cy0 as u32, z: col.layer.min(col.tex.depth_or_array_layers() - 1) }, aspect: wgpu::TextureAspect::All },

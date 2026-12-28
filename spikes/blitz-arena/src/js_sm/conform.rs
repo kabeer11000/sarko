@@ -3,6 +3,7 @@
 //! ~700 globals and every interface's members (~3000 descriptors, ~1300 renames): a quarter
 //! of a document's boot, most of it interpreter, IC and baseline-JIT warm-up for code that
 //! runs once per document (tasks/tab-economy.md, round 5). Same rules as the JS it replaces:
+//! - interfaces (in the global pass): prototype members enumerable, constants read-only;
 //! - names: an operation's function is named after its key, an attribute's accessors
 //!   "get <key>" / "set <key>" (an alias already installed under its own name, and a
 //!   constructor, keep theirs);
@@ -194,6 +195,62 @@ unsafe fn name_all(cx: *mut JSContext, ids: &Ids, o: mozjs::jsapi::HandleObject)
     renamed
 }
 
+/// WebIDL 3.7: an interface's operations and attributes are enumerable, its constants also
+/// read-only and permanent. Boot scripts write classes (non-enumerable members) and
+/// `Object.assign` (writable constants). `_` names are boot-script plumbing.
+unsafe fn shape(cx: *mut JSContext, o: mozjs::jsapi::HandleObject, prototype: bool) {
+    unsafe {
+        each_own(cx, o, |id, k, d| {
+            let desc = *d.ptr;
+            let constant = k.len() > 1
+                && upper(k)
+                && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                && desc.hasValue_()
+                && desc.value_.is_number();
+            if !desc.configurable_() {
+                return;
+            }
+            if constant {
+                (*d.ptr).set_enumerable_(true);
+                (*d.ptr).set_writable_(false);
+                (*d.ptr).set_configurable_(false);
+            } else if !desc.enumerable_()
+                && !k.starts_with('_')
+                // On the interface object: its static operations and attributes.
+                && if prototype { k != "constructor" } else { !matches!(k, "name" | "length" | "prototype" | "caller" | "arguments") }
+            {
+                (*d.ptr).set_enumerable_(true);
+            } else {
+                return;
+            }
+            redefine(cx, o, id, d.handle());
+        });
+    }
+}
+
+/// Whether `o` (a constructor, or a prototype by its `constructor`) is ECMAScript's own.
+unsafe fn builtin(cx: *mut JSContext, ids: &Ids, o: mozjs::jsapi::HandleObject) -> bool {
+    unsafe {
+        rooted!(in(cx) let mut v = UndefinedValue());
+        rooted!(in(cx) let name_id = ids.name);
+        rooted!(in(cx) let mut c = o.get());
+        if !mozjs::jsapi::IsCallable(c.get()) {
+            let Some(key) = id_of(cx, "constructor") else { return true };
+            rooted!(in(cx) let key = key);
+            if !JS_GetPropertyById(cx, o, key.handle().into(), v.handle_mut().into()) || !v.get().is_object() {
+                mozjs::jsapi::JS_ClearPendingException(cx);
+                return false;
+            }
+            c.set(v.get().to_object());
+        }
+        if !JS_GetPropertyById(cx, c.handle().into(), name_id.handle().into(), v.handle_mut().into()) || !v.get().is_string() {
+            mozjs::jsapi::JS_ClearPendingException(cx);
+            return false;
+        }
+        ecma(&string_of(cx, v.get().to_string()))
+    }
+}
+
 /// conform-last's `tag(k, C)`: an interface prototype carries its name as @@toStringTag
 /// (WebIDL 3.7.3).
 unsafe fn tag(cx: *mut JSContext, ids: &Ids, k: &str, c: Value) {
@@ -208,6 +265,14 @@ unsafe fn tag(cx: *mut JSContext, ids: &Ids, k: &str, c: Value) {
             mozjs::jsapi::JS_ClearPendingException(cx);
             return;
         }
+        rooted!(in(cx) let po = p.get().to_object());
+        // Before the name check: a class can be exposed under another name than its own. Not an
+        // ECMAScript object under an interface name (a list interface that is `Array`): its
+        // members would show up in every `for in`.
+        if !builtin(cx, ids, co.handle().into()) && !builtin(cx, ids, po.handle().into()) {
+            shape(cx, co.handle().into(), false);
+            shape(cx, po.handle().into(), true);
+        }
         if k != "HTMLDocument" {
             rooted!(in(cx) let name_id = ids.name);
             rooted!(in(cx) let mut n = UndefinedValue());
@@ -219,7 +284,6 @@ unsafe fn tag(cx: *mut JSContext, ids: &Ids, k: &str, c: Value) {
                 return;
             }
         }
-        rooted!(in(cx) let po = p.get().to_object());
         rooted!(in(cx) let tag_id = ids.tag);
         let mut has = false;
         if !JS_HasOwnPropertyById(cx, po.handle().into(), tag_id.handle().into(), &mut has) {

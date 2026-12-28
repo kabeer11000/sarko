@@ -214,7 +214,7 @@
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe immediately after appendChild
 	FAIL	getSelection() on HTML document with null defaultView must be null inside an iframe onload
 	FAIL	getSelection() on XML document with null defaultView must be null
-/selection/idlharness.window.html	OK	79/112
+/selection/idlharness.window.html	OK	82/112
 	FAIL	Document interface: attribute onselectionchange
 	FAIL	Document interface: attribute onselectstart
 	FAIL	Document interface: operation getSelection()
@@ -228,19 +228,16 @@
 	FAIL	Selection interface: attribute isCollapsed
 	FAIL	Selection interface: attribute rangeCount
 	FAIL	Selection interface: attribute type
-	FAIL	Selection interface: operation addRange(Range)
 	FAIL	Selection interface: operation collapse(Node?, optional unsigned long)
 	FAIL	Selection interface: operation collapseToEnd()
 	FAIL	Selection interface: operation collapseToStart()
 	FAIL	Selection interface: operation containsNode(Node, optional boolean)
 	FAIL	Selection interface: operation deleteFromDocument()
-	FAIL	Selection interface: operation empty()
 	FAIL	Selection interface: operation extend(Node, optional unsigned long)
 	FAIL	Selection interface: operation getComposedRanges(optional GetComposedRangesOptions)
 	FAIL	Selection interface: operation getRangeAt(unsigned long)
 	FAIL	Selection interface: operation modify(optional DOMString, optional DOMString, optional DOMString)
 	FAIL	Selection interface: operation removeAllRanges()
-	FAIL	Selection interface: operation removeRange(Range)
 	FAIL	Selection interface: operation selectAllChildren(Node)
 	FAIL	Selection interface: operation setBaseAndExtent(Node, unsigned long, Node, unsigned long)
 	FAIL	Selection interface: operation setPosition(Node?, optional unsigned long)

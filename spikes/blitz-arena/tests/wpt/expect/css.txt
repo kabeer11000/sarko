@@ -152,7 +152,7 @@
 /css/cssom-view/getClientRects-zoom.html	OK	5/5
 /css/cssom-view/historical.html	OK	2/2
 /css/cssom-view/htmlelement-offset-width-001.html	OK	1/1
-/css/cssom-view/idlharness.html	OK	253/416
+/css/cssom-view/idlharness.html	OK	255/416
 	FAIL	CSSPseudoElement interface: operation convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions)
 	FAIL	CSSPseudoElement interface: operation convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions)
 	FAIL	CSSPseudoElement interface: operation convertRectFromNode(DOMRectReadOnly, GeometryNode, optional ConvertCoordinateOptions)
@@ -162,7 +162,6 @@
 	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "getClientRect()" with the proper type
 	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offset" with the proper type
 	FAIL	CaretPosition interface: document.caretPositionFromPoint(5, 5) must inherit property "offsetNode" with the proper type
-	FAIL	CaretPosition interface: operation getClientRect()
 	FAIL	Document interface: attribute scrollingElement
 	FAIL	Document interface: calling convertPointFromNode(DOMPointInit, GeometryNode, optional ConvertCoordinateOptions) on document with too few arguments must throw TypeError
 	FAIL	Document interface: calling convertQuadFromNode(DOMQuadInit, GeometryNode, optional ConvertCoordinateOptions) on document with too few arguments must throw TypeError
@@ -257,7 +256,6 @@
 	FAIL	MouseEvent interface: attribute x
 	FAIL	MouseEvent interface: attribute y
 	FAIL	Range interface: operation getBoundingClientRect()
-	FAIL	Range interface: operation getClientRects()
 	FAIL	Screen interface: attribute availHeight
 	FAIL	Screen interface: attribute availWidth
 	FAIL	Screen interface: attribute colorDepth
@@ -899,30 +897,25 @@
 /css/cssom/getComputedStyle-width-scroll.tentative.html	OK	1/1
 /css/cssom/grouping-rule-no-nested-declarations.html	OK	5/5
 /css/cssom/historical.html	OK	20/20
-/css/cssom/idlharness.html	OK	268/497
+/css/cssom/idlharness.html	OK	288/497
 	FAIL	CSSGroupingRule interface: attribute cssRules
 	FAIL	CSSGroupingRule interface: calling deleteRule(unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
 	FAIL	CSSGroupingRule interface: calling insertRule(CSSOMString, optional unsigned long) on sheet.cssRules[4] with too few arguments must throw TypeError
 	FAIL	CSSGroupingRule interface: existence and properties of interface object
-	FAIL	CSSGroupingRule interface: operation deleteRule(unsigned long)
 	FAIL	CSSGroupingRule interface: operation insertRule(CSSOMString, optional unsigned long)
 	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "cssRules" with the proper type
 	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "deleteRule(unsigned long)" with the proper type
 	FAIL	CSSGroupingRule interface: sheet.cssRules[4] must inherit property "insertRule(CSSOMString, optional unsigned long)" with the proper type
-	FAIL	CSSImportRule interface: attribute href
 	FAIL	CSSImportRule interface: attribute layerName
 	FAIL	CSSImportRule interface: attribute media
 	FAIL	CSSImportRule interface: attribute styleSheet
 	FAIL	CSSImportRule interface: attribute supportsText
 	FAIL	CSSImportRule interface: existence and properties of interface object
-	FAIL	CSSMarginRule interface: attribute name
 	FAIL	CSSMarginRule interface: attribute style
 	FAIL	CSSMarginRule interface: existence and properties of interface object
 	FAIL	CSSMarginRule interface: sheet.cssRules[2].cssRules[0] must inherit property "name" with the proper type
 	FAIL	CSSMarginRule interface: sheet.cssRules[2].cssRules[0] must inherit property "style" with the proper type
 	FAIL	CSSMarginRule must be primary interface of sheet.cssRules[2].cssRules[0]
-	FAIL	CSSNamespaceRule interface: attribute namespaceURI
-	FAIL	CSSNamespaceRule interface: attribute prefix
 	FAIL	CSSNamespaceRule interface: existence and properties of interface object
 	FAIL	CSSPageDescriptors interface object length
 	FAIL	CSSPageDescriptors interface object name
@@ -968,7 +961,6 @@
 	FAIL	CSSRule interface: attribute cssText
 	FAIL	CSSRule interface: attribute parentRule
 	FAIL	CSSRule interface: attribute parentStyleSheet
-	FAIL	CSSRule interface: attribute type
 	FAIL	CSSRule interface: existence and properties of interface object
 	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "CHARSET_RULE" with the proper type
 	FAIL	CSSRule interface: sheet.cssRules[2].cssRules[0] must inherit property "FONT_FACE_RULE" with the proper type
@@ -994,13 +986,8 @@
 	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "parentRule" with the proper type
 	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "parentStyleSheet" with the proper type
 	FAIL	CSSRule interface: sheet.cssRules[4] must inherit property "type" with the proper type
-	FAIL	CSSRuleList interface: attribute length
 	FAIL	CSSRuleList interface: calling item(unsigned long) on sheet.cssRules with too few arguments must throw TypeError
 	FAIL	CSSRuleList interface: existence and properties of interface object
-	FAIL	CSSRuleList interface: operation item(unsigned long)
-	FAIL	CSSStyleDeclaration interface: attribute cssText
-	FAIL	CSSStyleDeclaration interface: attribute length
-	FAIL	CSSStyleDeclaration interface: attribute parentRule
 	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on getComputedStyle(svg_element) with too few arguments must throw TypeError
 	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on sheet.cssRules[2].cssRules[0].style with too few arguments must throw TypeError
 	FAIL	CSSStyleDeclaration interface: calling getPropertyPriority(CSSOMString) on sheet.cssRules[2].style with too few arguments must throw TypeError
@@ -1032,10 +1019,6 @@
 	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on style_element.style with too few arguments must throw TypeError
 	FAIL	CSSStyleDeclaration interface: calling setProperty(CSSOMString, CSSOMString, optional CSSOMString) on svg_element.style with too few arguments must throw TypeError
 	FAIL	CSSStyleDeclaration interface: existence and properties of interface object
-	FAIL	CSSStyleDeclaration interface: operation getPropertyPriority(CSSOMString)
-	FAIL	CSSStyleDeclaration interface: operation getPropertyValue(CSSOMString)
-	FAIL	CSSStyleDeclaration interface: operation item(unsigned long)
-	FAIL	CSSStyleDeclaration interface: operation removeProperty(CSSOMString)
 	FAIL	CSSStyleDeclaration interface: operation setProperty(CSSOMString, CSSOMString, optional CSSOMString)
 	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "cssText" with the proper type
 	FAIL	CSSStyleDeclaration interface: sheet.cssRules[2].cssRules[0].style must inherit property "getPropertyPriority(CSSOMString)" with the proper type
@@ -1085,7 +1068,6 @@
 	FAIL	CSSStyleSheet interface: operation insertRule(CSSOMString, optional unsigned long)
 	FAIL	CSSStyleSheet interface: operation removeRule(optional unsigned long)
 	FAIL	CSSStyleSheet interface: operation replace(USVString)
-	FAIL	CSSStyleSheet interface: operation replaceSync(USVString)
 	FAIL	Document interface: attribute adoptedStyleSheets
 	FAIL	Document interface: attribute styleSheets
 	FAIL	HTMLElement interface: attribute style
@@ -1099,8 +1081,6 @@
 	FAIL	MediaList interface: calling item(unsigned long) on sheet.media with too few arguments must throw TypeError
 	FAIL	MediaList interface: existence and properties of interface object
 	FAIL	MediaList interface: existence and properties of interface prototype object
-	FAIL	MediaList interface: operation appendMedium(CSSOMString)
-	FAIL	MediaList interface: operation deleteMedium(CSSOMString)
 	FAIL	MediaList interface: operation item(unsigned long)
 	FAIL	MediaList interface: sheet.media must inherit property "length" with the proper type
 	FAIL	MediaList interface: stringifier
@@ -1125,10 +1105,8 @@
 	FAIL	StyleSheet interface: attribute title
 	FAIL	StyleSheet interface: attribute type
 	FAIL	StyleSheet interface: existence and properties of interface object
-	FAIL	StyleSheetList interface: attribute length
 	FAIL	StyleSheetList interface: calling item(unsigned long) on document.styleSheets with too few arguments must throw TypeError
 	FAIL	StyleSheetList interface: existence and properties of interface object
-	FAIL	StyleSheetList interface: operation item(unsigned long)
 /css/cssom/import-namespace-invalid-prelude.html	OK	8/8
 /css/cssom/inline-style-001.html	OK	5/5
 /css/cssom/insertRule-across-context.html	OK	0/2	passes

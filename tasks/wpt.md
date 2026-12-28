@@ -1,5 +1,46 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Interface shape, DOM events, Observable, small missing APIs (2026-12-28, not committed)
+
+Full testharness manifest, same 9618 files, HEAD build against this tree (8 jobs):
+- without sarko-webgl/sarko-webgpu: 311096 / 336583 (92.43%) -> **312358 / 336562 (92.81%)**.
+  95% needs about 7400 more.
+- with them: 336193 / 366346 (91.77%) -> 335181 / 366287 (91.51%). Not comparable: the GPU suites
+  swing by thousands with job count and order ("WebGPU device failed to initialize", webgl
+  blit/clear tests). At 1 job the whole suites gave webgl 11708 -> 10400, webgpu 444 -> 444;
+  every webgl file that dropped passes the same or better alone (the blit/clear set: 3594 ->
+  4269). The baselines of sarko-web* were not updated.
+
+Known losses: 4 idlharness subtests (createNodeIterator is now an own property of made
+documents, selection.js docMethods / platform.js inertDocument; move it to the prototype).
+Not confirmed flaky: unsafe-hashes/style_attribute_allowed timed out once in a rerun;
+style-change-events fails a different subtest each run. Reftest subset (766) unchanged; it ran
+before the :target and load-at-#fragment changes and again after: identical.
+
+Checks: `--selftest`, `--jstest` (no FAIL), `--forms`, `--interaction`, `--anim`, `--jsrevive`,
+`--media`, `--process` pass. Not run: full reftests, `bench` (the conform pass adds boot work,
+unmeasured), `cargo test`, `sarko-host`, Linux tests.
+
+Causes fixed:
+- js_sm/conform.rs: interface members are enumerable and numeric constants read-only on every
+  interface (ECMAScript prototypes exposed under interface names are left alone).
+- webstd/observable.js (new): Observable, Subscriber, operators, EventTarget.when.
+- Events: stop flags clear after dispatch; init*Event is a no-op during dispatch.
+- Interfaces: NamedNodeMap, DOMImplementation, NodeIterator (no pre-removing steps),
+  SecurityPolicyViolationEvent, QuotaExceededError; DOMException and FileReader have the WebIDL
+  prototype shape.
+- :focus-visible (was never matched) with FocusOptions.focusVisible; :target (was never
+  matched); a document loaded at #fragment now scrolls to it.
+- WebGL blitFramebuffer: LINEAR filter, sRGB conversion, clipping to the read buffer.
+- Reflection: option.label setter, nonce as a slot, canvas/img/input width and height.
+- Body and Blob textStream(); createNodeIterator on made documents; assorted DOM constants,
+  CharacterData element siblings, unscopables.
+
+Next clusters (base run counts): webaudio (OfflineAudioContext missing, 470+), display-p3
+canvas (940+, reference PNGs not imported), template-for and HTML-parser processing
+instructions (html5ever patch), scoped custom element registries (500), input-events
+getTargetRanges (600), smooth scrolling (75), idlharness brand checks and Event attributes as
+prototype accessors, namespaced attributes (case.html 110), createDocument ownerDocument (85).
 ## Layout cluster round: list markers, generated content, table border (2026-12-28, not committed)
 
 css/ + html/ reftests (full runs, same VM build): 14662 -> **14703** of 18969 (77.3% -> 77.5%),

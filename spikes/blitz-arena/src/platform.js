@@ -66,6 +66,7 @@
   };
 
   const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
+    ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, NOTATION_NODE: 12, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
     DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16 };
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
@@ -99,18 +100,36 @@
   };
   Node.prototype.normalize = function () {};
   Element.prototype.hasAttributes = function () { return this.getAttributeNames().length > 0; };
-  // attributes as a NamedNodeMap-like array of Attr-like records.
+  // https://dom.spec.whatwg.org/#interface-namednodemap: a snapshot, one per access.
+  const mapOf = new WeakMap(); // map -> [element, count]
+  class NamedNodeMap {
+    constructor() { throw new TypeError('Illegal constructor'); }
+    get length() { return mapOf.get(this)[1]; }
+    item(index) { return this[index >>> 0] || null; }
+    getNamedItem(name) { const el = mapOf.get(this)[0]; return el.getAttributeNode(String(name)); }
+    getNamedItemNS(ns, local) { return this.getNamedItem(local); }
+    setNamedItem(attr) { return mapOf.get(this)[0].setAttributeNode(attr); }
+    setNamedItemNS(attr) { return mapOf.get(this)[0].setAttributeNode(attr); }
+    removeNamedItem(name) {
+      const a = this.getNamedItem(name);
+      if (!a) throw new DOMException("No attribute named '" + name + "'.", 'NotFoundError');
+      mapOf.get(this)[0].removeAttributeNode(a);
+      return a;
+    }
+    removeNamedItemNS(ns, local) { return this.removeNamedItem(local); }
+  }
+  Object.defineProperty(NamedNodeMap.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true });
+  globalThis.NamedNodeMap = NamedNodeMap;
   Object.defineProperty(Element.prototype, 'attributes', {
     get() {
-      const el = this;
-      const list = this.getAttributeNames().map((name) => attrNode(el, name));
-      for (const a of list) if (!(a.name in list)) list[a.name] = a; // named access (jQuery 1.x)
-      list.item = (i) => list[i] || null;
-      list.getNamedItem = (n) => list.find((a) => a.name === String(n).toLowerCase()) || null;
-      list.getNamedItemNS = (_, n) => list.getNamedItem(n);
-      list.removeNamedItem = (n) => { const a = list.getNamedItem(n); el.removeAttribute(n); return a; };
-      list.setNamedItem = (a) => { el.setAttribute(a.name, a.value); return null; };
-      return list;
+      const map = Object.create(NamedNodeMap.prototype), names = this.getAttributeNames();
+      mapOf.set(map, [this, names.length]);
+      for (let i = 0; i < names.length; i++) {
+        const a = attrNode(this, names[i]);
+        map[i] = a;
+        if (!(a.name in map)) Object.defineProperty(map, a.name, { value: a, configurable: true }); // named access (jQuery 1.x)
+      }
+      return map;
     },
     configurable: true,
   });
@@ -1201,7 +1220,7 @@
       contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
       createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
       createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__sarko_id, d ? 1 : 0))), adoptNode: document.adoptNode,
-      createTreeWalker: document.createTreeWalker, createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
+      createTreeWalker: document.createTreeWalker, createNodeIterator: (r, w, f) => document.createNodeIterator(r, w, f), createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
   hooks.inertDocument = inertDocument; // webstd/shadow.js: Document.parseHTMLUnsafe
@@ -1243,7 +1262,7 @@
 
   // --- TreeWalker / NodeIterator ---------------------------------------------------------
   const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8,
-    SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
+    SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_NOTATION: 2048, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
   class TreeWalker {
     constructor(root, what, filter) { this.root = root; this.whatToShow = what === undefined || what === null ? 0xffffffff : what >>> 0; this.filter = filter || null; this.currentNode = root; }
     _ok(n) {
@@ -1301,18 +1320,69 @@
     previousSibling() { for (let n = this.currentNode.previousSibling; n; n = n.previousSibling) if (this._ok(n) === 1) return (this.currentNode = n); return null; }
   }
   document.createTreeWalker = (root, what, filter) => new TreeWalker(root, what, filter);
-  document.createNodeIterator = (root, what, filter) => {
-    const w = new TreeWalker(root, what, filter);
-    let first = true;
-    return {
-      root,
-      nextNode() { if (first) { first = false; if (w._ok(root) === 1) return root; } return w.nextNode(); },
-      previousNode() { return w.previousNode(); },
-      detach() {},
-    };
-  };
+  // https://dom.spec.whatwg.org/#interface-nodeiterator
+  // ponytail: no pre-removing steps, so removing the reference node strands the iterator.
+  class NodeIterator {
+    #w; #ref; #before = true; #active = false;
+    constructor(key, root, what, filter) {
+      if (key !== PRIVATE) throw new TypeError('Illegal constructor');
+      this.#w = new TreeWalker(root, what, filter);
+      this.#ref = root;
+    }
+    get root() { return this.#w.root; }
+    get referenceNode() { return this.#ref; }
+    get pointerBeforeReferenceNode() { return this.#before; }
+    get whatToShow() { return this.#w.whatToShow; }
+    get filter() { return this.#w.filter; }
+    #traverse(forward) {
+      if (this.#active) throw new DOMException('The NodeIterator is already being traversed.', 'InvalidStateError');
+      const root = this.#w.root;
+      let node = this.#ref, before = this.#before;
+      for (;;) {
+        if (before === forward) before = !forward;
+        else if (forward) {
+          let next = node.firstChild;
+          for (let n = node; !next && n && n !== root; n = n.parentNode) next = n.nextSibling;
+          if (!next) return null;
+          node = next;
+        } else {
+          if (node === root) return null;
+          let prev = node.previousSibling;
+          if (prev) while (prev.lastChild) prev = prev.lastChild;
+          else prev = node.parentNode;
+          if (!prev) return null;
+          node = prev;
+        }
+        this.#active = true;
+        let r;
+        try { r = this.#w._ok(node); } finally { this.#active = false; }
+        if (r === 1) break;
+      }
+      this.#ref = node;
+      this.#before = before;
+      return node;
+    }
+    nextNode() { return this.#traverse(true); }
+    previousNode() { return this.#traverse(false); }
+    detach() {}
+  }
+  const PRIVATE = Symbol();
+  document.createNodeIterator = (root, what, filter) => new NodeIterator(PRIVATE, root, what, filter);
 
-  Object.assign(globalThis, { HTMLElement, CharacterData, Comment, DocumentFragment, ShadowRoot, Document, HTMLDocument: Document, NodeFilter, TreeWalker });
+  Object.assign(globalThis, { HTMLElement, CharacterData, Comment, DocumentFragment, ShadowRoot, Document, HTMLDocument: Document, NodeFilter, TreeWalker, NodeIterator });
+
+  // NonDocumentTypeChildNode on CharacterData.
+  for (const [k, step] of [['previousElementSibling', 'previousSibling'], ['nextElementSibling', 'nextSibling']]) {
+    Object.defineProperty(CharacterData.prototype, k, { get() { let n = this[step]; while (n && n.nodeType !== 1) n = n[step]; return n; }, configurable: true });
+  }
+  // [Unscopable] ChildNode and ParentNode members: `with(el)` and inline handlers skip them.
+  const unscopable = (C, names) => Object.defineProperty(C.prototype, Symbol.unscopables, { value: Object.assign(Object.create(null), Object.fromEntries(names.map((n) => [n, true]))), configurable: true });
+  const childNames = ['before', 'after', 'replaceWith', 'remove'], parentNames = ['prepend', 'append', 'replaceChildren'];
+  unscopable(Element, ['slot', ...childNames, ...parentNames]);
+  unscopable(CharacterData, childNames);
+  unscopable(globalThis.DocumentType, childNames);
+  unscopable(Document, ['fullscreen', ...parentNames]);
+  unscopable(DocumentFragment, parentNames);
 
   // HTMLImageElement state from the native image request (vendor/blitz-dom sarko_image_state).
   // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete: true with no
@@ -1338,7 +1408,7 @@
           const a = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(k) || '');
           return a ? Number(a[1]) : st(this)[k === 'width' ? 0 : 1];
         },
-        set(v) { this.setAttribute(k, v >>> 0); }, configurable: true, enumerable: true,
+        set(v) { v >>>= 0; this.setAttribute(k, v > 2147483647 ? 0 : v); }, configurable: true, enumerable: true,
       }])),
       // The source srcset/sizes/<picture> selected (blitz-dom sarko_srcset.rs).
       currentSrc: { get() { return N(1198, this.__sarko_id); }, configurable: true, enumerable: true },
@@ -1596,7 +1666,14 @@
     for (const [p, d] of Object.entries(props)) if (!Object.getOwnPropertyDescriptor(C.prototype, p)) Object.defineProperty(C.prototype, p, typeof d === 'function' ? { value: d, writable: true, configurable: true } : Object.assign({ configurable: true }, d));
   };
   refl('Element', { slot: S('slot') });
-  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), translate: S('translate'), draggable: S('draggable'), contentEditable: CE, isContentEditable: { get() { return isCE(this); } }, accessKey: S('accesskey'), nonce: S('nonce'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
+  refl('HTMLElement', { lang: S('lang'), dir: S('dir'), translate: S('translate'), draggable: S('draggable'), contentEditable: CE, isContentEditable: { get() { return isCE(this); } }, accessKey: S('accesskey'), tabIndex: I('tabindex', -1), inert: B('inert'), autofocus: B('autofocus') });
+  // HTML nonce: an internal slot. Setting the IDL attribute does not expose it in the content
+  // attribute; a later change of the content attribute replaces it.
+  const nonces = new WeakMap();
+  refl('HTMLElement', { nonce: {
+    get() { const at = this.getAttribute('nonce'), s = nonces.get(this); return s && s.at === at ? s.value : at ?? ''; },
+    set(v) { nonces.set(this, { at: this.getAttribute('nonce'), value: String(v) }); },
+  } });
   // HTML 4.12.1: the script types this UA supports (exact, case-sensitive match).
   if (globalThis.HTMLScriptElement) globalThis.HTMLScriptElement.supports = (type) => type === 'classic' || type === 'module' || type === 'importmap';
   refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = v; } } });
@@ -1615,6 +1692,15 @@
   refl('HTMLOListElement', { reversed: B('reversed'), start: I('start', 1) });
   refl('HTMLImageElement', { alt: S('alt'), srcset: S('srcset'), sizes: S('sizes'), loading: S('loading'), decoding: S('decoding'), width: I('width', 0), height: I('height', 0), isMap: B('ismap'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'),
   }); // complete / naturalWidth / naturalHeight: native, defined with the element classes above
+  // https://html.spec.whatwg.org/multipage/input.html#dom-input-width: image buttons only,
+  // the same rules as an image's.
+  for (const k of ['width', 'height']) {
+    const img = Object.getOwnPropertyDescriptor(globalThis.HTMLImageElement.prototype, k);
+    Object.defineProperty(globalThis.HTMLInputElement.prototype, k, {
+      get() { return this.type === 'image' ? img.get.call(this) : 0; },
+      set: img.set, configurable: true, enumerable: true,
+    });
+  }
   for (const c of ['HTMLAnchorElement', 'HTMLLinkElement']) refl(c, { rel: S('rel'), target: S('target'), download: S('download'), hreflang: S('hreflang'), media: S('media'), as: S('as'), crossOrigin: S('crossorigin'), referrerPolicy: S('referrerpolicy'), integrity: S('integrity') });
   // URL decomposition on links (resolved against the document URL).
   // The query is encoded in the window document's encoding; other documents (createHTMLDocument) are UTF-8.

@@ -619,171 +619,21 @@
 /html/dom/partial-updates/tentative/fragment/streaming-target-marker-removed.html	OK	0/1	passes
 /html/dom/partial-updates/tentative/template-for-case-sensitive-dom-inserted.html	OK	0/1	passes
 /html/dom/partial-updates/tentative/template-for-case-sensitive.html	OK	0/1	passes
-/html/dom/reflection-embedded.html	OK	9361/9429
+/html/dom/reflection-embedded.html	OK	9425/9429
 	FAIL	audio.src: IDL set to ""
 	FAIL	audio.src: setAttribute() to ""
-	FAIL	canvas.height: IDL set to 2147483648
-	FAIL	canvas.height: IDL set to 4294967295
-	FAIL	canvas.height: setAttribute() to " \\v7"
-	FAIL	canvas.height: setAttribute() to "-0"
-	FAIL	canvas.height: setAttribute() to "\\f\\v7"
-	FAIL	canvas.height: setAttribute() to "\\n\\v7"
-	FAIL	canvas.height: setAttribute() to "\\r\\v7"
-	FAIL	canvas.height: setAttribute() to "\\t\\v7"
-	FAIL	canvas.height: setAttribute() to "\\v7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to " 7"
-	FAIL	canvas.height: setAttribute() to "　7"
-	FAIL	canvas.height: setAttribute() to "﻿7"
-	FAIL	canvas.height: setAttribute() to 2147483648
-	FAIL	canvas.height: setAttribute() to 4294967295
-	FAIL	canvas.height: setAttribute() to 4294967296
-	FAIL	canvas.width: IDL set to 2147483648
-	FAIL	canvas.width: IDL set to 4294967295
-	FAIL	canvas.width: setAttribute() to " \\v7"
-	FAIL	canvas.width: setAttribute() to "-0"
-	FAIL	canvas.width: setAttribute() to "\\f\\v7"
-	FAIL	canvas.width: setAttribute() to "\\n\\v7"
-	FAIL	canvas.width: setAttribute() to "\\r\\v7"
-	FAIL	canvas.width: setAttribute() to "\\t\\v7"
-	FAIL	canvas.width: setAttribute() to "\\v7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to " 7"
-	FAIL	canvas.width: setAttribute() to "　7"
-	FAIL	canvas.width: setAttribute() to "﻿7"
-	FAIL	canvas.width: setAttribute() to 2147483648
-	FAIL	canvas.width: setAttribute() to 4294967295
-	FAIL	canvas.width: setAttribute() to 4294967296
-	FAIL	img.height: IDL set to 2147483648
-	FAIL	img.height: IDL set to 4294967295
-	FAIL	img.width: IDL set to 2147483648
-	FAIL	img.width: IDL set to 4294967295
 	FAIL	video.src: IDL set to ""
 	FAIL	video.src: setAttribute() to ""
-/html/dom/reflection-forms-weekmonth.html	OK	1600/1618
-	FAIL	input.height: IDL set to "-0"
-	FAIL	input.height: IDL set to 0
-	FAIL	input.height: IDL set to 1
-	FAIL	input.height: IDL set to 2147483647
-	FAIL	input.height: IDL set to 2147483648
-	FAIL	input.height: IDL set to 257
-	FAIL	input.height: IDL set to 4294967295
-	FAIL	input.height: typeof IDL attribute
+/html/dom/reflection-forms-weekmonth.html	OK	1616/1618
 	FAIL	input.type: IDL set to "weeK"
 	FAIL	input.type: setAttribute() to "weeK"
-	FAIL	input.width: IDL set to "-0"
-	FAIL	input.width: IDL set to 0
-	FAIL	input.width: IDL set to 1
-	FAIL	input.width: IDL set to 2147483647
-	FAIL	input.width: IDL set to 2147483648
-	FAIL	input.width: IDL set to 257
-	FAIL	input.width: IDL set to 4294967295
-	FAIL	input.width: typeof IDL attribute
-/html/dom/reflection-forms.html	OK	8818/8856
-	FAIL	input.height: IDL set to "-0"
-	FAIL	input.height: IDL set to 0
-	FAIL	input.height: IDL set to 1
-	FAIL	input.height: IDL set to 2147483647
-	FAIL	input.height: IDL set to 2147483648
-	FAIL	input.height: IDL set to 257
-	FAIL	input.height: IDL set to 4294967295
-	FAIL	input.height: typeof IDL attribute
+/html/dom/reflection-forms.html	OK	8852/8856
 	FAIL	input.type: IDL set to "checKbox"
 	FAIL	input.type: setAttribute() to "checKbox"
-	FAIL	input.width: IDL set to "-0"
-	FAIL	input.width: IDL set to 0
-	FAIL	input.width: IDL set to 1
-	FAIL	input.width: IDL set to 2147483647
-	FAIL	input.width: IDL set to 2147483648
-	FAIL	input.width: IDL set to 257
-	FAIL	input.width: IDL set to 4294967295
-	FAIL	input.width: typeof IDL attribute
-	FAIL	option.label: IDL set to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
-	FAIL	option.label: IDL set to ""
-	FAIL	option.label: IDL set to "+100"
-	FAIL	option.label: IDL set to ".5"
-	FAIL	option.label: IDL set to "5%"
-	FAIL	option.label: IDL set to "\\0"
-	FAIL	option.label: IDL set to -Infinity
-	FAIL	option.label: IDL set to 1.5
-	FAIL	option.label: IDL set to 7
-	FAIL	option.label: IDL set to Infinity
-	FAIL	option.label: IDL set to NaN
-	FAIL	option.label: IDL set to false
-	FAIL	option.label: IDL set to null
-	FAIL	option.label: IDL set to object "[object Object]"
-	FAIL	option.label: IDL set to object "test-toString"
-	FAIL	option.label: IDL set to object "test-valueOf"
-	FAIL	option.label: IDL set to true
-	FAIL	option.label: IDL set to undefined
 	FAIL	progress.max: setAttribute() to "+100"
 	FAIL	progress.max: setAttribute() to "1.e2"
 /html/dom/reflection-grouping.html	OK	5904/5904
-/html/dom/reflection-metadata.html	OK	3308/3344
-	FAIL	link.nonce: IDL set to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
-	FAIL	link.nonce: IDL set to ""
-	FAIL	link.nonce: IDL set to "+100"
-	FAIL	link.nonce: IDL set to ".5"
-	FAIL	link.nonce: IDL set to "5%"
-	FAIL	link.nonce: IDL set to "\\0"
-	FAIL	link.nonce: IDL set to -Infinity
-	FAIL	link.nonce: IDL set to 1.5
-	FAIL	link.nonce: IDL set to 7
-	FAIL	link.nonce: IDL set to Infinity
-	FAIL	link.nonce: IDL set to NaN
-	FAIL	link.nonce: IDL set to false
-	FAIL	link.nonce: IDL set to null
-	FAIL	link.nonce: IDL set to object "[object Object]"
-	FAIL	link.nonce: IDL set to object "test-toString"
-	FAIL	link.nonce: IDL set to object "test-valueOf"
-	FAIL	link.nonce: IDL set to true
-	FAIL	link.nonce: IDL set to undefined
-	FAIL	style.nonce: IDL set to " \\0\\x01\\x02\\x03\\x04\\x05\\x06\\x07 \\b\\t\\n\\v\\f\\r\\x0e\\x0f \\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17 \\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f  foo "
-	FAIL	style.nonce: IDL set to ""
-	FAIL	style.nonce: IDL set to "+100"
-	FAIL	style.nonce: IDL set to ".5"
-	FAIL	style.nonce: IDL set to "5%"
-	FAIL	style.nonce: IDL set to "\\0"
-	FAIL	style.nonce: IDL set to -Infinity
-	FAIL	style.nonce: IDL set to 1.5
-	FAIL	style.nonce: IDL set to 7
-	FAIL	style.nonce: IDL set to Infinity
-	FAIL	style.nonce: IDL set to NaN
-	FAIL	style.nonce: IDL set to false
-	FAIL	style.nonce: IDL set to null
-	FAIL	style.nonce: IDL set to object "[object Object]"
-	FAIL	style.nonce: IDL set to object "test-toString"
-	FAIL	style.nonce: IDL set to object "test-valueOf"
-	FAIL	style.nonce: IDL set to true
-	FAIL	style.nonce: IDL set to undefined
+/html/dom/reflection-metadata.html	OK	3344/3344
 /html/dom/reflection-misc.html	OK	5345/5345
 /html/dom/reflection-obsolete.html	OK	2816/2816
 /html/dom/reflection-overridden-methods.html	OK	1/1
@@ -1401,7 +1251,7 @@
 /html/interaction/focus/focus-02.html	OK	0/3	passes
 /html/interaction/focus/focus-file-input.html	OK	1/1
 /html/interaction/focus/focus-input-type-switch.html	OK	1/1
-/html/interaction/focus/focus-keyboard-js.html	OK	0/1	passes
+/html/interaction/focus/focus-keyboard-js.html	OK	1/1
 /html/interaction/focus/focus-management/focus-event-targets-simple.html	OK	1/1
 /html/interaction/focus/focus-management/focus-event-view.html	TIMEOUT	3/5
 	NOTRUN	blur event fired at a Window has that Window as target and as view
@@ -1650,10 +1500,8 @@
 	FAIL	Other focus fixup triggers still apply to disabled elements
 /html/interaction/focus/processing-model/focus-fixup-rule-one-no-dialogs.html	OK	1/8	passes
 	PASS	#button3
-/html/interaction/focus/processing-model/focusVisible-already-focused.html	OK	1/2
-	FAIL	focus({ focusVisible: false }) on the already focused element
-/html/interaction/focus/processing-model/focusVisible.html	OK	1/5	passes
-	PASS	FocusOptions.focusVisible: #not_focusable
+/html/interaction/focus/processing-model/focusVisible-already-focused.html	OK	2/2
+/html/interaction/focus/processing-model/focusVisible.html	OK	5/5
 /html/interaction/focus/processing-model/legend-focusable.html	OK	1/1
 /html/interaction/focus/processing-model/legend.html	OK	1/1
 /html/interaction/focus/processing-model/preventScroll-nested-scroll-elements.html	OK	1/1
@@ -1691,7 +1539,8 @@
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-nonexistent.html	OK	0/2	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-removed-target.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/document-with-fragment-top.html	OK	0/2	passes
-/html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	OK	0/3	passes
+/html/interaction/focus/the-autofocus-attribute/document-with-fragment-valid.html	OK	2/3
+	FAIL	Autofocus elements in top-level browsing context's documents with URL fragments should be skipped.
 /html/interaction/focus/the-autofocus-attribute/first-reconnected.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/first-when-later-but-before.html	OK	0/1	passes
 /html/interaction/focus/the-autofocus-attribute/first-when-later.html	OK	0/1	passes
@@ -2158,7 +2007,7 @@
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-nav-window-open.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-location-reload.html	OK	0/1	passes
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-reload-navigation-reload.html	OK	0/1	passes
-/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager-srcdoc.html	OK	0/1	passes
+/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager-srcdoc.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-to-eager.html	OK	1/1
 /html/semantics/embedded-content/the-iframe-element/iframe-nosrc.html	OK	2/2
 /html/semantics/embedded-content/the-iframe-element/iframe-src-encoding.html	OK	0/1	passes
@@ -2300,7 +2149,8 @@
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-move-into-script-disabled-iframe.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-multiple-times.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-negative-margin.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	ERROR	0/4	passes
+/html/semantics/embedded-content/the-img-element/image-loading-lazy-relevant-mutations.html	OK	1/4	passes
+	PASS	Images are lazyloaded
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-srcset.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-to-eager.html	OK	0/1	passes
 /html/semantics/embedded-content/the-img-element/image-loading-lazy-use-list-of-available-images.html	OK	1/1
@@ -2405,9 +2255,9 @@
 	FAIL	SVG image, with natural width of 0 (with srcset/2x) (when not rendered)
 /html/semantics/embedded-content/the-img-element/non-active-document.html	OK	0/3	passes
 /html/semantics/embedded-content/the-img-element/nonexistent-image.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/not-rendered-below-viewport-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/not-rendered-dimension-getter.html	OK	1/1
-/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	0/1	passes
+/html/semantics/embedded-content/the-img-element/not-rendered-image-loading-lazy.html	OK	1/1
 /html/semantics/embedded-content/the-img-element/null-image-source.html	TIMEOUT	2/3
 	TIMEOUT	img with empty src
 /html/semantics/embedded-content/the-img-element/relevant-mutations-lazy.html	OK	9/9
@@ -2991,52 +2841,35 @@
 /html/semantics/forms/the-input-element/files.html	OK	22/24
 	FAIL	setting <input type=file>.files
 	FAIL	setting <input type=file>.files from DataTransfer
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-0	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-1	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-2	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-3	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-4	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-0	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-1	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-2	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-3	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-4	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-0	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-1	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-2	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-3	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-4	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-0	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-1	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-2	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-3	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-4	OK	1/5	passes
-	PASS	Document is loaded and focused before blur tests
-/html/semantics/forms/the-input-element/focus-dynamic-type-change.html	ERROR	0/40	passes
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-0	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-1	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-2	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-3	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-false-4	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-0	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-1	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-2	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-3	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=from-text-true-4	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-0	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-1	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-2	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-3	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-false-4	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-0	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-1	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-2	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-3	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change-on-blur.html?include=to-text-true-4	OK	5/5
+/html/semantics/forms/the-input-element/focus-dynamic-type-change.html	OK	40/40
 /html/semantics/forms/the-input-element/hidden-charset-case-sensitive.html	OK	1/1
 /html/semantics/forms/the-input-element/hidden.html	OK	8/9
 	FAIL	list attribute must return null for hidden
 /html/semantics/forms/the-input-element/image-click-form-data.html	OK	1/1
-/html/semantics/forms/the-input-element/image-width-height.html	TIMEOUT	0/32	passes
+/html/semantics/forms/the-input-element/image-width-height.html	TIMEOUT	3/32	passes
+	PASS	detached input, no attributes and no image
+	PASS	detached input, with width/height attributes
+	PASS	never rendered, with width/height attributes
 /html/semantics/forms/the-input-element/input-checkvalidity.html	OK	1/1
 /html/semantics/forms/the-input-element/input-disabled-fieldset-dynamic.html	OK	0/1	passes
 /html/semantics/forms/the-input-element/input-height.html	OK	1/1
@@ -3218,22 +3051,20 @@
 	FAIL	Option constructor with falsy arguments
 /html/semantics/forms/the-option-element/option-form.html	OK	1/1
 /html/semantics/forms/the-option-element/option-index.html	OK	4/4
-/html/semantics/forms/the-option-element/option-label.html	OK	7/12
+/html/semantics/forms/the-option-element/option-label.html	OK	9/12
 	FAIL	No children, namespaced label
-	FAIL	Single child, empty label
 	FAIL	Single child, namespaced label
-	FAIL	Two children, empty label
 	FAIL	Two children, namespaced label
 /html/semantics/forms/the-option-element/option-selected.html	OK	1/3	passes
 	PASS	not dirty
 /html/semantics/forms/the-option-element/option-text-backslash.html	OK	1/1
-/html/semantics/forms/the-option-element/option-text-image.html	OK	6/13	passes
-	PASS	option.label collapses whitespace around an image
-	PASS	option.label recurses into non-HTML img elements
-	PASS	option.text collapses whitespace around an image
-	PASS	option.text recurses into non-HTML img elements
-	PASS	option.value collapses whitespace around an image
-	PASS	option.value recurses into non-HTML img elements
+/html/semantics/forms/the-option-element/option-text-image.html	OK	7/13
+	FAIL	option.label excludes image alternative text and skips image descendants
+	FAIL	option.label skips nested image descendants
+	FAIL	option.text excludes image alternative text and skips image descendants
+	FAIL	option.text skips nested image descendants
+	FAIL	option.value excludes image alternative text and skips image descendants
+	FAIL	option.value skips nested image descendants
 /html/semantics/forms/the-option-element/option-text-label.html	OK	2/2
 /html/semantics/forms/the-option-element/option-text-recurse.html	OK	8/11
 	FAIL	option.text should not recurse into HTML script elements
@@ -5135,7 +4966,13 @@
 	FAIL	scroll command is case-insensitive: PAGE-UP
 	FAIL	scroll command is case-insensitive: PaGe-Up
 	FAIL	scroll command is case-insensitive: page-up
-/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	CRASH	0/1
+/html/semantics/the-button-element/command-and-commandfor/on-video-behavior.tentative.html	ERROR	6/12
+	FAIL	invoking muted video with toggle-muted action unmutes it
+	FAIL	invoking playing video with pause action makes it pause
+	FAIL	invoking playing video with play-pause action pauses it
+	FAIL	invoking video with play action makes video play
+	FAIL	invoking video with play-pause action makes video play
+	FAIL	invoking video with toggle-muted action mutes it
 /html/semantics/the-button-element/command-and-commandfor/source-attribute-retargeting.html	OK	1/3	passes
 	PASS	CommandEvent.source should not be set to null after dispatch without ShadowDOM.
 /html/semantics/the-button-element/command-and-commandfor/toggleevent-source-attribute-retargeting.html	OK	1/3	passes
@@ -5741,140 +5578,20 @@
 /html/webappapis/scripting/events/compile-event-handler-lexical-scopes.html	OK	0/3	passes
 /html/webappapis/scripting/events/compile-event-handler-settings-objects.html	TIMEOUT	1/3	passes
 	PASS	The Function instance must be created in the Realm of the node document
-/html/webappapis/scripting/events/compile-event-handler-symbol-unscopables.html	OK	0/3	passes
+/html/webappapis/scripting/events/compile-event-handler-symbol-unscopables.html	OK	3/3
 /html/webappapis/scripting/events/event-handler-all-global-events.html	OK	375/375
-/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	114/118
-	FAIL	shadowed pagereveal (document.createElement("body"))
-	FAIL	shadowed pagereveal removal (document.createElement("body"))
-	FAIL	shadowed pageswap (document.createElement("body"))
-	FAIL	shadowed pageswap removal (document.createElement("body"))
-/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	134/140
-	FAIL	shadowed pagereveal (document.body)
+/html/webappapis/scripting/events/event-handler-attributes-body-alt.html	OK	118/118
+/html/webappapis/scripting/events/event-handler-attributes-body-window.html	OK	138/140
 	FAIL	shadowed pagereveal on body fires when event dispatched on window
-	FAIL	shadowed pagereveal removal (document.body)
-	FAIL	shadowed pageswap (document.body)
 	FAIL	shadowed pageswap on body fires when event dispatched on window
-	FAIL	shadowed pageswap removal (document.body)
-/html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html	OK	114/118
-	FAIL	shadowed pagereveal (document.createElement("frameset"))
-	FAIL	shadowed pagereveal removal (document.createElement("frameset"))
-	FAIL	shadowed pageswap (document.createElement("frameset"))
-	FAIL	shadowed pageswap removal (document.createElement("frameset"))
-/html/webappapis/scripting/events/event-handler-attributes-frameset-window.html	OK	134/140
-	FAIL	shadowed pagereveal (document.body)
+/html/webappapis/scripting/events/event-handler-attributes-frameset-alt.html	OK	118/118
+/html/webappapis/scripting/events/event-handler-attributes-frameset-window.html	OK	138/140
 	FAIL	shadowed pagereveal on body fires when event dispatched on window
-	FAIL	shadowed pagereveal removal (document.body)
-	FAIL	shadowed pageswap (document.body)
 	FAIL	shadowed pageswap on body fires when event dispatched on window
-	FAIL	shadowed pageswap removal (document.body)
 /html/webappapis/scripting/events/event-handler-attributes-no-bc.html	OK	0/3	passes
-/html/webappapis/scripting/events/event-handler-attributes-window-frameset.html	OK	114/118
-	FAIL	shadowed pagereveal (window)
-	FAIL	shadowed pagereveal removal (window)
-	FAIL	shadowed pageswap (window)
-	FAIL	shadowed pageswap removal (window)
-/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	114/118
-	FAIL	shadowed pagereveal (window)
-	FAIL	shadowed pagereveal removal (window)
-	FAIL	shadowed pageswap (window)
-	FAIL	shadowed pageswap removal (window)
-/html/webappapis/scripting/events/event-handler-attributes-windowless-body.html	OK	140/236
-	FAIL	Ignore setting of afterprint window event handlers on windowless body
-	FAIL	Ignore setting of afterprint window event handlers on windowless frameset
-	FAIL	Ignore setting of beforeprint window event handlers on windowless body
-	FAIL	Ignore setting of beforeprint window event handlers on windowless frameset
-	FAIL	Ignore setting of beforeunload window event handlers on windowless body
-	FAIL	Ignore setting of beforeunload window event handlers on windowless frameset
-	FAIL	Ignore setting of blur window event handlers on windowless body
-	FAIL	Ignore setting of blur window event handlers on windowless frameset
-	FAIL	Ignore setting of error window event handlers on windowless body
-	FAIL	Ignore setting of error window event handlers on windowless frameset
-	FAIL	Ignore setting of focus window event handlers on windowless body
-	FAIL	Ignore setting of focus window event handlers on windowless frameset
-	FAIL	Ignore setting of hashchange window event handlers on windowless body
-	FAIL	Ignore setting of hashchange window event handlers on windowless frameset
-	FAIL	Ignore setting of languagechange window event handlers on windowless body
-	FAIL	Ignore setting of languagechange window event handlers on windowless frameset
-	FAIL	Ignore setting of load window event handlers on windowless body
-	FAIL	Ignore setting of load window event handlers on windowless frameset
-	FAIL	Ignore setting of message window event handlers on windowless body
-	FAIL	Ignore setting of message window event handlers on windowless frameset
-	FAIL	Ignore setting of messageerror window event handlers on windowless body
-	FAIL	Ignore setting of messageerror window event handlers on windowless frameset
-	FAIL	Ignore setting of offline window event handlers on windowless body
-	FAIL	Ignore setting of offline window event handlers on windowless frameset
-	FAIL	Ignore setting of online window event handlers on windowless body
-	FAIL	Ignore setting of online window event handlers on windowless frameset
-	FAIL	Ignore setting of pagehide window event handlers on windowless body
-	FAIL	Ignore setting of pagehide window event handlers on windowless frameset
-	FAIL	Ignore setting of pagereveal window event handlers on windowless body
-	FAIL	Ignore setting of pagereveal window event handlers on windowless frameset
-	FAIL	Ignore setting of pageshow window event handlers on windowless body
-	FAIL	Ignore setting of pageshow window event handlers on windowless frameset
-	FAIL	Ignore setting of pageswap window event handlers on windowless body
-	FAIL	Ignore setting of pageswap window event handlers on windowless frameset
-	FAIL	Ignore setting of popstate window event handlers on windowless body
-	FAIL	Ignore setting of popstate window event handlers on windowless frameset
-	FAIL	Ignore setting of rejectionhandled window event handlers on windowless body
-	FAIL	Ignore setting of rejectionhandled window event handlers on windowless frameset
-	FAIL	Ignore setting of resize window event handlers on windowless body
-	FAIL	Ignore setting of resize window event handlers on windowless frameset
-	FAIL	Ignore setting of scroll window event handlers on windowless body
-	FAIL	Ignore setting of scroll window event handlers on windowless frameset
-	FAIL	Ignore setting of storage window event handlers on windowless body
-	FAIL	Ignore setting of storage window event handlers on windowless frameset
-	FAIL	Ignore setting of unhandledrejection window event handlers on windowless body
-	FAIL	Ignore setting of unhandledrejection window event handlers on windowless frameset
-	FAIL	Ignore setting of unload window event handlers on windowless body
-	FAIL	Ignore setting of unload window event handlers on windowless frameset
-	FAIL	Return null when getting the afterprint event handler of a windowless body
-	FAIL	Return null when getting the afterprint event handler of a windowless frameset
-	FAIL	Return null when getting the beforeprint event handler of a windowless body
-	FAIL	Return null when getting the beforeprint event handler of a windowless frameset
-	FAIL	Return null when getting the beforeunload event handler of a windowless body
-	FAIL	Return null when getting the beforeunload event handler of a windowless frameset
-	FAIL	Return null when getting the blur event handler of a windowless body
-	FAIL	Return null when getting the blur event handler of a windowless frameset
-	FAIL	Return null when getting the error event handler of a windowless body
-	FAIL	Return null when getting the error event handler of a windowless frameset
-	FAIL	Return null when getting the focus event handler of a windowless body
-	FAIL	Return null when getting the focus event handler of a windowless frameset
-	FAIL	Return null when getting the hashchange event handler of a windowless body
-	FAIL	Return null when getting the hashchange event handler of a windowless frameset
-	FAIL	Return null when getting the languagechange event handler of a windowless body
-	FAIL	Return null when getting the languagechange event handler of a windowless frameset
-	FAIL	Return null when getting the load event handler of a windowless body
-	FAIL	Return null when getting the load event handler of a windowless frameset
-	FAIL	Return null when getting the message event handler of a windowless body
-	FAIL	Return null when getting the message event handler of a windowless frameset
-	FAIL	Return null when getting the messageerror event handler of a windowless body
-	FAIL	Return null when getting the messageerror event handler of a windowless frameset
-	FAIL	Return null when getting the offline event handler of a windowless body
-	FAIL	Return null when getting the offline event handler of a windowless frameset
-	FAIL	Return null when getting the online event handler of a windowless body
-	FAIL	Return null when getting the online event handler of a windowless frameset
-	FAIL	Return null when getting the pagehide event handler of a windowless body
-	FAIL	Return null when getting the pagehide event handler of a windowless frameset
-	FAIL	Return null when getting the pagereveal event handler of a windowless body
-	FAIL	Return null when getting the pagereveal event handler of a windowless frameset
-	FAIL	Return null when getting the pageshow event handler of a windowless body
-	FAIL	Return null when getting the pageshow event handler of a windowless frameset
-	FAIL	Return null when getting the pageswap event handler of a windowless body
-	FAIL	Return null when getting the pageswap event handler of a windowless frameset
-	FAIL	Return null when getting the popstate event handler of a windowless body
-	FAIL	Return null when getting the popstate event handler of a windowless frameset
-	FAIL	Return null when getting the rejectionhandled event handler of a windowless body
-	FAIL	Return null when getting the rejectionhandled event handler of a windowless frameset
-	FAIL	Return null when getting the resize event handler of a windowless body
-	FAIL	Return null when getting the resize event handler of a windowless frameset
-	FAIL	Return null when getting the scroll event handler of a windowless body
-	FAIL	Return null when getting the scroll event handler of a windowless frameset
-	FAIL	Return null when getting the storage event handler of a windowless body
-	FAIL	Return null when getting the storage event handler of a windowless frameset
-	FAIL	Return null when getting the unhandledrejection event handler of a windowless body
-	FAIL	Return null when getting the unhandledrejection event handler of a windowless frameset
-	FAIL	Return null when getting the unload event handler of a windowless body
-	FAIL	Return null when getting the unload event handler of a windowless frameset
+/html/webappapis/scripting/events/event-handler-attributes-window-frameset.html	OK	118/118
+/html/webappapis/scripting/events/event-handler-attributes-window.html	OK	118/118
+/html/webappapis/scripting/events/event-handler-attributes-windowless-body.html	OK	236/236
 /html/webappapis/scripting/events/event-handler-handleEvent-ignored.html	OK	2/2
 /html/webappapis/scripting/events/event-handler-idl-attribute-realm.window.html	OK	0/2	passes
 /html/webappapis/scripting/events/event-handler-javascript.html	OK	1/1

@@ -30,7 +30,7 @@
 	FAIL	Trying to set an expando that shadows a named property that gets added later
 	FAIL	Trying to set an expando that would shadow an already-existing named property
 /dom/collections/domstringmap-supported-property-names.html	OK	5/5
-/dom/collections/namednodemap-supported-property-names.html	OK	0/3	passes
+/dom/collections/namednodemap-supported-property-names.html	OK	3/3
 /dom/eventPathRemoved.html	OK	1/1
 /dom/events/AddEventListenerOptions-once.any.html	OK	4/4
 /dom/events/AddEventListenerOptions-passive.any.html	OK	4/5
@@ -65,13 +65,12 @@
 	FAIL	Reflect HTMLFrameSetElement.onscroll
 /dom/events/CustomEvent.html	OK	2/3
 	FAIL	First parameter to initCustomEvent should be mandatory.
-/dom/events/Event-cancelBubble.html	OK	7/8
-	FAIL	cancelBubble must be false after an event has been dispatched.
+/dom/events/Event-cancelBubble.html	OK	8/8
 /dom/events/Event-constants.html	OK	4/4
 /dom/events/Event-constructors.any.html	OK	14/14
 /dom/events/Event-defaultPrevented-after-dispatch.html	OK	2/2
 /dom/events/Event-defaultPrevented.html	OK	8/8
-/dom/events/Event-dispatch-bubble-canceled.html	OK	0/1	passes
+/dom/events/Event-dispatch-bubble-canceled.html	OK	1/1
 /dom/events/Event-dispatch-bubbles-false.html	OK	3/5
 	FAIL	In DOMImplementation.createHTMLDocument()
 	FAIL	In new Document()
@@ -99,7 +98,7 @@
 /dom/events/Event-dispatch-order-at-target.html	OK	5/5
 /dom/events/Event-dispatch-order.html	OK	1/1
 /dom/events/Event-dispatch-other-document.html	OK	1/1
-/dom/events/Event-dispatch-propagation-stopped.html	OK	0/1	passes
+/dom/events/Event-dispatch-propagation-stopped.html	OK	1/1
 /dom/events/Event-dispatch-redispatch.html	OK	2/4
 	FAIL	Redispatching DOMContentLoaded event after being dispatched
 	FAIL	Redispatching mouseup event whose default action dispatches a click event
@@ -155,17 +154,13 @@
 /dom/events/Event-dispatch-target-removed.html	OK	1/1
 /dom/events/Event-dispatch-throwing-multiple-globals.html	OK	0/2	passes
 /dom/events/Event-dispatch-throwing.html	OK	2/2
-/dom/events/Event-init-while-dispatching.html	OK	1/5	passes
-	PASS	Calling initEvent while dispatching.
+/dom/events/Event-init-while-dispatching.html	OK	5/5
 /dom/events/Event-initEvent.html	OK	12/12
 /dom/events/Event-isTrusted.any.html	OK	0/1	passes
-/dom/events/Event-propagation.html	OK	4/7
-	FAIL	After cancelBubble=true
-	FAIL	After stopImmediatePropagation()
-	FAIL	After stopPropagation()
+/dom/events/Event-propagation.html	OK	7/7
 /dom/events/Event-returnValue.html	OK	7/7
 /dom/events/Event-stopImmediatePropagation.html	OK	1/1
-/dom/events/Event-stopPropagation-cancel-bubbling.html	OK	0/6	passes
+/dom/events/Event-stopPropagation-cancel-bubbling.html	OK	6/6
 /dom/events/Event-subclasses-constructors.html	OK	48/49
 	FAIL	UIEvent constructor (view argument with wrong type)
 /dom/events/Event-timestamp-cross-realm-getter.html	TIMEOUT	0/1	passes
@@ -174,11 +169,8 @@
 /dom/events/Event-type-empty.html	OK	2/2
 /dom/events/Event-type.html	OK	3/3
 /dom/events/EventListener-handleEvent-cross-realm.html	OK	0/5	passes
-/dom/events/EventListener-handleEvent-not-callable-after-caught-exception.html	OK	0/2	passes
-/dom/events/EventListener-handleEvent.html	OK	3/6
-	FAIL	performs `Get` every time event is dispatched
-	FAIL	throws if `handleEvent` is falsy and not callable
-	FAIL	throws if `handleEvent` is thruthy and not callable
+/dom/events/EventListener-handleEvent-not-callable-after-caught-exception.html	OK	2/2
+/dom/events/EventListener-handleEvent.html	OK	6/6
 /dom/events/EventListener-invoke-legacy.html	OK	6/6
 /dom/events/EventListenerOptions-capture.html	OK	3/4
 	FAIL	Capture boolean should be honored correctly
@@ -197,8 +189,7 @@
 /dom/events/click-on-absolute-pseudo.html	OK	0/1	passes
 /dom/events/element-click.html	OK	3/3
 /dom/events/event-disabled-dynamic.html	OK	1/1
-/dom/events/event-global-event-targets.html	OK	4/5
-	FAIL	window.event is set when dispatching on FileReader
+/dom/events/event-global-event-targets.html	OK	5/5
 /dom/events/event-global-extra.window.html	OK	1/6	passes
 	PASS	window.event and element from another document
 /dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html	OK	0/1	passes
@@ -361,20 +352,16 @@
 /dom/events/window-event-restored-after-throwing-onerror.html	OK	1/1
 /dom/historical-mutation-events.html	OK	10/10
 /dom/historical.html	OK	80/80
-/dom/idlharness.window.html?exclude=Node	ERROR	852/1373
+/dom/idlharness.window.html?exclude=Node	OK	981/1373
 	FAIL	AbortController interface: attribute signal
 	FAIL	AbortController interface: new AbortController() must inherit property "signal" with the proper type
 	FAIL	AbortController interface: operation abort(optional any)
-	FAIL	AbortSignal interface: attribute aborted
 	FAIL	AbortSignal interface: attribute onabort
-	FAIL	AbortSignal interface: attribute reason
 	FAIL	AbortSignal interface: calling timeout(unsigned long long) on new AbortController().signal with too few arguments must throw TypeError
 	FAIL	AbortSignal interface: existence and properties of interface object
 	FAIL	AbortSignal interface: new AbortController().signal must inherit property "onabort" with the proper type
 	FAIL	AbortSignal interface: operation abort(optional any)
-	FAIL	AbortSignal interface: operation any(sequence<AbortSignal>)
 	FAIL	AbortSignal interface: operation throwIfAborted()
-	FAIL	AbortSignal interface: operation timeout(unsigned long long)
 	FAIL	AbstractRange interface: attribute collapsed
 	FAIL	AbstractRange interface: attribute endOffset
 	FAIL	AbstractRange interface: attribute startOffset
@@ -390,11 +377,6 @@
 	FAIL	CharacterData interface: attribute length
 	FAIL	CharacterData interface: attribute nextElementSibling
 	FAIL	CharacterData interface: attribute previousElementSibling
-	FAIL	CharacterData interface: document.createComment("abc") must inherit property "nextElementSibling" with the proper type
-	FAIL	CharacterData interface: document.createComment("abc") must inherit property "previousElementSibling" with the proper type
-	FAIL	CharacterData interface: document.createTextNode("abc") must inherit property "nextElementSibling" with the proper type
-	FAIL	CharacterData interface: document.createTextNode("abc") must inherit property "previousElementSibling" with the proper type
-	FAIL	CharacterData interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	CharacterData interface: operation after((Node or DOMString)...)
 	FAIL	CharacterData interface: operation appendData(DOMString)
 	FAIL	CharacterData interface: operation before((Node or DOMString)...)
@@ -404,34 +386,18 @@
 	FAIL	CharacterData interface: operation replaceData(unsigned long, unsigned long, DOMString)
 	FAIL	CharacterData interface: operation replaceWith((Node or DOMString)...)
 	FAIL	CharacterData interface: operation substringData(unsigned long, unsigned long)
-	FAIL	CharacterData interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "nextElementSibling" with the proper type
-	FAIL	CharacterData interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "previousElementSibling" with the proper type
 	FAIL	Comment interface object length
 	FAIL	CustomEvent interface: attribute detail
 	FAIL	CustomEvent interface: calling initCustomEvent(DOMString, optional boolean, optional boolean, optional any) on new CustomEvent("foo") with too few arguments must throw TypeError
 	FAIL	CustomEvent interface: new CustomEvent("foo") must inherit property "detail" with the proper type
 	FAIL	CustomEvent interface: operation initCustomEvent(DOMString, optional boolean, optional boolean, optional any)
-	FAIL	DOMImplementation interface object length
-	FAIL	DOMImplementation interface object name
-	FAIL	DOMImplementation interface: calling createDocument(DOMString?, DOMString, optional DocumentType?) on document.implementation with too few arguments must throw TypeError
-	FAIL	DOMImplementation interface: calling createDocumentType(DOMString, DOMString, DOMString) on document.implementation with too few arguments must throw TypeError
-	FAIL	DOMImplementation interface: calling createHTMLDocument(optional DOMString) on document.implementation with too few arguments must throw TypeError
-	FAIL	DOMImplementation interface: document.implementation must inherit property "createDocument(DOMString?, DOMString, optional DocumentType?)" with the proper type
-	FAIL	DOMImplementation interface: document.implementation must inherit property "createDocumentType(DOMString, DOMString, DOMString)" with the proper type
-	FAIL	DOMImplementation interface: document.implementation must inherit property "createHTMLDocument(optional DOMString)" with the proper type
-	FAIL	DOMImplementation interface: document.implementation must inherit property "hasFeature()" with the proper type
-	FAIL	DOMImplementation interface: existence and properties of interface object
 	FAIL	DOMImplementation interface: existence and properties of interface prototype object
-	FAIL	DOMImplementation interface: existence and properties of interface prototype object's "constructor" property
-	FAIL	DOMImplementation interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	DOMImplementation interface: operation createDocument(DOMString?, DOMString, optional DocumentType?)
 	FAIL	DOMImplementation interface: operation createDocumentType(DOMString, DOMString, DOMString)
 	FAIL	DOMImplementation interface: operation createHTMLDocument(optional DOMString)
 	FAIL	DOMImplementation interface: operation hasFeature()
-	FAIL	DOMImplementation must be primary interface of document.implementation
 	FAIL	DOMTokenList interface object length
 	FAIL	DOMTokenList interface object name
-	FAIL	DOMTokenList interface: attribute length
 	FAIL	DOMTokenList interface: attribute value
 	FAIL	DOMTokenList interface: calling contains(DOMString) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: calling item(unsigned long) on document.body.classList with too few arguments must throw TypeError
@@ -439,12 +405,7 @@
 	FAIL	DOMTokenList interface: calling toggle(DOMString, optional boolean) on document.body.classList with too few arguments must throw TypeError
 	FAIL	DOMTokenList interface: existence and properties of interface object
 	FAIL	DOMTokenList interface: iterable<DOMString>
-	FAIL	DOMTokenList interface: operation add(DOMString...)
 	FAIL	DOMTokenList interface: operation contains(DOMString)
-	FAIL	DOMTokenList interface: operation item(unsigned long)
-	FAIL	DOMTokenList interface: operation remove(DOMString...)
-	FAIL	DOMTokenList interface: operation replace(DOMString, DOMString)
-	FAIL	DOMTokenList interface: operation supports(DOMString)
 	FAIL	DOMTokenList interface: operation toggle(DOMString, optional boolean)
 	FAIL	DOMTokenList interface: stringifier
 	FAIL	Document interface: attribute URL
@@ -473,6 +434,8 @@
 	FAIL	Document interface: calling createElement(DOMString, optional (DOMString or ElementCreationOptions)) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions)) on new Document() with too few arguments must throw TypeError
 	FAIL	Document interface: calling createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions)) on xmlDoc with too few arguments must throw TypeError
+	FAIL	Document interface: calling createNodeIterator(Node, optional unsigned long, optional NodeFilter?) on new Document() with too few arguments must throw TypeError
+	FAIL	Document interface: calling createNodeIterator(Node, optional unsigned long, optional NodeFilter?) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createProcessingInstruction(DOMString, DOMString) on new Document() with too few arguments must throw TypeError
 	FAIL	Document interface: calling createProcessingInstruction(DOMString, DOMString) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createTextNode(DOMString) on new Document() with too few arguments must throw TypeError
@@ -487,7 +450,6 @@
 	FAIL	Document interface: calling importNode(Node, optional (boolean or ImportNodeOptions)) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: existence and properties of interface object
 	FAIL	Document interface: existence and properties of interface prototype object
-	FAIL	Document interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	Document interface: new Document() must inherit property "URL" with the proper type
 	FAIL	Document interface: new Document() must inherit property "adoptNode(Node)" with the proper type
 	FAIL	Document interface: new Document() must inherit property "characterSet" with the proper type
@@ -499,6 +461,7 @@
 	FAIL	Document interface: new Document() must inherit property "createDocumentFragment()" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createElement(DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
+	FAIL	Document interface: new Document() must inherit property "createNodeIterator(Node, optional unsigned long, optional NodeFilter?)" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createProcessingInstruction(DOMString, DOMString)" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createRange()" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createTextNode(DOMString)" with the proper type
@@ -513,7 +476,6 @@
 	FAIL	Document interface: new Document() must inherit property "importNode(Node, optional (boolean or ImportNodeOptions))" with the proper type
 	FAIL	Document interface: new Document() must inherit property "inputEncoding" with the proper type
 	FAIL	Document interface: operation adoptNode(Node)
-	FAIL	Document interface: operation append((Node or DOMString)...)
 	FAIL	Document interface: operation createAttribute(DOMString)
 	FAIL	Document interface: operation createCDATASection(DOMString)
 	FAIL	Document interface: operation createComment(DOMString)
@@ -531,8 +493,6 @@
 	FAIL	Document interface: operation evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)
 	FAIL	Document interface: operation getElementById(DOMString)
 	FAIL	Document interface: operation importNode(Node, optional (boolean or ImportNodeOptions))
-	FAIL	Document interface: operation prepend((Node or DOMString)...)
-	FAIL	Document interface: operation replaceChildren((Node or DOMString)...)
 	FAIL	Document interface: xmlDoc must inherit property "URL" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "adoptNode(Node)" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "characterSet" with the proper type
@@ -544,6 +504,7 @@
 	FAIL	Document interface: xmlDoc must inherit property "createDocumentFragment()" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createElement(DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
+	FAIL	Document interface: xmlDoc must inherit property "createNodeIterator(Node, optional unsigned long, optional NodeFilter?)" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createProcessingInstruction(DOMString, DOMString)" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createRange()" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createTextNode(DOMString)" with the proper type
@@ -559,18 +520,12 @@
 	FAIL	Document interface: xmlDoc must inherit property "inputEncoding" with the proper type
 	FAIL	Document must be primary interface of new Document()
 	FAIL	DocumentFragment interface: calling getElementById(DOMString) on document.createDocumentFragment() with too few arguments must throw TypeError
-	FAIL	DocumentFragment interface: existence and properties of interface prototype object's @@unscopables property
-	FAIL	DocumentFragment interface: operation append((Node or DOMString)...)
-	FAIL	DocumentFragment interface: operation getElementById(DOMString)
-	FAIL	DocumentFragment interface: operation prepend((Node or DOMString)...)
-	FAIL	DocumentFragment interface: operation replaceChildren((Node or DOMString)...)
 	FAIL	DocumentType interface: attribute name
 	FAIL	DocumentType interface: attribute publicId
 	FAIL	DocumentType interface: attribute systemId
 	FAIL	DocumentType interface: document.doctype must inherit property "name" with the proper type
 	FAIL	DocumentType interface: document.doctype must inherit property "publicId" with the proper type
 	FAIL	DocumentType interface: document.doctype must inherit property "systemId" with the proper type
-	FAIL	DocumentType interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	DocumentType interface: operation after((Node or DOMString)...)
 	FAIL	DocumentType interface: operation before((Node or DOMString)...)
 	FAIL	DocumentType interface: operation remove()
@@ -583,21 +538,14 @@
 	FAIL	Element interface: attribute onfullscreenchange
 	FAIL	Element interface: attribute onfullscreenerror
 	FAIL	Element interface: attribute shadowRoot
-	FAIL	Element interface: attribute slot
 	FAIL	Element interface: element must inherit property "customElementRegistry" with the proper type
-	FAIL	Element interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	Element interface: operation after((Node or DOMString)...)
-	FAIL	Element interface: operation append((Node or DOMString)...)
 	FAIL	Element interface: operation before((Node or DOMString)...)
 	FAIL	Element interface: operation getAttributeNames()
 	FAIL	Element interface: operation insertAdjacentText(DOMString, DOMString)
-	FAIL	Element interface: operation prepend((Node or DOMString)...)
 	FAIL	Element interface: operation remove()
 	FAIL	Element interface: operation removeAttributeNode(Attr)
-	FAIL	Element interface: operation replaceChildren((Node or DOMString)...)
 	FAIL	Element interface: operation replaceWith((Node or DOMString)...)
-	TIMEOUT	Element interface: operation requestFullscreen(optional FullscreenOptions)
-	FAIL	Element interface: operation toggleAttribute(DOMString, optional boolean)
 	FAIL	Element interface: operation webkitMatchesSelector(DOMString)
 	FAIL	Event interface: attribute bubbles
 	FAIL	Event interface: attribute cancelBubble
@@ -611,14 +559,6 @@
 	FAIL	Event interface: attribute target
 	FAIL	Event interface: attribute timeStamp
 	FAIL	Event interface: attribute type
-	FAIL	Event interface: constant AT_TARGET on interface object
-	FAIL	Event interface: constant AT_TARGET on interface prototype object
-	FAIL	Event interface: constant BUBBLING_PHASE on interface object
-	FAIL	Event interface: constant BUBBLING_PHASE on interface prototype object
-	FAIL	Event interface: constant CAPTURING_PHASE on interface object
-	FAIL	Event interface: constant CAPTURING_PHASE on interface prototype object
-	FAIL	Event interface: constant NONE on interface object
-	FAIL	Event interface: constant NONE on interface prototype object
 	FAIL	Event interface: document.createEvent("Event") must have own property "isTrusted"
 	FAIL	Event interface: document.createEvent("Event") must inherit property "bubbles" with the proper type
 	FAIL	Event interface: document.createEvent("Event") must inherit property "cancelable" with the proper type
@@ -655,7 +595,6 @@
 	FAIL	Event interface: operation stopImmediatePropagation()
 	FAIL	Event interface: operation stopPropagation()
 	FAIL	EventTarget interface: operation addEventListener(DOMString, EventListener?, optional (AddEventListenerOptions or boolean))
-	FAIL	EventTarget interface: operation dispatchEvent(Event)
 	FAIL	EventTarget interface: operation removeEventListener(DOMString, EventListener?, optional (EventListenerOptions or boolean))
 	FAIL	HTMLCollection interface: attribute length
 	FAIL	HTMLCollection interface: calling item(unsigned long) on document.body.children with too few arguments must throw TypeError
@@ -667,7 +606,6 @@
 	FAIL	HTMLCollection interface: operation namedItem(DOMString)
 	FAIL	MutationObserver interface: operation disconnect()
 	FAIL	MutationObserver interface: operation observe(Node, optional MutationObserverInit)
-	FAIL	MutationObserver interface: operation takeRecords()
 	FAIL	MutationRecord interface: attribute addedNodes
 	FAIL	MutationRecord interface: attribute attributeName
 	FAIL	MutationRecord interface: attribute attributeNamespace
@@ -679,20 +617,7 @@
 	FAIL	MutationRecord interface: attribute type
 	FAIL	MutationRecord interface: existence and properties of interface object
 	FAIL	MutationRecord interface: existence and properties of interface prototype object
-	FAIL	NamedNodeMap interface object length
-	FAIL	NamedNodeMap interface object name
-	FAIL	NamedNodeMap interface: attribute length
-	FAIL	NamedNodeMap interface: existence and properties of interface object
-	FAIL	NamedNodeMap interface: existence and properties of interface prototype object
-	FAIL	NamedNodeMap interface: existence and properties of interface prototype object's "constructor" property
-	FAIL	NamedNodeMap interface: existence and properties of interface prototype object's @@unscopables property
-	FAIL	NamedNodeMap interface: operation getNamedItem(DOMString)
-	FAIL	NamedNodeMap interface: operation getNamedItemNS(DOMString?, DOMString)
 	FAIL	NamedNodeMap interface: operation item(unsigned long)
-	FAIL	NamedNodeMap interface: operation removeNamedItem(DOMString)
-	FAIL	NamedNodeMap interface: operation removeNamedItemNS(DOMString?, DOMString)
-	FAIL	NamedNodeMap interface: operation setNamedItem(Attr)
-	FAIL	NamedNodeMap interface: operation setNamedItemNS(Attr)
 	FAIL	NodeFilter interface object name
 	FAIL	NodeFilter interface: constant FILTER_ACCEPT on interface object
 	FAIL	NodeFilter interface: constant FILTER_REJECT on interface object
@@ -712,28 +637,7 @@
 	FAIL	NodeFilter interface: constant SHOW_TEXT on interface object
 	FAIL	NodeFilter interface: existence and properties of interface object
 	FAIL	NodeIterator interface object length
-	FAIL	NodeIterator interface object name
-	FAIL	NodeIterator interface: attribute filter
-	FAIL	NodeIterator interface: attribute pointerBeforeReferenceNode
-	FAIL	NodeIterator interface: attribute referenceNode
-	FAIL	NodeIterator interface: attribute root
-	FAIL	NodeIterator interface: attribute whatToShow
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "detach()" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "filter" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "nextNode()" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "pointerBeforeReferenceNode" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "previousNode()" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "referenceNode" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "root" with the proper type
-	FAIL	NodeIterator interface: document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "whatToShow" with the proper type
-	FAIL	NodeIterator interface: existence and properties of interface object
-	FAIL	NodeIterator interface: existence and properties of interface prototype object
-	FAIL	NodeIterator interface: existence and properties of interface prototype object's "constructor" property
-	FAIL	NodeIterator interface: existence and properties of interface prototype object's @@unscopables property
 	FAIL	NodeIterator interface: operation detach()
-	FAIL	NodeIterator interface: operation nextNode()
-	FAIL	NodeIterator interface: operation previousNode()
-	FAIL	NodeIterator must be primary interface of document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false)
 	FAIL	NodeList interface: attribute length
 	FAIL	NodeList interface: calling item(unsigned long) on document.querySelectorAll("script") with too few arguments must throw TypeError
 	FAIL	NodeList interface: document.querySelectorAll("script") must inherit property "length" with the proper type
@@ -755,35 +659,11 @@
 	FAIL	ProcessingInstruction interface: calling removeAttribute(DOMString) on xmlDoc.createProcessingInstruction("abc", "def") with too few arguments must throw TypeError
 	FAIL	ProcessingInstruction interface: calling setAttribute(DOMString, DOMString) on xmlDoc.createProcessingInstruction("abc", "def") with too few arguments must throw TypeError
 	FAIL	ProcessingInstruction interface: calling toggleAttribute(DOMString, optional boolean) on xmlDoc.createProcessingInstruction("abc", "def") with too few arguments must throw TypeError
-	FAIL	ProcessingInstruction interface: operation getAttribute(DOMString)
-	FAIL	ProcessingInstruction interface: operation getAttributeNames()
-	FAIL	ProcessingInstruction interface: operation hasAttribute(DOMString)
-	FAIL	ProcessingInstruction interface: operation hasAttributes()
-	FAIL	ProcessingInstruction interface: operation removeAttribute(DOMString)
-	FAIL	ProcessingInstruction interface: operation setAttribute(DOMString, DOMString)
 	FAIL	ProcessingInstruction interface: operation toggleAttribute(DOMString, optional boolean)
-	FAIL	Range interface: attribute commonAncestorContainer
-	FAIL	Range interface: constant END_TO_END on interface object
-	FAIL	Range interface: constant END_TO_END on interface prototype object
-	FAIL	Range interface: constant END_TO_START on interface object
-	FAIL	Range interface: constant END_TO_START on interface prototype object
-	FAIL	Range interface: constant START_TO_END on interface object
-	FAIL	Range interface: constant START_TO_END on interface prototype object
-	FAIL	Range interface: constant START_TO_START on interface object
-	FAIL	Range interface: constant START_TO_START on interface prototype object
 	FAIL	Range interface: existence and properties of interface object
 	FAIL	Range interface: existence and properties of interface prototype object
-	FAIL	Range interface: operation cloneContents()
-	FAIL	Range interface: operation cloneRange()
 	FAIL	Range interface: operation collapse(optional boolean)
-	FAIL	Range interface: operation compareBoundaryPoints(unsigned short, Range)
-	FAIL	Range interface: operation comparePoint(Node, unsigned long)
-	FAIL	Range interface: operation deleteContents()
 	FAIL	Range interface: operation detach()
-	FAIL	Range interface: operation extractContents()
-	FAIL	Range interface: operation insertNode(Node)
-	FAIL	Range interface: operation intersectsNode(Node)
-	FAIL	Range interface: operation isPointInRange(Node, unsigned long)
 	FAIL	Range interface: operation selectNode(Node)
 	FAIL	Range interface: operation selectNodeContents(Node)
 	FAIL	Range interface: operation setEnd(Node, unsigned long)
@@ -792,8 +672,6 @@
 	FAIL	Range interface: operation setStart(Node, unsigned long)
 	FAIL	Range interface: operation setStartAfter(Node)
 	FAIL	Range interface: operation setStartBefore(Node)
-	FAIL	Range interface: operation surroundContents(Node)
-	FAIL	Range interface: stringifier
 	FAIL	ShadowRoot interface: attribute clonable
 	FAIL	ShadowRoot interface: attribute customElementRegistry
 	FAIL	ShadowRoot interface: attribute delegatesFocus
@@ -808,8 +686,6 @@
 	FAIL	StaticRange interface: existence and properties of interface prototype object
 	FAIL	Stringification of document.body.children
 	FAIL	Stringification of document.body.classList
-	FAIL	Stringification of document.createNodeIterator(document.body, NodeFilter.SHOW_ALL, null, false)
-	FAIL	Stringification of document.implementation
 	FAIL	Stringification of document.querySelectorAll("script")
 	FAIL	Stringification of new Document()
 	FAIL	Stringification of new XSLTProcessor()
@@ -828,13 +704,8 @@
 	FAIL	TreeWalker interface: document.createTreeWalker(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "root" with the proper type
 	FAIL	TreeWalker interface: document.createTreeWalker(document.body, NodeFilter.SHOW_ALL, null, false) must inherit property "whatToShow" with the proper type
 	FAIL	TreeWalker interface: existence and properties of interface object
-	FAIL	TreeWalker interface: operation firstChild()
-	FAIL	TreeWalker interface: operation lastChild()
-	FAIL	TreeWalker interface: operation nextNode()
-	FAIL	TreeWalker interface: operation nextSibling()
 	FAIL	TreeWalker interface: operation parentNode()
 	FAIL	TreeWalker interface: operation previousNode()
-	FAIL	TreeWalker interface: operation previousSibling()
 	FAIL	Window interface: attribute event
 	FAIL	XMLDocument interface: existence and properties of interface object
 	FAIL	XPathEvaluator interface: calling createExpression(DOMString, optional XPathNSResolver?) on new XPathEvaluator() with too few arguments must throw TypeError
@@ -843,17 +714,8 @@
 	FAIL	XPathEvaluator interface: operation createNSResolver(Node)
 	FAIL	XPathEvaluator interface: operation evaluate(DOMString, Node, optional XPathNSResolver?, optional unsigned short, optional XPathResult?)
 	FAIL	XPathExpression interface object length
-	FAIL	XPathExpression interface: operation evaluate(Node, optional unsigned short, optional XPathResult?)
 	FAIL	XPathResult interface object length
-	FAIL	XPathResult interface: attribute booleanValue
 	FAIL	XPathResult interface: attribute invalidIteratorState
-	FAIL	XPathResult interface: attribute numberValue
-	FAIL	XPathResult interface: attribute resultType
-	FAIL	XPathResult interface: attribute singleNodeValue
-	FAIL	XPathResult interface: attribute snapshotLength
-	FAIL	XPathResult interface: attribute stringValue
-	FAIL	XPathResult interface: operation iterateNext()
-	FAIL	XPathResult interface: operation snapshotItem(unsigned long)
 	FAIL	XSLTProcessor interface object length
 	FAIL	XSLTProcessor interface object name
 	FAIL	XSLTProcessor interface: calling getParameter(DOMString, DOMString) on new XSLTProcessor() with too few arguments must throw TypeError
@@ -883,7 +745,7 @@
 	FAIL	XSLTProcessor interface: operation transformToDocument(Node)
 	FAIL	XSLTProcessor interface: operation transformToFragment(Node, Document)
 	FAIL	XSLTProcessor must be primary interface of new XSLTProcessor()
-/dom/idlharness.window.html?include=Node	OK	512/613
+/dom/idlharness.window.html?include=Node	OK	585/613
 	FAIL	Node interface: attribute baseURI
 	FAIL	Node interface: attribute isConnected
 	FAIL	Node interface: attribute nodeValue
@@ -891,77 +753,13 @@
 	FAIL	Node interface: calling appendChild(Node) on document.doctype with too few arguments must throw TypeError
 	FAIL	Node interface: calling insertBefore(Node, Node?) on document.doctype with too few arguments must throw TypeError
 	FAIL	Node interface: calling replaceChild(Node, Node) on document.doctype with too few arguments must throw TypeError
-	FAIL	Node interface: constant ATTRIBUTE_NODE on interface object
-	FAIL	Node interface: constant ATTRIBUTE_NODE on interface prototype object
-	FAIL	Node interface: constant CDATA_SECTION_NODE on interface object
-	FAIL	Node interface: constant CDATA_SECTION_NODE on interface prototype object
-	FAIL	Node interface: constant COMMENT_NODE on interface object
-	FAIL	Node interface: constant COMMENT_NODE on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_FRAGMENT_NODE on interface object
-	FAIL	Node interface: constant DOCUMENT_FRAGMENT_NODE on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_NODE on interface object
-	FAIL	Node interface: constant DOCUMENT_NODE on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINED_BY on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINED_BY on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINS on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_CONTAINS on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_DISCONNECTED on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_DISCONNECTED on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_FOLLOWING on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_FOLLOWING on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_POSITION_PRECEDING on interface object
-	FAIL	Node interface: constant DOCUMENT_POSITION_PRECEDING on interface prototype object
-	FAIL	Node interface: constant DOCUMENT_TYPE_NODE on interface object
-	FAIL	Node interface: constant DOCUMENT_TYPE_NODE on interface prototype object
-	FAIL	Node interface: constant ELEMENT_NODE on interface object
-	FAIL	Node interface: constant ELEMENT_NODE on interface prototype object
-	FAIL	Node interface: constant ENTITY_NODE on interface object
-	FAIL	Node interface: constant ENTITY_NODE on interface prototype object
-	FAIL	Node interface: constant ENTITY_REFERENCE_NODE on interface object
-	FAIL	Node interface: constant ENTITY_REFERENCE_NODE on interface prototype object
-	FAIL	Node interface: constant NOTATION_NODE on interface object
-	FAIL	Node interface: constant NOTATION_NODE on interface prototype object
-	FAIL	Node interface: constant PROCESSING_INSTRUCTION_NODE on interface object
-	FAIL	Node interface: constant PROCESSING_INSTRUCTION_NODE on interface prototype object
-	FAIL	Node interface: constant TEXT_NODE on interface object
-	FAIL	Node interface: constant TEXT_NODE on interface prototype object
-	FAIL	Node interface: document.createComment("abc") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: document.createComment("abc") must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: document.createComment("abc") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: document.createComment("abc") must inherit property "NOTATION_NODE" with the proper type
-	FAIL	Node interface: document.createDocumentFragment() must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: document.createDocumentFragment() must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: document.createDocumentFragment() must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: document.createDocumentFragment() must inherit property "NOTATION_NODE" with the proper type
-	FAIL	Node interface: document.createTextNode("abc") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: document.createTextNode("abc") must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: document.createTextNode("abc") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: document.createTextNode("abc") must inherit property "NOTATION_NODE" with the proper type
-	FAIL	Node interface: document.doctype must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: document.doctype must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: document.doctype must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: document.doctype must inherit property "NOTATION_NODE" with the proper type
 	FAIL	Node interface: document.doctype must inherit property "appendChild(Node)" with the proper type
 	FAIL	Node interface: document.doctype must inherit property "insertBefore(Node, Node?)" with the proper type
 	FAIL	Node interface: document.doctype must inherit property "nodeName" with the proper type
 	FAIL	Node interface: document.doctype must inherit property "nodeType" with the proper type
 	FAIL	Node interface: document.doctype must inherit property "replaceChild(Node, Node)" with the proper type
-	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "NOTATION_NODE" with the proper type
 	FAIL	Node interface: document.querySelector("[id]").attributes[0] must inherit property "childNodes" with the proper type
-	FAIL	Node interface: element must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: element must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: element must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: element must inherit property "NOTATION_NODE" with the proper type
 	FAIL	Node interface: existence and properties of interface object
-	FAIL	Node interface: new Document() must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: new Document() must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: new Document() must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: new Document() must inherit property "NOTATION_NODE" with the proper type
 	FAIL	Node interface: new Document() must inherit property "nodeName" with the proper type
 	FAIL	Node interface: new Document() must inherit property "nodeType" with the proper type
 	FAIL	Node interface: new Document() must inherit property "ownerDocument" with the proper type
@@ -973,18 +771,9 @@
 	FAIL	Node interface: operation lookupNamespaceURI(DOMString?)
 	FAIL	Node interface: operation lookupPrefix(DOMString?)
 	FAIL	Node interface: operation normalize()
-	FAIL	Node interface: operation replaceChild(Node, Node)
-	FAIL	Node interface: xmlDoc must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: xmlDoc must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: xmlDoc must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: xmlDoc must inherit property "NOTATION_NODE" with the proper type
 	FAIL	Node interface: xmlDoc must inherit property "nodeName" with the proper type
 	FAIL	Node interface: xmlDoc must inherit property "nodeType" with the proper type
 	FAIL	Node interface: xmlDoc must inherit property "ownerDocument" with the proper type
-	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC" with the proper type
-	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "ENTITY_NODE" with the proper type
-	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "ENTITY_REFERENCE_NODE" with the proper type
-	FAIL	Node interface: xmlDoc.createProcessingInstruction("abc", "def") must inherit property "NOTATION_NODE" with the proper type
 /dom/interface-objects.html	ERROR	1/2
 	FAIL	Interface objects properties should not be Enumerable
 /dom/lists/DOMTokenList-Iterable.html	OK	6/6
@@ -1057,8 +846,7 @@
 /dom/nodes/Comment-constructor.html	TIMEOUT	14/16
 	TIMEOUT	new Comment() should get the correct ownerDocument across globals
 	FAIL	new Comment(): null
-/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	4/5
-	FAIL	new DOMImplementation() throws
+/dom/nodes/DOMImplementation-createDocument-no-browsing-context.html	OK	5/5
 /dom/nodes/DOMImplementation-createDocument.html	OK	350/434
 	FAIL	createDocument test: "/","f1oo",null,null
 	FAIL	createDocument test: "/","f:oo",null,null
@@ -1309,8 +1097,7 @@
 /dom/nodes/Document-getElementsByClassName.html	OK	1/1
 /dom/nodes/Document-getElementsByTagName.html	OK	18/18
 /dom/nodes/Document-getElementsByTagNameNS.html	OK	14/14
-/dom/nodes/Document-implementation.html	OK	1/2
-	FAIL	Getting implementation off the same document
+/dom/nodes/Document-implementation.html	OK	2/2
 /dom/nodes/Document-importNode.html	OK	2/7	passes
 	PASS	Import a DocumentType node that has a parent.
 	PASS	Import a DocumentType node.
@@ -1377,8 +1164,7 @@
 /dom/nodes/Element-matches-complex-nth-last-of-type.html	OK	1/1
 /dom/nodes/Element-matches-disabled-pseudo-class.html	OK	11/11
 /dom/nodes/Element-matches-namespaced-elements.html	OK	6/6
-/dom/nodes/Element-matches.html	OK	668/669
-	FAIL	In-document Element.matches: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
+/dom/nodes/Element-matches.html	OK	669/669
 /dom/nodes/Element-nextElementSibling.html	OK	1/1
 /dom/nodes/Element-previousElementSibling.html	OK	1/1
 /dom/nodes/Element-querySelectorAll-context-element.html	OK	3/3
@@ -1394,8 +1180,7 @@
 	FAIL	tagName should be updated when changing ownerDocument
 	FAIL	tagName should be updated when changing ownerDocument (createDocument with prefix)
 	FAIL	tagName should be updated when changing ownerDocument (createDocument without prefix)
-/dom/nodes/Element-webkitMatchesSelector.html	OK	668/669
-	FAIL	In-document Element.webkitMatchesSelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier (with no refNodes): :target
+/dom/nodes/Element-webkitMatchesSelector.html	OK	669/669
 /dom/nodes/MutationObserver-attributes.html	OK	39/42
 	FAIL	attributes Element.removeAttributeNS: removal mutation
 	FAIL	attributes Element.setAttributeNS: creation mutation
@@ -1460,7 +1245,7 @@
 	FAIL	implementation.createDocument
 	FAIL	implementation.createHTMLDocument
 /dom/nodes/Node-compareDocumentPosition.html	ERROR	0/1
-/dom/nodes/Node-constants.html	OK	0/8	passes
+/dom/nodes/Node-constants.html	OK	8/8
 /dom/nodes/Node-contains.html	ERROR	0/1
 /dom/nodes/Node-insertBefore.html	OK	18/40	passes
 	PASS	Calling insertBefore an a leaf node Comment must throw HIERARCHY_REQUEST_ERR.
@@ -1556,9 +1341,7 @@
 /dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html	OK	0/1	passes
 /dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html	OK	0/1	passes
 /dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html	OK	0/1	passes
-/dom/nodes/NonDocumentTypeChildNode-sibling-element.html	OK	2/6	passes
-	PASS	Element's nextElementSibling chains correctly and ends with null
-	PASS	Element's previousElementSibling chains correctly and ends with null
+/dom/nodes/NonDocumentTypeChildNode-sibling-element.html	OK	6/6
 /dom/nodes/ParentNode-append.html	OK	17/25
 	FAIL	If node is a DocumentFragment with an element and parent is a document with another element, then throw a HierarchyRequestError DOMException.
 	FAIL	If node is a DocumentFragment with multiple elements and parent is a document, then throw a HierarchyRequestError DOMException.
@@ -1581,7 +1364,7 @@
 /dom/nodes/ParentNode-querySelector-All-comma-selector.html	OK	2/2
 /dom/nodes/ParentNode-querySelector-All-multiple-not.html	OK	1/1
 /dom/nodes/ParentNode-querySelector-All-scope.html	OK	8/8
-/dom/nodes/ParentNode-querySelector-All.html	OK	1951/1975
+/dom/nodes/ParentNode-querySelector-All.html	OK	1955/1975
 	FAIL	Detached Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Detached Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Detached Element.querySelector: :root pseudo-class selector, not matching document root element: :root
@@ -1590,10 +1373,8 @@
 	FAIL	Detached Element.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
 	FAIL	Document.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Document.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	Document.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Document.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	Document.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	Fragment.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	Fragment.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
 	FAIL	Fragment.querySelector: :root pseudo-class selector, not matching document root element: :root
@@ -1602,10 +1383,8 @@
 	FAIL	Fragment.querySelectorAll: :root pseudo-class selector, not matching document root element: :root
 	FAIL	In-document Element.querySelector: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelector: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	In-document Element.querySelector: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 	FAIL	In-document Element.querySelectorAll: ::first-line pseudo-element (two-colon syntax) selector, not matching any elements: #pseudo-element::first-line
 	FAIL	In-document Element.querySelectorAll: :first-line pseudo-element (one-colon syntax) selector, not matching any elements: #pseudo-element:first-line
-	FAIL	In-document Element.querySelectorAll: :target pseudo-class selector, matching the element referenced by the URL fragment identifier: :target
 /dom/nodes/ParentNode-querySelector-argument-stringification.html	OK	3/3
 /dom/nodes/ParentNode-querySelector-attribute-change.html	OK	7/7
 /dom/nodes/ParentNode-querySelector-basic-has.html	OK	1/1
@@ -1679,7 +1458,7 @@
 /dom/nodes/attributes-namednodemap.html	OK	6/8
 	FAIL	setNamedItem and removeNamedItem on `attributes` should add and remove fields from `attributes`
 	FAIL	setNamedItem and removeNamedItem on `attributes` should not interfere with existing method names
-/dom/nodes/attributes.html	OK	23/67	passes
+/dom/nodes/attributes.html	OK	24/67	passes
 	PASS	Attribute values should not be parsed.
 	PASS	Attributes should work in document fragments.
 	PASS	Basic functionality of getAttributeNode/getAttributeNodeNS
@@ -1687,6 +1466,7 @@
 	PASS	Basic functionality should be intact.
 	PASS	Basic functionality should be intact. (toggleAttribute)
 	PASS	Entities in attributes should have been expanded while parsing.
+	PASS	Own property correctness with basic attributes
 	PASS	Replacing an attr by itself
 	PASS	Specified attributes should be accessible.
 	PASS	Style attributes are not normalized
@@ -2012,71 +1792,43 @@
 /dom/nodes/prepend-on-Document.html	OK	2/5	passes
 	PASS	Document.prepend() with only one element as an argument, on a Document having no child.
 	PASS	Document.prepend() without any argument, on a Document having no child.
-/dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	64/136	passes
-	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: html-dom)
-	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: xml-dom)
-	PASS	Attributes can be modified after a range operation changed the processing instruction's data (source: xml-parser)
-	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: html-dom)
-	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-dom)
-	PASS	CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-parser)
-	PASS	Cloned processing instruction has an independent attribute list (source: html-dom)
-	PASS	Cloned processing instruction has an independent attribute list (source: xml-dom)
-	PASS	Cloned processing instruction has an independent attribute list (source: xml-parser)
-	PASS	Deep cloning a parent preserves processing instruction attributes (source: html-dom)
-	PASS	Deep cloning a parent preserves processing instruction attributes (source: xml-dom)
-	PASS	Deep cloning a parent preserves processing instruction attributes (source: xml-parser)
-	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: html-dom)
-	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-dom)
-	PASS	Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-parser)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: html-dom)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-dom)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-parser)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: html-dom)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-dom)
-	PASS	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-parser)
-	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: html-dom)
-	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-dom)
-	PASS	Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-parser)
-	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: html-dom)
-	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-dom)
-	PASS	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-parser)
-	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: html-dom)
-	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
-	PASS	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
-	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: html-dom)
-	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
-	PASS	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
-	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: html-dom)
-	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-dom)
-	PASS	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-parser)
-	PASS	appendData() updates processing instruction attributes (source: html-dom)
-	PASS	appendData() updates processing instruction attributes (source: xml-dom)
-	PASS	appendData() updates processing instruction attributes (source: xml-parser)
-	PASS	cloneNode() does not normalize whitespace in data (source: html-dom)
-	PASS	cloneNode() does not normalize whitespace in data (source: xml-dom)
-	PASS	cloneNode() does not normalize whitespace in data (source: xml-parser)
-	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: html-dom)
-	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-dom)
-	PASS	cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-parser)
-	PASS	cloneNode() preserves processing instruction attributes (source: html-dom)
-	PASS	cloneNode() preserves processing instruction attributes (source: xml-dom)
-	PASS	cloneNode() preserves processing instruction attributes (source: xml-parser)
-	PASS	cloneNode() reflects attributes modified before cloning (source: html-dom)
-	PASS	cloneNode() reflects attributes modified before cloning (source: xml-dom)
-	PASS	cloneNode() reflects attributes modified before cloning (source: xml-parser)
-	PASS	cloneNode() unescapes character references written by setAttribute() (source: html-dom)
-	PASS	cloneNode() unescapes character references written by setAttribute() (source: xml-dom)
-	PASS	cloneNode() unescapes character references written by setAttribute() (source: xml-parser)
-	PASS	deleteData() updates processing instruction attributes (source: html-dom)
-	PASS	deleteData() updates processing instruction attributes (source: xml-dom)
-	PASS	deleteData() updates processing instruction attributes (source: xml-parser)
-	PASS	importNode() preserves processing instruction attributes (source: xml-parser)
-	PASS	insertData() updates processing instruction attributes (source: html-dom)
-	PASS	insertData() updates processing instruction attributes (source: xml-dom)
-	PASS	insertData() updates processing instruction attributes (source: xml-parser)
-	PASS	replaceData() updates processing instruction attributes (source: html-dom)
-	PASS	replaceData() updates processing instruction attributes (source: xml-dom)
-	PASS	replaceData() updates processing instruction attributes (source: xml-parser)
+/dom/nodes/processing-instruction-attributes-clone-and-range.html	OK	100/136
+	FAIL	Attributes can be modified after a range operation changed the processing instruction's data (source: html-parser)
+	FAIL	CharacterData methods can make processing instruction data unparsable and parsable again (source: html-parser)
+	FAIL	Cloned processing instruction has an independent attribute list (source: html-parser)
+	FAIL	Deep cloning a parent preserves processing instruction attributes (source: html-parser)
+	FAIL	Live range ending inside processing instruction data is updated by removeAttribute() (source: html-parser)
+	FAIL	Live range ending inside processing instruction data is updated by setAttribute() of a new attribute (source: html-parser)
+	FAIL	Live range ending inside processing instruction data is updated by setAttribute() of an existing attribute (source: html-parser)
+	FAIL	Live range ending inside processing instruction data is updated by toggleAttribute() (source: html-parser)
+	FAIL	Live range inside processing instruction data is collapsed by removeAttribute() (source: html-parser)
+	FAIL	Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: html-parser)
+	FAIL	Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: html-parser)
+	FAIL	Live range inside processing instruction data is collapsed by toggleAttribute() (source: html-parser)
+	FAIL	Range cloneContents() with boundaries splitting an attribute value updates the cloned processing instruction's attributes (source: html-parser)
+	FAIL	Range cloneContents() with end inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)
+	FAIL	Range cloneContents() with start and end inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)
+	FAIL	Range cloneContents() with start inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)
+	FAIL	Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: html-parser)
+	FAIL	Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: html-parser)
+	FAIL	Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: html-parser)
+	FAIL	Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: html-parser)
+	FAIL	Range extractContents() with boundaries splitting an attribute value updates the attributes of both processing instructions (source: html-parser)
+	FAIL	Range extractContents() with end inside the processing instruction updates the attributes of both processing instructions (source: html-parser)
+	FAIL	Range extractContents() with start and end inside the processing instruction updates the attributes of both processing instructions (source: html-parser)
+	FAIL	Range extractContents() with start inside the processing instruction updates the attributes of both processing instructions (source: html-parser)
+	FAIL	appendData() updates processing instruction attributes (source: html-parser)
+	FAIL	cloneNode() does not normalize whitespace in data (source: html-parser)
+	FAIL	cloneNode() of a processing instruction with unparsable data has no attributes (source: html-parser)
+	FAIL	cloneNode() preserves processing instruction attributes (source: html-parser)
+	FAIL	cloneNode() reflects attributes modified before cloning (source: html-parser)
+	FAIL	cloneNode() unescapes character references written by setAttribute() (source: html-parser)
+	FAIL	deleteData() updates processing instruction attributes (source: html-parser)
+	FAIL	importNode() preserves processing instruction attributes (source: html-dom)
+	FAIL	importNode() preserves processing instruction attributes (source: html-parser)
+	FAIL	importNode() preserves processing instruction attributes (source: xml-dom)
+	FAIL	insertData() updates processing instruction attributes (source: html-parser)
+	FAIL	replaceData() updates processing instruction attributes (source: html-parser)
 /dom/nodes/processing-instruction-attributes-greater-than.html	OK	21/21
 /dom/nodes/processing-instruction-attributes.html	OK	564/755
 	FAIL	Distinct attribute name (source: html-parser): ABC and abc
@@ -2271,48 +2023,66 @@
 	FAIL	Valid pseudo-attribute: "À=\\"1\\"" (source: html-parser)
 	FAIL	Valid pseudo-attribute: "𐀀=\\"1\\"" (source: html-parser)
 /dom/nodes/processing-instruction-toggleAttribute.html	OK	16/16
-/dom/nodes/query-target-in-load-event.html	OK	0/1	passes
+/dom/nodes/query-target-in-load-event.html	OK	1/1
 /dom/nodes/querySelector-empty-id.html	OK	1/1
 /dom/nodes/querySelector-id-nth-child.html	OK	2/2
 /dom/nodes/querySelector-mixed-case.html	OK	1/1
 /dom/nodes/remove-and-adopt-thcrash.html	OK	0/1	passes
 /dom/nodes/remove-next-sibling-during-replace-with.html	OK	1/1
-/dom/nodes/remove-unscopable.html	OK	0/6	passes
+/dom/nodes/remove-unscopable.html	OK	6/6
 /dom/nodes/rootNode.html	OK	5/5
 /dom/nodes/svg-template-querySelector.html	OK	3/3
-/dom/observable/tentative/crashtests/observable-gc.any.html	OK	0/8	passes
-/dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	0/1	passes
-/dom/observable/tentative/idlharness.html	OK	2/36	passes
-	PASS	idl_test setup
-	PASS	idl_test validation
-/dom/observable/tentative/observable-catch.any.html	OK	0/9	passes
-/dom/observable/tentative/observable-constructor.any.html	OK	0/44	passes
+/dom/observable/tentative/crashtests/observable-gc.any.html	OK	8/8
+/dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.html	OK	1/1
+/dom/observable/tentative/idlharness.html	OK	36/36
+/dom/observable/tentative/observable-catch.any.html	OK	8/9
+	FAIL	catch(): Abort order between outer AbortSignal and inner CatchHandler subscriber's AbortSignal
+/dom/observable/tentative/observable-constructor.any.html	OK	42/44
+	FAIL	Producer-initiated unsubscription in a downstream Observable fires abort events before each teardown, in downstream->upstream order
+	FAIL	Teardowns are called in upstream->downstream order on consumer-initiated unsubscription
 /dom/observable/tentative/observable-constructor.window.html	TIMEOUT	0/4	passes
-/dom/observable/tentative/observable-drop.any.html	OK	0/7	passes
+/dom/observable/tentative/observable-drop.any.html	OK	7/7
 /dom/observable/tentative/observable-event-target-incumbent.html	TIMEOUT	0/4	passes
-/dom/observable/tentative/observable-event-target.any.html	OK	0/3	passes
-/dom/observable/tentative/observable-event-target.window.html	OK	0/2	passes
-/dom/observable/tentative/observable-every.any.html	OK	0/10	passes
-/dom/observable/tentative/observable-filter.any.html	OK	0/6	passes
-/dom/observable/tentative/observable-finally.any.html	OK	0/10	passes
-/dom/observable/tentative/observable-find.any.html	OK	0/6	passes
-/dom/observable/tentative/observable-first.any.html	OK	0/5	passes
-/dom/observable/tentative/observable-flatMap.any.html	OK	0/7	passes
-/dom/observable/tentative/observable-forEach.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-event-target.any.html	OK	3/3
+/dom/observable/tentative/observable-event-target.window.html	OK	2/2
+/dom/observable/tentative/observable-every.any.html	OK	10/10
+/dom/observable/tentative/observable-filter.any.html	OK	6/6
+/dom/observable/tentative/observable-finally.any.html	OK	10/10
+/dom/observable/tentative/observable-find.any.html	OK	6/6
+/dom/observable/tentative/observable-first.any.html	OK	5/5
+/dom/observable/tentative/observable-flatMap.any.html	OK	7/7
+/dom/observable/tentative/observable-forEach.any.html	OK	6/6
 /dom/observable/tentative/observable-forEach.window.html	TIMEOUT	0/2	passes
 /dom/observable/tentative/observable-from-iterable-abort-incumbent.html	TIMEOUT	0/4	passes
-/dom/observable/tentative/observable-from.any.html	OK	0/48	passes
-/dom/observable/tentative/observable-inspect.any.html	OK	0/13	passes
-/dom/observable/tentative/observable-last.any.html	OK	0/5	passes
-/dom/observable/tentative/observable-map.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-from.any.html	OK	34/48
+	FAIL	from(): Abort after complete does NOT call IteratorRecord#return()
+	FAIL	from(): Async iterable: `Iterator#return()` must return an Object, or a Promise rejects asynchronously
+	FAIL	from(): Async iterable: error thrown from IteratorRecord#return() is wrapped in rejected Promise
+	FAIL	from(): Asynchronous iterable conversion, with synchronous iterable fallback
+	FAIL	from(): Errors thrown in async iterator's next() GETTER are propagated in a microtask
+	FAIL	from(): Errors thrown in async iterator's next() are propagated in a microtask
+	FAIL	from(): Sync iterable: `Iterator#return()` must return an Object, or an error is thrown
+	FAIL	from(): Sync iterable: error thrown from IteratorRecord#return() can be synchronously caught
+	FAIL	from(): When iterable conversion aborts the subscription, next() is never called
+	FAIL	from(): [Symbol.iterator] is not cached
+	FAIL	from(): [Symbol.iterator] not callable AFTER SUBSCRIBE throws
+	FAIL	from(): [Symbol.iterator] returns null AFTER SUBSCRIBE throws
+	FAIL	from(): [Symbol.iterator] side-effects (many observables)
+	FAIL	from(): [Symbol.iterator] side-effects (one observable)
+/dom/observable/tentative/observable-inspect.any.html	OK	12/13
+	FAIL	inspect(): Provides a way to tap into the moment a source observable is unsubscribed from
+/dom/observable/tentative/observable-last.any.html	OK	5/5
+/dom/observable/tentative/observable-map.any.html	OK	6/6
 /dom/observable/tentative/observable-map.window.html	TIMEOUT	0/1	passes
-/dom/observable/tentative/observable-reduce.any.html	OK	0/8	passes
-/dom/observable/tentative/observable-some.any.html	OK	0/7	passes
-/dom/observable/tentative/observable-switchMap.any.html	OK	0/6	passes
-/dom/observable/tentative/observable-take.any.html	OK	0/6	passes
-/dom/observable/tentative/observable-takeUntil.any.html	OK	0/12	passes
+/dom/observable/tentative/observable-reduce.any.html	OK	8/8
+/dom/observable/tentative/observable-some.any.html	OK	7/7
+/dom/observable/tentative/observable-switchMap.any.html	OK	6/6
+/dom/observable/tentative/observable-take.any.html	OK	6/6
+/dom/observable/tentative/observable-takeUntil.any.html	OK	11/12
+	FAIL	takeUntil: notifier calls `Subscriber#error()` twice; second goes to global error handler
 /dom/observable/tentative/observable-takeUntil.window.html	TIMEOUT	0/2	passes
-/dom/observable/tentative/observable-toArray.any.html	OK	0/6	passes
+/dom/observable/tentative/observable-toArray.any.html	OK	5/6
+	FAIL	Operator Promise abort ordering
 /dom/ranges/Range-adopt-test.html	OK	4/4
 /dom/ranges/Range-attribute-nodes.html	OK	4/26	passes
 	PASS	comparePoint() with an Attr node not sharing the range's root throws WrongDocumentError
@@ -2390,9 +2160,10 @@
 /dom/ranges/tentative/OpaqueRange-unsupported-elements.html	OK	0/1	passes
 /dom/ranges/tentative/OpaqueRange-update-event-order.html	OK	0/4	passes
 /dom/ranges/tentative/OpaqueRange-validation.html	OK	0/2	passes
-/dom/traversal/NodeFilter-constants.html	OK	1/2
-	FAIL	Constants for whatToShow on NodeFilter interface object.
-/dom/traversal/NodeIterator-removal-during-filtering.html	OK	0/4	passes
+/dom/traversal/NodeFilter-constants.html	OK	2/2
+/dom/traversal/NodeIterator-removal-during-filtering.html	OK	2/4
+	FAIL	Removing an ancestor of the in-flight position during filtering, pointer before it, with no following node within root
+	FAIL	Removing the accepted node during its own filtering retargets the reference and returns the filtered node
 /dom/traversal/NodeIterator-removal.html	ERROR	0/1
 /dom/traversal/NodeIterator.html	ERROR	0/1
 /dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html	OK	0/1	passes

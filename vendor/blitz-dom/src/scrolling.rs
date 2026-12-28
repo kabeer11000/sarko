@@ -921,7 +921,9 @@ impl BaseDocument {
         fragment: &str,
         behavior: ScrollBehavior,
     ) -> bool {
-        match self.resolve_fragment_scroll_target(fragment) {
+        let resolved = self.resolve_fragment_scroll_target(fragment);
+        self.sarko_set_target(resolved.flatten()); // sarko patch
+        match resolved {
             Some(Some(node_id)) => {
                 self.scroll_into_view(
                     node_id,

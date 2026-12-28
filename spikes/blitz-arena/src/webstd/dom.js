@@ -28,7 +28,7 @@
     'mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend ' +
     'securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend ' +
     'animationiteration animationcancel webkitanimationstart webkitanimationiteration webkitanimationend webkittransitionend transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture beforematch command contextlost contextrestored').split(' ');
-  const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload'.split(' ');
+  const winOnly = 'afterprint beforeprint beforeunload hashchange languagechange message messageerror offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload pagereveal pageswap'.split(' ');
   // Accessors that register the handler as a listener (prelude.js defineHandlers).
   const defineHandlers = W.__sarko_handlers; // later boot scripts use it too; conform-last.js deletes it
   for (const o of [W.HTMLElement, W.SVGElement, W.MathMLElement].filter(Boolean).map((C) => C.prototype).concat(Object.getPrototypeOf(document))) defineHandlers(o, handlers.filter((h) => !('on' + h in o)));
@@ -37,8 +37,10 @@
   if (!('onvisibilitychange' in document)) defineHandlers(Object.getPrototypeOf(document), ['visibilitychange']);
   if (!('onreadystatechange' in document)) defineHandlers(Object.getPrototypeOf(document), ['readystatechange']);
   // HTML "window-reflecting body element event handler set": body.onload etc. are the window's.
-  const windowless = (el) => el.ownerDocument !== document || N(50, el.__sarko_id);
-  if (W.HTMLBodyElement) for (const h of ['blur', 'error', 'focus', 'load', 'resize', 'scroll'].concat(winOnly)) def(W.HTMLBodyElement.prototype, 'on' + h, { get() { return windowless(this) ? null : W['on' + h]; }, set(v) { if (!windowless(this)) W['on' + h] = v; }, enumerable: true });
+  // `inert`: elements another document's createElement made (platform.js inertDocument).
+  const inert = W.__sarko_inert;
+  const windowless = (el) => inert.has(el) || el.ownerDocument !== document || N(50, el.__sarko_id);
+  for (const C of [W.HTMLBodyElement, W.HTMLFrameSetElement]) if (C) for (const h of ['blur', 'error', 'focus', 'load', 'resize', 'scroll'].concat(winOnly)) def(C.prototype, 'on' + h, { get() { return windowless(this) ? null : W['on' + h]; }, set(v) { if (!windowless(this)) W['on' + h] = v; }, enumerable: true });
 
   // Named access on the window (HTML 7.2.2.3): an element id resolves as a global when no
   // real property has that name. A proxy between Window.prototype and EventTarget.prototype,

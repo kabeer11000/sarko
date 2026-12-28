@@ -76,6 +76,7 @@ class Blob {
       if (c.byobRequest) c.byobRequest.respond(0);
     } });
   }
+  textStream() { return this.stream().pipeThrough(new W.TextDecoderStream()); }
   get [Symbol.toStringTag]() { return 'Blob'; }
 }
 class File extends Blob {
@@ -96,26 +97,6 @@ class FileList {
 }
 
 // Minimal event target with on<type> properties (FileReader).
-class Emitter {
-  constructor() { Object.defineProperty(this, '_l', { value: Object.create(null) }); }
-  addEventListener(t, f, o) {
-    if (!f) return;
-    const l = this._l[t] || (this._l[t] = []);
-    if (l.some((x) => x.f === f)) return;
-    l.push({ f, once: !!(o && o.once) });
-    if (o && o.signal) o.signal.addEventListener('abort', () => this.removeEventListener(t, f));
-  }
-  removeEventListener(t, f) { const l = this._l[t]; if (l) this._l[t] = l.filter((x) => x.f !== f); }
-  dispatchEvent(ev) {
-    try { Object.defineProperty(ev, 'target', { value: this, configurable: true }); Object.defineProperty(ev, 'currentTarget', { value: this, configurable: true }); } catch (e) {}
-    const call = (f) => { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { report(e); } };
-    if (typeof this['on' + ev.type] === 'function') call(this['on' + ev.type]);
-    for (const x of (this._l[ev.type] || []).slice()) { if (x.once) this.removeEventListener(ev.type, x.f); call(x.f); }
-    return !ev.defaultPrevented;
-  }
-}
-
-Object.setPrototypeOf(Emitter.prototype, W.EventTarget.prototype);
 const invalidState = () => new W.DOMException("Failed to read: the object is already busy reading Blobs.", 'InvalidStateError');
 // File API "package data".
 const packaged = (blob, how, label) => {
@@ -130,47 +111,61 @@ const packaged = (blob, how, label) => {
   if (how === 'buffer') return b.slice().buffer;
   return how === 'url' ? 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + btoa(latin1(b)) : latin1(b);
 };
-class FileReader extends Emitter {
-  constructor() {
-    super();
-    this.readyState = 0; this.result = null; this.error = null; this._gen = 0;
-    this.onloadstart = this.onprogress = this.onload = this.onabort = this.onerror = this.onloadend = null;
-  }
-  _read(blob, how, label) {
+class FileReader extends W.EventTarget {
+  #state = 0; #result = null; #error = null; #gen = 0;
+  get readyState() { return this.#state; }
+  get result() { return this.#result; }
+  get error() { return this.#error; }
+  #read(blob, how, label) {
     if (!(blob instanceof Blob)) throw new TypeError("FileReader: parameter 1 is not of type 'Blob'");
-    if (this.readyState === 1) throw invalidState();
-    const gen = ++this._gen;
-    this.readyState = 1;
-    this.result = null;
-    this.error = null;
+    if (this.#state === 1) throw invalidState();
+    const gen = ++this.#gen;
+    this.#state = 1;
+    this.#result = null;
+    this.#error = null;
     const total = blob.size;
-    const fire = (type, loaded) => { if (gen === this._gen) this.dispatchEvent(new ProgressEvent(type, { lengthComputable: true, loaded, total })); };
+    const fire = (type, loaded) => { if (gen === this.#gen) this.dispatchEvent(new ProgressEvent(type, { lengthComputable: true, loaded, total })); };
     setTimeout(() => {
-      if (gen !== this._gen) return;
+      if (gen !== this.#gen) return;
       fire('loadstart', 0);
       if (total) fire('progress', total);
-      if (gen !== this._gen) return;
-      this.readyState = 2;
-      this.result = packaged(blob, how, label);
+      if (gen !== this.#gen) return;
+      this.#state = 2;
+      this.#result = packaged(blob, how, label);
       fire('load', total);
       // Not after a load handler started another read.
-      if (this.readyState !== 1) fire('loadend', total);
+      if (this.#state !== 1) fire('loadend', total);
     }, 0);
   }
-  readAsText(b, label) { this._read(b, 'text', label); }
-  readAsArrayBuffer(b) { this._read(b, 'buffer'); }
-  readAsDataURL(b) { this._read(b, 'url'); }
-  readAsBinaryString(b) { this._read(b, 'binary'); }
+  readAsText(blob, label = undefined) { this.#read(blob, 'text', label); }
+  readAsArrayBuffer(blob) { this.#read(blob, 'buffer'); }
+  readAsDataURL(blob) { this.#read(blob, 'url'); }
+  readAsBinaryString(blob) { this.#read(blob, 'binary'); }
   abort() {
-    this.result = null;
-    if (this.readyState !== 1) return;
-    const gen = ++this._gen;
-    this.readyState = 2;
+    this.#result = null;
+    if (this.#state !== 1) return;
+    const gen = ++this.#gen;
+    this.#state = 2;
     this.dispatchEvent(new ProgressEvent('abort', {}));
-    if (gen === this._gen) this.dispatchEvent(new ProgressEvent('loadend', {}));
+    if (gen === this.#gen) this.dispatchEvent(new ProgressEvent('loadend', {}));
   }
 }
-FileReader.EMPTY = 0; FileReader.LOADING = 1; FileReader.DONE = 2;
+for (const type of ['loadstart', 'progress', 'load', 'abort', 'error', 'loadend']) {
+  const handlers = new WeakMap(), wired = new WeakSet();
+  Object.defineProperty(FileReader.prototype, 'on' + type, {
+    get() { if (!(this instanceof FileReader)) throw new TypeError('Illegal invocation'); return handlers.get(this) ?? null; },
+    set(v) {
+      handlers.set(this, typeof v === 'function' || (typeof v === 'object' && v) ? v : null);
+      // A page's dispatch calls on<type> itself; a worker's EventTarget (web/worker_events.js)
+      // only runs listeners.
+      if (W.document || wired.has(this)) return;
+      wired.add(this);
+      this.addEventListener(type, (ev) => { const f = handlers.get(this); if (typeof f === 'function') f.call(this, ev); });
+    },
+    enumerable: true, configurable: true,
+  });
+}
+FileReader.EMPTY = FileReader.prototype.EMPTY = 0; FileReader.LOADING = FileReader.prototype.LOADING = 1; FileReader.DONE = FileReader.prototype.DONE = 2;
 Object.assign(W, { Blob, File, FileList, FileReader });
 if (!W.document) { // Exposed=(DedicatedWorker,SharedWorker)
   const read = (b, how, label) => { if (!(b instanceof Blob)) throw new TypeError("FileReaderSync: parameter 1 is not of type 'Blob'"); return packaged(b, how, label); };

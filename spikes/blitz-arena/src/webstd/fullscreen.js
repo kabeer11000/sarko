@@ -23,6 +23,7 @@
 
   function requestFullscreen(options = undefined) {
     const el = this;
+    if (!(el instanceof Element)) return Promise.reject(new TypeError('Illegal invocation'));
     return new Promise((resolve, reject) => {
       // HTML "fullscreen element ready check" and the user activation requirement.
       const ok = el instanceof Element && el.isConnected && el.ownerDocument === document && el.localName !== 'dialog' && active();

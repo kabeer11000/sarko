@@ -289,10 +289,6 @@ pub fn clone_shallow(r: &mut Root, n: N) -> N {
             let d = data(r, n).to_string();
             create_text(r, &d)
         }
-        Kind::Comment => {
-            let d = data(r, n).to_string();
-            r.doc.mutate().create_comment_node(&d)
-        }
         Kind::Fragment => create_fragment(r),
         _ => {
             let c = r.doc.mutate().deep_clone_node(n);

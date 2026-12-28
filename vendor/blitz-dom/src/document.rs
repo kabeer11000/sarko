@@ -376,6 +376,11 @@ pub struct BaseDocument {
     pub(crate) active_node_id: Option<NodeId>,
     /// The node which recieved a mousedown event (if any)
     pub(crate) mousedown_node_id: Option<NodeId>,
+    // sarko patch: the last input was a pointer press, not a key: focus moved now (by the
+    // click or by a script) shows no ring unless the element takes text (`:focus-visible`).
+    pub(crate) sarko_pointer_focus: bool,
+    /// sarko patch: the element with `:target`.
+    pub(crate) sarko_target: Option<NodeId>,
     /// The timestamp of the last mousedown event (for double-click detection)
     pub(crate) last_mousedown_time: Option<Timestamp>,
     /// The position where mousedown occurred (for selection drags and double-click detection)
@@ -710,6 +715,8 @@ impl BaseDocument {
             focus_node_id: None,
             active_node_id: None,
             mousedown_node_id: None,
+            sarko_pointer_focus: false,
+            sarko_target: None,
             has_active_animations: false,
             subdoc_is_animating: false,
             has_canvas: false,
@@ -2493,6 +2500,33 @@ impl BaseDocument {
         cb(&mut self.nodes[node_id]);
     }
 
+    /// sarko patch: the document's target element (`:target`), set by fragment navigation.
+    pub(crate) fn sarko_set_target(&mut self, target: Option<NodeId>) {
+        let old = std::mem::replace(&mut self.sarko_target, target);
+        if old == target {
+            return;
+        }
+        for (id, on) in [(old, false), (target, true)] {
+            if let Some(id) = id.filter(|&id| self.nodes.get(id).is_some()) {
+                self.snapshot_node_and(id, ElementState::URLTARGET, |node| {
+                    if let Some(e) = node.element_data_mut() {
+                        e.element_state.set(ElementState::URLTARGET, on);
+                    }
+                    node.mark_ancestors_dirty();
+                });
+            }
+        }
+    }
+
+    /// sarko patch: FocusOptions.focusVisible, `:focus-visible` on the focused element.
+    pub fn sarko_set_focus_ring(&mut self, node_id: NodeId, on: bool) {
+        self.snapshot_node_and(node_id, ElementState::FOCUSRING, |node| {
+            if let Some(e) = node.element_data_mut() {
+                e.element_state.set(ElementState::FOCUSRING, on);
+            }
+        });
+    }
+
     /// sarko patch: set a checkbox/radio's checkedness from the DOM (`checked` IDL setter,
     /// radio group rule), restyling `:checked`; `dirty` sets the dirty checkedness flag.
     pub fn sarko_set_checked(&mut self, node_id: NodeId, on: bool, dirty: bool) {
@@ -2710,6 +2744,7 @@ impl BaseDocument {
     }
 
     pub fn set_mousedown_node_id(&mut self, node_id: Option<NodeId>) {
+        self.sarko_pointer_focus |= node_id.is_some(); // sarko patch
         self.mousedown_node_id = node_id.and_then(|id| self.nearest_non_anonymous_ancestor(id));
     }
 
@@ -2745,10 +2780,21 @@ impl BaseDocument {
         }
 
         // Focus the new node
+        let pointer = self.sarko_pointer_focus; // sarko patch
         self.snapshot_node_and(
             focus_node_id,
             ElementState::FOCUS | ElementState::FOCUSRING,
-            |node| node.focus(shell_provider),
+            |node| {
+                node.focus(shell_provider);
+                // sarko patch: see sarko_pointer_focus
+                if pointer
+                    && let Some(data) = node.element_data_mut()
+                    && data.text_input_data().is_none()
+                    && !data.attr(local_name!("contenteditable")).is_some_and(|v| v != "false")
+                {
+                    data.element_state.remove(ElementState::FOCUSRING);
+                }
+            },
         );
 
         // Update :focus-within on the ancestor chains (shared prefix stays)

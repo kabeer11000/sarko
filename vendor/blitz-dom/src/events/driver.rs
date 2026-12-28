@@ -405,6 +405,7 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
                 self.dispatch_input_event(target, DomEventData::KeyUp(data), timestamp)
             }
             UiEventData::KeyDown(data) => {
+                self.doc.inner_mut().sarko_pointer_focus = false; // sarko patch
                 self.dispatch_input_event(target, DomEventData::KeyDown(data), timestamp)
             }
             UiEventData::Ime(data) => {

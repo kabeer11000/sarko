@@ -149,6 +149,10 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         if !focusable || !doc.set_focus_to(id) {
             return js::Ret::Undef;
         }
+        // FocusOptions.focusVisible overrides the heuristic when focus moves.
+        if let Some(&js::Arg::Num(v @ (0.0 | 1.0))) = a.get(1) {
+            doc.sarko_set_focus_ring(id, v == 1.0);
+        }
     } else {
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-blur: only the focused
         // element unfocuses (the viewport becomes the focused area).

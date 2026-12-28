@@ -307,6 +307,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
             js::call(ctx, "__sarko_resource", 0.0, Some(&json));
         }
         js::eval(ctx, boot_js!("webstd/observers.js"), "sarko:observers"); // observers: IntersectionObserver, ResizeObserver
+        js::eval(ctx, boot_js!("webstd/observable.js"), "sarko:observable"); // Observable, EventTarget.when
         laps.lap("webstd");
         js::eval(ctx, boot_js!("media.js"), "sarko:media");
         laps.lap("media");
@@ -810,6 +811,14 @@ pub fn run_scripts(p: *mut Root) {
     let r = root(p);
     if !r.js.loaded && r.js.css_wait.is_empty() {
         r.js.loaded = true;
+        // HTML "scroll to the fragment": a document loaded at #frag shows it and it matches
+        // :target (unless a scroll position is being restored).
+        if let Some(frag) = r.doc.url().fragment().filter(|_| r.scroll == 0.0).map(str::to_owned) {
+            r.doc.resolve_at_time_origin();
+            if r.doc.scroll_to_fragment(&frag) {
+                r.scroll = r.doc.viewport_scroll().y;
+            }
+        }
         // A page with no <script> can still have handler attributes (`<body onload>`,
         // `onclick`): they need a context too.
         if !r.js.has_ctx() && has_handler_attribute(&r.doc) {

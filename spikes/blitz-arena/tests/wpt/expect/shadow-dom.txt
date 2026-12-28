@@ -452,7 +452,9 @@
 /shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	TIMEOUT	0/1	passes
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html	OK	1/1
 /shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html	OK	1/1
-/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	1/14	passes
+/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	OK	3/14	passes
+	PASS	<head> and <body> in a shadow tree should not be accessible from owner document's "head" and "body" properties, respectively.
+	PASS	Elements in a shadow tree should not be accessible from owner document's getElementById() method.
 	PASS	Elements in a shadow tree should not be accessible from owner document's getElementsByTagNameNS() method.
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-002.html	OK	3/3
 /shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-001.html	OK	0/6	passes

@@ -383,7 +383,7 @@ Select.prototype.remove = function (i) { if (i === undefined) { Element.prototyp
 Select.prototype.item = function (i) { return optionsOf(this)[i] || null; };
 def(Option.prototype, 'value', function () { const v = attr(this, 'value'); return v !== null ? v : this.text; }, function (v) { this.setAttribute('value', v); });
 def(Option.prototype, 'text', function () { return this.textContent.replace(/\s+/g, ' ').trim(); }, function (v) { this.textContent = v; });
-def(Option.prototype, 'label', function () { return attr(this, 'label') || this.text; });
+def(Option.prototype, 'label', function () { return attr(this, 'label') ?? this.text; }, function (v) { this.setAttribute('label', v); });
 def(Option.prototype, 'selected', function () {
   const s = this.closest('select');
   return s ? N(OP.selected, s.__sarko_id).includes(this.__sarko_id) : this.hasAttribute('selected');

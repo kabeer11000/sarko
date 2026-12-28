@@ -9,18 +9,50 @@
   const codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9,
     InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19,
     AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25 };
-  class DOMException extends Error {
-    constructor(message, name) {
-      super(message === undefined ? '' : String(message));
-      Object.defineProperty(this, 'name', { value: name === undefined ? 'Error' : String(name), configurable: true, writable: true });
+  // A function, not `class extends Error`: the prototype chain ends at Error.prototype, but the
+  // interface object's is Function.prototype (WebIDL).
+  const data = new WeakMap();
+  function DOMException(message = '', name = 'Error') {
+    if (!new.target) throw new TypeError("Failed to construct 'DOMException': please use the 'new' operator.");
+    const e = Reflect.construct(Error, [], new.target); // an Error, for its stack
+    data.set(e, [String(name), String(message)]);
+    return e;
+  }
+  const of = (e) => { const d = data.get(e); if (!d) throw new TypeError('Illegal invocation'); return d; };
+  Object.defineProperty(DOMException, 'prototype', {
+    value: Object.create(Error.prototype, {
+      constructor: { value: DOMException, writable: true, configurable: true },
+      name: { get() { return of(this)[0]; }, enumerable: true, configurable: true },
+      message: { get() { return of(this)[1]; }, enumerable: true, configurable: true },
+      code: { get() { return codes[of(this)[0]] || 0; }, enumerable: true, configurable: true },
+      [Symbol.toStringTag]: { value: 'DOMException', configurable: true },
+    }),
+    writable: false,
+  });
+  const constants = { DOMSTRING_SIZE_ERR: 2, INUSE_ATTRIBUTE_ERR: 10, VALIDATION_ERR: 16 };
+  for (const [k, v] of Object.entries(codes)) constants[k.replace(/Error$/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase() + '_ERR'] = v;
+  for (const [k, v] of Object.entries(constants)) DOMException[k] = DOMException.prototype[k] = v;
+
+  // WebIDL QuotaExceededError: a DOMException with the limit that was hit.
+  class QuotaExceededError extends DOMException {
+    #quota; #requested;
+    constructor(message = '', options = {}) {
+      super(message, 'QuotaExceededError');
+      const num = (k) => {
+        if (options?.[k] === undefined) return null;
+        const v = Number(options[k]);
+        if (!Number.isFinite(v)) throw new TypeError("Failed to construct 'QuotaExceededError': " + k + ' is not finite.');
+        if (v < 0) throw new RangeError("Failed to construct 'QuotaExceededError': " + k + ' is negative.');
+        return v;
+      };
+      this.#quota = num('quota');
+      this.#requested = num('requested');
+      if (this.#quota !== null && this.#requested !== null && this.#requested < this.#quota) throw new RangeError("Failed to construct 'QuotaExceededError': requested is less than quota.");
     }
-    get code() { return codes[this.name] || 0; }
+    get quota() { return this.#quota; }
+    get requested() { return this.#requested; }
   }
-  for (const [k, v] of Object.entries(codes)) {
-    const c = k.replace(/Error$/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase() + '_ERR';
-    DOMException[c] = DOMException.prototype[c] = v;
-  }
-  DOMException.DOMSTRING_SIZE_ERR = 2; DOMException.INUSE_ATTRIBUTE_ERR = 10; DOMException.VALIDATION_ERR = 16;
+  globalThis.QuotaExceededError = QuotaExceededError;
 
   class EventTarget {
     addEventListener(t, f, o) { addListener(this, String(t), f, o); }
@@ -83,7 +115,7 @@
   // UI event interfaces, legacy init*Event and document.createEvent.
   const E = globalThis.Event.prototype;
   E.initEvent = function (type, bubbles, cancelable) { if (this.__dispatching) return; this.__uninit = false; this.type = String(type); this.bubbles = !!bubbles; this.cancelable = !!cancelable; this.defaultPrevented = false; this.__stop = this.__stopNow = false; };
-  globalThis.CustomEvent.prototype.initCustomEvent = function (type, bubbles, cancelable, detail) { this.initEvent(type, bubbles, cancelable); this.detail = detail === undefined ? null : detail; };
+  globalThis.CustomEvent.prototype.initCustomEvent = function (type, bubbles, cancelable, detail) { if (this.__dispatching) return; this.initEvent(type, bubbles, cancelable); this.detail = detail === undefined ? null : detail; };
   // UI event interfaces with their init-dictionary defaults (UI Events, HTML).
   const mods = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
   const mouse = Object.assign({ screenX: 0, screenY: 0, clientX: 0, clientY: 0, button: 0, buttons: 0, relatedTarget: null, movementX: 0, movementY: 0 }, mods);
@@ -112,6 +144,7 @@
     ['SubmitEvent', 'Event', { submitter: null }],
     ['FormDataEvent', 'Event', { formData: null }],
     ['BeforeUnloadEvent', 'Event', {}],
+    ['SecurityPolicyViolationEvent', 'Event', { documentURI: '', referrer: '', blockedURI: '', violatedDirective: '', effectiveDirective: '', originalPolicy: '', sourceFile: '', sample: '', disposition: 'enforce', statusCode: 0, lineNumber: 0, columnNumber: 0 }],
   ];
   // https://w3c.github.io/input-events/#dom-inputevent-gettargetranges
   const ranges = new WeakMap();
@@ -186,14 +219,16 @@
     offsetY: { get() { const r = this.target && this.target.getBoundingClientRect ? this.target.getBoundingClientRect() : null; return r ? this.clientY - r.top : this.clientY; }, configurable: true },
   });
   ME.initMouseEvent = function (type, bubbles, cancelable, view, detail, sx, sy, cx, cy, ctrl, alt, shift, meta, button, related) {
+    if (this.__dispatching) return;
     this.initEvent(type, bubbles, cancelable);
     Object.assign(this[EVF], { view, detail: detail | 0, screenX: sx | 0, screenY: sy | 0, clientX: cx | 0, clientY: cy | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta, button: button | 0, relatedTarget: related || null });
   };
   KE.initKeyboardEvent = function (type, bubbles, cancelable, view, key, location, ctrl, alt, shift, meta) {
+    if (this.__dispatching) return;
     this.initEvent(type, bubbles, cancelable);
     Object.assign(this[EVF], { view, key: key || '', location: location | 0, ctrlKey: !!ctrl, altKey: !!alt, shiftKey: !!shift, metaKey: !!meta });
   };
-  globalThis.UIEvent.prototype.initUIEvent = function (type, bubbles, cancelable, view, detail) { this.initEvent(type, bubbles, cancelable); this[EVF].view = view; this[EVF].detail = detail | 0; };
+  globalThis.UIEvent.prototype.initUIEvent = function (type, bubbles, cancelable, view, detail) { if (this.__dispatching) return; this.initEvent(type, bubbles, cancelable); this[EVF].view = view; this[EVF].detail = detail | 0; };
   for (const P of [globalThis.CompositionEvent.prototype, globalThis.TextEvent.prototype]) {
     const name = P === globalThis.TextEvent.prototype ? 'initTextEvent' : 'initCompositionEvent';
     Object.defineProperty(P, name, { writable: true, enumerable: true, configurable: true, value: { [name](type, bubbles, cancelable, view, data) {

@@ -791,6 +791,14 @@
   globalThis.DocumentType.prototype.cloneNode = function () { return impl.createDocumentType(this.name, this.publicId, this.systemId); };
   const importAny = document.importNode;
   document.importNode = (n, deep) => (n && n.nodeType === 10 ? n.cloneNode() : importAny(n, deep));
+  // The members belong to the DOMImplementation interface, not to the one object.
+  function DOMImplementation() { throw new TypeError('Illegal constructor'); }
+  for (const k of Object.getOwnPropertyNames(impl)) {
+    Object.defineProperty(DOMImplementation.prototype, k, Object.getOwnPropertyDescriptor(impl, k));
+    delete impl[k];
+  }
+  Object.setPrototypeOf(impl, DOMImplementation.prototype);
+  Object.defineProperty(globalThis, 'DOMImplementation', { value: DOMImplementation, writable: true, configurable: true });
   // The document's doctype: Blitz's parser drops it, so the document gets one as its first
   // child, as in browsers (document.childNodes is [doctype, html]; ranges count it).
   // ponytail: always "html", also for quirks-mode pages; upgrade path: a native doctype node

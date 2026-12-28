@@ -120,6 +120,15 @@
       formData() { const t = ct(this); return consume(this, (u) => parseFormData(u, t)); },
       json() { return consume(this, (u) => JSON.parse(utf8(u))); },
       text() { return consume(this, utf8); },
+      // Always UTF-8, whatever the Content-Type says.
+      textStream() {
+        const s = body(this);
+        if (unusable(s)) throw new TypeError('Body has already been consumed.');
+        if (!s) return new ReadableStream({ start(c) { c.close(); } });
+        const out = s.pub.pipeThrough(new TextDecoderStream());
+        s.disturbed = true;
+        return out;
+      },
     };
     for (const k of Object.keys(m)) Object.defineProperty(C.prototype, k, { value: m[k], writable: true, enumerable: true, configurable: true });
     Object.defineProperty(C.prototype, 'body', { get() { const s = body(this); return s ? s.pub : null; }, enumerable: true, configurable: true });

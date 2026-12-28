@@ -52,7 +52,7 @@
 	FAIL	Parsing: <file:\\\\localhost//> against <about:blank>
 /url/a-element.html?include=javascript	OK	18/18
 /url/a-element.html?include=mailto	OK	24/24
-/url/data-uri-fragment.html	OK	0/1	passes
+/url/data-uri-fragment.html	OK	1/1
 /url/failure.html	OK	1384/1387
 	FAIL	Location's href: javascript://:443 should throw
 	FAIL	Location's href: javascript://[:1] should throw

@@ -241,14 +241,7 @@
 /custom-elements/reactions/HTMLTableRowElement.html	OK	1/1
 /custom-elements/reactions/HTMLTableSectionElement.html	OK	2/2
 /custom-elements/reactions/HTMLTitleElement.html	OK	0/1	passes
-/custom-elements/reactions/NamedNodeMap.html	OK	7/14
-	FAIL	removeNamedItemNS on NamedNodeMap must enqueue an attributeChanged reaction when removing an existing attribute
-	FAIL	removeNamedItemNS on NamedNodeMap must not enqueue an attributeChanged reaction when removing an existing unobserved attribute
-	FAIL	removeNamedItemNS on NamedNodeMap must not enqueue an attributeChanged reaction when removing an unobserved attribute
-	FAIL	setNamedItemNS on NamedNodeMap must enqueue an attributeChanged reaction when adding an attribute
-	FAIL	setNamedItemNS on NamedNodeMap must enqueue an attributeChanged reaction when replacing an existing attribute
-	FAIL	setNamedItemNS on NamedNodeMap must enqueue an attributeChanged reaction when replacing an existing unobserved attribute
-	FAIL	setNamedItemNS on NamedNodeMap must not enqueue an attributeChanged reaction when adding an unobserved attribute
+/custom-elements/reactions/NamedNodeMap.html	OK	14/14
 /custom-elements/reactions/Node.html	OK	10/14
 	FAIL	appendChild on ChildNode must enqueue a disconnected reaction, an adopted reaction, and a connected reaction when the custom element was in another document
 	FAIL	cloneNode on Node must enqueue an attributeChanged reaction when cloning an element only for observed attributes
