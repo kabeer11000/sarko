@@ -72,27 +72,14 @@ pub(crate) fn make_first_letter(doc: &mut BaseDocument, root: NodeId) -> Option<
         )
     };
 
-    let pe = doc.create_node(NodeData::AnonymousBlock(Box::new(ElementData::new(
-        qual_name!("div", html),
-        Vec::new(),
-    ))));
+    let pe = make_pseudo_box(doc, parent, root, style);
     let letter = doc.nodes[text].text_data()?.content[..len].to_owned();
     let letter = doc.create_text_node(&letter);
     doc.nodes[letter].parent = Some(pe);
-    let in_document = doc.nodes[root].flags.contains(NodeFlags::IS_IN_DOCUMENT);
-    let node = &mut doc.nodes[pe];
-    node.parent = Some(parent);
-    node.children.push(letter);
-    if in_document {
-        node.flags.insert(NodeFlags::IS_IN_DOCUMENT);
+    if doc.nodes[pe].flags.contains(NodeFlags::IS_IN_DOCUMENT) {
         doc.nodes[letter].flags.insert(NodeFlags::IS_IN_DOCUMENT);
     }
-    doc.nodes[pe].record_out_of_flow(&style);
-    let mut element_data = style::data::ElementData::default();
-    element_data.styles.primary = Some(style);
-    element_data.set_restyled();
-    element_data.damage = ALL_DAMAGE;
-    *doc.nodes[pe].stylo_element_data_mut().ensure_init_mut() = element_data;
+    doc.nodes[pe].children.push(letter);
     doc.pending_style_image_nodes.push(pe);
 
     let first_letter = FirstLetter {
@@ -102,6 +89,28 @@ pub(crate) fn make_first_letter(doc: &mut BaseDocument, root: NodeId) -> Option<
     };
     doc.nodes[root].element_data_mut()?.first_letter = Some(Box::new(first_letter));
     Some(first_letter)
+}
+
+/// A pseudo-element box styled `style` that no children list holds; its owner frees it.
+/// `parent` is what it inherits and is painted under; `anchor` says whether it is in the document.
+pub(super) fn make_pseudo_box(doc: &mut BaseDocument, parent: NodeId, anchor: NodeId, style: Arc<ComputedValues>) -> NodeId {
+    let pe = doc.create_node(NodeData::AnonymousBlock(Box::new(ElementData::new(
+        qual_name!("div", html),
+        Vec::new(),
+    ))));
+    let in_document = doc.nodes[anchor].flags.contains(NodeFlags::IS_IN_DOCUMENT);
+    let node = &mut doc.nodes[pe];
+    node.parent = Some(parent);
+    if in_document {
+        node.flags.insert(NodeFlags::IS_IN_DOCUMENT);
+    }
+    node.record_out_of_flow(&style);
+    let mut element_data = style::data::ElementData::default();
+    element_data.styles.primary = Some(style);
+    element_data.set_restyled();
+    element_data.damage = ALL_DAMAGE;
+    *node.stylo_element_data_mut().ensure_init_mut() = element_data;
+    pe
 }
 
 /// Drop the `::first-letter` box of `node` (an inline formatting context root), if any.

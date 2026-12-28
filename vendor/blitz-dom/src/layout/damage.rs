@@ -322,8 +322,10 @@ impl BaseDocument {
         for anon_id in anonymous_blocks.iter() {
             self.clear_damage_and_dirty_flags(*anon_id);
         }
-        if !is_anonymous {
-            for child in children.iter() {
+        // An anonymous block lists DOM nodes their own parent clears; a pseudo-element's
+        // children are its own (sarko patch: an image in `content`).
+        for child in children.iter() {
+            if !is_anonymous || self.nodes.get(*child).is_some_and(|c| c.parent == Some(node_id)) {
                 self.clear_damage_and_dirty_flags(*child);
             }
         }

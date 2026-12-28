@@ -282,7 +282,10 @@ fn pseudo_texts(css: &str, body: &str) -> Vec<String> {
     for id in ids {
         for after in [false, true] {
             if let Some(t) = doc.scratch.counters.pseudo_text.get(&(id, after)) {
-                out.push(t.clone());
+                out.push(t.iter().map(|piece| match piece {
+                    crate::layout::counters::Piece::Text(s) => s.as_str(),
+                    crate::layout::counters::Piece::Image(_) => "",
+                }).collect());
             }
         }
     }

@@ -72,7 +72,7 @@ pub(crate) struct PresentationalHints {
     pub own: Option<ServoArc<Locked<PropertyDeclarationBlock>>>,
     /// For a table, the padding its `cellpadding` attribute gives its cells. Kept on the table
     /// so that the cells' hints don't depend on their ancestors.
-    pub cell_padding: Option<ServoArc<Locked<PropertyDeclarationBlock>>>,
+    pub cell: Option<ServoArc<Locked<PropertyDeclarationBlock>>>,
 }
 
 /// Push the declaration blocks of the node's presentational hints into `hints`.
@@ -84,14 +84,14 @@ where
         return;
     };
     let element_hints = presentational_hints(node, elem);
-    let cell_padding = if matches_tag!(&elem.name.local, "td" | "th") {
+    let cell = if matches_tag!(&elem.name.local, "td" | "th") {
         table_of_cell(node)
             .and_then(|table| Some(presentational_hints(table, table.data.downcast_element()?)))
-            .and_then(|table| table.cell_padding.as_ref())
+            .and_then(|table| table.cell.as_ref())
     } else {
         None
     };
-    for block in [element_hints.own.as_ref(), cell_padding]
+    for block in [element_hints.own.as_ref(), cell]
         .into_iter()
         .flatten()
     {
@@ -664,23 +664,48 @@ fn compute_presentational_hints(node: &Node, elem: &ElementData) -> Presentation
         (!block.is_empty()).then(|| ServoArc::new(node.guard().wrap(block)))
     };
 
+    // sarko patch: `<table border>` draws an outset border of that many pixels (1 if the value
+    // is not a number) and an inset 1px border on its cells.
+    // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
+    let table_border = (*tag == local_name!("table"))
+        .then(|| elem.attr(local_name!("border")))
+        .flatten()
+        .map(|value| parse_pixels(value).unwrap_or(1));
+    if let Some(width) = table_border {
+        use style::values::specified::BorderStyle;
+        hints.extend(apply_to_all!(BorderSideWidth::from_px(width as f32) =>
+            BorderTopWidth, BorderRightWidth, BorderBottomWidth, BorderLeftWidth,
+        ));
+        hints.extend(apply_to_all!(BorderStyle::Outset =>
+            BorderTopStyle, BorderRightStyle, BorderBottomStyle, BorderLeftStyle,
+        ));
+    }
+
     // A table's `cellpadding` attribute maps to the padding of its cells (not
     // those of nested tables), as a pixel length.
     // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
-    let cell_padding = (*tag == local_name!("table"))
+    let mut cell = Hints(PropertyDeclarationBlock::new());
+    let padding = (*tag == local_name!("table"))
         .then(|| elem.attr(local_name!("cellpadding")))
         .flatten()
-        .and_then(parse_pixels)
-        .and_then(|padding| {
-            let mut block = Hints(PropertyDeclarationBlock::new());
-            block.extend(apply_to_all!(NonNegative(px(padding as f32)) =>
-                PaddingTop, PaddingRight, PaddingBottom, PaddingLeft,
-            ));
-            wrap(block.0)
-        });
+        .and_then(parse_pixels);
+    if let Some(padding) = padding {
+        cell.extend(apply_to_all!(NonNegative(px(padding as f32)) =>
+            PaddingTop, PaddingRight, PaddingBottom, PaddingLeft,
+        ));
+    }
+    if table_border.is_some_and(|width| width != 0) {
+        use style::values::specified::BorderStyle;
+        cell.extend(apply_to_all!(BorderSideWidth::from_px(1.0) =>
+            BorderTopWidth, BorderRightWidth, BorderBottomWidth, BorderLeftWidth,
+        ));
+        cell.extend(apply_to_all!(BorderStyle::Inset =>
+            BorderTopStyle, BorderRightStyle, BorderBottomStyle, BorderLeftStyle,
+        ));
+    }
 
     PresentationalHints {
         own: wrap(hints.0),
-        cell_padding,
+        cell: wrap(cell.0),
     }
 }

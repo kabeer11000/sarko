@@ -435,7 +435,26 @@ impl<'dom> RecalcStyle<'_> {
                     .map(|style| &**style as *const ComputedValues)
             };
             let old_first_letter = first_letter(&data);
+            // A `::marker` style box is made at construction too (layout/list.rs). The pseudo
+            // is lazy, so stylo does not say when its style changes: probe on a restyle.
+            let marker = el.element_data().and_then(|e| e.list_item_data.as_ref()).map(|item| item.style_node.is_some());
             recalc_style_at(self, context, el, &mut data, note_child);
+            if let Some(had_marker) = marker
+                && data.is_restyle()
+                && let Some(style) = data.styles.get_primary()
+                && (had_marker
+                    || context.shared.stylist.lazily_compute_pseudo_element_style(
+                        &context.shared.guards,
+                        el,
+                        &style::selector_parser::PseudoElement::Marker,
+                        style::stylist::RuleInclusion::All,
+                        style,
+                        true,
+                        None,
+                    ).is_some())
+            {
+                data.damage |= RestyleDamage::reconstruct();
+            }
             if old_first_letter.is_some_and(|old| first_letter(&data).is_some_and(|new| new != old)) {
                 data.damage |= RestyleDamage::reconstruct();
             }

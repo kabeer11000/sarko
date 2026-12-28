@@ -110,7 +110,7 @@ pub(super) fn collect_columns(
             };
             // A definite `min-width` on a column acts as a floor on its width
             let column = match style.min_size.width.into_raw().tag() {
-                taffy::CompactLength::LENGTH_TAG if column.max.is_auto() => style_helpers::minmax(
+                taffy::CompactLength::LENGTH_TAG if column.max.is_auto() && style.min_size.width.into_raw().value() > 0.0 => style_helpers::minmax(
                     style_helpers::length(style.min_size.width.into_raw().value()),
                     style_helpers::auto(),
                 ),

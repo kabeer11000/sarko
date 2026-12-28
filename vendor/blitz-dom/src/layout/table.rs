@@ -336,11 +336,14 @@ pub(crate) fn build_table_context(
         style_helpers::auto()
     };
     // Trailing `<col>` columns which contain no cells and have no definite width
-    // (i.e. would be zero-width) are dropped, so they don't add border-spacing.
+    // (i.e. would be zero-width) are dropped, so they don't add border-spacing. A percentage is
+    // not definite in a table without a width.
+    let auto_width = style.size.width.is_auto();
     while column_sizes.len() > cursor.num_columns as usize
-        && column_sizes
-            .last()
-            .is_some_and(|c| c.min.into_raw().tag() == taffy::CompactLength::AUTO_TAG)
+        && column_sizes.last().is_some_and(|c| {
+            c.min.into_raw().tag() == taffy::CompactLength::AUTO_TAG
+                || (auto_width && c.max.into_raw().tag() == taffy::CompactLength::PERCENT_TAG)
+        })
     {
         column_sizes.pop();
         columns.pop();

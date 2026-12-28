@@ -17,12 +17,19 @@ use std::sync::atomic::Ordering;
 use markup5ever::local_name;
 use style::counter_style::CounterStyle;
 use style::properties::ComputedValues;
+use style::url::ComputedUrl;
+use style::values::computed::image::Image;
+use style::selector_parser::PseudoElement;
+use style::servo_arc::Arc as ServoArc;
+use style::shared_lock::{SharedRwLockReadGuard, StylesheetGuards};
+use style::stylist::RuleInclusion;
 use style::values::generics::counters::{Content, ContentItem};
 use style::Atom;
 
 use super::counter_style::{is_bullet_name, CounterStyles};
 use super::damage::{ALL_DAMAGE, CONSTRUCT_BOX, CONSTRUCT_DESCENDENT, CONSTRUCT_FC};
 use crate::node::Marker;
+use crate::stylo::BlitzNode;
 use crate::BaseDocument;
 use blitz_traits::node_id::NodeId;
 
@@ -31,8 +38,27 @@ use blitz_traits::node_id::NodeId;
 pub(crate) struct CounterCache {
     /// The marker of each `display: list-item` element (`None`: `list-style-type: none`).
     pub markers: HashMap<NodeId, Option<Marker>>,
+    /// The marker of each `display: list-item` ::before (false) / ::after (true).
+    pub pseudo_markers: HashMap<(NodeId, bool), Marker>,
+    /// The `::marker` style of list items that author rules give one (css-lists-3 section 3).
+    pub marker_styles: HashMap<NodeId, ServoArc<ComputedValues>>,
     /// Text of ::before (false) / ::after (true) whose `content` uses counters.
-    pub pseudo_text: HashMap<(NodeId, bool), String>,
+    pub pseudo_text: HashMap<(NodeId, bool), Vec<Piece>>,
+}
+
+/// One box of generated content: a run of text, or an image (its URL).
+#[derive(Clone, PartialEq)]
+pub(crate) enum Piece {
+    Text(String),
+    Image(String),
+}
+
+/// Append `run` to the text `pieces` end with.
+pub(crate) fn push_text(pieces: &mut Vec<Piece>, run: &str) {
+    match pieces.last_mut() {
+        Some(Piece::Text(text)) => text.push_str(run),
+        _ => pieces.push(Piece::Text(run.to_string())),
+    }
 }
 
 struct Counter {
@@ -46,6 +72,7 @@ struct Counter {
 
 struct Walk<'a> {
     doc: &'a BaseDocument,
+    guard: &'a SharedRwLockReadGuard<'a>,
     styles: CounterStyles<'a>,
     stack: Vec<Counter>,
     out: CounterCache,
@@ -71,6 +98,7 @@ pub(crate) fn resolve_counters(doc: &mut BaseDocument, root: NodeId) -> bool {
         let guard = doc.guard.read();
         let mut walk = Walk {
             doc,
+            guard: &guard,
             styles: CounterStyles { stylist: &doc.stylist, guard: &guard },
             stack: Vec::new(),
             out: CounterCache::default(),
@@ -146,7 +174,7 @@ impl Walk<'_> {
             free = !takes_part(&style);
             self.apply(Some(id), scope, &style);
             if style.get_box().display.is_list_item() {
-                let marker = self.marker(&style);
+                let marker = self.list_item_marker(id, &style);
                 self.out.markers.insert(id, marker);
             }
             // Stylo's eager pseudo array is [after, before, ...].
@@ -190,32 +218,44 @@ impl Walk<'_> {
             return;
         }
         self.apply(None, host, style);
+        if style.get_box().display.is_list_item() {
+            if let Some(marker) = self.marker(style) {
+                self.out.pseudo_markers.insert((host, after), marker);
+            }
+        }
         let items = &items.items[..items.alt_start];
         if !items.iter().any(|i| !matches!(i, ContentItem::String(..) | ContentItem::Image(..))) {
             return;
         }
-        let mut text = String::new();
+        let pieces = self.content_pieces(host, items, style);
+        self.out.pseudo_text.insert((host, after), pieces);
+    }
+
+    /// The boxes of a `content` list on `host` (a pseudo-element of it, styled `style`).
+    fn content_pieces(&mut self, host: NodeId, items: &[ContentItem<Image>], style: &ComputedValues) -> Vec<Piece> {
+        let mut pieces = Vec::new();
         for item in items {
             match item {
-                ContentItem::String(s) => text.push_str(s),
+                ContentItem::String(s) => push_text(&mut pieces, s),
+                ContentItem::Image(Image::Url(ComputedUrl::Valid(url))) => pieces.push(Piece::Image(url.as_str().to_string())),
                 ContentItem::Counter(name, style) => {
                     let i = self.innermost_or_new(&name.0);
-                    text.push_str(&self.styles.representation(self.stack[i].value, style));
+                    push_text(&mut pieces, &self.styles.representation(self.stack[i].value, style));
                 }
                 ContentItem::Counters(name, separator, style) => {
                     self.innermost_or_new(&name.0);
                     let mut first = true;
                     for c in self.stack.iter().filter(|c| same(&c.name, &name.0)) {
                         if !first {
-                            text.push_str(separator);
+                            push_text(&mut pieces, separator);
                         }
                         first = false;
-                        text.push_str(&self.styles.representation(c.value, style));
+                        push_text(&mut pieces, &self.styles.representation(c.value, style));
                     }
                 }
                 ContentItem::OpenQuote => {
                     let quotes = &style.get_list().quotes;
-                    text.push_str(&super::quotes::mark(self.doc, host, quotes, self.quote_depth, true));
+                    push_text(&mut pieces, &super::quotes::mark(self.doc, host, quotes, self.quote_depth, true));
                     self.quote_depth += 1;
                 }
                 ContentItem::CloseQuote => {
@@ -223,16 +263,48 @@ impl Walk<'_> {
                     if self.quote_depth > 0 {
                         self.quote_depth -= 1;
                         let quotes = &style.get_list().quotes;
-                        text.push_str(&super::quotes::mark(self.doc, host, quotes, self.quote_depth, false));
+                        push_text(&mut pieces, &super::quotes::mark(self.doc, host, quotes, self.quote_depth, false));
                     }
                 }
                 ContentItem::NoOpenQuote => self.quote_depth += 1,
                 ContentItem::NoCloseQuote => self.quote_depth = self.quote_depth.saturating_sub(1),
-                // ponytail: images in `content` are not generated here.
+                // ponytail: other images (gradients) are not generated.
                 _ => {}
             }
         }
-        self.out.pseudo_text.insert((host, after), text);
+        pieces
+    }
+
+    /// The marker of list item `id`: what its `::marker` `content` says, else what
+    /// `list-style-type` does.
+    fn list_item_marker(&mut self, id: NodeId, style: &ComputedValues) -> Option<Marker> {
+        let guards = StylesheetGuards::same(self.guard);
+        // A probe: `None` unless an author rule names the marker, so other lists pay nothing.
+        let marker = self.doc.stylist.lazily_compute_pseudo_element_style(
+            &guards,
+            BlitzNode(&self.doc.nodes[id]),
+            &PseudoElement::Marker,
+            RuleInclusion::All,
+            style,
+            true,
+            None,
+        );
+        let Some(marker) = marker else { return self.marker(style) };
+        let out = match &marker.get_counters().content {
+            Content::None => None,
+            Content::Items(items) => {
+                let pieces = self.content_pieces(id, &items.items[..items.alt_start], &marker);
+                // ponytail: an image in a marker is left out.
+                let text = pieces.into_iter().filter_map(|piece| match piece {
+                    Piece::Text(text) => Some(text),
+                    Piece::Image(_) => None,
+                });
+                Some(Marker::String(text.collect()))
+            }
+            Content::Normal => self.marker(style),
+        };
+        self.out.marker_styles.insert(id, marker);
+        out
     }
 
     /// Apply `counter-reset`, `counter-increment` (with the implicit `list-item` increment)

@@ -1457,6 +1457,11 @@ impl BaseDocument {
         if let Some(first_letter) = node.as_ref().and_then(|n| n.element_data()?.first_letter.as_deref()) {
             crate::layout::first_letter::free_first_letter(self, first_letter);
         }
+        // and a list item its `::marker` style box.
+        let marker = node.as_ref().and_then(|n| n.element_data()?.list_item_data.as_ref()?.style_node);
+        if let Some(marker) = marker {
+            self.remove_node_from_tree(marker);
+        }
         node
     }
 

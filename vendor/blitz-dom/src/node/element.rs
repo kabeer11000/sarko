@@ -391,7 +391,10 @@ impl Clone for ElementData {
             mask_images: self.mask_images.clone(),
             border_images: self.border_images.clone(),
             inline_layout_data: self.inline_layout_data.clone(),
-            list_item_data: self.list_item_data.clone(),
+            list_item_data: self.list_item_data.clone().map(|mut item| {
+                item.style_node = None; // owned by the original
+                item
+            }),
             select_label: None,
             template_contents: self.template_contents,
 
@@ -1176,6 +1179,9 @@ pub struct ListItemLayout {
     /// sarko patch: the baseline (device px) of a line of the item's own font, where the marker
     /// of an item without any line of text goes
     pub strut_baseline: f32,
+    /// sarko patch: an unlinked box holding the `::marker` style, which the marker's glyphs name
+    /// so that they are painted with it. Owned by the list item.
+    pub style_node: Option<blitz_traits::node_id::NodeId>,
 }
 
 //We seperate chars from strings in order to optimise rendering - ie not needing to

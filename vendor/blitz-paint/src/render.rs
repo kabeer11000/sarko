@@ -1606,6 +1606,7 @@ impl ElementCx<'_, '_> {
             position: ListItemLayoutPosition::Outside(layout),
             content_box_subpixel_offset,
             strut_baseline,
+            ..
         }) = self.list_item
         {
             // Right align and pad the bullet when rendering outside

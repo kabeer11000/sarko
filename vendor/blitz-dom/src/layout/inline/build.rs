@@ -291,6 +291,7 @@ fn build_with(
     if let Some(ListItemLayout {
         marker,
         position: ListItemLayoutPosition::Inside,
+        style_node,
         ..
     }) = root_node
         .element_data()
@@ -301,6 +302,14 @@ fn build_with(
             use style::computed_values::unicode_bidi::T as UnicodeBidi;
             bidi.open_with(&mut builder, style.clone_direction(), UnicodeBidi::Isolate)
         });
+        let marker_style = style_node.and_then(|id| Some((id, nodes[id].primary_styles()?.clone())));
+        if let Some((id, style)) = &marker_style {
+            let mut text_style = stylo_to_parley::style(*id, style);
+            text_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
+            let own = root_node_style.as_deref().is_some_and(|item| crate::layout::list::own_text_transform(style, item));
+            let case = if own { stylo_to_parley::case_transform(style) } else { CaseTransform::NONE };
+            builder.push_span(text_style, case);
+        }
         match marker {
             // Bullet glyphs live in the bundled bullet font. The position-outside
             // path already asks for it; without the same span here a marker like
@@ -314,7 +323,11 @@ fn build_with(
                 builder.push_generated_text(inline_context_root_node_id, &format!("{char} "));
                 builder.pop_span();
             }
+            Marker::String(str) if marker_style.is_some() => builder.push_text(inline_context_root_node_id, str),
             Marker::String(str) => builder.push_generated_text(inline_context_root_node_id, str),
+        }
+        if marker_style.is_some() {
+            builder.pop_span();
         }
         bidi.close(&mut builder, isolate);
     };

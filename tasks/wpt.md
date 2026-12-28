@@ -1,5 +1,38 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Layout cluster round: list markers, generated content, table border (2026-12-28, not committed)
+
+css/ + html/ reftests (full runs, same VM build): 14662 -> **14703** of 18969 (77.3% -> 77.5%),
++48 and -7. The 95% target is not close: the failures are fragmented, with no single layout root
+cause worth more than about 100 tests, and no shared harness, font or anti-aliasing cause (only
+about 52 failures differ by 16 or less per channel).
+
+Fixed:
+- `::marker`: styled (including outside and inside markers, `content`, text-transform, dynamic
+  restyle), and markers of `display: list-item` pseudo-elements.
+- Generated content: `content: url()` boxes in ::before / ::after (also next to counters), and
+  their relayout when the image arrives (stale damage flag on pseudo-element children).
+- `<table border>` and `ol/ul/li type` presentational hints.
+- Empty trailing columns with a percentage width in a table without a width, or `min-width: 0`,
+  no longer add border-spacing (the border hint exposed this).
+
+Lost, not fixed:
+- cross-fade-natural-size, before-after-pseudo-element-scrolling, marker-animate-002 passed only
+  because test and reference both rendered nothing. They need cross-fade(), scrolling of a
+  pseudo-element and Web Animations on ::marker. Their PASS stays in the baseline.
+- Four clip-path / background-color animation tests time out at random in both builds.
+
+Checks: selftests default, `--jstest` 148, `--forms`, `--anim`, `--interaction`, `--jsrevive`,
+`--media`, `--process` pass. Testharness html/dom, dom/nodes and tabular-data: no losses.
+`cargo test -p blitz-dom --lib`: 146 pass, 3 `inline::edge_tests` fail on a debug assertion in
+parley_engine (inline edges are not U+FFFC; files not touched here, not run on the base build).
+Not run: `bench`, `sarko-host`, `cargo test -p sarko`.
+
+Next clusters (failing reftests): grid-lanes 371 (diffuse), writing modes 366, containment 198,
+subgrid 165, line-clamp 133, css-text 459 across many causes, view transitions 184, multicol 181,
+`::first-line` about 70 (not implemented; needs a relayout of line 0), run-in 60 (no shipping
+browser supports it). `layout/construct.rs` is over 800 lines and needs splitting.
+
 ## DOM, editing, forms, innerText, table text (2026-12-28, not committed)
 
 Reftests (full run): 14662 / 18969 (recorded before: 14636); content-visibility-084 and two
