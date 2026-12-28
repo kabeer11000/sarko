@@ -5,23 +5,24 @@ use super::{MenuKind, Shell};
 use crate::engine::{App, State, esc, mb};
 
 /// Theme colours: (name, light, dark). Emitted as CSS custom properties.
-const THEME: [(&str, &str, &str); 17] = [
-    ("strip", "#e3e6eb", "#1c1e22"),
-    ("tab", "#ffffff", "#2d3036"),
-    ("tab-hover", "#eef0f3", "#25282d"),
-    ("bar", "#ffffff", "#2d3036"),
-    ("text", "#1f2328", "#e8eaed"),
-    ("muted", "#5f6672", "#a2a8b1"),
-    ("faint", "#b9bec6", "#5b616b"),
-    ("field", "#eef1f5", "#1f2125"),
-    ("field-hover", "#e5e9ef", "#24272b"),
-    ("btn-hover", "#e9ecf0", "#3a3e45"),
-    ("btn-down", "#dadee5", "#464b53"),
-    ("accent", "#2f6fde", "#7aa7ff"),
-    ("sel", "#cfe0fb", "#2f4a78"),
-    ("info", "#f5f6f8", "#25282d"),
-    ("line", "#d9dde3", "#3a3e45"),
-    ("pop", "#ffffff", "#2b2e33"),
+const THEME: [(&str, &str, &str); 18] = [
+    ("strip", "#dde2ea", "#15171b"),
+    ("tab", "#fbfcfe", "#262a31"),
+    ("tab-hover", "#e9edf3", "#1f2228"),
+    ("bar", "#fbfcfe", "#1d2025"),
+    ("text", "#171a20", "#e9ebf0"),
+    ("muted", "#5a6272", "#9aa2b1"),
+    ("faint", "#b4bac6", "#565d6b"),
+    ("field", "#eceff5", "#2a2e36"),
+    ("field-hover", "#e4e8f0", "#30343d"),
+    ("btn-hover", "#e7ebf2", "#333842"),
+    ("btn-down", "#d8dde8", "#3f4552"),
+    ("accent", "#2463eb", "#6c9dff"),
+    ("sel", "#d3e1fd", "#2e4674"),
+    ("tint", "#d6e4fd", "#27406e"),
+    ("info", "#f4f6f9", "#22252b"),
+    ("line", "#d8dde6", "#383d47"),
+    ("pop", "#ffffff", "#262a31"),
     ("warn", "#b3261e", "#ff8a80"),
 ];
 
@@ -87,11 +88,34 @@ pub fn base_css(shell: &Shell) -> String {
     format!(
         r#"html {{ {vars} }}
 body {{ margin: 0; font-family: "Segoe UI", sans-serif; font-size: 12px; color: var(--text); overflow: hidden; }}
-.btn {{ width: 30px; height: 30px; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
+.btn {{ width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
 .btn.hov {{ background: var(--btn-hover) }}
 .btn.off {{ opacity: 0.35 }}
 .btn.on {{ background: var(--sel) }}
 "#
+    )
+}
+
+/// Room around a popup card for its shadow (CSS px): left and right, above, below.
+pub const PAD: (f32, f32, f32) = (12.0, 6.0, 18.0);
+
+/// A popup's region, grown by the room its shadow takes.
+pub fn padded((x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+    (x - PAD.0, y - PAD.1, w + 2.0 * PAD.0, h + PAD.1 + PAD.2)
+}
+
+/// A rounded popup over the page or the bar. The document has no background of its own, so the
+/// corners and the shadow show what is under it.
+pub fn card(shell: &Shell, css: &str, body: &str) -> String {
+    let (x, top, bottom) = PAD;
+    format!(
+        r#"<html><head><style>{base}
+.card {{ position: absolute; left: {x}px; right: {x}px; top: {top}px; bottom: {bottom}px; box-sizing: border-box;
+  background: var(--pop); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 8px 14px rgba(8, 10, 16, 0.22), 0 1px 3px rgba(8, 10, 16, 0.18) }}
+{css}
+</style></head><body>{body}</body></html>"#,
+        base = base_css(shell)
     )
 }
 
@@ -245,7 +269,7 @@ pub fn bar(app: &App, wc: f32) -> String {
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
     let (_, tw, first, visible, overflow) = strip(app, wc);
     let mut tabs = String::new();
-    let max_chars = ((tw - 62.0) / 6.4).max(1.0) as usize;
+    let max_chars = ((tw - 66.0) / 6.4).max(1.0) as usize;
     let pinned = sh.pinned.min(app.tabs.len());
     for i in (0..pinned).chain(first..(first + visible).min(app.tabs.len())) {
         let t = &app.tabs[i];
@@ -347,7 +371,7 @@ pub fn bar(app: &App, wc: f32) -> String {
     } else {
         String::new()
     };
-    let progress = sh.loads.get(&tab.id).map_or(String::new(), |b| format!("<div class='prog' style='width:{:.1}%;opacity:{:.2}'></div>", b.value * 100.0, b.opacity()));
+    let progress = sh.loads.get(&tab.id).map_or(String::new(), |b| format!("<div class='load' style='width:{:.1}%;opacity:{:.2}'></div>", b.shown * 100.0, b.opacity()));
     let dl = match super::downloads::summary() {
         (false, ..) => String::new(),
         (true, running, frac) => {
@@ -365,19 +389,19 @@ pub fn bar(app: &App, wc: f32) -> String {
     format!(
         r#"<html><head><style>{base}
 body {{ background: var(--strip); }}
-.tabs {{ display: flex; height: 38px; align-items: flex-end; padding: 0 0 0 8px; position: relative }}
+.tabs {{ display: flex; height: 38px; align-items: center; padding: 0 0 0 8px; position: relative }}
 .wb {{ position: absolute; right: 0; top: 0; display: flex }}
 .w {{ width: 46px; height: 38px; display: flex; align-items: center; justify-content: center }}
 .w.hov {{ background: var(--btn-hover) }}
 .w.down {{ background: var(--btn-down) }}
 #win-close.hov {{ background: #c42b1c }}
 #win-close.down {{ background: #b22a1d }}
-.tab {{ width: {tw}px; height: 32px; border-radius: 8px 8px 0 0; display: flex; align-items: center;
-  padding: 0 6px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
-.tab.pin {{ width: 40px; flex-shrink: 0; justify-content: center; padding: 0 }}
+.tab {{ width: {tabw}px; margin: 0 2px; height: 30px; border-radius: 9px; display: flex; align-items: center;
+  border: 1px solid transparent; padding: 0 5px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
+.tab.pin {{ width: 36px; flex-shrink: 0; justify-content: center; padding: 0 }}
 .tab.pin .ic {{ margin: 0 }}
 .tab.hov {{ background: var(--tab-hover) }}
-.tab.active {{ background: var(--tab); color: var(--text) }}
+.tab.active {{ background: var(--tab); border-color: var(--line); color: var(--text) }}
 .tab.drag {{ background: var(--sel) }}
 .tab.sleep .t, .tab.sleep .ic {{ opacity: 0.5 }}
 .ic {{ width: 16px; height: 16px; flex-shrink: 0; margin-right: 8px; display: flex }}
@@ -387,28 +411,28 @@ body {{ background: var(--strip); }}
 .t {{ flex: 1; overflow: hidden; }}
 .x {{ width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
 .x.hov {{ background: var(--btn-hover) }}
-.btn.sm {{ width: 26px; height: 26px; margin: 0 0 3px 2px }}
-#new {{ margin: 0 0 3px 6px; width: 28px; height: 28px; border-radius: 14px }}
+.btn.sm {{ width: 26px; height: 26px; margin: 0 0 0 2px }}
+#new {{ margin: 0 0 0 4px; width: 28px; height: 28px }}
 .bar {{ display: flex; height: 38px; background: var(--bar); align-items: center; padding: 0 6px; }}
 .bar .btn {{ margin-right: 2px }}
-#url {{ flex: 1; height: 28px; background: var(--field); border-radius: 14px; margin: 0 6px; display: flex;
+#url {{ flex: 1; position: relative; height: 30px; background: var(--field); border-radius: 10px; margin: 0 6px; display: flex;
   align-items: center; padding: 0 12px 0 10px; white-space: nowrap; overflow: hidden; font-size: 13.5px;
   box-sizing: border-box; border: 2px solid var(--field) }}
 #url.hov {{ background: var(--field-hover); border-color: var(--field-hover) }}
 #url.edit {{ background: var(--bar); border-color: var(--accent) }}
-.scheme {{ display: flex; align-items: center; margin-right: 8px; flex-shrink: 0 }}
+.scheme {{ position: relative; display: flex; align-items: center; margin-right: 8px; flex-shrink: 0 }}
 .slabel {{ margin-left: 4px; font-size: 12px }}
 .dim {{ color: var(--muted) }}
-.ut {{ overflow: hidden; min-width: 0 }}
+.ut {{ position: relative; overflow: hidden; min-width: 0 }}
 .selall {{ background: var(--sel) }}
 .caret {{ display: inline-block; width: 1px; height: 16px; background: var(--text); margin: 0 0 -3px 0 }}
-.badge {{ font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; margin-left: 8px }}
+.badge {{ position: relative; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 7px; margin-left: 8px }}
 .badge.hov {{ background: var(--btn-hover) }}
 .ph {{ color: var(--muted) }}
-.star {{ margin-left: auto; padding-left: 8px; display: flex; flex-shrink: 0 }}
+.star {{ position: relative; margin-left: auto; padding-left: 8px; display: flex; flex-shrink: 0 }}
 .star.hov {{ opacity: 0.7 }}
 .bar {{ position: relative; box-sizing: border-box; border-bottom: 1px solid var(--line) }}
-.prog {{ position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent) }}
+.load {{ position: absolute; left: 0; top: 0; bottom: 0; background: var(--tint); border-right: 2px solid var(--accent); box-sizing: border-box }}
 #dl {{ position: relative }}
 .upd {{ display: flex; align-items: center; height: 26px; padding: 0 10px 0 7px; margin-right: 4px; border-radius: 13px;
   border: 1px solid var(--accent); color: var(--accent); font-weight: 600; flex-shrink: 0 }}
@@ -424,12 +448,13 @@ body {{ background: var(--strip); }}
 <div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span>{winb}</div>
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
-<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
-{dl}{update}<span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
+<div id="url" class="{url_class}">{progress}<span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
+{dl}{update}<span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>
 </div>
 {info}
 </body></html>"#,
         base = base_css(sh),
+        tabw = tw - 4.0,
         winb = window_buttons(sh),
         new_hov = hov("new"),
         plus = icon("plus", text, 16),
@@ -459,23 +484,20 @@ pub fn find_bar(app: &App, f: &super::find::Find) -> String {
         (n, false) => format!("{}/{n}", f.index.min(n - 1) + 1),
     };
     let none = if f.count == 0 && !f.query.is_empty() { " none" } else { "" };
-    format!(
-        r#"<html><head><style>{base}
-html, body {{ background: var(--pop); height: 100% }}
-body {{ border: 1px solid var(--line); border-top: 0; box-sizing: border-box; display: flex; align-items: center; padding: 0 8px }}
-#find-q {{ flex: 1; height: 28px; display: flex; align-items: center; padding: 0 10px; background: var(--field);
-  border-radius: 6px; font-size: 13px; white-space: nowrap; overflow: hidden; box-sizing: border-box; border: 2px solid var(--field) }}
-#find-q.focus {{ border-color: var(--accent) }}
-#find-q.none {{ border-color: var(--warn) }}
-.count {{ color: var(--muted); margin: 0 6px 0 10px; width: 64px; text-align: right }}
-.caret {{ display: inline-block; width: 1px; height: 16px; background: var(--text); margin: 0 0 -3px 0 }}
-.btn {{ width: 28px; height: 28px }}
-</style></head><body>
-<span class="scheme">{search}</span>
+    let css = r#".card { display: flex; align-items: center; padding: 0 8px 0 12px }
+#find-q { flex: 1; height: 28px; display: flex; align-items: center; padding: 0 10px; background: var(--field);
+  border-radius: 8px; font-size: 13px; white-space: nowrap; overflow: hidden; box-sizing: border-box; border: 2px solid var(--field) }
+#find-q.focus { border-color: var(--accent) }
+#find-q.none { border-color: var(--warn) }
+.count { color: var(--muted); margin: 0 6px 0 10px; width: 64px; text-align: right }
+.caret { display: inline-block; width: 1px; height: 16px; background: var(--text); margin: 0 0 -3px 0 }
+.btn { width: 28px; height: 28px }
+"#;
+    let body = format!(
+        r#"<div class="card"><span class="scheme">{search}</span>
 <div id="find-q" class="{focus}{none}">&nbsp;{q}{caret}</div><span class="count">{count}</span>
 <span class="btn{hp}" id="find-prev">{up}</span><span class="btn{hn}" id="find-next">{down}</span><span class="btn{hc}" id="find-close">{close}</span>
-</body></html>"#,
-        base = base_css(sh),
+</div>"#,
         search = icon("search", colour(sh, "muted"), 16),
         focus = if f.focused { "focus" } else { "" },
         q = esc(&f.query),
@@ -486,7 +508,8 @@ body {{ border: 1px solid var(--line); border-top: 0; box-sizing: border-box; di
         up = icon("up", text, 16),
         down = icon("down", text, 16),
         close = icon("close", text, 16),
-    )
+    );
+    card(sh, css, &body)
 }
 
 pub fn tooltip(app: &App, i: usize) -> String {
@@ -497,18 +520,9 @@ pub fn tooltip(app: &App, i: usize) -> String {
         State::Blank => "Not loaded".into(),
         State::Remote(_) => String::new(),
     };
-    format!(
-        r#"<html><head><style>{base}
-html, body {{ background: var(--pop); height: 100% }}
-body {{ border: 1px solid var(--line); box-sizing: border-box; padding: 6px 10px; }}
-div {{ white-space: nowrap; overflow: hidden }}
-.u, .s {{ color: var(--muted); font-size: 11px; margin-top: 2px }}
-</style></head><body><div><b>{}</b></div><div class="u">{}</div><div class="s">{}</div></body></html>"#,
-        esc(&t.title),
-        esc(t.url()),
-        esc(&state),
-        base = base_css(&app.shell)
-    )
+    let css = ".card { padding: 7px 12px } .card div { white-space: nowrap; overflow: hidden } .u, .s { color: var(--muted); font-size: 11px; margin-top: 2px }";
+    let body = format!(r#"<div class="card"><div><b>{}</b></div><div class="u">{}</div><div class="s">{}</div></div>"#, esc(&t.title), esc(t.url()), esc(&state));
+    card(&app.shell, css, &body)
 }
 
 /// Address bar hint while it is empty.

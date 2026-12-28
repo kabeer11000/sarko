@@ -116,7 +116,7 @@ fn press_outline(app: &mut App, c: &mut Checks) {
 
 pub fn run(app: &mut App, child: bool) -> bool {
     crate::input::use_fake_clipboard();
-    app.renderer = Some(Renderer::offscreen(Want::Cpu, app.w as u32, app.h as u32));
+    app.renderer = Some(Renderer::offscreen(if std::env::var_os("SARKO_SHOT_GPU").is_some() { Want::Gpu } else { Want::Cpu }, app.w as u32, app.h as u32));
     if child {
         return revive_child(app);
     }

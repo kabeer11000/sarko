@@ -10,7 +10,7 @@
 //!
 //! State lives in `Shell::omni` on the system heap; the dropdown is a chrome layer.
 
-use super::html::{base_css, colour, icon};
+use super::html::{colour, icon};
 use super::profile::{self, frecency};
 use crate::engine::{App, esc, normalize_url};
 use crate::input::Mods;
@@ -424,19 +424,16 @@ pub fn html(app: &App) -> (String, f32) {
         rows += &format!("<div class='{class}' id='{id}'><span class='i'>{ic}</span><span class='t'>{}</span><span class='s'>\u{2013} {}</span>{del}</div>", esc(&it.title), esc(&sub));
     }
     let h = 8.0 + o.items.len() as f32 * ROW_H;
-    let html = format!(
-        r#"<html><head><style>{base}
-html, body {{ background: var(--pop); height: 100% }}
-body {{ border: 1px solid var(--line); border-radius: 0 0 12px 12px; box-sizing: border-box; padding: 4px 0; font-size: 13.5px }}
-.r {{ height: {ROW_H}px; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; overflow: hidden }}
+    let css = format!(
+        r#".card {{ padding: 5px 0; font-size: 13.5px }}
+.r {{ height: {ROW_H}px; display: flex; align-items: center; margin: 0 5px; padding: 0 10px; border-radius: 8px; white-space: nowrap; overflow: hidden }}
 .r.hov {{ background: var(--btn-hover) }}
 .r.sel {{ background: var(--sel) }}
 .i {{ width: 16px; height: 16px; margin-right: 12px; display: flex; flex-shrink: 0 }}
 .t {{ flex-shrink: 1; overflow: hidden; min-width: 0 }}
 .s {{ color: var(--muted); margin-left: 6px; overflow: hidden; flex: 1; min-width: 0 }}
-.k {{ color: var(--muted); font-size: 11px; margin-left: 8px; flex-shrink: 0 }}
-</style></head><body>{rows}</body></html>"#,
-        base = base_css(sh)
+.k {{ color: var(--muted); font-size: 11px; margin-left: 8px; flex-shrink: 0 }}"#
     );
-    (html, h)
+    let html = super::html::card(sh, &css, &format!("<div class='card'>{rows}</div>"));
+    (html, h + 4.0)
 }

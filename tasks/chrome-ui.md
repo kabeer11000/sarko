@@ -234,3 +234,14 @@ horizontal scrolling in the address bar; original source and complete-page save 
 resources); download pause/resume; dragging a tab does not pin or unpin it; settings actions
 return to the top of a long search result list; process mode (SARKO_PROCESS=1) does not run
 chrome_tick, so no load bar, tooltips or update indicator there.
+
+## 2026-12-28: restyle
+- Floating rounded tabs, rounded field, one palette (html.rs THEME). Popups are cards
+  (`html::card`, region grown by `html::padded`) with transparent corners and a shadow; the CPU
+  renderer blends them over the frame (render.rs `overlay`).
+- Loading fills the address field; the drawn width eases towards the real one.
+- Status messages go after 4 s (sign-in prompts stay).
+- Screenshots: `SARKO_SHOT=<dir> browser --selftest --chrome` (`SARKO_SHOT_GPU=1` for the GPU).
+- Open: the chrome runs on the thread that runs page script, so a busy page freezes it.
+  The fix is a process per tab (SARKO_PROCESS=1 lacks layer transport, media, find, zoom,
+  DevTools), not styling.

@@ -1,7 +1,7 @@
 //! Popup menus (main, tab, strip, page, address bar), their keyboard navigation and the
 //! toolbar tooltips.
 
-use super::html::{base_css, ellipsize};
+use super::html::{ellipsize};
 use super::{MenuKind, is_loading};
 use crate::engine::{App, State, esc};
 
@@ -140,7 +140,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
 pub fn menu(app: &App, kind: MenuKind) -> (String, f32) {
     let sh = &app.shell;
     let mut items = String::new();
-    let mut h = 10.0;
+    let mut h = 14.0;
     for (id, label, key, on) in entries(app, kind) {
         if id.is_empty() {
             items += "<div class='sep'></div>";
@@ -156,20 +156,15 @@ pub fn menu(app: &App, kind: MenuKind) -> (String, f32) {
         };
         let id = if on { id } else { format!("off-{id}") };
         items += &format!("<div class='{class}' id='{id}'><span class='l'>{}</span><span class='k'>{key}</span></div>", esc(&label));
-        h += 28.0;
+        h += 30.0;
     }
-    let html = format!(
-        r#"<html><head><style>{base}
-html, body {{ background: var(--pop); height: 100% }}
-body {{ border: 1px solid var(--line); box-sizing: border-box; padding: 4px 0 }}
-.item {{ height: 28px; display: flex; align-items: center; padding: 0 14px; font-size: 12.5px }}
-.item.hov {{ background: var(--btn-hover) }}
-.item.off {{ color: var(--faint) }}
-.l {{ flex: 1 }}
-.k {{ color: var(--muted); font-size: 11.5px }}
-.sep {{ height: 1px; background: var(--line); margin: 4px 0 }}
-</style></head><body>{items}</body></html>"#,
-        base = base_css(sh)
-    );
+    let css = r#".card { padding: 5px 0 }
+.item { height: 30px; display: flex; align-items: center; margin: 0 5px; padding: 0 10px; border-radius: 7px; font-size: 12.5px }
+.item.hov { background: var(--btn-hover) }
+.item.off { color: var(--faint) }
+.l { flex: 1 }
+.k { color: var(--muted); font-size: 11.5px }
+.sep { height: 1px; background: var(--line); margin: 4px 10px }"#;
+    let html = super::html::card(sh, css, &format!("<div class='card'>{items}</div>"));
     (html, h)
 }

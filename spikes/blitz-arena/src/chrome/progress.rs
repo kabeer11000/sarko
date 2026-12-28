@@ -47,6 +47,8 @@ pub struct Bar {
     /// The document request this bar belongs to.
     req: u32,
     pub value: f32,
+    /// The width drawn: follows `value` in steps small enough not to jump between milestones.
+    pub shown: f32,
     /// Most subresources seen outstanding.
     total: usize,
     idle: Option<Instant>,
@@ -55,7 +57,12 @@ pub struct Bar {
 
 impl Bar {
     fn new(req: u32) -> Self {
-        Bar { req, value: advance(0.0, Stage::Sent), total: 0, idle: None, done: None }
+        Bar { req, value: advance(0.0, Stage::Sent), shown: 0.02, total: 0, idle: None, done: None }
+    }
+
+    /// One repaint's step of the drawn width towards the real one.
+    pub fn ease(&mut self) {
+        self.shown += (self.value - self.shown) * 0.3;
     }
 
     /// 1 while loading and holding, then down to 0.
@@ -132,6 +139,7 @@ impl App {
     pub fn finish_load(&mut self, i: usize) {
         if let Some(b) = self.shell.loads.get_mut(&self.tabs[i].id) {
             b.value = 1.0;
+            b.shown = 1.0;
             b.done.get_or_insert_with(Instant::now);
         }
     }

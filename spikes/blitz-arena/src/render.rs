@@ -161,6 +161,8 @@ struct Cpu {
     chrome: Vec<((u64, u32, u32), Vec<u8>)>,
     rgba: Vec<u8>,
     glyph_cache: bool,
+    /// Painting a popup: no white base, blended over the frame.
+    overlay: bool,
 }
 
 impl Renderer {
@@ -201,7 +203,7 @@ impl Renderer {
             // vello_cpu's glyph atlas (experimental upstream; pixel-identical here, ~30% faster).
             // Safe across tabs because Mirror gives each font one stable, process-local blob id.
             let glyph_cache = std::env::var("SARKO_GLYPH_CACHE").map_or(true, |v| v != "0");
-            Self::with(Backend::Cpu(Cpu { by_size: Vec::new(), chrome: Vec::new(), rgba: Vec::new(), glyph_cache }), w, h)
+            Self::with(Backend::Cpu(Cpu { by_size: Vec::new(), chrome: Vec::new(), rgba: Vec::new(), glyph_cache, overlay: false }), w, h)
         })
     }
 
@@ -499,19 +501,21 @@ impl Renderer {
                 };
                 c.rgba.resize((w * h * 4) as usize, 0);
                 c.by_size[i].1.reset(); // render() leaves last frame's commands in place
-                let (mirror, fx) = (&self.mirror, &self.fx);
+                let (mirror, fx, overlay) = (&self.mirror, &self.fx, c.overlay);
                 c.by_size[i].1.render(
                     |s| {
                         let t = std::time::Instant::now();
                         // The base is white under everything: blended here, text on a page without a
                         // background rounds once, as text over an opaque white box does.
-                        s.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::Disabled);
+                        if !overlay {
+                            s.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &Rect::new(0.0, 0.0, w as f64, h as f64), anyrender::AntiAliasing::Disabled);
+                        }
                         blitz_paint::paint_scene_cached(&mut Outside { inner: s, mirror }, doc, scale, w, h, 0, 0, fx);
                         walk = t.elapsed();
                     },
                     &mut c.rgba,
                 );
-                blit(&c.rgba, w, h, &mut self.frame, self.w, self.h, x, y);
+                blit(&c.rgba, w, h, &mut self.frame, self.w, self.h, x, y, c.overlay);
             }
         });
         let total = t0.elapsed().as_secs_f64() * 1e3;
@@ -534,14 +538,20 @@ impl Renderer {
             Backend::Gpu(g) => std::mem::replace(&mut g.layers_on, false),
             Backend::Cpu(c) => {
                 if let Some((_, rgba)) = c.chrome.iter().find(|(k, _)| *k == (key, w, h)) {
-                    blit(rgba, w, h, &mut self.frame, self.w, self.h, x, y);
+                    blit(rgba, w, h, &mut self.frame, self.w, self.h, x, y, true);
                     return;
                 }
                 false
             }
             Backend::Scene(_) => false,
         };
+        if let Backend::Cpu(c) = &mut self.backend {
+            c.overlay = true; // popups keep what is under their corners and shadows
+        }
         self.paint_document(arena, doc, region);
+        if let Backend::Cpu(c) = &mut self.backend {
+            c.overlay = false;
+        }
         match &mut self.backend {
             Backend::Gpu(g) => g.layers_on = was,
             // Not with an image still decoding (a favicon): the raster would keep its gap.
@@ -779,14 +789,18 @@ pub fn memory_hints() -> wgpu::MemoryHints {
 
 /// Copy a premultiplied RGBA region onto the 0RGB frame at (x, y), composited over white.
 #[allow(clippy::too_many_arguments)]
-fn blit(rgba: &[u8], w: u32, h: u32, frame: &mut [u32], fw: u32, fh: u32, x: u32, y: u32) {
+/// `over`: blend onto what the frame holds (premultiplied) instead of onto white.
+#[allow(clippy::too_many_arguments)]
+fn blit(rgba: &[u8], w: u32, h: u32, frame: &mut [u32], fw: u32, fh: u32, x: u32, y: u32, over: bool) {
     let cols = w.min(fw.saturating_sub(x)) as usize;
     for row in 0..h.min(fh.saturating_sub(y)) as usize {
         let src = &rgba[row * w as usize * 4..][..cols * 4];
         let dst = &mut frame[(y as usize + row) * fw as usize + x as usize..][..cols];
         for (px, c) in dst.iter_mut().zip(src.chunks_exact(4)) {
             let bg = 255 - c[3] as u32;
-            *px = (c[0] as u32 + bg) << 16 | (c[1] as u32 + bg) << 8 | (c[2] as u32 + bg);
+            let under = if over { *px } else { 0x00ff_ffff };
+            let mix = |src: u8, shift: u32| (src as u32 + ((under >> shift) & 255) * bg / 255).min(255) << shift;
+            *px = mix(c[0], 16) | mix(c[1], 8) | mix(c[2], 0);
         }
     }
 }

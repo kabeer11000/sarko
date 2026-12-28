@@ -137,6 +137,8 @@ pub struct Shell {
     /// Spinner frame while any tab loads.
     pub spin: u32,
     last_spin: Option<Instant>,
+    /// The status message on screen and since when (it goes after a while).
+    status_since: Option<(String, Instant)>,
     panel_at: Option<Instant>,
     /// Window title last set (set only on change).
     pub title: String,
@@ -259,12 +261,24 @@ impl App {
     pub fn chrome_tick(&mut self) {
         let now = Instant::now();
         self.chrome_dirty |= self.progress_tick();
+        // A status message is a passing note; a sign-in prompt stays until answered.
+        match &self.shell.status_since {
+            Some((text, at)) if *text == self.status => {
+                if now.duration_since(*at).as_secs() >= 4 && !self.status.contains("sign-in") {
+                    self.status.clear();
+                    self.shell.status_since = None;
+                    self.chrome_dirty = true;
+                }
+            }
+            _ => self.shell.status_since = (!self.status.is_empty()).then(|| (self.status.clone(), now)),
+        }
         if self.shell.loads.is_empty() {
             self.shell.last_spin = None;
         } else {
             // The spinner and the bar's creep; faster while it fades.
             let fading = self.shell.loads.values().any(|b| b.opacity() < 1.0);
-            if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= if fading { 40 } else { 80 }) {
+            if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= if fading { 33 } else { 50 }) {
+                self.shell.loads.values_mut().for_each(progress::Bar::ease);
                 self.shell.last_spin = Some(now);
                 self.shell.spin = self.shell.spin.wrapping_add(1);
                 self.chrome_dirty = true;
@@ -340,21 +354,21 @@ impl App {
         if self.edit.is_some() && !self.shell.omni.items.is_empty() {
             let (x, w) = omnibox::field_x(wc);
             let (html, h) = omnibox::html(self);
-            layers.push(((x, 72.0, w, h), html));
+            layers.push((html::padded((x, 72.0, w, h)), html));
         }
         if let Some(f) = &self.shell.find {
             let fw = 400f32.min(wc - 16.0);
-            layers.push(((wc - fw - 16.0, chrome_h() as f32, fw, 46.0), html::find_bar(self, f)));
+            layers.push((html::padded((wc - fw - 16.0, chrome_h() as f32 + 4.0, fw, 46.0)), html::find_bar(self, f)));
         }
         if self.shell.settings.hud {
             let (w, h) = hud::SIZE;
             let x = (wc - w - SCROLLBAR_W - 8.0).max(0.0);
             layers.push(((x, chrome_h() as f32 + 8.0, w, h), hud::html(self)));
         }
-        if let Some(id) = &self.shell.tip {
+        if let Some(id) = self.shell.tip.as_ref().filter(|_| self.shell.menu.is_none()) {
             if let Some(i) = tab_of(id).filter(|&i| i < self.tabs.len()) {
                 let (x, _) = html::tab_x(self, wc, i);
-                layers.push(((x.min(wc - 368.0).max(0.0), 38.0, 360.0, 62.0), html::tooltip(self, i)));
+                layers.push((html::padded((x.min(wc - 368.0).max(html::PAD.0), 40.0, 360.0, 62.0)), html::tooltip(self, i)));
             } else if let (Some(text), Some((x, y))) = (menus::hint(id), self.chrome_rect(id)) {
                 let w = text.chars().count() as f32 * 6.6 + 20.0;
                 layers.push(((x.min(wc - w).max(0.0), y + 4.0, w, 22.0), html::bubble(self, text)));
@@ -362,8 +376,8 @@ impl App {
         }
         if let Some(m) = self.shell.menu {
             let (items, h) = menus::menu(self, m.kind);
-            let x = m.x.min(wc - 270.0).max(0.0);
-            layers.push(((x, m.y.min(hc - h).max(0.0), 264.0, h), items));
+            let x = m.x.min(wc - 276.0).max(html::PAD.0);
+            layers.push((html::padded((x, m.y.min(hc - h - html::PAD.2).max(html::PAD.1), 264.0, h)), items));
         }
         // Bottom-left over the page, as browsers show a link's address.
         let note = self.hover.as_deref().filter(|h| !h.is_empty()).unwrap_or(&self.status);
@@ -445,7 +459,7 @@ impl App {
         shell.accent = accent;
         shell.hits.clone_from(&hits);
         crate::blocked::publish(shell);
-        crate::press::publish(hits, (2.0 * dpi).round() as u32, accent);
+        crate::press::publish(hits, (8.0 * dpi).round() as u32, accent);
         self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.chrome = Some(chrome);
         self.chrome_dirty = false;
