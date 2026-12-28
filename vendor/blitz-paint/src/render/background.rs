@@ -5,6 +5,8 @@ use anyrender::{AntiAliasing, PaintScene};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::NodeId;
 use blitz_dom::node::{ImageData, ImageResourceData, SpecialElementData};
+use blitz_dom::TableContext;
+use taffy::Layout;
 use kurbo::{self, Affine, Point, Rect, Shape, Size, Vec2};
 use peniko::{self, BlendMode, Compose, Fill, Mix};
 use style::{
@@ -325,6 +327,15 @@ impl ElementCx<'_, '_> {
             (color != Color::TRANSPARENT).then_some(color)
         };
 
+        let has_image = |node_id: NodeId| {
+            let node = self.context.dom.get_node(node_id);
+            node.and_then(|n| n.primary_styles()).is_some_and(|s| s.get_background().background_image.0.iter().any(|i| !matches!(i, ComputedImage::None)))
+        };
+        let mut parts = table.columns.iter().flat_map(|c| c.group.into_iter().chain([c.node_id])).chain(table.rows.iter().flat_map(|r| r.group.into_iter().chain([r.node_id])));
+        if parts.any(has_image) {
+            return self.draw_table_part_backgrounds(scene, table);
+        }
+
         // Resolve the (group, track) background colors once per track rather than once per cell
         let column_colors: Vec<[Option<Color>; 2]> = table
             .columns
@@ -390,6 +401,56 @@ impl ElementCx<'_, '_> {
                     &shape,
                     AntiAliasing::Enabled,
                 );
+            }
+        }
+    }
+
+    /// sarko patch: with a background image on a row, column or group, each part paints its
+    /// whole background (positioned in the box around its cells) through each of its cells.
+    fn draw_table_part_backgrounds(&self, scene: &mut impl PaintScene, table: &TableContext) {
+        let caption = table.caption_inset.borrow().0 as f64;
+        let cells: Vec<(usize, usize, Rect)> = table
+            .cells
+            .iter()
+            .filter_map(|cell| {
+                let node = self.context.dom.get_node(cell.node_id)?;
+                let l = node.final_layout();
+                let (x, y) = (l.location.x as f64, l.location.y as f64 - caption);
+                Some((cell.column as usize, cell.row as usize, Rect::new(x, y, x + l.size.width as f64, y + l.size.height as f64)))
+            })
+            .collect();
+        // Paint order (CSS 2.1 17.5.1): column groups, columns, row groups, rows.
+        let mut parts: [Vec<(NodeId, Vec<Rect>)>; 4] = Default::default();
+        let mut add = |level: usize, id: NodeId, rect: Rect| match parts[level].iter_mut().find(|p| p.0 == id) {
+            Some(part) => part.1.push(rect),
+            None => parts[level].push((id, vec![rect])),
+        };
+        for &(column, row, rect) in &cells {
+            if let Some(c) = table.columns.get(column) {
+                if let Some(group) = c.group {
+                    add(0, group, rect);
+                }
+                add(1, c.node_id, rect);
+            }
+            if let Some(r) = table.rows.get(row) {
+                if let Some(group) = r.group {
+                    add(2, group, rect);
+                }
+                add(3, r.node_id, rect);
+            }
+        }
+        for (id, rects) in parts.into_iter().flatten() {
+            let Some(node) = self.context.dom.get_node(id).filter(|n| n.element_data().is_some() && !n.in_positioned_row()) else { continue };
+            let Some(area) = rects.iter().copied().reduce(|a, b| a.union(b)) else { continue };
+            let mut layout = Layout::default();
+            layout.size = taffy::Size { width: area.width() as f32, height: area.height() as f32 };
+            let transform = self.transform * Affine::translate((area.x0 * self.scale, area.y0 * self.scale));
+            let part = self.context.element_cx(node, layout, transform, None);
+            for rect in rects {
+                let clip = rect.scale_from_origin(self.scale);
+                self.context.layer_manager.maybe_with_layer(scene, true, peniko::BlendMode::default(), 1.0, self.transform, &clip, None, None, |scene| {
+                    part.draw_background(scene);
+                });
             }
         }
     }

@@ -700,6 +700,13 @@
     constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
     static fromPoint(p) { p = p || {}; return new this(p.x ?? 0, p.y ?? 0, p.z ?? 0, p.w ?? 1); }
     toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
+    // 2D matrices only, as DOMMatrix (web/canvas.js).
+    matrixTransform(init = {}) {
+      const differ = (x, y) => init[x] !== undefined && init[y] !== undefined && init[x] !== init[y] && !Object.is(init[x], init[y]);
+      if (['a m11', 'b m12', 'c m21', 'd m22', 'e m41', 'f m42'].some((p) => differ(...p.split(' '))) || (init.is2D === true && (init.m33 ?? 1) !== 1)) throw new TypeError('Inconsistent DOMMatrixInit.');
+      const { a, b, c, d, e, f } = new DOMMatrix(init);
+      return new DOMPoint(a * this.x + c * this.y + e * this.w, b * this.x + d * this.y + f * this.w, this.z, this.w);
+    }
   }
   class DOMPoint extends DOMPointReadOnly {}
   Object.assign(W, { DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly });

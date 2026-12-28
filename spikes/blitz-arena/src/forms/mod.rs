@@ -313,7 +313,7 @@ pub(crate) fn state_url(p: *mut Root, arg: &str) -> Result<String, Ret> {
     } else {
         cur.join(arg).map_err(|_| Ret::Throw(format!("SecurityError: invalid URL '{arg}'")))?
     };
-    if url.origin() != cur.origin() && !(url.scheme() == "file" && cur.scheme() == "file") {
+    if !can_rewrite(&cur, &url) {
         return Err(Ret::Throw(format!("SecurityError: cannot use {url} in a history entry of {cur}")));
     }
     let new = url.to_string();
@@ -321,6 +321,20 @@ pub(crate) fn state_url(p: *mut Root, arg: &str) -> Result<String, Ret> {
         r.doc.set_base_url(&new);
     }
     Ok(new)
+}
+
+/// HTML "can have its URL rewritten": how far a history entry's URL may move from the
+/// document's. Only http(s) may change the path; `file:` the query; others the fragment.
+fn can_rewrite(cur: &url::Url, to: &url::Url) -> bool {
+    let authority = |u: &url::Url| (u.scheme().to_owned(), u.username().to_owned(), u.password().map(str::to_owned), u.host_str().map(str::to_owned), u.port_or_known_default());
+    if authority(cur) != authority(to) {
+        return false;
+    }
+    match cur.scheme() {
+        "http" | "https" => true,
+        "file" => cur.path() == to.path(),
+        _ => cur.path() == to.path() && cur.query() == to.query(),
+    }
 }
 
 fn percent_encoding_decode(s: &str) -> String {

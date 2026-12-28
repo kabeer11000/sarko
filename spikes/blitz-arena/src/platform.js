@@ -806,7 +806,7 @@
   globalThis.SVGElement = SVGElement;
   // Legacy alias (https://dom.spec.whatwg.org/#dom-element-webkitmatchesselector), the same function.
   Object.defineProperty(Element.prototype, "webkitMatchesSelector", { value: Element.prototype.matches, writable: true, enumerable: true, configurable: true });
-  globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement { createSVGPoint() { return { x: 0, y: 0, matrixTransform() { return this; } }; } };
+  globalThis.SVGSVGElement = class SVGSVGElement extends SVGElement {};
   // SVG 2 geometry interfaces: SVGGraphicsElement > SVGGeometryElement > basic shapes.
   // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGeometryElement; path measurement is
   // native (op svgGeometry, webstd/svg.rs).

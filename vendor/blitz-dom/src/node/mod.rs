@@ -13,7 +13,7 @@ pub(crate) mod subtree_filter;
 mod svg;
 // sarko patch
 mod svg_hit;
-pub use svg_hit::svg_path;
+pub use svg_hit::{svg_bbox, svg_ctm, svg_path};
 mod text;
 
 pub use crate::text::parley::{INLINE_BOX_CHAR, TextBrush, TextLayout, TextOffsetMap};

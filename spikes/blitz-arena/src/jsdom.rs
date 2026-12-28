@@ -296,6 +296,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/compression.js"), "sarko:compression"); // Compression Streams (webstd/compress.rs)
         laps.lap("encoding");
         js::eval(ctx, boot_js!("webstd/dom.js"), "sarko:webstd"); // webstd: CSSOM, geometry
+        js::eval(ctx, boot_js!("webstd/svgdom.js"), "sarko:svgdom"); // SVG DOM: SVGAnimated*, getBBox
         if let Some(t) = root(p).js.nav_timing {
             js::eval(ctx, &format!("globalThis.__sarko_nav = {t:?};"), "sarko:nav-timing");
         }
@@ -634,7 +635,18 @@ fn image_events(p: *mut Root) {
     if r.doc.sarko_image_events.is_empty() {
         return;
     }
-    let events = std::mem::take(&mut r.doc.sarko_image_events);
+    let mut events = std::mem::take(&mut r.doc.sarko_image_events);
+    // A parser-inserted script still waiting for its turn (compiling, yielded, or behind a
+    // style sheet): a browser has not parsed the images after it yet, and their handlers use
+    // what it defines. Their events wait for it.
+    if r.js.compiling || r.js.yielded || !r.js.css_wait.is_empty() {
+        let waiting = r.js.order.get(r.js.next_script..).unwrap_or(&[]);
+        if let Some(script) = waiting.iter().map(|&i| &r.js.scripts[i]).find(|s| s.kind == Kind::Classic && s.node != 0).map(|s| s.node) {
+            let (held, ready): (Vec<_>, Vec<_>) = events.into_iter().partition(|(node, _)| node.as_u64() > script);
+            r.doc.sarko_image_events = held;
+            events = ready;
+        }
+    }
     if !r.js.has_ctx() {
         return;
     }
@@ -1659,7 +1671,12 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         ),
         62 => match node_ok(doc, 0) {
             // svgGeometry: SVGGeometryElement getTotalLength / getPointAtLength (webstd/svg.rs).
-            Some(n) => crate::webstd::svg::geometry(doc, n, arg(1).int(), arg(2).num()),
+            Some(n) => {
+                if arg(1).int() >= 2 {
+                    crate::webstd::fresh_for(doc, Some(n)); // boxes and transforms need styles and layout
+                }
+                crate::webstd::svg::geometry(doc, n, arg(1).int(), arg(2).num())
+            }
             None => Ret::Null,
         },
         61 => {

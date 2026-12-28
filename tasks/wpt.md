@@ -1,5 +1,36 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Regression check of b06d2c50, SVG DOM, table part backgrounds (2026-12-28, not committed)
+
+6cecaded against b06d2c50, Linux VM, `--profile fast`, same manifest and job count. Full
+testharness (22495 files: tracked without sarko-web* plus the 13369 never imported): 587833 /
+701067 -> 598420 / 702361 (85.2%). css/ + html/ reftests: 14648 -> 14647 of 18969. 152 files
+and 3 reftests differed; alone, all but these are flaky (font-load races, timeouts):
+
+| regression | cause | state |
+|---|---|---|
+| `<img>` `load` lost: the event fired (or was dropped) before the script ahead of the image had run | b06d2c50 lowering the off-thread compile threshold exposed it (image events never waited for a pending parser script) | fixed, jsdom.rs `image_events` |
+| inert/inert-svg-hittest: a rect in an inert `<svg>` was hit | b06d2c50 SVG hit testing | fixed, svg_hit.rs |
+| the-dialog-element/inert-svg-hittest: behind a modal dialog with no backdrop | same; modal dialogs make nothing inert for hit testing | open (documented below already) |
+
+Fixed or added after that:
+- SVG DOM (webstd/svgdom.js): SVGAnimated* for every element, SVGLength/Angle/Number/Rect/
+  PreserveAspectRatio/Transform and the lists, getBBox, getCTM, getScreenCTM (native,
+  svg_hit.rs), createSVG*, ownerSVGElement, DOMPoint.matrixTransform, text length. svg/ in one
+  area run: 10497 -> 12601; svg/types 66 -> about 1060 of 1130.
+- `pushState` could not rewrite to another username/password, or a path on non-http documents
+  (now "can have its URL rewritten"); assigning the current `location.hash` scrolled again.
+- Background images of table rows, columns and their groups (css reftests +36, none lost).
+
+svg/animations tests now end in TIMEOUT instead of failing early (they wait for SMIL events;
+no subtest passed before). Not done: SMIL, per-glyph SVG text methods, getScreenCTM under CSS
+transforms on the `<svg>` or its ancestors, getBBox of percentage geometry, isPointInFill/Stroke.
+
+Gates (Linux): `--selftest`, `--jstest` (148 PASS, 1 FAIL "navigator device APIs", also on the
+base), `--forms`, `--interaction`, `--anim`, `--jsrevive`, sarko-svg.txt. `--media` and
+`--process` fail the same way without these changes. Not run: Windows build, `bench`,
+`cargo test`, `sarko-host`, sarko-web* suites.
+
 ## Full testharness with untracked directories, SVG hit testing (2026-12-28, not committed)
 
 Linux VM, `--profile fast`, 14 jobs. Upstream 924ba05a (tests/wpt/UPSTREAM). Untracked

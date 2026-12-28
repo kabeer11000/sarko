@@ -12,13 +12,13 @@ class DOMMatrix {
   constructor(init) {
     let [a, b, c, d, e, f] = [1, 0, 0, 1, 0, 0];
     if (Array.isArray(init) && init.length >= 6) [a, b, c, d, e, f] = init.length === 16 ? [init[0], init[1], init[4], init[5], init[12], init[13]] : init;
-    else if (init && typeof init === 'object') ({ a = 1, b = 0, c = 0, d = 1, e = 0, f = 0 } = init);
+    else if (init && typeof init === 'object') ({ m11: a = 1, m12: b = 0, m21: c = 0, m22: d = 1, m41: e = 0, m42: f = 0, a = a, b = b, c = c, d = d, e = e, f = f } = init);
     Object.assign(this, { a, b, c, d, e, f });
   }
   get m11() { return this.a; } get m12() { return this.b; } get m21() { return this.c; } get m22() { return this.d; } get m41() { return this.e; } get m42() { return this.f; }
   get is2D() { return true; }
   get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; }
-  multiply(m) { const t = this; return new DOMMatrix([t.a * m.a + t.c * m.b, t.b * m.a + t.d * m.b, t.a * m.c + t.c * m.d, t.b * m.c + t.d * m.d, t.a * m.e + t.c * m.f + t.e, t.b * m.e + t.d * m.f + t.f]); }
+  multiply(init) { const t = this, m = new DOMMatrix(init); return new DOMMatrix([t.a * m.a + t.c * m.b, t.b * m.a + t.d * m.b, t.a * m.c + t.c * m.d, t.b * m.c + t.d * m.d, t.a * m.e + t.c * m.f + t.e, t.b * m.e + t.d * m.f + t.f]); }
   translate(x = 0, y = 0) { return this.multiply(new DOMMatrix([1, 0, 0, 1, x, y])); }
   scale(x = 1, y = x) { return this.multiply(new DOMMatrix([x, 0, 0, y, 0, 0])); }
   rotate(deg = 0) { const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return this.multiply(new DOMMatrix([c, s, -s, c, 0, 0])); }

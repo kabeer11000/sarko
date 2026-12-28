@@ -80,6 +80,105 @@ pub fn svg_path(node: &Node) -> Option<BezPath> {
     }
 }
 
+/// The geometry box of `node` in its own user space (SVG 2 "bounding box", `getBBox()`): the
+/// shape's, or the union of the rendered children's under their transforms.
+pub fn svg_bbox(node: &Node) -> Option<Rect> {
+    bbox(node, 32)
+}
+
+/// Not painted where it stands: children of these add nothing to a container's box.
+fn never_rendered(tag: &str) -> bool {
+    matches!(tag, "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern" | "style" | "script" | "title" | "desc" | "metadata" | "filter" | "linearGradient" | "radialGradient")
+}
+
+fn bbox(node: &Node, depth: u8) -> Option<Rect> {
+    if depth == 0 || !is_svg(node) {
+        return None;
+    }
+    let tag: &str = &node.element_data()?.name.local;
+    let v = |k: &str| num(node, k);
+    // A shape without a size is not rendered: it has no box (svgwg issue 1018).
+    let sized = |x: f64, y: f64, w: f64, h: f64| (w > 0.0 && h > 0.0).then(|| Rect::new(x, y, x + w, y + h));
+    match tag {
+        "rect" | "image" | "foreignObject" | "foreignobject" => sized(v("x"), v("y"), v("width"), v("height")),
+        "circle" => sized(v("cx") - v("r"), v("cy") - v("r"), 2.0 * v("r"), 2.0 * v("r")),
+        "ellipse" => sized(v("cx") - v("rx"), v("cy") - v("ry"), 2.0 * v("rx"), 2.0 * v("ry")),
+        "text" | "tspan" | "textPath" | "textpath" => text_box(node),
+        "use" => {
+            let href = node.attr(local_name!("href")).or_else(|| text_attr(node, "xlink:href"))?;
+            let target = find_id(node, href.trim().strip_prefix('#')?)?;
+            let symbol = target.element_data().is_some_and(|el| matches!(&*el.name.local, "symbol" | "svg"));
+            let inner = if symbol { children_bbox(target, depth - 1) } else { bbox(target, depth - 1) }?;
+            Some(Affine::translate((v("x"), v("y"))).transform_rect_bbox(inner))
+        }
+        "g" | "a" | "switch" | "svg" | "defs" | "symbol" | "marker" | "clipPath" | "mask" | "pattern" => children_bbox(node, depth),
+        _ => svg_path(node).map(|p| p.bounding_box()),
+    }
+}
+
+fn children_bbox(node: &Node, depth: u8) -> Option<Rect> {
+    node.children
+        .iter()
+        .filter_map(|&id| {
+            let child = node.with(id);
+            let tag: &str = &child.element_data()?.name.local;
+            if never_rendered(tag) || computed(child, "display") == "none" {
+                return None;
+            }
+            let b = bbox(child, depth.saturating_sub(1))?;
+            let b = match tag {
+                // A nested viewport: its content, placed by x/y and viewBox.
+                "svg" => viewport_transform(child, None).transform_rect_bbox(b),
+                _ => super::serialize::svg_transform(child).flatten().map_or(b, |t| t.transform_rect_bbox(b)),
+            };
+            Some(b)
+        })
+        .reduce(|a, b| a.union(b))
+}
+
+/// The `viewBox` mapping of an `<svg>`: the outermost one uses its laid out content box (given
+/// as `content`), a nested one its x, y, width and height.
+fn viewport_transform(svg: &Node, content: Option<(f64, f64)>) -> Affine {
+    let (x, y) = if content.is_some() { (0.0, 0.0) } else { (num(svg, "x"), num(svg, "y")) };
+    let (w, h) = content.unwrap_or_else(|| {
+        let l = svg.final_layout();
+        let size = |name: &str, laid: f32| Some(num(svg, name)).filter(|v| *v > 0.0).unwrap_or(laid as f64);
+        (size("width", l.size.width), size("height", l.size.height))
+    });
+    Affine::translate((x, y)) * view_box(svg, w, h)
+}
+
+/// `getCTM()` (`screen`: false) maps `node`'s user space to the viewport of its nearest `<svg>`
+/// ancestor; `screen` goes on to the outermost `<svg>`, in CSS px from its border box.
+pub fn svg_ctm(node: &Node, screen: bool) -> Option<Affine> {
+    if !is_svg(node) {
+        return None;
+    }
+    let mut t = Affine::IDENTITY;
+    let mut n = node;
+    loop {
+        let parent = n.parent.map(|id| n.with(id));
+        if n.data.is_element_with_tag_name(&local_name!("svg")) {
+            if parent.is_some_and(is_svg) {
+                t = viewport_transform(n, None) * t;
+                if !screen && n.id != node.id {
+                    return Some(t);
+                }
+            } else {
+                let l = n.final_layout();
+                let (left, top) = (l.border.left + l.padding.left, l.border.top + l.padding.top);
+                let size = (l.size.width - left - l.border.right - l.padding.right, l.size.height - top - l.border.bottom - l.padding.bottom);
+                let v = viewport_transform(n, Some((size.0 as f64, size.1 as f64)));
+                let v = if screen { Affine::translate((left as f64, top as f64)) * v } else { v };
+                return Some(v * t);
+            }
+        } else if let Some(Some(own)) = super::serialize::svg_transform(n) {
+            t = own * t;
+        }
+        n = parent.filter(|p| is_svg(p))?;
+    }
+}
+
 fn computed(node: &Node, name: &str) -> String {
     use style::properties::PropertyId;
     let Some(style) = node.primary_styles() else { return String::new() };
@@ -299,6 +398,10 @@ impl Node {
     /// element's border box.
     pub(crate) fn svg_child_at(&self, x: f32, y: f32) -> Option<&Node> {
         if !(is_svg(self) && self.data.is_element_with_tag_name(&local_name!("svg"))) {
+            return None;
+        }
+        // An inert `<svg>`, or one inside an inert element, keeps its content out of reach.
+        if std::iter::successors(Some(self), |n| n.parent.map(|id| n.with(id))).any(|n| n.attr(local_name!("inert")).is_some()) {
             return None;
         }
         let l = self.final_layout();

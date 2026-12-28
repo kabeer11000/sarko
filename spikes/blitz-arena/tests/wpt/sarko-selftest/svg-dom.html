@@ -1,0 +1,34 @@
+<!doctype html>
+<title>SVG DOM: SVGAnimated values, getBBox, getCTM, points; image load after the script before it</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+  const log = [];
+  const loaded = async_test('an img load event waits for the parser script before the image');
+</script>
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///////yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" onload="log.push('load'); loaded.done()">
+<svg width="200" height="100" viewBox="0 0 100 50">
+  <g transform="translate(10 5)"><rect id="r" x="1" y="2" width="30" height="10"/></g>
+  <polygon id="p" points="0,0 10,0 10,10"/>
+</svg>
+<script>
+  test(() => {
+    const r = document.getElementById('r');
+    assert_equals(r.width.baseVal.value, 30);
+    r.width.baseVal.value = 40;
+    assert_equals(r.getAttribute('width'), '40');
+  }, 'SVGAnimatedLength reads and writes the attribute');
+  test(() => {
+    const r = document.getElementById('r'), b = r.getBBox(), m = r.getCTM();
+    assert_array_equals([b.x, b.y, b.width, b.height], [1, 2, 40, 10]);
+    assert_array_equals([m.a, m.d, m.e, m.f], [2, 2, 20, 10]);
+    const p = r.ownerSVGElement.createSVGPoint().matrixTransform(m);
+    assert_array_equals([p.x, p.y], [20, 10]);
+  }, 'getBBox, getCTM and createSVGPoint().matrixTransform');
+  test(() => {
+    const p = document.getElementById('p');
+    assert_equals(p.points.numberOfItems, 3);
+    p.points[1].x = 20;
+    assert_equals(p.getAttribute('points'), '0,0 20,0 10,10');
+  }, 'SVGPointList items write the attribute');
+</script>

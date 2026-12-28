@@ -785,6 +785,7 @@ for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', '
       if (k === 'origin') return;
       const u = parts();
       u[k] = String(v); // Location setters are the URL setters on a copy of the URL (HTML 7.2.4)
+      if (k === 'hash' && u.href === here()) return; // the same fragment: no navigation, no scroll
       go(u.href, false);
     },
     enumerable: true,

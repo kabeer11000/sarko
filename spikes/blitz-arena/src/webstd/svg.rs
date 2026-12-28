@@ -45,6 +45,19 @@ pub(super) fn bbox(doc: &BaseDocument, n: NodeId) -> Option<Rect> {
 
 pub fn geometry(doc: &BaseDocument, n: NodeId, mode: i64, distance: f64) -> crate::js::Ret {
     use crate::js::Ret;
+    // 2: getBBox [x, y, width, height]; 3, 4: getCTM, and on to the outermost <svg> [a..f].
+    if mode >= 2 {
+        let Some(node) = doc.get_node(n) else { return Ret::Null };
+        return Ret::List(if mode == 2 {
+            let b = blitz_dom::node::svg_bbox(node).unwrap_or_default();
+            vec![b.x0, b.y0, b.width(), b.height()]
+        } else {
+            match blitz_dom::node::svg_ctm(node, mode == 4) {
+                Some(t) => t.as_coeffs().to_vec(),
+                None => return Ret::Null,
+            }
+        });
+    }
     let Some(path) = path_of(doc, n) else { return Ret::Null };
     match mode {
         0 => Ret::Num(total(&path)),
