@@ -174,14 +174,14 @@ impl App {
     }
 
     pub fn restore_session(&mut self) -> bool {
-        self.restore_session_after(0)
+        self.restore_session_after(0, |_| {})
     }
 
     /// `restore_session` after `strikes` starts in a row that died early (crash_loop.rs): the
     /// tab that was active is kept but not opened, and later no snapshot is opened at all.
-    pub fn restore_session_after(&mut self, strikes: u32) -> bool {
+    pub fn restore_session_after(&mut self, strikes: u32, listed: impl FnOnce(&mut Self)) -> bool {
         use crate::crash_loop::{FLIP_AT, HOLD_ACTIVE_AT};
-        let t0 = Instant::now();
+        let mut t0 = Instant::now();
         let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
         if let Some(r) = self.shell.remote.as_mut() {
             r.restore_session(); // the "@id.base" entries below
@@ -257,9 +257,16 @@ impl App {
             }
         }
         let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
+        // The tabs are known and none is woken yet: the window shows them now (not counted in
+        // the restore time).
+        let shown = Instant::now();
+        listed(self);
+        t0 += shown.elapsed();
         // Held: the caller opens a new tab instead.
         if strikes < HOLD_ACTIVE_AT {
+            let t = Instant::now();
             self.ensure_live();
+            crate::telemetry::stage("wake tab", t.elapsed());
         }
         if was_asleep {
             let n = &mut self.tabs[self.active].note;

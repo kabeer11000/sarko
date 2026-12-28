@@ -866,6 +866,27 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     }
 }
 
+/// The tab strip and toolbar over a blank page, on the CPU renderer: what the window shows while
+/// the active tab is woken from disk and painted (0.6-1 s on a slow laptop).
+fn show_window(app: &mut App, window: &mut Window) {
+    if app.renderer.is_none() {
+        return; // SARKO_RENDER=legacy
+    }
+    let mut buf = vec![0; app.w * app.h];
+    app.render_chrome();
+    app.render_content(&mut buf);
+    app.paint_chrome();
+    let (w, h) = window.get_size();
+    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+        if window.update_with_buffer(px, w, h).is_ok() {
+            let ms = common::since_process_start_ms();
+            log::debug!(target: "startup", "window frame {ms:.0} ms");
+            blitz_arena::telemetry::stage("window frame", Duration::from_secs_f64(ms / 1e3));
+        }
+    }
+    (app.chrome_dirty, app.content_dirty) = (true, true);
+}
+
 /// Drag from the middle of the page for `frames` frames, a circle so the map keeps loading new
 /// tiles, and print what each frame cost. PROBE_DRAG_PROF=<file> samples the drag only.
 fn probe_drag(app: &mut App, buf: &mut [u32], frames: u32) {
@@ -1027,7 +1048,7 @@ static CRASH_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// `wait`: how long to wait for it (a restart starts us while the old process still exits).
 /// A closed window hides before its tabs are saved and leaves `closing` in the profile: a start
 /// then waits too, instead of reporting a browser the user cannot see.
-fn lock_profile(dir: &std::path::Path, wait: Duration) {
+fn lock_profile(dir: &std::path::Path, wait: Duration) -> std::fs::File {
     let t0 = Instant::now();
     let locked = loop {
         let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("lock")).ok().filter(|f| f.try_lock().is_ok());
@@ -1035,13 +1056,14 @@ fn lock_profile(dir: &std::path::Path, wait: Duration) {
         if f.is_some() || t0.elapsed() >= limit {
             break f;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
     };
-    blitz_arena::telemetry::stage("lock wait", t0.elapsed());
+    // Named apart: a restart (update) waits for the old process from its first instruction.
+    blitz_arena::telemetry::stage(if wait.is_zero() { "lock wait" } else { "lock wait restart" }, t0.elapsed());
     match locked {
         Some(f) => {
             let _ = std::fs::remove_file(dir.join("closing"));
-            std::mem::forget(f)
+            f
         }
         None => {
             let text = format!("sarko is already running with this profile:\n{}\n\nClose the other window first, or start sarko with SARKO_DATA set to another folder.", dir.display());
@@ -1155,6 +1177,8 @@ fn run() {
     // "Restart to update" (src/update.rs): the session comes back whatever the startup setting.
     let restarted = std::env::args().any(|a| a == blitz_arena::update::RESTARTED);
     blitz_arena::logging::init((!test_mode).then_some(dir.as_path()), test_mode);
+    // Held until the session is saved (end of this function).
+    let mut _lock = None;
     if let Some(i) = std::env::args().position(|a| a == "--log-summary") {
         // Errors and warnings of the last days, grouped (src/logging/summary.rs); works while
         // another sarko holds the profile.
@@ -1167,7 +1191,7 @@ fn run() {
         if blitz_arena::install::run(&dir) {
             std::process::exit(0);
         }
-        lock_profile(&dir, Duration::from_secs(if restarted { 30 } else { 0 }));
+        _lock = Some(lock_profile(&dir, Duration::from_secs(if restarted { 30 } else { 0 })));
         blitz_arena::update::cleanup();
     }
     install_crash_report(&dir);
@@ -1330,7 +1354,7 @@ fn run() {
     }
     log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     let hold = strikes >= blitz_arena::crash_loop::HOLD_ACTIVE_AT;
-    let restored_tabs = !std::env::args().any(|a| a == "--fresh") && (restore || restarted) && app.restore_session_after(strikes);
+    let restored_tabs = !std::env::args().any(|a| a == "--fresh") && (restore || restarted) && app.restore_session_after(strikes, |app| show_window(app, &mut window));
     if !restored_tabs || hold {
         // After repeated crashes the home page may be what crashes.
         app.new_tab(if hold { "about:blank" } else { &home });
@@ -1949,10 +1973,14 @@ fn run() {
         c.healthy(); // after the save: a crash while saving counts
     }
     blitz_arena::logging::clean_exit();
-    // No network from here on: the profile stays locked until this process is gone.
+    // No network while the profile is locked: a start right after the close waits for it.
     blitz_arena::telemetry::save();
+    // Nothing below writes to the profile: the next start need not wait for this process to be
+    // torn down (GPU device, SpiderMonkey, arenas).
+    drop(_lock);
+    log::debug!(target: "startup", "profile released");
     if app.shell.restart {
-        blitz_arena::update::relaunch(); // it waits for our profile lock
+        blitz_arena::update::relaunch();
     }
     drop(statics);
 }

@@ -395,12 +395,60 @@ Test: `rustc --edition 2021 --test vendor/wgpu-hal/src/dx12/sarko_cache.rs -o t 
 Note: VM cross builds find no Windows SDK dxcompiler.dll (build.rs), so they embed none and run
 on Vulkan unless `DXC_DLL` is set or the DLL sits beside the exe.
 
-## Lock wait at launch
+## Launch: lock wait and first pixels (2026-12-28)
 
-Only `--restarted` waited: the old process called `relaunch` and then sent telemetry (network,
-up to 3 s per batch) with the profile still locked. Exit now writes unsent events to
-`<profile>/telemetry-pending` (sent 30 s into the next start). A closed window hides before the
-session save and leaves `closing` in the profile, so a quick reopen waits instead of showing
-"already running". Measured without telemetry (3 tabs, this PC): 152 ms lock wait on restart,
-which is the old process exiting; save before the relaunch about 260-330 ms. Not measured: a
-release build with telemetry on. Process-per-tab mode does not hide its window yet.
+Owner's laptop telemetry, per start: total 2600-3600 ms, lock wait 1300-2200, GPU ready
+2300-3600, session restore 600-960.
+
+### Cause of the lock wait
+
+`lock wait` is only the wait for `<profile>/lock`, i.e. for another sarko process on the same
+profile to die. Not the update check (a thread, after the lock), not an IPC single-instance
+check (there is none), and the lock file is empty. A start waits only with `--restarted`
+(Restart to update) or, since alpha-20261228-2, while `closing` exists; otherwise it takes the
+lock at once or shows "already running". So in the builds up to alpha-20261228-1 a value over a
+second was a restart: the old process called `relaunch` and then uploaded telemetry (up to 3 s
+per batch) with the profile still locked. 3306aea0 removed the upload. This is from the code;
+it was not reproduced with a telemetry-enabled release build, and the numbers have not been
+rechecked on the laptop. An antivirus stall in the open itself cannot be ruled out from here:
+the stage is now `lock wait restart` for restarts, so the next telemetry tells them apart.
+
+### Changes
+
+- The lock is released once the session and telemetry are on disk, not at process death
+  (GPU device, SpiderMonkey and arena teardown took about 90 ms here). Poll 50 -> 10 ms.
+- The window shows the tab strip and toolbar (CPU renderer) before the active tab is woken
+  (`show_window`, `restore_session_after(strikes, listed)`), so it does not stay empty for
+  the 0.6-1 s restore measured on the laptop. Not counted in the restore time.
+- New stages `window frame` (ms since process start) and `wake tab`.
+- Already in place: GPU bring-up runs on its own thread, the first frames are CPU ones.
+
+### Numbers
+
+`python -I scripts/startup-measure.py <browser.exe> --work <dir> --runs 7`: GTX 1070 desktop,
+SSD, release build without tag, telemetry off, 6 tabs (5 local pages), off-screen window,
+medians in ms since process creation. `cold` = exe and profile dropped from the file cache.
+
+| launch | tab strip before -> after | page before -> after | lock before -> after |
+|---|---|---|---|
+| warm | 112 -> 70 | 112 -> 124 | 0 -> 0 |
+| cold | 144 -> 72 | 144 -> 154 | 0 -> 0 |
+| close, start again (from process start) | 206 -> 81 | 206 -> 131 | 101 -> 11 |
+| close, start again (from the close) | 225 -> 99 | 225 -> 149 | |
+
+The early frame costs the page about 10 ms. GPU ready is unchanged (~420 ms warm, ~1040 ms on
+the first run of a build: DXC extraction and shader compiles). Restore is only 10-40 ms on this
+PC, so the gain from the early frame here is small; the laptop's 600-960 ms is what it is for.
+
+`--selftest`, `--jstest` (151 PASS), `--jsrevive`, `--process` pass. `bench` not run.
+
+### Remaining
+
+- Recheck lock wait, `window frame` and `wake tab` in the laptop's telemetry. `wake tab` says
+  whether restore is the revive (rebase after a reboot, HDD page-in) or something else.
+- Last frame of the page at launch: paint the active tab into a file at exit, blit it in
+  `show_window`. Worth it if `wake tab` stays high; it adds a CPU paint and a write to exit.
+- First run after each update compiles shaders (tasks/patches/shipped-shaders.patch is held
+  back: broke revive after a DLL update).
+- A second launch while the window is still coming up gets "already running" instead of
+  focusing it. Process-per-tab mode: not measured.
