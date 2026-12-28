@@ -11,6 +11,7 @@
   const W = globalThis;
   if (!W.document || !W.HTMLElement || !W.__sarko_webstd) return;
   const collection = W.__sarko_webstd.collection;
+  const hooks = W.__sarko_webstd.hooks; // __sarko_webstd itself is deleted after boot
   const HE = W.HTMLElement;
   const HTML_NS = 'http://www.w3.org/1999/xhtml';
   const lower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -251,20 +252,7 @@
         if (!context || context.nodeType === 9) throw err('NoModificationAllowedError', "Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.");
       } else if (pos === 'afterbegin' || pos === 'beforeend') context = this;
       else throw err('SyntaxError', `Failed to execute 'insertAdjacentHTML' on 'Element': The value provided ('${position}') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.`);
-      const doc = this.ownerDocument || W.document;
-      // Not an element, or an HTML <html>: a body context. The fragment is parsed in a fresh
-      // element of the context's name and namespace (innerHTML parses with its element as the
-      // context); a custom element name parses like any unknown HTML element (no constructor runs).
-      let ns = HTML_NS, name = 'body';
-      if (context.nodeType === 1 && !is(context, 'html')) {
-        ns = context.namespaceURI;
-        name = ns === HTML_NS && context.localName.includes('-') ? 'div' : context.localName;
-      }
-      const tmp = doc.createElementNS(ns, name);
-      tmp.innerHTML = string;
-      const src = is(tmp, 'template') ? tmp.content : tmp;
-      const frag = doc.createDocumentFragment();
-      while (src.firstChild) frag.appendChild(src.firstChild);
+      const frag = hooks.parseFragment(context, string, false, this.ownerDocument || W.document);
       adjacent(this, position, frag);
     },
   });

@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset=utf-8>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id=s>#t { color: rgb(255, 0, 0); }</style>
+<div id=t>t</div>
+<script>
+test(() => {
+  const t = document.getElementById('t'), sheet = document.getElementById('s').sheet;
+  assert_equals(getComputedStyle(t).color, 'rgb(255, 0, 0)');
+  sheet.disabled = true;
+  assert_equals(sheet.disabled, true);
+  assert_equals(getComputedStyle(t).color, 'rgb(0, 0, 0)');
+  sheet.disabled = false;
+  assert_equals(getComputedStyle(t).color, 'rgb(255, 0, 0)');
+}, 'sheet.disabled restyles');
+test(() => {
+  const s = document.getElementById('s');
+  getComputedStyle(document.getElementById('t')).color;
+  s.disabled = true;
+  assert_equals(getComputedStyle(document.getElementById('t')).color, 'rgb(0, 0, 0)');
+  s.disabled = false;
+}, 'style.disabled restyles');
+test(() => {
+  const d = document.createElement('div');
+  d.innerHTML = '<p>b</p>';
+  d.firstChild.beforeHTMLUnsafe('<i>a</i>');
+  d.appendHTMLUnsafe('<i>c</i>');
+  assert_equals(d.innerHTML, '<i>a</i><p>b</p><i>c</i>');
+}, 'positional HTML methods');
+test(() => {
+  const d = document.createElement('div');
+  d.insertAdjacentHTML('beforeend', '<b>x</b>');
+  d.appendChild(document.createRange().createContextualFragment('<i>y</i>'));
+  assert_equals(d.innerHTML, '<b>x</b><i>y</i>');
+}, 'insertAdjacentHTML and createContextualFragment');
+test(() => {
+  const x = new XMLSerializer();
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.appendChild(document.createTextNode('<&'));
+  assert_equals(x.serializeToString(svg), '<svg xmlns="http://www.w3.org/2000/svg">&lt;&amp;</svg>');
+  assert_equals(x.serializeToString(document).slice(0, 58), '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml">');
+}, 'XMLSerializer');
+</script>
+<script>
+test(() => {
+  const bad = new DOMParser().parseFromString('<a>', 'text/xml');
+  assert_equals(bad.documentElement.localName, 'parsererror');
+  assert_true(bad instanceof Document);
+  assert_false(bad instanceof XMLDocument);
+  assert_true(Origin.from('https://a.example.com/x').isSameSite(Origin.from('https://b.example.com')));
+  assert_false(Origin.from('https://a.example.com').isSameOrigin(Origin.from('https://b.example.com')));
+}, 'DOMParser errors and Origin');
+test(() => {
+  const f = document.body.appendChild(document.createElement('iframe')), w = f.contentWindow;
+  assert_equals(w.opener, null);
+  f.remove();
+  assert_true(w.closed);
+}, 'removed frame is closed');
+</script>

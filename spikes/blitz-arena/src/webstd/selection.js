@@ -37,6 +37,8 @@
 
   // ------------------------------------------------------------------ ranges
   const RID = new WeakMap(); // Range -> native slot
+  const parseFragment = globalThis.__sarko_parse_fragment; // webstd/shadow.js
+  delete globalThis.__sarko_parse_fragment;
   const gone = new FinalizationRegistry((id) => N(851, id));
   const rid = (r) => { const id = RID.get(r); if (id === undefined) throw new TypeError('Illegal invocation'); return id; };
   const fromSlot = (id) => { const r = Object.create(Range.prototype); RID.set(r, id); gone.register(r, id); N(868, id); return r; };
@@ -118,7 +120,13 @@
     cloneRange() { const id = N(867, rid(this)); const r = Object.create(Range.prototype); RID.set(r, id); gone.register(r, id); return r; }
     detach() {}
     toString() { return N(861, rid(this)); }
-    createContextualFragment(html) { const t = document.createElement('template'); t.innerHTML = String(html); return t.content; }
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
+    // (webstd/shadow.js parses; the fragment's scripts run when it is inserted).
+    createContextualFragment(html) {
+      need(arguments, 1, 'createContextualFragment');
+      const n = this.startContainer;
+      return parseFragment(n.nodeType === 1 ? n : n.parentElement, String(html), true, n.ownerDocument || n);
+    }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
     getBoundingClientRect() {
       // ponytail: the box of the innermost element holding the range, not the text's glyph
@@ -747,6 +755,15 @@
     if (p && !(k in XMLDocument.prototype)) Object.defineProperty(XMLDocument.prototype, k, p);
   }
   Object.defineProperty(globalThis, 'XMLDocument', { value: XMLDocument, writable: true, configurable: true });
+  // DOMParser's documents are Documents (webstd/shadow.js). Not by prototype: Document.prototype
+  // holds members of the window's own document (baseURI, ...).
+  const parsedDocs = new WeakSet();
+  const DocumentC = globalThis.Document;
+  Object.defineProperty(DocumentC, Symbol.hasInstance, {
+    value(v) { return Function.prototype[Symbol.hasInstance].call(this, v) || (this === DocumentC && parsedDocs.has(v)); },
+    configurable: true,
+  });
+  asDocument.parsed = (d) => { parsedDocs.add(d); return d; };
   impl.createDocument = function (ns, qname, doctype = null) {
     need(arguments, 2, 'createDocument');
     if (doctype !== null && !(doctype instanceof globalThis.DocumentType)) throw new TypeError("Failed to execute 'createDocument' on 'DOMImplementation': parameter 3 is not of type 'DocumentType'.");

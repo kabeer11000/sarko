@@ -16,8 +16,6 @@ use std::time::{Duration, Instant};
 
 /// Form POSTs made by Blitz itself (pages without a JS context): (tab id, request).
 static OUTSIDE: Mutex<Vec<(u64, NavRequest)>> = Mutex::new(Vec::new());
-/// Tabs opened by window.open / target=_blank (their window.opener is non-null).
-static OPENED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 struct Pick {
     tab: u64,
     node: u64,
@@ -40,10 +38,6 @@ static DOWNLOADS: Mutex<Vec<(u64, u32, Result<PathBuf, String>)>> = Mutex::new(V
 /// Largest file an <input type=file> copies into the tab arena.
 /// ponytail: whole files in the arena; stream from disk at submit time for big uploads.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
-
-pub(crate) fn was_opened(tab: u64) -> bool {
-    OPENED.lock().unwrap().contains(&tab)
-}
 
 pub fn set_test_files(files: Option<Vec<PathBuf>>) {
     *TEST_FILES.lock().unwrap() = files;
@@ -142,7 +136,7 @@ pub fn blitz_navigation(tab: u64, o: &blitz_traits::navigation::NavigationOption
 /// Perform a page's navigation request in tab `i`.
 pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
     if req.new_tab() {
-        return open_tab(app, app.tabs[i].id, req, false);
+        return open_tab(app, app.tabs[i].id, req, 0);
     }
     let referer = app.tabs[i].url().to_string();
     let mut headers: Vec<(String, String)> = Vec::new();
@@ -188,17 +182,22 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
     app.chrome_dirty = true;
 }
 
-/// window.open / target=_blank: a new foreground tab.
-fn open_tab(app: &mut App, opener: u64, req: NavRequest, noopener: bool) {
+/// window.open / target=_blank: a new foreground tab, or the tab window `window` already has.
+fn open_tab(app: &mut App, opener: u64, req: NavRequest, window: u32) {
     // Embedder policy (src/api): an embedder opens new windows itself. Pages never open
     // internal sarko:// pages (chrome/pages.rs).
     // A javascript: URL opens no tab (target=_blank href="javascript:void(0)" links).
     if !crate::api::policy::new_window(opener, &req.url) || req.url.starts_with("sarko:") || crate::engine::javascript_url(&req.url).is_some() {
+        crate::popups::refused(window);
         return;
     }
-    if !noopener {
-        OPENED.lock().unwrap().push(app.next_tab);
+    if let Some(j) = index(app, crate::popups::tab_of(window)) {
+        navigate(app, j, NavRequest { target: String::new(), ..req });
+        app.activate(j);
+        return;
     }
+    // Before new_tab: the document may be made at once and asks for its opener.
+    crate::popups::opened(window, app.next_tab);
     let plain = req.method.is_empty() || req.method.eq_ignore_ascii_case("GET");
     app.new_tab(if plain { &req.url } else { "about:blank" });
     if !plain {
@@ -291,7 +290,7 @@ fn apply_ops(app: &mut App, i: usize) {
                 app.close_tab_remembered(i);
                 return;
             }
-            Op::Open(req, noopener) => open_tab(app, app.tabs[i].id, req, noopener),
+            Op::Open(req, window) => open_tab(app, app.tabs[i].id, req, window),
             Op::Pick(node, multiple) => {
                 let rx = match TEST_FILES.lock().unwrap().clone() {
                     Some(files) => {
@@ -316,7 +315,7 @@ impl Op {
             Op::Replace(u) => Op::Replace(u.clone()),
             Op::Go(d) => Op::Go(*d),
             Op::Nav(r) => Op::Nav(r.clone()),
-            Op::Open(r, n) => Op::Open(r.clone(), *n),
+            Op::Open(r, w) => Op::Open(r.clone(), *w),
             Op::Close => Op::Close,
             Op::Pick(n, m) => Op::Pick(*n, *m),
         }

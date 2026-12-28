@@ -16,7 +16,7 @@
   def(W, 'frameElement', { get: () => null });
   def(W, 'length', { get: () => document.querySelectorAll('iframe,frame').length, set(v) { def(W, 'length', { value: v, writable: true }); } });
   def(W, 'closed', { get: () => false });
-  def(W, 'isSecureContext', { get: () => /^(https:|file:)/.test(location.href) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(location.href) });
+  def(W, 'isSecureContext', { get: () => /^(https:|file:)/.test(document.baseURI) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(document.baseURI) });
   def(W, 'origin', { get: () => location.origin, set(v) { def(W, 'origin', { value: v, writable: true }); } });
   if (!W.name) W.name = '';
 
@@ -564,7 +564,7 @@
   def(P, 'ownerRule', { get() { return null; } });
   def(P, 'parentStyleSheet', { get() { return null; } });
   def(P, 'ownerNode', { get() { return this.__el || null; } });
-  def(P, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', '', v ? 1 : 0); else this.__dis = !!v; } });
+  def(P, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else this.__dis = !!v; } });
   const origInsert = P.insertRule, origDelete = P.deleteRule, origAdd = P.addRule;
   const need = (n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
   P.insertRule = function (rule, index) {
@@ -594,6 +594,8 @@
   const sheetListLive = liveList(sheetList, (t) => t.__l());
   def(document, 'styleSheets', { get() { return sheetListLive; } });
   for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected ? (hasSheet(this) ? sheetOf(this) : null) : inertSheet(this); } });
+  // <style>.disabled is its sheet's flag (<link> reflects its attribute, bindings/reflect.js).
+  if (W.HTMLStyleElement) def(W.HTMLStyleElement.prototype, 'disabled', { get() { return !!this.sheet?.disabled; }, set(v) { const s = this.sheet; if (s) s.disabled = !!v; }, enumerable: true });
   Object.assign(W, { CSSStyleDeclaration, CSSStyleProperties, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
   // CSS.escape (CSSOM 2.1).
   const escape = (s) => {

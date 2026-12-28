@@ -1561,7 +1561,6 @@
   globalThis.StyleSheet = globalThis.StyleSheet || CSSStyleSheet;
   globalThis.CSSRule = globalThis.CSSRule || class CSSRule {};
 
-  globalThis.XMLSerializer = globalThis.XMLSerializer || class XMLSerializer { serializeToString(n) { return n.outerHTML || n.textContent || ''; } };
 })();
 
 (function () {
@@ -1752,9 +1751,11 @@
   }
   document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
   Object.defineProperty(document, 'activeElement', { get: () => globalThis.__sarko_focus.activeIn(document) || document.body || document.documentElement, configurable: true });
+  // The fallback base URL (popups.js; not location.href in about:blank and srcdoc).
+  const docBase = () => (globalThis.__sarko_docbase ? globalThis.__sarko_docbase() : location.href);
   // URL-valued attributes read back resolved, as in browsers (script.src, img.src, ...).
   Object.defineProperty(EP, 'src', {
-    get() { const v = this.getAttribute('src'); if (!v) return ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },
+    get() { const v = this.getAttribute('src'); if (!v) return ''; try { return new URL(v, docBase()).href; } catch (e) { return v; } },
     set(v) { this.setAttribute('src', v); },
     configurable: true,
   });
@@ -1767,18 +1768,18 @@
   const baseKey = globalThis.__sarko_webstd.N.bind(null, 926); // webstd/observers.js deletes the handle later
   const findBase = (doc) => {
     const b = doc && typeof doc.querySelector === 'function' ? doc.querySelector('base[href]') : null;
-    if (b) try { return new URL(b.getAttribute('href'), location.href).href; } catch (e) { /* fallback */ }
-    return location.href;
+    if (b) try { return new URL(b.getAttribute('href'), docBase()).href; } catch (e) { /* fallback */ }
+    return docBase();
   };
   const baseOf = (doc) => {
     if (doc !== document) return findBase(doc);
-    const gen = baseKey(), loc = location.href;
+    const gen = baseKey(), loc = docBase();
     if (gen !== baseGen || loc !== baseLoc) { baseGen = gen; baseLoc = loc; baseHref = findBase(doc); }
     return baseHref;
   };
   // <base>.href (HTML 4.2.3): resolved against the fallback base URL, not the document base URL.
   Object.defineProperty(globalThis.HTMLBaseElement.prototype, 'href', {
-    get() { const v = this.getAttribute('href') || ''; try { return new URL(v, location.href).href; } catch (e) { return v; } },
+    get() { const v = this.getAttribute('href') || ''; try { return new URL(v, docBase()).href; } catch (e) { return v; } },
     set(v) { this.setAttribute('href', v); },
     configurable: true,
   });

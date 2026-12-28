@@ -14,9 +14,9 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-struct Checks(u32, u32);
+pub(crate) struct Checks(pub(crate) u32, pub(crate) u32);
 impl Checks {
-    fn check(&mut self, name: &str, ok: bool, detail: impl AsRef<str>) {
+    pub(crate) fn check(&mut self, name: &str, ok: bool, detail: impl AsRef<str>) {
         let d: String = detail.as_ref().chars().take(300).collect();
         println!("  {} {name} {}", if ok { "PASS" } else { "FAIL" }, d.replace('\n', "\\n"));
         if ok { self.0 += 1 } else { self.1 += 1 }
@@ -77,9 +77,9 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-struct Req {
+pub(crate) struct Req {
     method: String,
-    path: String,
+    pub(crate) path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
@@ -90,7 +90,7 @@ impl Req {
     }
 }
 
-fn read_req(s: &mut TcpStream) -> Option<Req> {
+pub(crate) fn read_req(s: &mut TcpStream) -> Option<Req> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let head_end = loop {
@@ -194,7 +194,7 @@ fn serve(l: TcpListener) {
 // ---------------------------------------------------------------------------------------
 // Driving the engine.
 
-fn pump(app: &mut App, ms: u64) {
+pub(crate) fn pump(app: &mut App, ms: u64) {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_millis(ms) {
         app.pump_network();
@@ -213,7 +213,7 @@ fn idle(app: &App) -> bool {
 }
 
 /// Pump until `cond` holds (or `secs` pass).
-fn until(app: &mut App, secs: u64, cond: impl Fn(&mut App) -> bool) -> bool {
+pub(crate) fn until(app: &mut App, secs: u64, cond: impl Fn(&mut App) -> bool) -> bool {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(secs) {
         pump(app, 15);
@@ -225,7 +225,7 @@ fn until(app: &mut App, secs: u64, cond: impl Fn(&mut App) -> bool) -> bool {
 }
 
 /// Run JS in the active tab and return `String(expr)` (through document.title).
-fn eval(app: &mut App, expr: &str) -> String {
+pub(crate) fn eval(app: &mut App, expr: &str) -> String {
     let i = app.active;
     let tab = &app.tabs[i];
     let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return "<no tab>".into() };

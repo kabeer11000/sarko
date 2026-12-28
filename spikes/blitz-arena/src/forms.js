@@ -658,17 +658,19 @@ function anchor(a, ev) {
     return;
   }
   let url;
-  try { url = new URL(h, location.href).href; } catch (e) { return; }
+  try { url = new URL(h, document.baseURI).href; } catch (e) { return; }
   if (a.hasAttribute('download')) { ev.preventDefault(); N(OP.download, url, 0, ''); return; }
   const target = (attr(a, 'target') || baseTarget()).trim().toLowerCase();
   if (target && !['_self', '_top', '_parent'].includes(target)) {
     ev.preventDefault();
-    const rel = (attr(a, 'rel') || '').toLowerCase();
-    window.open(url, target, /noopener|noreferrer/.test(rel) ? 'noopener' : ''); // iframes: a frame name targets that frame
+    const rel = (attr(a, 'rel') || '').toLowerCase().split(/\s+/);
+    // target=_blank implies noopener unless rel=opener (HTML "get an element's noopener").
+    const noopener = rel.includes('noopener') || rel.includes('noreferrer') || (target === '_blank' && !rel.includes('opener'));
+    window.open(url, target, noopener ? 'noopener' : ''); // iframes: a frame name targets that frame
     return;
   }
   const strip = (u) => u.replace(/#.*$/, '');
-  if (url.includes('#') && strip(url) === strip(location.href)) { ev.preventDefault(); location.assign(url); }
+  if (url.includes('#') && strip(url) === strip(document.baseURI)) { ev.preventDefault(); location.assign(url); }
 }
 function onKey(ev) {
   if (ev.defaultPrevented || ev.key !== 'Enter' || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
@@ -780,11 +782,13 @@ globalThis.Location = function Location() { throw new TypeError('Illegal constru
 Object.setPrototypeOf(location, globalThis.Location.prototype);
 for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin']) {
   Object.defineProperty(location, k, {
-    get() { const u = parts(); return k === 'origin' ? (u.protocol === 'file:' ? 'null' : u.origin) : u[k]; },
+    // about:blank and srcdoc have the origin of the document that made them.
+    get() { const u = parts(); return k === 'origin' ? (u.protocol === 'file:' ? 'null' : u.protocol === 'about:' ? N(OP.origin) : u.origin) : u[k]; },
     set(v) {
       if (k === 'origin') return;
       const u = parts();
       u[k] = String(v); // Location setters are the URL setters on a copy of the URL (HTML 7.2.4)
+      if (k === 'hash' && u.protocol === 'about:') return go(document.baseURI.replace(/#.*$/, '') + u.hash, false);
       if (k === 'hash' && u.href === here()) return; // the same fragment: no navigation, no scroll
       go(u.href, false);
     },
@@ -793,24 +797,6 @@ for (const k of ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', '
 }
 Object.defineProperty(globalThis, 'location', { get: () => location, set: (v) => go(v, false), configurable: true });
 const fireWin = (ev) => { ev.isTrusted = true; globalThis.dispatchEvent(ev); };
-
-// ---------------------------------------------------------------------------- windows
-const openerStub = { closed: false, postMessage() {}, focus() {}, blur() {}, close() {}, location: {} };
-try { Object.defineProperty(globalThis, 'opener', { get: () => (N(OP.opener) ? openerStub : null), set() {}, configurable: true }); } catch (e) {}
-// ponytail: the handle window.open returns and window.opener are stubs (no postMessage between
-// tabs, tasks/backlog.md); a popup can close itself.
-globalThis.close = function close() { if (N(OP.close)) Object.defineProperty(globalThis, 'closed', { value: true, configurable: true }); };
-globalThis.open = function (url = undefined, target = undefined, features = undefined) {
-  url = url === undefined || url === null || url === '' ? 'about:blank' : String(url);
-  target = target ? String(target) : '_blank';
-  // window.open steps: an unparsable URL throws a SyntaxError.
-  try { new URL(url, document.baseURI); } catch (e) { throw new DOMException("Failed to execute 'open' on 'Window': Invalid URL '" + url + "'", 'SyntaxError'); }
-  if (['_self', '_top', '_parent'].includes(target.toLowerCase())) { location.assign(url); return globalThis; }
-  const noopener = /(^|[,\s])(noopener|noreferrer)(\s*=\s*(1|yes|true))?\s*(,|$)/i.test(features || '');
-  N(OP.open, url, noopener ? 1 : 0);
-  if (noopener) return null;
-  return { closed: false, opener: globalThis, close() { this.closed = true; }, focus() {}, blur() {}, postMessage() {}, location: { href: url }, document: null };
-};
 
 // ---------------------------------------------------------------------------- engine events
 globalThis.__sarko_forms = (code, s) => {

@@ -53,6 +53,13 @@ pub const OPS: &[(&str, i32)] = &[
     ("fileBytes", 409),
     ("clearFiles", 410),
     ("opener", 411),
+    ("winState", 430),
+    ("winPost", 431),
+    ("winNav", 432),
+    ("winClose", 433),
+    ("winFocus", 434),
+    ("docBase", 435),
+    ("origin", 436),
     ("close", 419),
     ("selected", 412),
     ("download", 413),
@@ -111,8 +118,8 @@ pub(crate) enum Op {
     Replace(String),
     Go(i64),
     Nav(NavRequest),
-    /// window.open / target=_blank: (request, noopener).
-    Open(NavRequest, bool),
+    /// window.open / target=_blank: (request, window id or 0 for noopener; src/popups).
+    Open(NavRequest, u32),
     /// window.close() in a tab a page opened.
     Close,
     /// File dialog for an input: (node, multiple).
@@ -178,8 +185,20 @@ pub fn document_created(p: *mut Root, tab: u64, hist: usize, len: usize) {
     s.len = len;
     s.entries = vec![(hist, url)];
     s.refresh = refresh;
-    s.opener = nav::was_opened(tab);
+    s.opener = crate::popups::opener_of(tab) != 0;
     s.tab = tab;
+}
+
+/// A form or link into a new window. `_blank` implies noopener; a named target keeps the
+/// opener, and reuses the window of that name.
+fn open_op(p: *mut Root, tab: u64, req: NavRequest) -> Op {
+    let mut id = 0;
+    if !req.target.eq_ignore_ascii_case("_blank") {
+        let origin = crate::frames::origin_str(p);
+        let opener = crate::popups::address(tab, root(p).frame.id, &origin);
+        id = crate::popups::open(opener, &req.target, &origin).0;
+    }
+    Op::Open(req, id)
 }
 
 /// `<meta http-equiv=refresh content="5; url=...">` -> (due, target URL).
@@ -217,8 +236,9 @@ pub fn capture(ctx: *mut js::Context) {
 pub fn install(ctx: *mut js::Context) {
     let ops: Vec<String> = OPS.iter().map(|(n, v)| format!("{n}:{v}")).collect();
     let src = format!(
-        "(function (N, OP) {{\n{}\n}})(globalThis.__sarko_forms_native, {{{}}});\ndelete globalThis.__sarko_forms_native;",
+        "(function (N, OP) {{\n{}\n{}\n}})(globalThis.__sarko_forms_native, {{{}}});\ndelete globalThis.__sarko_forms_native;",
         boot_js!("forms.js"),
+        boot_js!("popups.js"),
         ops.join(",")
     );
     js::eval(ctx, &src, "sarko:forms");
@@ -363,7 +383,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                     Ret::Bool(true)
                 }
                 Some(req) => {
-                    s.ops.push(if req.new_tab() { Op::Open(req, false) } else { Op::Nav(req) });
+                    s.ops.push(if req.new_tab() { open_op(p, s.tab, req) } else { Op::Nav(req) });
                     Ret::Bool(true)
                 }
                 None => Ret::Bool(false),
@@ -418,7 +438,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 }
             }
             let s = state(p);
-            s.ops.push(if req.new_tab() { Op::Open(req, false) } else { Op::Nav(req) });
+            s.ops.push(if req.new_tab() { open_op(p, s.tab, req) } else { Op::Nav(req) });
             Ret::Str(String::new())
         }
         "pushState" => {
@@ -453,11 +473,51 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         "open" => {
-            let Ok(url) = r.doc.url().join(arg(0).str().trim()) else { return Ret::Throw(format!("invalid URL '{}'", arg(0).str())) };
+            // (url or '' for about:blank, noopener, target name) -> window id (0: none).
+            let u = arg(0).str().trim();
+            let Ok(url) = r.doc.url().join(if u.is_empty() { "about:blank" } else { u }) else { return Ret::Throw(format!("invalid URL '{u}'")) };
             let req = NavRequest { target: "_blank".into(), ..NavRequest::get(url.as_str()) };
-            state(p).ops.push(Op::Open(req, arg(1).int() != 0));
+            let tab = state(p).tab;
+            let mut id = 0;
+            let mut new = true;
+            if arg(1).int() == 0 {
+                let origin = crate::frames::origin_str(p);
+                let opener = crate::popups::address(tab, r.frame.id, &origin);
+                (id, new) = crate::popups::open(opener, arg(2).str(), &origin);
+            }
+            // An existing window of that name: navigated if a URL was given.
+            if new || !u.is_empty() {
+                state(p).ops.push(Op::Open(req, id));
+            }
+            Ret::Num(id as f64)
+        }
+        "winState" => {
+            let (closed, url) = crate::popups::state(arg(0).num() as u32, &crate::frames::origin_str(p));
+            Ret::Str(serde_json::json!([closed, url]).to_string())
+        }
+        "winPost" => {
+            // (id, target origin, data, bytes).
+            let (origin, tab) = (crate::frames::origin_str(p), state(p).tab);
+            let target = arg(1).str();
+            let target = if target == "/" { origin.as_str() } else { target };
+            let from = crate::popups::address(tab, r.frame.id, &origin);
+            crate::popups::post(arg(0).num() as u32, from, &origin, target, arg(2).str(), arg(3).bytes());
             Ret::Undef
         }
+        "winNav" => {
+            crate::popups::navigate(arg(0).num() as u32, arg(1).str());
+            Ret::Undef
+        }
+        "winClose" => {
+            crate::popups::close(arg(0).num() as u32);
+            Ret::Undef
+        }
+        "winFocus" => {
+            crate::popups::focus(arg(0).num() as u32);
+            Ret::Undef
+        }
+        "docBase" => Ret::Str(r.doc.url().to_string()),
+        "origin" => Ret::Str(crate::frames::origin_str(p)),
         "pickFiles" => {
             let Some(n) = node(&r.doc, arg(0)) else { return Ret::Undef };
             state(p).ops.push(Op::Pick(n.as_u64(), arg(1).int() != 0));
@@ -481,7 +541,11 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             }
             Ret::Undef
         }
-        "opener" => Ret::Bool(peek(p).is_some_and(|s| s.opener)),
+        // Frames have no opener of their own.
+        "opener" => Ret::Num(match peek(p) {
+            Some(s) if s.opener && r.frame.id == 0 => crate::popups::opener_of(s.tab) as f64,
+            _ => 0.0,
+        }),
         // HTML "script-closable": only tabs a page opened (never one the user opened).
         "close" => {
             let s = state(p);
@@ -532,7 +596,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let doc: &BaseDocument = &r.doc;
             Ret::Bool(node(doc, arg(0)).and_then(|n| doc.get_node(n)?.element_data().map(submit::checked)).unwrap_or(false))
         }
-        "location" => Ret::Str(r.doc.url().to_string()),
+        "location" => Ret::Str(crate::frames::document_url(p)),
         // userEdited(id): the text control's value was last changed by a user edit.
         "userEdited" => Ret::Bool(node(&r.doc, arg(0)).and_then(|n| r.doc.get_node(n)?.element_data()?.text_input_data().map(|t| t.user_edited)).unwrap_or(false)),
         // Text control selection (textsel.rs). Offsets are UTF-16; forms.js clamps arguments

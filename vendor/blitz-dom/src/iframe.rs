@@ -122,12 +122,15 @@ impl BaseDocument {
         html: &str,
         base_url: Option<String>,
         abort_signal: AbortSignal,
+        // sarko patch: the URL to show is not `base_url`: 1 about:blank, 2 about:srcdoc.
+        about: u8,
     ) {
         let config = self.iframe_document_config(node_id, base_url, abort_signal);
-        let sub_doc = self
+        let mut sub_doc = self
             .html_parser_provider
             .clone()
             .parse_document(html, config);
+        sub_doc.inner_mut().sarko_about = about;
         self.set_sub_document(node_id, sub_doc);
         self.shell_provider.request_redraw();
     }
@@ -138,7 +141,7 @@ impl BaseDocument {
     pub(crate) fn load_iframe_srcdoc(&mut self, node_id: NodeId, srcdoc: &str) {
         let signal = self.new_iframe_generation(node_id, None);
         let base_url = Some(self.url.to_string());
-        self.attach_iframe_document(node_id, srcdoc, base_url, signal);
+        self.attach_iframe_document(node_id, srcdoc, base_url, signal, 2);
     }
 
     /// Start fetching HTML for an iframe from `url`. The parsed document is
@@ -197,7 +200,7 @@ impl BaseDocument {
             None => self.new_iframe_generation(node_id, None),
         };
         let base_url = Some(self.url.to_string());
-        self.attach_iframe_document(node_id, "", base_url, signal);
+        self.attach_iframe_document(node_id, "", base_url, signal, 1);
     }
 
     /// sarko patch: the document of this iframe is still being fetched.
@@ -212,7 +215,7 @@ impl BaseDocument {
             // about:blank and friends: an empty document inheriting this one's base URL.
             let signal = self.new_iframe_generation(node_id, None);
             let base_url = Some(self.url.to_string());
-            self.attach_iframe_document(node_id, "", base_url, signal);
+            self.attach_iframe_document(node_id, "", base_url, signal, 1);
             return;
         }
         self.navigate_iframe(node_id, url);
@@ -257,6 +260,6 @@ impl BaseDocument {
             return;
         }
 
-        self.attach_iframe_document(node_id, html, resolved_url, signal);
+        self.attach_iframe_document(node_id, html, resolved_url, signal, 0);
     }
 }

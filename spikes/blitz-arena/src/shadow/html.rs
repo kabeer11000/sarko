@@ -12,6 +12,7 @@
 //! 904 valid custom element name(str)
 //! 905 valid element local name(str) (createElement)
 //! 911 parse a whole document into a new inert root (Document.parseHTMLUnsafe): [root, quirks]; arg 1: how (DOMParser)
+//! 914 registrable domain of a host (Origin.isSameSite)
 //! 912 register a constructable sheet's text -> key (hex); 913 adoptedStyleSheets of a shadow
 //!     root (root or host, comma-separated keys): see `Shadow::adopted_on`
 
@@ -334,6 +335,16 @@ fn is_void(tag: &str) -> bool {
     matches!(tag, "area" | "base" | "basefont" | "bgsound" | "br" | "col" | "embed" | "frame" | "hr" | "img" | "input" | "keygen" | "link" | "meta" | "param" | "source" | "track" | "wbr")
 }
 
+/// DOMParser's XML well-formedness check (xml5ever recovers from everything). An unknown entity
+/// is let through: XHTML doctypes declare theirs in a DTD that is never loaded.
+fn xml_error(xml: &str) -> Option<String> {
+    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    match roxmltree::Document::parse_with_options(xml.trim_start_matches('\u{feff}'), options) {
+        Err(roxmltree::Error::UnknownEntityReference(..)) | Ok(_) => None,
+        Err(e) => Some(e.to_string()),
+    }
+}
+
 /// HTML "escaping a string" (attribute mode also escapes `"`; both escape `<` and `>`).
 fn escape(s: &str, attr: bool, out: &mut String) {
     // Byte scan, copying unescaped runs whole (the common case is no escape at all).
@@ -408,7 +419,16 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let how = arg(1).int();
             let mut quirks = false;
             if how == 2 {
-                blitz_html::DocumentHtmlParser::parse_xml_document_into(&mut m, root, arg(0).str());
+                match xml_error(arg(0).str()) {
+                    None => blitz_html::DocumentHtmlParser::parse_xml_document_into(&mut m, root, arg(0).str()),
+                    Some(e) => {
+                        let ns = blitz_dom::Namespace::from("http://www.mozilla.org/newlayout/xml/parsererror.xml");
+                        let el = m.create_element(blitz_dom::QualName::new(None, ns, blitz_dom::LocalName::from("parsererror")), Vec::new());
+                        let text = m.create_text_node(&e);
+                        m.append_children(el, &[text]);
+                        m.append_children(root, &[el]);
+                    }
+                }
             } else {
                 quirks = blitz_html::DocumentHtmlParser::parse_document_into(&mut m, root, arg(0).str(), false);
             }
@@ -418,6 +438,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
             Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
         }
+        914 => Ret::Str(crate::net::site_of(arg(0).str())), // Origin.isSameSite (webstd/shadow.js)
         912 => {
             // Register a constructable sheet's text; answer its key (hex) for op 913.
             let t = arg(0).str();

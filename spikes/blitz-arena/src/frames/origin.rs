@@ -13,6 +13,8 @@ fn origin_key(p: *mut Root) -> String {
     let u = r.doc.url();
     match u.scheme() {
         "http" | "https" => u.origin().ascii_serialization(),
+        // A blob: URL has the origin it was made in (URL standard).
+        "blob" if u.origin().is_tuple() => u.origin().ascii_serialization(),
         "file" => "file://".into(),
         _ => format!("opaque:{}", r.frame.id),
     }

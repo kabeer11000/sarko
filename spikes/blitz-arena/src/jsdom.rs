@@ -334,6 +334,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         laps.lap("forms");
         js::eval(ctx, boot_js!("webstd/dnd.js"), "sarko:dnd"); // dnd stream (src/dnd): DataTransfer, drag and drop
         js::eval(ctx, boot_js!("webstd/selection.js"), "sarko:selection"); // editing (src/editing): Range, Selection, execCommand
+        js::eval(ctx, boot_js!("webstd/xmlserializer.js"), "sarko:xmlserializer");
         laps.lap("dnd");
         crate::frames::install(ctx); // iframes (src/frames): parent/top/frames, contentWindow, postMessage
         // bindings stream: HTML/ARIA reflected attributes (generated table), after every boot script.

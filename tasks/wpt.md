@@ -1,5 +1,91 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## window.open across tabs, about:blank / srcdoc URLs (2026-12-29, not committed)
+
+Linux VM, `--profile fast`, upstream 924ba05a, the 1471 URLs of the section below, 8 jobs;
+"before" is that section's tree.
+
+| directory | before | after |
+|---|---|---|
+| html/browsers | 649 / 1749 | **768** / 1865 |
+| dom | 12043 / 14124 | 12054 / 14124 |
+| domparsing | 524 / 2470 | 522 / 2470 |
+
+The 7 files that looked worse were rerun at 1 job with this build and with a build of the tree
+without this change: identical counts and names (ports apart), so no subtest is lost to it. The
+domparsing -2 (parsed-document-origin) and document_domain -1 happen without the change too.
+
+Done:
+- src/popups/ (table outside every arena, keyed by a u32 window id), src/popups.js. window.open
+  returns a handle that is only the id: closed, close, focus, location (set from anywhere, read
+  when same-origin), postMessage both ways with event.source identity, window.opener, named
+  windows (also form targets). A message wakes a hibernated receiver and goes through its realm's
+  ordinary mail. The table is written to session.txt ("window ..." lines), so handles work after
+  a restart.
+- target=_blank links and forms now imply noopener (unless rel=opener): opener is real now.
+- about:blank and srcdoc documents report that as location.href / document.URL; the parent's URL
+  stays their base URL and origin (`BaseDocument::sarko_about`, set in blitz-dom iframe.rs; a
+  fetch cannot be told apart by the parser hook).
+
+Cannot work (each tab is its own arena and JS runtime, and may be asleep):
+- Any use of the other window's objects: `popup.document` (throws SecurityError even when
+  same-origin), `popup.document.write`, `opener.someCallback()`, shared object references.
+- Transferring a MessagePort to another tab (DataCloneError).
+- Process mode (SARKO_PROCESS=1): the table is per content process, so windows do not reach each
+  other. Not tried. Next: keep the table in the broker.
+- `popup.location` while the popup navigates shows the last finished document.
+
+Gates (Linux): `--selftest --popups` 20 PASS (with a restart in a new process), default
+`--selftest`, `--jstest` (150 PASS, the same 1 FAIL), `--forms` 46, `--iframes` 39,
+`--interaction` 46, `--anim` 33, `--jsrevive`, `--cache` 22, `--dnd` 37, `--sleep`,
+`--pagestate`, `sarko-host --selftest`; `cargo xwin check --bin browser` for Windows. Not run:
+`--media`, `--process`, `bench`, `cargo test`, reftests, Windows runs. popups::tick runs every
+tick and returns after two locks when no window was opened.
+
+## domparsing, html/browsers, sheet.disabled (2026-12-28, not committed)
+
+Linux VM, `--profile fast`, upstream 924ba05a; domparsing, html/browsers and dom (select.py
+narrowed to them, 1471 testharness URLs, 8 jobs, losing files rerun at 1 job; a full 1 job run
+of the set takes about 2 hours).
+
+| directory | before | after |
+|---|---|---|
+| domparsing | 283 / 2470 | **524** / 2470 |
+| html/browsers | 448 / 1689 | **649** / 1749 |
+| dom | 12042 / 14124 | 12043 / 14124 |
+
+No subtest lost. Linux gates: default `--selftest`, `--jstest` (150 PASS, 1 FAIL "navigator device
+APIs", also before), `--forms` 53, `--interaction` 46, `--anim` 37, `--jsrevive`. Not run:
+`--media`, `--process`, `sarko-host`, `bench`, `cargo test`, reftests, other testharness
+directories, Windows build.
+
+Done:
+- `{before,after,replaceWith,append,prepend}HTMLUnsafe`; insertAdjacentHTML and
+  createContextualFragment share one fragment parser (webstd/shadow.js `parseFragment`); the
+  fragment's scripts now run when inserted.
+- XMLSerializer per DOM Parsing (webstd/xmlserializer.js); before it returned outerHTML or
+  textContent (empty for a document).
+- DOMParser: `<parsererror>` for XML that is not well-formed (roxmltree; unknown entities are
+  let through), results are Document and not XMLDocument.
+- `Origin` interface (op 914: registrable domain).
+- `sheet.disabled` never reached Stylo (the JS passed the flag in the wrong argument);
+  `<style>.disabled` is the sheet's flag.
+- onbeforeunload cancels for any non-null return of a BeforeUnloadEvent only; window.opener is
+  replaceable; `closed` is true for a removed frame's window; blob: frames have their maker's
+  origin.
+- Check: `SARKO_WPT_MANIFEST=<list naming /sarko-selftest/domparsing.html>` (7/7).
+
+Remaining, each a larger change:
+- `stream*HTML[Unsafe]` (about 900 subtests): needs a resumable parser in blitz-html.
+- Safe `setHTML`/`appendHTML`/... (about 250): needs the Sanitizer API (security sensitive).
+- window.open (open-features, popups, about 300): the returned window is a stub; needs real
+  auxiliary browsing contexts.
+- about:blank frames report the parent's URL as location.href/document.URL (their base URL is
+  stored as the document URL). Real sites compare against 'about:blank'; also blocks the
+  no-browsing-context Location tests (42).
+- DOMParser URL of a navigated or cross-realm parser; same-hash scrolling in frames.
+- Server-only tests (MANIFEST-server.txt) were not run.
+
 ## CSS anchor positioning (2026-12-28, not committed)
 
 Linux VM, `--profile fast`, 444915c8 against this tree, upstream 924ba05a. The four directories

@@ -24,6 +24,7 @@ anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 minifb = "0.29.1"
 url = "2.5.9"
+roxmltree = "0.21" # DOMParser: XML well-formedness (already built for usvg)
 # Logging facade (spikes/blitz-arena/src/logging): already in the graph via rustls and wgpu.
 log = "0.4"
 percent-encoding = "2.3.2"

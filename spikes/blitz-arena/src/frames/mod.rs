@@ -363,6 +363,23 @@ fn adopt(parent: *mut Root, node: NodeId, c: *mut Root) {
     l.sandbox = own & root(parent).frame.sandbox;
 }
 
+/// location.href and document.URL: about:blank and about:srcdoc documents keep their parent's
+/// URL only as the base URL.
+pub(crate) fn document_url(p: *mut Root) -> String {
+    let r = root(p);
+    let name = match r.doc.sarko_about {
+        1 => "about:blank",
+        2 => "about:srcdoc",
+        _ => return r.doc.url().to_string(),
+    };
+    // A fragment the frame navigated to (not the one the parent's URL came with).
+    let parent = root(r.frame.parent as *mut Root).doc.url().fragment();
+    match r.doc.url().fragment().filter(|f| Some(*f) != parent) {
+        Some(f) => format!("{name}#{f}"),
+        None => name.to_string(),
+    }
+}
+
 /// A same-document entry in a frame's session history (fragment navigation, pushState):
 /// pushed after the current one, or replacing it.
 fn same_document_entry(c: *mut Root, url: &str, push: bool) {

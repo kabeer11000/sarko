@@ -1400,6 +1400,7 @@ impl App {
             self.discard_full(i);
         }
         crate::forms::tick(self); // forms stream: page navigations, history, file dialogs, auth, downloads
+        crate::popups::tick(self); // popups: messages, navigations and close between windows
         let _part = crate::framelog::scope(crate::framelog::Part::Frames);
         crate::frames::tick(self); // iframes: frame scripts, timers, messages, loads, navigations
     }

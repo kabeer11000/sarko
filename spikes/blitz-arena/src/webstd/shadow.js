@@ -98,6 +98,69 @@
   method(EP, 'setHTMLUnsafe', setHTMLUnsafe);
   method(SRP, 'setHTMLUnsafe', setHTMLUnsafe);
 
+  // The HTML fragment parsing algorithm with `context` (null, a non-element or <html>: a body),
+  // in a fresh element of the context's name and namespace. A custom element name parses like
+  // any unknown HTML element (no constructor runs). `run`: the parsed scripts stay runnable.
+  const HTML = 'http://www.w3.org/1999/xhtml';
+  const isHTML = (n, name) => n !== null && n.nodeType === 1 && n.namespaceURI === HTML && n.localName === name;
+  const parseFragment = (context, html, run, doc) => {
+    let ns = HTML, name = 'body';
+    if (context && context.nodeType === 1 && !isHTML(context, 'html')) {
+      ns = context.namespaceURI;
+      name = ns === HTML && context.localName.includes('-') ? 'div' : context.localName;
+    }
+    const tmp = doc.createElementNS(ns, name);
+    setHTMLUnsafe.call(tmp, html, { runScripts: run });
+    const src = isHTML(tmp, 'template') ? tmp.content : tmp;
+    const frag = doc.createDocumentFragment();
+    while (src.firstChild) frag.appendChild(src.firstChild);
+    return frag;
+  };
+  hooks.parseFragment = parseFragment;
+  Object.defineProperty(W, '__sarko_parse_fragment', { value: parseFragment, configurable: true }); // webstd/selection.js takes it
+
+  // HTML "partial updates": {before,after,replaceWith,append,prepend}HTMLUnsafe.
+  // ponytail: not the safe variants (they need the Sanitizer API) nor the stream* ones (they
+  // need a resumable parser in blitz-html).
+  // A template's contents do not name their host natively; .content records it.
+  const contentHost = new WeakMap();
+  const TPC = W.HTMLTemplateElement && W.HTMLTemplateElement.prototype;
+  const content = TPC && Object.getOwnPropertyDescriptor(TPC, 'content');
+  if (content) {
+    Object.defineProperty(TPC, 'content', { get() { const c = content.get.call(this); contentHost.set(c, this); return c; }, enumerable: true, configurable: true });
+  }
+  const hierarchy = () => new DOMException('The HTML cannot be inserted here.', 'HierarchyRequestError');
+  const run = (options) => options != null && !!options.runScripts;
+  const sibling = (name, insert) => function (html, options) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute '" + name + "': 1 argument required, but only 0 present.");
+    html = String(html);
+    const parent = this.parentNode;
+    if (!parent) return;
+    let context = parent;
+    if (parent.nodeType === 11) context = parent.host || contentHost.get(parent) || null;
+    if (parent.nodeType === 9 || context === null || isHTML(parent, 'html') || isHTML(parent, 'template')) throw hierarchy();
+    insert(parent, this, parseFragment(context, html, run(options), this.ownerDocument || W.document));
+  };
+  const child = (name, insert) => function (html, options) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute '" + name + "': 1 argument required, but only 0 present.");
+    html = String(html);
+    if (isHTML(this, 'html')) throw hierarchy();
+    const target = isHTML(this, 'template') ? this.content : this;
+    insert(target, parseFragment(this.nodeType === 11 ? this.host : this, html, run(options), this.ownerDocument || W.document));
+  };
+  const siblings = {
+    beforeHTMLUnsafe: (p, n, f) => p.insertBefore(f, n),
+    afterHTMLUnsafe: (p, n, f) => p.insertBefore(f, n.nextSibling),
+    replaceWithHTMLUnsafe: (p, n, f) => p.replaceChild(f, n),
+  };
+  for (const [name, insert] of Object.entries(siblings)) {
+    for (const P of [EP, W.CharacterData.prototype]) method(P, name, sibling(name, insert));
+  }
+  const childMethods = { appendHTMLUnsafe: (t, f) => t.appendChild(f), prependHTMLUnsafe: (t, f) => t.insertBefore(f, t.firstChild) };
+  for (const [name, insert] of Object.entries(childMethods)) {
+    for (const P of [EP, SRP]) method(P, name, child(name, insert));
+  }
+
   // HTMLTemplateElement declarative shadow root attributes (reflected).
   const TP = W.HTMLTemplateElement && W.HTMLTemplateElement.prototype;
   if (TP) {
@@ -134,16 +197,49 @@
 
   Object.defineProperty(W, '__sarko_as_document', { set(f) { hooks.asDocument = f; }, configurable: true }); // webstd/selection.js sets and deletes it
   // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
-  // ponytail: XML that is not well-formed gives what the parser could read, not <parsererror>.
   const PARSES = ['text/html', 'text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'];
   W.DOMParser = class DOMParser {
     parseFromString(string, type) {
       if (arguments.length < 2) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': 2 arguments required, but only " + arguments.length + ' present.');
       type = String(type);
       if (!PARSES.includes(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
-      return hooks.asDocument(hooks.inertDocument('', N(911, String(string), type === 'text/html' ? 1 : 2)), type, document.URL);
+      const d = hooks.asDocument(hooks.inertDocument('', N(911, String(string), type === 'text/html' ? 1 : 2)), type, document.URL);
+      return hooks.asDocument.parsed(d);
     }
   };
+
+  // https://html.spec.whatwg.org/multipage/browsers.html#the-origin-interface
+  const originOf = (url) => {
+    const u = new URL(url);
+    return u.origin === 'null' ? {} : { tuple: u.origin, scheme: u.origin.slice(0, u.origin.indexOf(':')), host: new URL(u.origin).hostname };
+  };
+  let state; // Origin -> {tuple, scheme, host}, or a unique {} when opaque
+  class Origin {
+    #o = {};
+    static { state = (v) => { if (v === null || typeof v !== 'object' || !(#o in v)) throw new TypeError('Illegal invocation'); return v.#o; }; }
+    static from(value) {
+      const bad = () => new TypeError("Failed to execute 'from' on 'Origin': the value has no origin.");
+      const make = (o) => { const r = new Origin(); r.#o = o; return r; };
+      if (typeof value === 'string') return make(originOf(value));
+      if (value === null || typeof value !== 'object') throw bad();
+      if (#o in value) return make(value.#o);
+      if (value instanceof URL || (W.Location && value instanceof W.Location)) return make(originOf(value.href));
+      if ((W.HTMLAnchorElement && value instanceof W.HTMLAnchorElement) || (W.HTMLAreaElement && value instanceof W.HTMLAreaElement)) {
+        if (!value.hasAttribute('href')) throw bad();
+        return make(originOf(value.href));
+      }
+      // A window, or a MessageEvent: their serialized origin.
+      if ((value.window === value || value instanceof W.MessageEvent) && typeof value.origin === 'string' && value.origin !== '') {
+        return make(value.origin === 'null' ? {} : originOf(value.origin));
+      }
+      throw bad();
+    }
+    get opaque() { return state(this).tuple === undefined; }
+    isSameOrigin(other) { const a = state(this), b = state(other); return a.tuple === undefined ? a === b : a.tuple === b.tuple; }
+    isSameSite(other) { const a = state(this), b = state(other); return a.tuple === undefined ? a === b : a.scheme === b.scheme && N(914, a.host) === N(914, b.host); }
+  }
+  for (const k of ['opaque', 'isSameOrigin', 'isSameSite']) Object.defineProperty(Origin.prototype, k, { enumerable: true });
+  Object.defineProperty(W, 'Origin', { value: Origin, writable: true, configurable: true });
 
   // Event path across shadow boundaries (shadow/slots.rs): items, retargeted targets,
   // closed-tree flags; prelude.js dispatch runs it.

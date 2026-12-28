@@ -264,6 +264,8 @@ pub struct BaseDocument {
     // Config
     /// Base url for resolving linked resources (stylesheets, images, fonts, etc)
     pub(crate) url: DocumentUrl,
+    /// sarko patch: an iframe document made without a fetch (iframe.rs `attach_iframe_document`).
+    pub sarko_about: u8,
     /// sarko patch: the document base URL (HTML 2.4.1), what sub-resources, links and CSS
     /// `url()` resolve against: the first `<base href>` in tree order, else `url`, which stays
     /// the document's (sarko_update_base).
@@ -696,6 +698,7 @@ impl BaseDocument {
             devtool_settings: DevtoolSettings::default(),
             sarko_base: base_url.clone(),
             url: base_url,
+            sarko_about: 0,
             nodes_to_stylesheet: BTreeMap::new(),
             sarko_inert_sheets: HashMap::new(),
             stylesheet_generation: 0,

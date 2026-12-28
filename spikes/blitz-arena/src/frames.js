@@ -50,6 +50,7 @@ function same(id, g) {
   const p = new Proxy(g, {
     get(t, k) {
       if (k === 'postMessage') return send;
+      if (k === 'closed' && !N(OP.exists, id)) return true; // its browsing context is gone
       const v = Reflect.get(t, k);
       if (v === t) return p; // window.window / self / frames stay the proxy
       // Windows (relations, named child frames) as this realm sees them.

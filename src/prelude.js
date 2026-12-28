@@ -119,6 +119,15 @@
     if (typeof h !== 'function') return;
     const winErr = ev.type === 'error' && target === window && ev.message !== undefined;
     const r = winErr ? h.call(target, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) : h.call(target, ev);
+    // onbeforeunload returns a DOMString?: any non-null value cancels, and only a real
+    // BeforeUnloadEvent.
+    if (ev.type === 'beforeunload' && target === window) {
+      if (r != null && ev instanceof BeforeUnloadEvent) {
+        ev.preventDefault();
+        if (ev.returnValue === '') ev.returnValue = String(r);
+      }
+      return;
+    }
     if (winErr ? r === true : r === false) ev.preventDefault();
   }
   // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes: an event

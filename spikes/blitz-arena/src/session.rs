@@ -145,6 +145,7 @@ impl App {
             let page = t.load.restore.as_deref().map_or(String::new(), |s| format!("\t{s}"));
             out += &format!("{snap}\t{}\t{}{page}\n", t.hist, t.history.join("\u{1f}"));
         }
+        out += &crate::popups::session_lines(&self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
         // Older builds skip this line (it has no third field).
         if self.shell.pinned > 0 {
             out += &format!("pinned\t{}\n", self.shell.pinned);
@@ -191,6 +192,11 @@ impl App {
         for line in lines {
             if let Some(n) = line.strip_prefix("pinned\t") {
                 self.shell.pinned = n.parse().unwrap_or(0);
+                continue;
+            }
+            if line.starts_with("window ") {
+                // Written after the tabs.
+                crate::popups::restore_line(line, &self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
                 continue;
             }
             let mut p = line.splitn(4, '\t');
