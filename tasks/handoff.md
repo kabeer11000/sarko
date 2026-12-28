@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2026-12-28 late morning (lead)
+- Released through alpha-20261228-9: forced layout cost, reftest fixes, incremental GC (plus two rooting fixes),
+  testharness round. All agents finished and their worktrees are removed. Build VM stopped (disk kept).
+- WPT: reftests 14703/18969 (77.5%); testharness without webgl/webgpu 312358/336562 (92.81%).
+- Next: script compile on cold load, click/typing freezes (main thread), scrollbar/keyboard/nested
+  scroll off-thread, Guardian not scrolling off-thread, start-up 2.5-3.5 s on the laptop,
+  repeated getComputedStyle.
+
 ## 2026-12-28 morning (lead): owner daily-driving says performance feels 1:6 against Edge
 - Released alpha-20261228-4 (off-thread module compile) and -5 (async scroll past sticky/wheel
   listeners/animations, querySelector and shadow style speed, WPT round). Service workers are in
