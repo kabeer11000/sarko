@@ -66,6 +66,14 @@ static CLASS_OPS: Sync<mozjs::jsapi::JSClassOps> = Sync(mozjs::jsapi::JSClassOps
     trace: Some(group_trace),
 });
 
+unsafe extern "C" {
+    /// `JS::IncrementalPreWriteBarrier(JSObject*)`: marks the object if an incremental GC is
+    /// marking its zone, else does nothing.
+    #[cfg_attr(windows, link_name = "?IncrementalPreWriteBarrier@JS@@YAXPEAVJSObject@@@Z")]
+    #[cfg_attr(not(windows), link_name = "_ZN2JS26IncrementalPreWriteBarrierEP8JSObject")]
+    fn incremental_pre_write_barrier(obj: *mut JSObject);
+}
+
 /// While a `Groups` collection runs, the reflectors of one detached tree keep each other
 /// alive (top -> members, member -> top): script holding any of them reaches all of them
 /// through the DOM. A no-op for every other GC.
@@ -196,11 +204,19 @@ const HOOKS: usize = super::generated::dom::HOOK_NAMES.len();
 
 impl RealmDom {
     /// The reflector of `id`, unless its slot was reused by a newer node (other version).
+    /// Not for code a GC calls (`trace`, `sweep`, `weak`): the read barrier asserts there; use `cell`.
     fn get(&self, id: Id) -> *mut JSObject {
         let idx = (id as u64 & 0xffff_ffff) as usize;
         let (c, i) = (idx / CHUNK, idx % CHUNK);
         let o = self.chunks.get(c).and_then(|c| c.as_ref()).map_or(null_mut(), |c| c[i].get());
-        if o.is_null() || unsafe { slot(o, SLOT_ID) }.to_number() != id { null_mut() } else { o }
+        if o.is_null() || unsafe { slot(o, SLOT_ID) }.to_number() != id {
+            return null_mut();
+        }
+        // The table may be the only (weak) path to this object: between two slices of an
+        // incremental GC, mark it before script gets hold of it (read barrier).
+        // Safety: a live reflector (not yet swept: `sweep` clears dead cells).
+        unsafe { incremental_pre_write_barrier(o) };
+        o
     }
 
     /// The table cell of `id`, if it holds that node's reflector.
@@ -248,8 +264,9 @@ impl RealmDom {
     }
 
     /// The realm's weak-pointer callback (js_sm weak_ctx), during and after every GC: update
-    /// the cells of the weak reflectors (moved or dead) and remember the nodes of dead ones.
-    /// The same nodes are weak here as in `trace`: no script runs inside a GC.
+    /// the cells (moved or dead) and remember the weak nodes of dead ones. Every cell is
+    /// updated, not only the weak ones: script runs between the slices of an incremental GC, so
+    /// a node weak when `trace` ran may not be weak now, and its dead cell must still go.
     pub unsafe fn sweep(&self, trc: *mut JSTracer, host: *mut c_void) {
         unsafe {
             for c in self.chunks.iter().flatten() {
@@ -267,7 +284,8 @@ impl RealmDom {
                         continue;
                     }
                     let id = v.to_number();
-                    if (self.groups.top.contains_key(&id.to_bits()) || self.weak(host, id)) && !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) {
+                    let weak = self.groups.top.contains_key(&id.to_bits()) || self.weak(host, id);
+                    if !mozjs::jsapi::JS_UpdateWeakPointerAfterGC(trc, h as *const Heap<*mut JSObject> as *mut _) && weak {
                         self.dead.borrow_mut().push(id);
                     }
                 }
@@ -277,7 +295,7 @@ impl RealmDom {
 
     /// Whether node `id` has a reflector: script may hold it.
     pub fn has(&self, id: Id) -> bool {
-        !self.get(id).is_null()
+        self.cell(id).is_some()
     }
 
     /// Nodes whose reflector died since the last call (unreachable from script for good).
@@ -305,7 +323,7 @@ impl RealmDom {
             return true;
         }
         // `k as f64` is the id as script holds it (jsdom to_js).
-        inert(root, top, |x| x == top || self.get(crate::jsdom::to_js(x)).is_null()) == Some(false)
+        inert(root, top, |x| x == top || self.cell(crate::jsdom::to_js(x)).is_none()) == Some(false)
     }
 
     /// Before a full GC: group the reflectors of each inert detached tree, so that the tree is

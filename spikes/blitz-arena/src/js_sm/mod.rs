@@ -215,10 +215,12 @@ unsafe fn run_jobs(cx: *mut JSContext) {
         mozjs::jsapi::RunJobs(cx);
         // FinalizationRegistry callbacks queued during this entry's GCs (as a task would).
         let c = current();
-        let queued = std::mem::take(&mut *c.fr.borrow_mut());
-        if !queued.is_empty() {
+        // One at a time: what is still queued stays traced (trace_ctx) while script runs.
+        let queued = c.fr.borrow().len();
+        if queued > 0 {
             rooted!(in(cx) let global = c.global.get());
-            for f in queued {
+            for _ in 0..queued {
+                let f = c.fr.borrow_mut().remove(0);
                 rooted!(in(cx) let fv = ObjectValue(f.get()));
                 rooted!(in(cx) let mut r = UndefinedValue());
                 let none = mozjs::jsapi::HandleValueArray { length_: 0, elements_: std::ptr::null() };
@@ -231,8 +233,8 @@ unsafe fn run_jobs(cx: *mut JSContext) {
         // HTML "notify about rejected promises": the realm's webstd/rejections.js gets each
         // promise the tracker reported (it fires unhandledrejection a task later).
         loop {
-            let tracked = std::mem::take(&mut *c.rejections.borrow_mut());
-            if tracked.is_empty() {
+            let tracked = c.rejections.borrow().len();
+            if tracked == 0 {
                 break;
             }
             rooted!(in(cx) let global = c.global.get());
@@ -241,7 +243,9 @@ unsafe fn run_jobs(cx: *mut JSContext) {
                 mozjs::jsapi::JS_ClearPendingException(cx);
                 break;
             }
-            for (promise, handled) in tracked {
+            // One at a time, as above: the hook can collect the ones not reported yet.
+            for _ in 0..tracked {
+                let (promise, handled) = c.rejections.borrow_mut().remove(0);
                 rooted!(in(cx) let pobj = promise.get());
                 rooted!(in(cx) let mut reason = UndefinedValue());
                 mozjs::glue::JS_GetPromiseResult(pobj.handle().into(), reason.handle_mut().into());
@@ -791,6 +795,17 @@ unsafe extern "C" {
     fn cancel_off_thread_ion_compile(selector: *const CompilationSelector);
 }
 
+/// Run an incremental GC in progress to its end: a full collection asked for now would only
+/// finish it (without what the caller prepared for its own), and a snapshot must not hold one.
+unsafe fn finish_gc(cx: *mut JSContext) {
+    // Safety: `cx` is the entered tab's context.
+    unsafe {
+        if mozjs::jsapi::IsIncrementalGCInProgress(cx) {
+            mozjs::jsapi::FinishIncrementalGC(cx, mozjs::jsapi::GCReason::API);
+        }
+    }
+}
+
 /// Before a hibernation snapshot: drop memory the page cannot observe, so the snapshot
 /// (which skips free large blocks and unreadable or zero pages) is smaller.
 /// - Off-thread Ion compiles that finished but were never linked keep their whole LifoAlloc
@@ -810,6 +825,7 @@ unsafe fn trim_for_hibernation(cx: *mut JSContext) {
     let sel = CompilationSelector { storage: [rt as usize, 0], tag: 3 };
     let bits = knobs().trim;
     unsafe {
+        finish_gc(cx);
         if bits & 1 != 0 {
             cancel_off_thread_ion_compile(&sel);
         }
@@ -850,6 +866,13 @@ impl SpiderMonkey {
                     // ponytail: fixed sizes; tune per tab (foreground vs background) if needed.
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MAX_NURSERY_BYTES, 4 << 20);
                     mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_MIN_EMPTY_CHUNK_COUNT, 0);
+                    // Off by default for embedders: a major GC then stops the page for as long
+                    // as the heap takes (200-270 ms with 1.5 M objects; 8 ms slices: 16 ms).
+                    // ponytail: slices run only on allocation triggers; an idle tab finishes its
+                    // collection when it allocates again (or hibernates). Drive slices from idle
+                    // time if the memory held meanwhile shows up.
+                    mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_INCREMENTAL_GC_ENABLED, 1);
+                    mozjs::jsapi::JS_SetGCParameter(cx, K::JSGC_SLICE_TIME_BUDGET_MS, 8);
                     tuning(cx);
                     // Async stacks (the creation site of every promise, the awaiting stack of
                     // every async call) only for debuggee realms, as in Firefox
@@ -971,6 +994,8 @@ impl SpiderMonkey {
     /// (RealmDom::group); their nodes are in `take_dead_nodes` afterwards.
     pub fn collect_garbage(&self, ctx: *mut Context) {
         let c = ctx as *mut SmCtx;
+        // Before `group`: a collection already running has traced without the groups.
+        with_cx(ctx, |cx, _| unsafe { finish_gc(cx) });
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed). `__sarko_listens` runs
         // no page code, and no borrow of `dom` is held across it.
         unsafe {
@@ -981,7 +1006,14 @@ impl SpiderMonkey {
                 }
             }
         }
-        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API) });
+        with_cx(ctx, |cx, _| unsafe {
+            // `__sarko_listens` allocates: it may have started one, which marked without the
+            // kept trees. Start over so JS_GC marks with the final groups.
+            if mozjs::jsapi::IsIncrementalGCInProgress(cx) {
+                mozjs::jsapi::AbortIncrementalGC(cx);
+            }
+            mozjs::jsapi::JS_GC(cx, mozjs::jsapi::GCReason::API)
+        });
         unsafe { (*c).dom.ungroup() };
     }
     pub fn heap_size(&self, ctx: *mut Context) -> usize {
@@ -1041,6 +1073,7 @@ impl SpiderMonkey {
             arena::with_slot(slot, || {
                 if let Some(t) = world::tab(slot) {
                     world::enter(slot);
+                    finish_gc(t.cx);
                     for &c in dead {
                         mozjs::jsapi::PrepareZoneForGC(t.cx, mozjs::jsapi::GetObjectZone((*(c as *mut SmCtx)).global.get()));
                     }

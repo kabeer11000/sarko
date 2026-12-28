@@ -226,7 +226,11 @@ where
 
     /// Removes a sheet from the collection, returning whether the sheet had
     /// been committed (that is, whether it has been part of a flush).
-    fn remove(&mut self, sheet: &S) -> bool {
+    ///
+    /// sarko patch: `empty` (no rules) sheets added nothing to the cascade, so removing one
+    /// leaves the built data valid. Shadow-scoped pages hold ~1000 empty `<style>`s (Reddit),
+    /// and each removal rebuilt the whole author cascade.
+    fn remove(&mut self, sheet: &S, empty: bool) -> bool {
         let index = self.find_sheet_index(sheet);
         if cfg!(feature = "gecko") && index.is_none() {
             // FIXME(emilio): Make Gecko's PresShell::AddUserSheet not suck.
@@ -240,7 +244,7 @@ where
         // stylesheet.
         //
         // See bug 1434756.
-        if sheet.committed {
+        if sheet.committed && !empty {
             self.set_data_validity_at_least(DataValidity::FullyInvalid);
         } else {
             self.dirty = true;
@@ -264,7 +268,7 @@ where
         self.dirty = true;
     }
 
-    fn insert_before(&mut self, sheet: S, before_sheet: &S) {
+    fn insert_before(&mut self, sheet: S, before_sheet: &S, empty: bool) {
         debug_assert!(!self.contains(&sheet));
 
         let index = self
@@ -273,7 +277,12 @@ where
 
         // Inserting stylesheets somewhere but at the end changes the validity
         // of the cascade data, but not the invalidation data.
-        self.set_data_validity_at_least(DataValidity::CascadeInvalid);
+        // sarko patch: an empty sheet has no rules whose order could matter (see `remove`).
+        if empty {
+            self.dirty = true;
+        } else {
+            self.set_data_validity_at_least(DataValidity::CascadeInvalid);
+        }
         self.entries.insert(index, StylesheetSetEntry::new(sheet));
     }
 
@@ -381,8 +390,9 @@ macro_rules! sheet_set_methods {
             guard: &SharedRwLockReadGuard,
         ) {
             debug!(concat!($set_name, "::insert_stylesheet_before"));
+            let empty = sheet.contents(guard).rules(guard).is_empty(); // sarko patch
             let collection = self.collection_for(&sheet, guard);
-            collection.insert_before(sheet, &before_sheet);
+            collection.insert_before(sheet, &before_sheet, empty);
         }
 
         /// Remove a given stylesheet from the set.
@@ -396,10 +406,11 @@ macro_rules! sheet_set_methods {
             guard: &SharedRwLockReadGuard,
         ) {
             debug!(concat!($set_name, "::remove_stylesheet"));
+            let empty = sheet.contents(guard).rules(guard).is_empty(); // sarko patch
             let collection = self.collection_for(&sheet, guard);
             // If the sheet never made it to a flush, it never affected the document styles, so
             // nothing to invalidate.
-            if collection.remove(&sheet) {
+            if collection.remove(&sheet, empty) {
                 self.collect_invalidations_for(device, custom_media, &sheet, guard);
             }
         }

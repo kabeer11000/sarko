@@ -532,7 +532,7 @@ pub fn on_freeze(p: *mut Root) {
     crate::gpu::on_freeze(p); // gpu-apis: read GPU contents back, drop GPU objects
     let Some(s) = peek(p) else { return };
     canvas::raster_dirty(p);
-    socket::freeze(p);
+    let ran_script = socket::freeze(p);
     // Other tabs' BroadcastChannel messages not delivered yet wait with the tab.
     for e in events(s.key(), |e| matches!(e.data, Data::Mail(..))) {
         if let Data::Mail(origin, data, bytes) = &e.data {
@@ -541,6 +541,12 @@ pub fn on_freeze(p: *mut Root) {
         arena::outside(|| drop(e));
     }
     worker::reap(p);
+    // The close events re-entered the frozen world and may have started a GC: a snapshot must
+    // hold neither.
+    let js = &root(p).js;
+    if ran_script && js.has_ctx() {
+        js::freeze(js.ctx as *mut js::Context);
+    }
 }
 
 /// App::wake, after revive (possibly in another process).

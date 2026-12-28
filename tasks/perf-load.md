@@ -641,3 +641,53 @@ Remaining, by size:
 - Every resolve still walks all nodes in `collect_positioned` (~30-60 us per 6000 nodes).
 - Not touched: stylist cascade rebuild on each new sheet, first style of new subtrees (the bulk
   of Reddit's forced time), GC.
+
+## 2026-12-28 (perf): GC pauses, empty style sheets
+Base = 5600f9d7, VM release builds, GTX 1070, PC shared. Main-thread profiles (SARKO_PROF_MAIN,
+12 s) of reddit, guardian, youtube, github, mdn replays first.
+
+GC (the big one). SpiderMonkey's incremental GC is off by default for embedders, so every major
+GC ran to completion on the page thread. The replays' heaps are small (longest GC in the
+samples ~7 ms); a synthetic page with a large live heap that churns (N objects, 4 s) shows it:
+
+| N | longest step, ms: base | new | steps > 10 ms: base | new | objects allocated: base | new |
+|---|---|---|---|---|---|---|
+| 300 k | 85 | 14 | 15 | 1 | 19.8 M | 21.7 M |
+| 1.5 M | 199-273 | 14 | 144 | 9 | 11.0 M | 14.8 M |
+
+(Headless Edge: longest 7-10 ms, ~4x the allocation rate.)
+- js_sm: JSGC_INCREMENTAL_GC_ENABLED, 8 ms slices.
+- bindings/sm.rs: the reflector table is a weak reference for some nodes; `RealmDom::get` now
+  does a read barrier (`JS::IncrementalPreWriteBarrier`). Code a GC calls (`weak`, `trace`,
+  `sweep`) must use `cell`: the barrier asserts inside a collection. `sweep` updates every cell,
+  not only currently weak ones (a node can stop being weak between slices).
+- An incremental GC in progress is finished before a snapshot, `collect_garbage` (whose tree
+  groups a running GC has not traced) and `collect_realms`.
+- ponytail: slices run only on allocation triggers; an idle tab finishes on its next
+  allocation. Drive `IncrementalGCSlice` from idle time if memory held meanwhile shows up.
+- Stress: selftests with SARKO_SM_GC=9=1,19=1 (1 ms slices, 1 MB threshold) all pass; a CDP
+  script with detached canvases/trees and 20 hibernate/revive cycles mid-collection: no errors.
+
+Stylesheets. Reddit holds ~1000 empty `<style>`s (shadow-scoped copies) and removes over 200
+sheets during load; removing any sheet, or inserting one before others, rebuilt the whole author
+cascade. stylo `stylesheet_set.rs`: a sheet with no rules leaves the built data valid. Reddit:
+13 non-incremental rebuilds in the load; flush samples 104 -> 73, too small to move load or
+forced-layout totals beyond noise. What is left is adding rules (inherent) and sheets with
+rules removed or inserted out of order.
+
+Replays (gate x3, then guardian load x7 alternating): load, forced layout, idle CPU, private
+memory, snapshot size, hibernate and revive times within run-to-run noise (guardian load median
+1468 -> 1429 ms). The 3-round gate alone showed guardian +40%: noise, gone when alternated.
+Screenshots identical (wikipedia differs: pulsing dot). reflow.mjs unchanged (noise).
+Gates: --selftest (+ jstest 150/0 with a new empty-sheet check, jsrevive, interaction, anim,
+media, forms 53/0). Not run: cargo test (root crate untouched), bench, Speedometer, WPT.
+
+Not done, in the order the profiles suggest:
+- JS compile is the largest main-thread cost on cold loads (10-18% of busy samples); background
+  compile was reverted as unsafe (2026-12-24).
+- First styling of new content: mostly stylo matching and cascade; Reddit forced passes of
+  60-80 ms are style plus a rule flush. No sarko overhead stood out.
+- Reddit also spends ~5% each in querySelector walks and shadow emulation (distribute,
+  promote_styles).
+- Repeated getComputedStyle revisiting damaged elements: unchanged, small on these replays.
+- GC throughput: 4 MiB nursery gives ~6 ms minor GCs often; try 16 MiB against per-tab memory.

@@ -785,6 +785,27 @@ body { font-family: sans-serif; margin: 20px }
     e.remove(); st.remove();
     return color && width && again && inherit;
   })());
+  // Empty sheets leave the cascade data as it is when inserted or removed (stylo sarko patch).
+  check('empty style sheets added, filled and removed keep the cascade', (() => {
+    const make = (t) => { const s = document.createElement('style'); s.textContent = t; document.head.appendChild(s); return s; };
+    const e = document.createElement('div'); e.className = 'es1'; document.body.appendChild(e);
+    const c = () => getComputedStyle(e).color;
+    const first = make('');
+    const last = make('.es1 { color: rgb(1, 1, 1) }');
+    const empty = make('');
+    const r0 = c() === 'rgb(1, 1, 1)';
+    empty.remove();
+    const r1 = c() === 'rgb(1, 1, 1)';
+    first.sheet.insertRule('.es1 { color: rgb(2, 2, 2) }', 0); // earlier in order: still loses
+    const r2 = c() === 'rgb(1, 1, 1)';
+    last.textContent = '';
+    const r3 = c() === 'rgb(2, 2, 2)';
+    first.textContent = '';
+    last.textContent = '.es1 { color: rgb(3, 3, 3) }';
+    const r4 = c() === 'rgb(3, 3, 3)';
+    first.remove(); last.remove(); e.remove();
+    return r0 && r1 && r2 && r3 && r4;
+  })());
   // Incremental layout rounding and counter walk (perf): after a small change, subtrees that
   // were not laid out again must read as in a freshly built copy.
   check('geometry after small changes matches a fresh copy', (() => {

@@ -525,8 +525,11 @@ pub(super) fn sweep(live: &[Key]) {
     dead(streams.unwrap_or_default()).into_iter().for_each(stop_sse);
 }
 
-pub(super) fn freeze(p: *mut Root) {
-    for id in std::mem::take(&mut state(p).sockets) {
+/// True when close events were delivered to the page: script ran, so the caller freezes again.
+pub(super) fn freeze(p: *mut Root) -> bool {
+    let sockets = std::mem::take(&mut state(p).sockets);
+    let delivered = !sockets.is_empty();
+    for id in sockets {
         drop_socket(id);
         to_owner(p, id, "ws:close", "1001\n0\n");
         super::disown(p, id);
@@ -534,6 +537,7 @@ pub(super) fn freeze(p: *mut Root) {
     for st in &state(p).streams {
         stop_sse(st.id);
     }
+    delivered
 }
 
 pub(super) fn revive(p: *mut Root) {
