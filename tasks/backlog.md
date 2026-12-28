@@ -9,7 +9,7 @@ linked task files; this file is the index.
 - [done] 2 early crashes: update applied first, active tab kept but not reopened; 3: no snapshot
   opened, other renderer. Check: `scripts/crash-loop-test.sh <browser.exe>`.
 - [todo] `update::apply_now` has no run: needs a tagged build.
-- [todo] P1 a snapshot with a damaged body passes validation and faults on revive (no data
+- [done] P1 a snapshot with a damaged body passes validation and faults on revive (no data
   checksum). Such a fault is in crash.log now (logging/fault.rs).
 - [todo] Process mode (SARKO_PROCESS=1) is not covered by the guard.
 
@@ -433,3 +433,24 @@ three.js demo and Google, console output:
 - panes scroll p95 read 33/29 vs 19/23 ms (new vs alpha-20261228-1) with four agents running; the launch-wait diff has no scroll path. Re-measure on a quiet machine.
 
 - Cache API commit: re-measure panes scroll on a quiet machine before releasing (busy-machine A/B vs alpha-20261228-2 median 28.5 vs 24.6 ms, ranges overlap).
+
+### Snapshot / restore round, 2026-12-28 (snapshot-format.md v6)
+
+- [done] Snapshot page checksums (the damaged-body item above).
+- [done] A wasm trap (or interrupt) in a tab revived by a fresh process killed the browser:
+  SpiderMonkey's handler was never installed there (js_sm/world.rs `revive`). jsrevive checks it.
+- [done] Windows shutdown / logoff killed the browser before it saved: "unclean exit" and the
+  tabs back as URLs only (vendor/minifb WM_QUERYENDSESSION). Checked by sending that message to
+  an off-screen window (base: stays open, tab saved by URL; new: hibernates and exits). A real
+  shutdown was not run.
+- [done] A script filling the arena slot is ended and its tab unloaded instead of an abort
+  (watchdog + arena::pressure; `--sleep` with SARKO_TEST_SLOT_MB). Not covered: one native call
+  or less than 50 ms filling the last 256 MB, and allocations by non-script page work.
+- [done] Restore wakes the active tab before rebasing the other tabs' files (they competed for
+  the disk after a reboot). Telemetry stages "restore open" and "revive map" split the restore time.
+- [todo] P1 restore time on the owner's laptop (median 200 ms, p95 1 s): read the new stages from
+  the next release before cutting further. Candidates: the last frame saved beside the snapshot
+  and shown before the revive; open non-active snapshots after the active tab is up.
+- [todo] P2 `cargo test -p sarko` did not compile on Linux (arena_os/unix.rs visibility; fixed
+  with this round). No gate builds the Linux tests.
+

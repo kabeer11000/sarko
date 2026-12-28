@@ -840,6 +840,46 @@ fn page_table_grows() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A damaged page or table is refused with InvalidData before anything runs, including after
+/// an in-place rewrite (which keeps the checksums of the pages it did not write).
+#[test]
+fn damaged_snapshot_rejected() {
+    let path = snap_path("damaged");
+    let a = Arena::create().unwrap();
+    a.enter(|| a.set_root(Box::into_raw(Box::new(vec![7u64; 100_000])) as usize));
+    let a = a.hibernate(&path).unwrap().revive(&path).unwrap();
+    let v = unsafe { &mut *(a.root() as *mut Vec<u64>) };
+    v[50_000] = 8;
+    let h = a.hibernate(&path).unwrap();
+    let good = std::fs::read(&path).unwrap();
+    // As after a reboot: only such a file is checked.
+    let age = || std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)).unwrap();
+    age();
+    // Rewritten in place, read back from the file: the checksums agree. (`reopen` keeps the
+    // slot claimed, so that no parallel test takes it meanwhile.)
+    let a = h.reopen(&path).unwrap().revive(&path).unwrap();
+    assert_eq!(unsafe { &*(a.root() as *const Vec<u64>) }.iter().sum::<u64>(), 700_001);
+    let h = a.hibernate(&path).unwrap();
+    let damaged = |at: usize| {
+        let mut bytes = good.clone();
+        bytes[at] ^= 1;
+        // Not truncated: Windows refuses that while a view of the file may still be mapped.
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).open(&path).unwrap(), &bytes).unwrap();
+        age();
+    };
+    let refused = |r: io::Result<Arena>| {
+        let err = r.err().expect("damage must be refused");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+        assert!(err.to_string().contains("damaged"), "{err}");
+    };
+    damaged(2 * GRAN + 123); // one bit in the vector's data
+    refused(h.reopen(&path).and_then(|h| h.revive(&path)));
+    let table = u64::from_le_bytes(good[good.len() - 16..good.len() - 8].try_into().unwrap()) as usize;
+    damaged(table + 16); // one bit in the table, refused before a slot is claimed
+    refused(Hibernated::open(&path).and_then(|h| h.revive(&path)));
+    let _ = std::fs::remove_file(&path);
+}
+
 /// A snapshot written by an older format version is refused with InvalidData (the tab then
 /// reloads from its URL), never mapped and misread.
 #[test]

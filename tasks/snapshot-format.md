@@ -1,5 +1,38 @@
 # Snapshot format
 
+## v6 (2026-12-28) -- page checksums
+Arena header stays v5 (no version bump: a snapshot of another build is refused by build id).
+Footer magic `SARKOv6T`. Table: `[u32 body length][u32 body checksum][body]`, body = runs, page
+runs, one u32 per page of every stored chunk (run order), module list, padded to 32 bytes.
+Code: src/arena_sums.rs (own hash; detects damage, not tampering).
+
+- Every hibernate hashes what it writes; an in-place rewrite keeps the sums of pages it leaves
+  alone. The background file rebase verifies a run before moving values in it, then re-sums.
+- Verified only when it can have been damaged: the file was last written before this boot
+  (mtime against OS uptime, 5 s margin), or the previous run left no clean exit
+  (`arena::verify_all`, logging::watch_exit). Then: up to 8 threads after mapping, before
+  anything is written to the view or runs; mismatch = InvalidData "damaged", and the tab
+  reloads with its page state. Not covered: disk damage to a file written in this boot after
+  a clean exit (it is served from the OS cache unless evicted).
+- Tests: arena::tests::damaged_snapshot_rejected (data bit, table bit, after an in-place rewrite;
+  the file's time set back as after a reboot).
+
+Measured (bench --quick --only hib, C: NTFS SSD, medians of 19 alternating runs, base 1afcaf7f,
+machine shared):
+
+| page | hibernate (UI) | re-hibernate | full write on file | revive | child revive |
+|---|---|---|---|---|---|
+| table | 4.32 -> 3.96 | 3.64 -> 4.06 | 60.5 -> 71.6 | 1.13 -> 1.10 | 1.32 -> 1.38 |
+| article | 2.98 -> 2.84 | 3.55 -> 3.20 | 28.5 -> 34.1 | 1.01 -> 1.01 | 1.17 -> 1.09 |
+| cards | 3.70 -> 3.13 | 3.30 -> 3.68 | 28.9 -> 33.0 | 0.84 -> 0.96 | 1.21 -> 0.98 |
+| example | 2.36 -> 2.93 | 2.76 -> 2.84 | 14.5 -> 18.9 | 0.82 -> 0.83 | 0.91 -> 0.97 |
+| timers | 2.52 -> 2.33 | 2.85 -> 2.73 | 16.1 -> 18.2 | 0.79 -> 0.82 | 0.89 -> 0.99 |
+
+Full-write sums are computed on the `arena-write` thread, so the UI hibernate is unchanged;
+the file is complete 13-30% later (a revive inside that window waits for it). A check after a
+reboot costs about 3-12 ms for 10-50 MB (first measurement of this round); not measured cold
+or on HDD / exFAT.
+
 ## v5 (current, 2026-12-23) -- arena header v5: small blocks without a header
 File layout unchanged from v4 (chunks, table, footer `SARKOv4T`); the arena `Header` at the
 slot base (stored in file chunk 0) is version 5 and the allocator data inside the arena changed,

@@ -305,6 +305,7 @@ pub fn watch_exit(dir: &Path) -> bool {
     let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
     let known = unclean && written(&dir.join("crash.log")) > written(&marker);
     if unclean {
+        crate::arena::verify_all(); // the last run may have left a snapshot half written
         log::error!(target: "crash", "the previous run did not exit cleanly (it crashed or was ended); see logs/stderr.log");
     }
     let _ = std::fs::write(&marker, b"");

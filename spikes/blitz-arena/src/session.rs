@@ -249,24 +249,26 @@ impl App {
         }
         self.shell.pinned = self.shell.pinned.min(self.tabs.len());
         self.active = active.min(self.tabs.len() - 1);
-        // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
-        // helper threads, so waking them later costs a normal revive (arena_rebase.rs).
-        for (i, t) in self.tabs.iter().enumerate() {
-            if let (true, true, State::Asleep(h)) = (strikes == 0, i != self.active, &t.state) {
-                h.rebase_later();
-            }
-        }
         let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
         // The tabs are known and none is woken yet: the window shows them now (not counted in
         // the restore time).
         let shown = Instant::now();
         listed(self);
         t0 += shown.elapsed();
+        crate::telemetry::stage("restore open", t0.elapsed());
         // Held: the caller opens a new tab instead.
         if strikes < HOLD_ACTIVE_AT {
             let t = Instant::now();
             self.ensure_live();
             crate::telemetry::stage("wake tab", t.elapsed());
+        }
+        // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
+        // helper threads, so waking them later costs a normal revive (arena_rebase.rs). Only
+        // after the active tab is up: on a hard disk their reads would hold up its own.
+        for (i, t) in self.tabs.iter().enumerate() {
+            if let (true, true, State::Asleep(h)) = (strikes == 0, i != self.active, &t.state) {
+                h.rebase_later();
+            }
         }
         if was_asleep {
             let n = &mut self.tabs[self.active].note;

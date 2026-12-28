@@ -189,7 +189,7 @@ static STAGES: Mutex<Vec<(&str, f64)>> = Mutex::new(Vec::new());
 pub fn stage(name: &'static str, took: Duration) {
     crate::arena::outside(|| {
         if let Ok(mut s) = STAGES.lock()
-            && s.len() < 8
+            && s.len() < 16
             && s.iter().all(|(n, _)| *n != name)
         {
             s.push((name, took.as_secs_f64() * 1e3));

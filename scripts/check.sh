@@ -56,6 +56,8 @@ dll_update || dll_update || dll_update || fail "browser --jsrevive after a simul
 ok "browser --jsrevive after a simulated system DLL update"
 "$browser" --selftest --pagestate 2>&1 | grep -q "PAGESTATE PASS" || fail "browser --pagestate (state back when a tab reloads instead of reviving)"
 ok "browser --pagestate"
+SARKO_TEST_SLOT_MB=600 "$browser" --selftest --sleep 2>&1 | grep -q "OOM PASS" || fail "browser --sleep with a small slot limit (a script filling it must not abort)"
+ok "browser out of slot memory"
 
 if [ -n "$host" ]; then
   "$host" --selftest >/dev/null 2>&1 || fail "sarko-host --selftest"

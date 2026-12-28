@@ -3,6 +3,11 @@
 //! the context to run its interrupt callback once the deadline passes, and the callback ends
 //! the script (uncatchable) and reports it. The callback lives in the exe image, so the
 //! pointer the runtime stores survives hibernation.
+//!
+//! The callback also ends a script that fills its tab's memory slot: running out would abort
+//! the browser, and the tab is only unloaded (`App::discard_full`) between turns. The arena
+//! allocator raises `arena::pressure::HIT` past the limit and the timer then interrupts.
+//! Interrupts are requested only for a reason: WebAssembly takes one as a trap.
 
 use mozjs::jsapi::JSContext;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering::SeqCst};
@@ -29,6 +34,7 @@ fn spawn_timer() {
     static SPAWNED: OnceLock<()> = OnceLock::new();
     SPAWNED.get_or_init(|| {
         crate::arena::outside(|| {
+            crate::arena::pressure::LIMIT.store(crate::engine::slot_limit(), SeqCst);
             std::thread::Builder::new()
                 .name("sm-watchdog".into())
                 .spawn(|| {
@@ -47,7 +53,8 @@ fn spawn_timer() {
                             // Safety: as below.
                             unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
                         }
-                        if d != 0 && now_ms() > d && !cx.is_null() {
+                        // Past the deadline, or a slot is filling up (module docs).
+                        if d != 0 && !cx.is_null() && (crate::arena::pressure::HIT.swap(false, SeqCst) || now_ms() > d) {
                             // Safety: thread-safe by contract (js/public/Interrupt.h); cx is the
                             // context of the running entry. A late request after the entry ended
                             // only makes the next entry's callback find a fresh deadline.
@@ -89,6 +96,14 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
         println!("SAMPLE ----");
         // Safety: called on the context's own thread inside its interrupt callback.
         unsafe { mozjs::glue::DumpJSStack(_cx, false, false, false) };
+    }
+    // ponytail: a script that fills the last SLOT_HEADROOM within one 50 ms tick, or inside one
+    // native call, still aborts (SARKO_PROCESS=1 contains that).
+    if crate::arena::current_slot().is_some_and(crate::engine::slot_full) {
+        let msg = "script terminated: the tab is out of memory";
+        crate::js::log(super::current().host, crate::js::UNCAUGHT, msg);
+        log::warn!(target: "js", "{msg}");
+        return false;
     }
     let d = DEADLINE.load(SeqCst);
     if d == 0 || now_ms() <= d {

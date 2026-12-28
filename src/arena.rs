@@ -206,12 +206,23 @@ unsafe fn commit_to(h: &mut Header, slot: usize, end: usize) -> bool {
     true
 }
 
+/// A slot's bump region growing past `LIMIT` bytes raises `HIT`, for an embedder that stops
+/// page code before the slot is full (running out aborts the process).
+pub mod pressure {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    pub static LIMIT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    pub static HIT: AtomicBool = AtomicBool::new(false);
+}
+
 unsafe fn bump(h: &mut Header, slot: usize, size: usize, align: usize) -> usize {
     let start = round_up(h.top, align);
     if !unsafe { commit_to(h, slot, start + size) } {
         return 0;
     }
     h.top = start + size;
+    if h.top > pressure::LIMIT.load(Ordering::Relaxed) {
+        pressure::HIT.store(true, Ordering::Relaxed);
+    }
     slot_base(slot) + start
 }
 
@@ -858,6 +869,8 @@ pub use snapshot::rebase::warm as warm_modules;
 /// Keep export lists of loaded DLL versions for revives after Windows Update (arena_rebase.rs).
 #[allow(unused_imports)]
 pub use snapshot::rebase::record_exports;
+#[allow(unused_imports)] // used by the engine crates, not by every crate including this file
+pub use snapshot::verify_all;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;

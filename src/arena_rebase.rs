@@ -345,8 +345,10 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
 
 /// Per slot: a background file rebase (`start_file_rebase`) is running.
 static REBASING: [std::sync::atomic::AtomicBool; MAX_SLOTS] = [const { std::sync::atomic::AtomicBool::new(false) }; MAX_SLOTS];
-/// Per slot: what a finished background rebase made the file record (code_addr, modules).
-static REBASED: [std::sync::Mutex<Option<(u64, Vec<Module>)>>; MAX_SLOTS] = [const { std::sync::Mutex::new(None) }; MAX_SLOTS];
+/// What a background rebase made the file record.
+type Rebased = (u64, Vec<Module>, SnapLayout);
+/// Per slot: the result of a finished background rebase.
+static REBASED: [std::sync::Mutex<Option<Rebased>>; MAX_SLOTS] = [const { std::sync::Mutex::new(None) }; MAX_SLOTS];
 
 /// Rebase the snapshot file `f` (described by `info`) on a helper thread if its images moved.
 /// Only plain deltas: a snapshot pointing into an updated DLL is left to the revive, which
@@ -383,29 +385,41 @@ pub(super) fn finish_file_rebase(info: &mut SnapInfo) {
     while REBASING[info.slot].load(Ordering::Acquire) {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    if let Some((code, modules)) = REBASED[info.slot].lock().unwrap_or_else(|e| e.into_inner()).take() {
+    if let Some((code, modules, layout)) = REBASED[info.slot].lock().unwrap_or_else(|e| e.into_inner()).take() {
         info.code_addr = code;
         info.modules = modules;
+        info.layout = layout;
     }
 }
 
 /// Move the values of every stored run in the file, then record this process's exe and
 /// modules. The footer is cleared first and written last: a crash part-way leaves a file that
 /// fails to open (the tab reloads with its page state), never a half-moved one. Ok(None): the
-/// new table would not fit (the revive rebases instead).
-fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<(u64, Vec<Module>)>> {
+/// new table would not fit (the revive rebases instead). Err also for a damaged file: moving
+/// values would give damaged pages new checksums.
+fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<Rebased>> {
     let table_off = (info.data_chunks * GRAN) as u64;
     // Where the images are now (no test hooks: the values were just moved there).
     let now = outside(os::modules);
-    let mut table = encode_table(&info.layout, &now);
+    let damaged = || io::Error::new(io::ErrorKind::InvalidData, "snapshot is damaged (page checksums do not match)");
+    let mut new_sums = info.layout.sums.get().ok_or_else(damaged)?.clone();
+    let table = encode_table(&info.layout, &now);
     if table_off + table.len() as u64 + 16 > info.file_len {
         return Ok(None);
     }
     write_at(f, &[0; 16], info.file_len - 16)?;
+    let mut at_sum = 0; // index of the run's first page in the sums
     for &(g0, n, fc) in &info.layout.runs {
         let mut buf = vec![0u8; n * GRAN];
         read_at(f, &mut buf, (fc * GRAN) as u64)?;
         let base = g0 * GRAN;
+        let run_sums = new_sums.get_mut(at_sum..at_sum + n * sums::PER_CHUNK).ok_or_else(damaged)?;
+        at_sum += run_sums.len();
+        for (pi, (page, &want)) in buf.chunks_exact(PAGE).zip(run_sums.iter()).enumerate() {
+            if readable(info.layout.state_at(base + pi * PAGE)) && sums::sum(page) != want {
+                return Err(damaged());
+            }
+        }
         let mut changed = vec![false; n * GRAN / PAGE];
         // Same page-state segments as the in-memory scan: contiguous, so a JIT immediate that
         // crosses a page is found.
@@ -437,17 +451,27 @@ fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<(
             while pi < changed.len() && changed[pi] {
                 pi += 1;
             }
+            for (s, page) in run_sums[start..pi].iter_mut().zip(buf[start * PAGE..pi * PAGE].chunks_exact(PAGE)) {
+                *s = sums::sum(page);
+            }
             write_at(f, &buf[start * PAGE..pi * PAGE], (fc * GRAN + start * PAGE) as u64)?;
         }
     }
     let code = super::code_addr();
-    write_at(f, &code.to_le_bytes(), std::mem::offset_of!(Header, code_addr) as u64)?;
+    let code_at = std::mem::offset_of!(Header, code_addr);
+    write_at(f, &code.to_le_bytes(), code_at as u64)?;
+    // The header's page changed with it.
+    let mut page = vec![0u8; PAGE];
+    read_at(f, &mut page, 0)?;
+    new_sums[0] = sums::sum(&page);
+    let layout = SnapLayout { sums: sums::ready(new_sums), ..info.layout.clone() };
+    let mut table = encode_table(&layout, &now);
     table.resize((info.file_len - table_off - 16) as usize, 0);
     table.extend(table_off.to_le_bytes());
     table.extend(FOOTER_MAGIC.to_le_bytes());
     write_at(f, &table, table_off)?;
     f.sync_data()?;
-    Ok(Some((code, now)))
+    Ok(Some((code, now, layout)))
 }
 
 /// Test hook `SARKO_TEST_DLL_SHIFT=<hex>`: a hibernation records every module that much

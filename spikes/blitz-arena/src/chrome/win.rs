@@ -150,8 +150,15 @@ pub fn restore_placement(dir: &Path, hwnd: usize) {
 /// The window goes at once when it is closed; the session save runs behind it.
 #[cfg(windows)]
 pub fn hide(hwnd: usize) {
-    // SAFETY: plain Win32 call on our own window.
-    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as HWND, windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE) };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, SW_HIDE, ShowWindow};
+    let ending: Vec<u16> = "sarko.ending\0".encode_utf16().collect();
+    // SAFETY: plain Win32 calls on our own window.
+    unsafe {
+        // Windows shutting down (vendor/minifb): a hidden process would not be waited for.
+        if GetPropW(hwnd as HWND, ending.as_ptr()).is_null() {
+            ShowWindow(hwnd as HWND, SW_HIDE);
+        }
+    }
 }
 
 #[cfg(windows)]

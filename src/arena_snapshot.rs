@@ -3,7 +3,9 @@
 //!
 //!   [64 KiB chunks; file chunk 0 holds address chunk 0 (the Header)]
 //!   [table: u32 n_runs, (u32 first_chunk, u32 count, u32 file_chunk) * n_runs,
-//!           u32 n_page_runs, (u32 first_page, u32 page_count, u32 state) * n_page_runs]
+//!           u32 n_page_runs, (u32 first_page, u32 page_count, u32 state) * n_page_runs,
+//!           u32 page_sum * (stored chunks * pages per chunk), module list]
+//!   (the table is preceded by u32 its length, u32 its checksum)
 //!   [zero padding][footer: u64 table_offset, u64 FOOTER_MAGIC]
 //!
 //! A chunk is stored only if it holds readable, non-zero bytes outside free large blocks.
@@ -24,6 +26,9 @@
 //! file must not shrink: SIGBUS on Linux, ERROR_USER_MAPPED_FILE on Windows); the footer stays
 //! at the end, behind zero padding when the new table is shorter.
 //!
+//! Every stored page has a checksum in the table (arena_sums.rs). A snapshot from before this
+//! boot (or after an unclean exit) is verified before it runs; a damaged one fails the revive.
+//!
 //! Revive maps the file lazily and has the `arena-prefetch` thread read every stored chunk
 //! into the OS file cache in large I/Os meanwhile: from disk (not the cache), page faults one
 //! by one cost 1.2-4x longer to interactive (tasks/snapshot-perf.md, "Cold revive").
@@ -32,12 +37,15 @@ use super::*;
 
 #[path = "arena_rebase.rs"]
 pub mod rebase;
+#[path = "arena_sums.rs"]
+mod sums;
+pub use sums::verify_all;
 pub(super) use os::query_pages;
 use os::PLATFORM;
 use super::release::{background, Worker};
 use std::path::PathBuf;
 
-const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv4T");
+const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv6T");
 static ZERO: [u8; GRAN] = [0; GRAN];
 /// Bytes per write call. Much larger calls are slower: the cache manager throttles a write
 /// that would dirty too many pages at once until the lazy writer catches up (measured 5-30x
@@ -49,6 +57,7 @@ const MAX_WRITE: usize = 1 << 20;
 pub(super) struct SnapLayout {
     runs: Vec<(usize, usize, usize)>, // (first chunk, count, first file chunk) of stored chunks
     pages: Vec<(usize, usize, u32)>,  // (offset, len, state), covering [0, len)
+    sums: sums::Sums,
 }
 
 impl SnapLayout {
@@ -61,6 +70,10 @@ impl SnapLayout {
     fn file_chunk(&self, g: usize) -> Option<usize> {
         let i = self.runs.partition_point(|r| r.0 + r.1 <= g);
         self.runs.get(i).filter(|r| r.0 <= g).map(|r| r.2 + (g - r.0))
+    }
+
+    fn stored_chunks(&self) -> usize {
+        self.runs.iter().map(|r| r.1).sum()
     }
 }
 
@@ -128,7 +141,7 @@ unsafe fn plan(h: &Header, base: usize, len: usize, old: Option<&Mapped>) -> Pla
             _ => pages.push((off, plen, state)),
         }
     }
-    let mut p = Plan { layout: SnapLayout { runs: Vec::new(), pages }, chunks: Vec::new(), dirty: Vec::new(), data_chunks: old.map_or(0, |o| o.data_chunks), reused: 0, modules: rebase::recorded_modules() };
+    let mut p = Plan { layout: SnapLayout { runs: Vec::new(), pages, sums: Default::default() }, chunks: Vec::new(), dirty: Vec::new(), data_chunks: old.map_or(0, |o| o.data_chunks), reused: 0, modules: rebase::recorded_modules() };
     // Offsets only grow, so the page runs and free ranges are walked with cursors.
     let (mut qi, mut fi) = (0, 0);
     let mut g = 0;
@@ -269,6 +282,39 @@ fn read_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// The page checksums of `p`'s file: of the memory for pages about to be written, kept from
+/// `old` for pages that stay as they are in the file.
+///
+/// Safety: as for `plan`, which made `p` from `old`.
+unsafe fn page_sums(p: &Plan, base: usize, old: Option<&SnapLayout>) -> Vec<u32> {
+    let zero = sums::sum(&ZERO[..PAGE]);
+    let kept = old.and_then(|o| o.sums.get().map(|s| (o, s.as_slice())));
+    // Where each of `old`'s runs starts in its sums.
+    let starts: Vec<usize> = old.map_or_else(Vec::new, |o| o.runs.iter().scan(0, |at, r| Some(std::mem::replace(at, *at + r.1))).collect());
+    let mut out = Vec::with_capacity(p.chunks.len() * sums::PER_CHUNK);
+    let mut di = 0; // p.dirty is sorted
+    for &(g, _, whole) in &p.chunks {
+        for pi in 0..sums::PER_CHUNK {
+            let off = g * GRAN + pi * PAGE;
+            while p.dirty.get(di).is_some_and(|&d| d < off) {
+                di += 1;
+            }
+            let written = if whole { readable(p.layout.state_at(off)) } else { p.dirty.get(di) == Some(&off) };
+            out.push(if written {
+                // Safety: a readable page of the mapped slot.
+                sums::sum(unsafe { std::slice::from_raw_parts((base + off) as *const u8, PAGE) })
+            } else if whole {
+                zero
+            } else {
+                let (o, s) = kept.expect("a kept chunk comes from a file with checksums");
+                let r = o.runs.partition_point(|r| r.0 + r.1 <= g);
+                s[(starts[r] + g - o.runs[r].0) * sums::PER_CHUNK + pi]
+            });
+        }
+    }
+    out
+}
+
 /// Copy the pages written since the revive to their place in the file's data region.
 unsafe fn copy_dirty(f: &File, base: usize, p: &Plan, data_chunks: usize, durable: bool) -> io::Result<()> {
     if p.dirty.is_empty() {
@@ -287,7 +333,7 @@ unsafe fn copy_dirty(f: &File, base: usize, p: &Plan, data_chunks: usize, durabl
 
 /// Write the planned new chunks (`whole`; `copy_dirty` handles the others), the table and the
 /// footer. The footer ends at `min_len` or later.
-unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64> {
+unsafe fn write(f: &File, base: usize, p: &Plan, old: Option<&SnapLayout>, min_len: u64) -> io::Result<u64> {
     let mut out = Out { f, at: 0, from: 0, len: 0 };
     for &(g, fc, whole) in &p.chunks {
         let file = (fc * GRAN) as u64;
@@ -302,6 +348,9 @@ unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64
     }
     out.flush()?;
     let table_off = (p.data_chunks * GRAN) as u64;
+    // Safety: forwarded.
+    let sums = unsafe { page_sums(p, base, old) };
+    p.layout.sums.set(sums).expect("a plan is written once");
     let mut table = encode_table(&p.layout, &p.modules);
     let end = (table_off + table.len() as u64 + 16).max(min_len);
     table.resize((end - table_off - 16) as usize, 0);
@@ -313,7 +362,7 @@ unsafe fn write(f: &File, base: usize, p: &Plan, min_len: u64) -> io::Result<u64
 
 /// The snapshot table (module docs) for `layout` and the module list `mods`.
 fn encode_table(layout: &SnapLayout, mods: &[Module]) -> Vec<u8> {
-    let mut table = Vec::new();
+    let mut table = vec![0; 8]; // length and checksum of the rest
     table.extend((layout.runs.len() as u32).to_le_bytes());
     for &(g0, n, fc) in &layout.runs {
         for v in [g0, n, fc] {
@@ -326,7 +375,16 @@ fn encode_table(layout: &SnapLayout, mods: &[Module]) -> Vec<u8> {
         table.extend(((plen / PAGE) as u32).to_le_bytes());
         table.extend(state.to_le_bytes());
     }
+    // Not summed yet (`write_later` needs the length first): zeros of the same length.
+    match layout.sums.get() {
+        Some(s) => table.extend(s.iter().flat_map(|v| v.to_le_bytes())),
+        None => table.resize(table.len() + layout.stored_chunks() * sums::PER_CHUNK * 4, 0),
+    }
     rebase::encode_modules(&mut table, mods);
+    table.resize((table.len() - 8).next_multiple_of(32) + 8, 0); // `sum` takes whole 32-byte blocks
+    let (len, sum) = (table.len() - 8, sums::sum(&table[8..]));
+    table[..4].copy_from_slice(&(len as u32).to_le_bytes());
+    table[4..8].copy_from_slice(&sum.to_le_bytes());
     table
 }
 
@@ -402,13 +460,13 @@ impl Arena {
         // Safety: as for plan above.
         let end = unsafe {
             copy_dirty(f, base, &p, old.data_chunks, durable)?;
-            write(f, base, &p, old.file_len)?
+            write(f, base, &p, Some(&old.layout), old.file_len)?
         };
         if durable {
             f.sync_data()?;
         }
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
@@ -463,7 +521,7 @@ impl Arena {
         let p = unsafe { plan(h, base, len, None) };
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
         let file_len = (p.data_chunks * GRAN + encode_table(&p.layout, &p.modules).len() + 16) as u64;
-        let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len };
+        let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
         let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
         WRITE_FAILED[slot].store(false, Ordering::Release);
         releasing(slot);
@@ -477,11 +535,11 @@ impl Arena {
         let (h, base, len) = self.prepare();
         // Safety: the slot is mapped and quiescent (module rules: between tasks).
         let p = unsafe { plan(h, base, len, None) };
-        let end = unsafe { write(f, base, &p, 0)? };
+        let end = unsafe { write(f, base, &p, None, 0)? };
         if durable {
             f.sync_all()?;
         }
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false };
         Ok((self.release_later(), info))
     }
 }
@@ -498,6 +556,8 @@ pub(super) struct SnapInfo {
     layout: SnapLayout,
     data_chunks: usize,
     file_len: u64,
+    /// Its pages are checked before the arena runs (`sums::due`).
+    verify: bool,
 }
 
 /// Open a snapshot to revive it: (file, writable). Falls back to read and execute access.
@@ -511,7 +571,8 @@ fn open_snapshot(path: &Path) -> io::Result<(File, bool)> {
 
 /// Validate an open snapshot and read its table (`name` is for error messages).
 fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
-    let file_len = f.metadata()?.len();
+    let meta = f.metadata()?;
+    let file_len = meta.len();
     let bad = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {why}")));
     if file_len < (GRAN + 16) as u64 {
         return bad("truncated snapshot");
@@ -542,6 +603,9 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     }
     let mut table = vec![0u8; (file_len - 16 - table_off) as usize];
     read_at(&f, &mut table, table_off)?;
+    let body_len = table.get(..4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let body = table.get(8..8 + body_len).filter(|b| b.len() % 32 == 0);
+    let Some(table) = body.filter(|b| sums::sum(b).to_le_bytes() == table[4..8]) else { return bad("damaged table") };
     let mut rd = table.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap()) as usize);
     let mut next = || rd.next().ok_or(());
     let parsed = (|| -> Result<SnapLayout, ()> {
@@ -555,10 +619,13 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
         for _ in 0..m {
             pages.push((next()? * PAGE, next()? * PAGE, next()? as u32));
         }
-        Ok(SnapLayout { runs, pages })
+        // Bounded by the table's own size, so a wrong run count cannot ask for gigabytes.
+        let stored = runs.iter().try_fold(0usize, |a, r| a.checked_add(r.1)).and_then(|n| n.checked_mul(sums::PER_CHUNK)).filter(|&n| n <= table.len() / 4).ok_or(())?;
+        let sums = sums::ready((0..stored).map(|_| next().map(|v| v as u32)).collect::<Result<_, _>>()?);
+        Ok(SnapLayout { runs, pages, sums })
     })();
     let Ok(layout) = parsed else { return bad("corrupt table") };
-    let used = 8 + 12 * (layout.runs.len() + layout.pages.len());
+    let used = 8 + 12 * (layout.runs.len() + layout.pages.len()) + 4 * layout.stored_chunks() * sums::PER_CHUNK;
     let Some(modules) = rebase::decode_modules(table.get(used..).unwrap_or(&[])) else { return bad("corrupt module list") };
     let data_chunks = table_off as usize / GRAN;
     let ordered = layout.runs.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
@@ -567,7 +634,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if !ordered || !in_bounds || layout.runs.first().map(|r| (r.0, r.2)) != Some((0, 0)) {
         return bad("table does not match the data");
     }
-    Ok((f, SnapInfo { slot, code_addr: h.code_addr, modules, len, layout, data_chunks, file_len }))
+    Ok((f, SnapInfo { slot, code_addr: h.code_addr, modules, len, layout, data_chunks, file_len, verify: sums::due(meta.modified()) }))
 }
 
 /// Per slot: the last background write (`write_later`) failed.
@@ -592,7 +659,7 @@ unsafe impl Send for WriteJob {}
 impl Drop for WriteJob {
     fn drop(&mut self) {
         // Safety: the slot stays mapped and untouched until the unmap below.
-        let written = unsafe { write(&self.file, self.base, &self.plan, 0) };
+        let written = unsafe { write(&self.file, self.base, &self.plan, None, 0) };
         let open = unmap_backing(self.slot, std::mem::replace(&mut self.backing, Backing::Gone));
         drop(open); // closes a file the arena was revived from: `path` can be replaced now
         let renamed = written.and_then(|_| std::fs::rename(&self.tmp, &self.path));
@@ -728,12 +795,20 @@ impl Hibernated {
         let base = slot_base(info.slot);
         // Safety: the claim makes the slot ours and `wait_released` made its address range free.
         let view = unsafe { os::map_snapshot(&file, base, info.len, &info.layout.runs, &info.layout.pages)? };
+        // Before anything is written to the view or runs in it.
+        let intact = !info.verify || {
+            // One large read first: faulting a cold file in page by page is 1.2-4x slower.
+            os::prefetch(&outside(|| info.layout.runs.iter().map(|r| [base + r.0 * GRAN, r.1 * GRAN]).collect::<Vec<_>>()));
+            let skip = |off| !readable(info.layout.state_at(off));
+            // Safety: mapped just now with its page states; nothing runs in the slot.
+            outside(|| info.layout.sums.get().is_some_and(|s| unsafe { sums::verify(base, &info.layout.runs, s, skip) }))
+        };
         // Safety: the header is mapped now (run 0 is always stored).
         unsafe { header(info.slot).committed = info.len };
         // The exe or system DLLs moved since the snapshot (ASLR, a reboot): move their pointers.
         let moves = rebase::moves(info.code_addr, &info.modules);
         // Safety: mapped just now; nothing runs in the slot before `map` returns.
-        let lost = if moves.is_empty() { 0 } else { unsafe { rebase::rebase(base, &info.layout, &moves) } };
+        let lost = if moves.is_empty() || !intact { 0 } else { unsafe { rebase::rebase(base, &info.layout, &moves) } };
         // Every stored chunk, in address order (file order for a full snapshot): mostly one
         // sequential read, while the caller goes on to paint and faults in what it needs.
         // ponytail: one queue for all slots; a revive waits behind an earlier tab's prefetch.
@@ -741,6 +816,10 @@ impl Hibernated {
         background(&PREFETCH, "arena-prefetch", job);
         let snap = Mapped { path, writable, layout: info.layout, data_chunks: info.data_chunks, file_len: info.file_len };
         let arena = Arena { claim: Some(self.claim), backing: Backing::View { file: Some(file), view, snap } };
+        if !intact {
+            drop(arena);
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "snapshot is damaged (page checksums do not match)"));
+        }
         if lost > 0 {
             drop(arena); // unmapped, never run: the caller reloads the tab from its URL
             return Err(io::Error::new(io::ErrorKind::InvalidData, format!("snapshot holds {lost} pointer(s) that cannot be moved")));

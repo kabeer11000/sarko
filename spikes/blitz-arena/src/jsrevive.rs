@@ -187,15 +187,19 @@ const WASM: &str = "{ const inc = new Uint8Array([0,97,115,109,1,0,0,0, 1,5,1,96
   const mem = new WebAssembly.Memory({ initial: 1 });
   const i = new WebAssembly.Instance(new WebAssembly.Module(inc), { e: { m: mem } });
   i.exports.inc(); i.exports.inc(); i.exports.inc();
-  globalThis.__wasm = { i, mem, add, inc, n: 0 };
+  // (module (func (export 't') unreachable))
+  const trap = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0, 7,5,1,1,116,0,0, 10,5,1,3,0,0,11])));
+  globalThis.__wasm = { i, mem, add, inc, trap, n: 0 };
   WebAssembly.instantiate(add).then((r) => { __wasm.async = r.instance; });
   globalThis.__wasmPre = () => (__wasm.async && __wasm.async.exports.add(2, 3) === 5 && new Uint32Array(mem.buffer)[0] === 3 ? 1 : 0);
   globalThis.__wasmCheck = () => { const w = __wasm;
     const a = w.i.exports.inc() === 4 && new Uint32Array(w.mem.buffer)[0] === 4 && w.async.exports.add(4, 5) === 9;
     const b = new WebAssembly.Instance(new WebAssembly.Module(w.inc), { e: { m: w.mem } }).exports.inc() === 5;
     WebAssembly.instantiate(w.add).then((r) => { w.n = r.instance.exports.add(1, 1); });
-    if (!(a && b)) console.log('wasm after revive: ' + a + ' ' + b);
-    return a && b ? 1 : 0; };
+    // A trap is a fault the engine's handler must own in this process too.
+    let t = false; try { w.trap.exports.t(); } catch (e) { t = e instanceof WebAssembly.RuntimeError; }
+    if (!(a && b && t)) console.log('wasm after revive: ' + a + ' ' + b + ' ' + t);
+    return a && b && t ? 1 : 0; };
   globalThis.__wasmAsync = () => (__wasm.n === 2 ? 1 : 0); }";
 
 /// A live dedicated worker: its heap, timers, IndexedDB connection and WebSocket. The socket is

@@ -307,6 +307,14 @@ pub fn enter(slot: usize) {
     }
 }
 
+unsafe extern "C" {
+    /// js::wasm::EnsureEagerProcessSignalHandlers (C++ name: no C API). SpiderMonkey installs
+    /// the handler of WebAssembly traps and interrupts when a context is created.
+    #[cfg_attr(windows, link_name = "?EnsureEagerProcessSignalHandlers@wasm@js@@YAXXZ")]
+    #[cfg_attr(not(windows), link_name = "_ZN2js4wasm32EnsureEagerProcessSignalHandlersEv")]
+    fn install_wasm_handlers();
+}
+
 /// First use after a revive (any process): a fresh JS_Init on pristine statics re-registers
 /// the pool's unwind table (its first page is already in the slot), then the tab's own
 /// world is adopted.
@@ -321,6 +329,12 @@ fn revive(slot: usize, t: &mut SmTab) {
     let ok = arena::outside(|| unsafe { mozjs::jsapi::glue::JS_Init() });
     hooks::REVIVE_POOL.store(0, SeqCst);
     assert!(ok, "JS_Init on revive");
+    // A process that only revives tabs creates no context, and the tab's statics say the
+    // handler is installed: without this, a wasm trap there kills the browser. On pristine
+    // statics, so it installs.
+    static HANDLERS: std::sync::Once = std::sync::Once::new();
+    // Safety: no arguments; SpiderMonkey is initialised and its statics are pristine.
+    HANDLERS.call_once(|| arena::outside(|| unsafe { install_wasm_handlers() }));
     pr.layout.load(&t.world);
     t.frozen = false;
     CURRENT.store(slot, SeqCst);

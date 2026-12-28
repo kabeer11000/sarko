@@ -143,6 +143,21 @@ impl Tab {
 /// A tab with less than this left in its slot is unloaded (`discard_full`).
 const SLOT_HEADROOM: usize = 256 << 20;
 
+/// How much of its slot a tab may use before it is unloaded. `SARKO_TEST_SLOT_MB` lowers it
+/// for tests.
+pub(crate) fn slot_limit() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        arena::outside(|| std::env::var("SARKO_TEST_SLOT_MB").ok().and_then(|v| v.parse::<usize>().ok()))
+            .map_or(arena::SLOT_SIZE - SLOT_HEADROOM, |mb| mb << 20)
+    })
+}
+
+/// Whether the tab in `slot` (mapped) is about to run out of memory.
+pub(crate) fn slot_full(slot: usize) -> bool {
+    arena::stats::used(slot) > slot_limit()
+}
+
 /// Vello output is premultiplied RGBA; composite it over the white initial canvas.
 #[inline]
 pub fn blend_white(c: &[u8]) -> u32 {
@@ -765,6 +780,9 @@ impl App {
         let path = self.snap_path(h.slot());
         let t0 = Instant::now();
         let a = h.revive(&path).map_err(|e| e.to_string())?;
+        // The first wake of the run, split for telemetry: mapping (read, verify, rebase) here,
+        // the page's resume hooks in "wake tab".
+        crate::telemetry::stage("revive map", t0.elapsed());
         self.adopt(i, a, t0)
     }
 
@@ -1360,7 +1378,7 @@ impl App {
                     navs.push((i, outside_copy(&nav)));
                 }
             });
-            if arena::stats::used(a.slot()) > arena::SLOT_SIZE - SLOT_HEADROOM {
+            if slot_full(a.slot()) {
                 full.push(i);
             }
             let r = unsafe { &mut *p };
@@ -1401,7 +1419,10 @@ impl App {
         (t.doc_req, t.pending) = (None, 0);
         t.state = State::Blank;
         t.note = "used too much memory; reloads when shown".into();
-        if i == self.active {
+        // A page that fills the slot again as soon as it loads is not reloaded by itself.
+        let url = t.url().to_string();
+        let again = t.load.filled.replace(url.clone()) == Some(url);
+        if i == self.active && !again {
             self.ensure_live();
         }
     }

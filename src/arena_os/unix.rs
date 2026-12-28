@@ -29,13 +29,13 @@ pub(super) fn prot(state: u32) -> i32 {
 /// The functions of our exe image (windows.rs `functions`), for the rebase's filter.
 /// ponytail: none here, so words are moved unfiltered and an exe spanning a 4 GB line refuses to
 /// rebase; read the FDE table (.eh_frame_hdr, __unwind_info) if that shows up.
-pub(super) fn functions() -> &'static [[u32; 3]] {
+pub(crate) fn functions() -> &'static [[u32; 3]] {
     &[]
 }
 
 /// The exe's data and what refers to it (windows.rs `data_refs`), for the rebase's other filter.
 /// ponytail: off here; scan __TEXT / .text the same way if a revive ever breaks on it.
-pub(super) fn data_refs() -> (Vec<(usize, usize)>, Vec<u32>) {
+pub(crate) fn data_refs() -> (Vec<(usize, usize)>, Vec<u32>) {
     (Vec::new(), Vec::new())
 }
 
@@ -257,4 +257,16 @@ pub(super) fn symbol(v: usize) -> String {
         let name = std::ffi::CStr::from_ptr(info.dli_sname).to_string_lossy();
         format!("!{name}+{:#x}", v - info.dli_saddr as usize)
     }
+}
+
+/// Time since this boot, asleep included.
+pub(crate) fn uptime() -> std::time::Duration {
+    #[cfg(target_os = "linux")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    #[cfg(not(target_os = "linux"))]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // Safety: `t` is a valid out pointer. On failure it stays 0: every file is then checked.
+    unsafe { libc::clock_gettime(CLOCK, &mut t) };
+    std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
 }

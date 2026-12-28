@@ -339,6 +339,16 @@ impl Drop for Pinned {
 /// Loaded modules other than our exe: (lowercase file name, base, size, PE TimeDateStamp).
 /// System DLLs load at a new base every boot; a snapshot records where they were so a revive
 /// can move arena pointers into them (arena_rebase.rs). Allocates: call outside arenas.
+/// Time since this boot.
+pub(super) fn uptime() -> std::time::Duration {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTickCount64() -> u64;
+    }
+    // Safety: no arguments.
+    std::time::Duration::from_millis(unsafe { GetTickCount64() })
+}
+
 pub(super) fn modules() -> Vec<Module> {
     let mut hs: Vec<Handle> = vec![std::ptr::null_mut(); 1024];
     let mut needed = 0u32;

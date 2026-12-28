@@ -301,6 +301,17 @@ unsafe extern "system" fn wnd_proc(
             wnd.is_open = false;
         }
 
+        // sarko patch: a shutdown or logoff kills the process as soon as WM_ENDSESSION returns,
+        // before the app can save its session. Ask it to wait (FALSE) and close like WM_CLOSE:
+        // Windows goes on once the process has exited. The property tells the app to keep the
+        // window visible (a process without one is not waited for).
+        winuser::WM_QUERYENDSESSION => {
+            let name: [u16; 13] = [115, 97, 114, 107, 111, 46, 101, 110, 100, 105, 110, 103, 0]; // "sarko.ending"
+            winuser::SetPropW(window, name.as_ptr(), 1 as _);
+            wnd.is_open = false;
+            return 0;
+        }
+
         winuser::WM_KEYUP => {
             update_key_state(wnd, (lparam as u32) >> 16, false);
             return 0;

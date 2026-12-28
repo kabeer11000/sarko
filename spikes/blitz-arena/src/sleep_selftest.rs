@@ -21,6 +21,8 @@ fn serve(l: TcpListener) {
             let Ok(n) = s.read(&mut buf) else { return };
             let body = match String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1) {
                 Some("/") => format!("<!doctype html><title>poll</title><body>{POLL}<iframe src=/frame></iframe>"),
+                // Filling the arena: the script is ended and the tab unloaded, not the browser.
+                Some("/oom") => "<!doctype html><title>oom</title><script>setTimeout(() => { const a = []; for (;;) a.push('x'.repeat(1000) + a.length, new Array(1000).fill(a.length)); }, 0)</script>".into(),
                 Some("/frame") => format!("<!doctype html><body>{POLL}"),
                 Some("/hang") => {
                     HANGING.fetch_add(1, Ordering::SeqCst);
@@ -73,6 +75,16 @@ pub fn run(app: &mut App) -> bool {
         failed += !ok as u32;
     };
     app.tick_js(); // first frame: profile store
+    // With SARKO_TEST_SLOT_MB only (the limit is read once per process): see scripts/check.sh.
+    if std::env::var_os("SARKO_TEST_SLOT_MB").is_some() {
+        app.new_tab(&format!("{url}oom"));
+        app.active = app.tabs.len() - 1;
+        let i = app.active;
+        // Twice: the first unload reloads the shown tab, the second leaves it unloaded.
+        let gone = |a: &App| matches!(a.tabs[i].state, State::Blank) && a.tabs[i].doc_req.is_none() && a.tabs[i].load.filled.is_some() && a.tabs[i].note.starts_with("used too much memory");
+        check("a script filling the slot is ended and its tab unloaded", pump_until(app, gone), &app.tabs[i].note);
+        std::process::exit(if failed == 0 { println!("OOM PASS"); 0 } else { 1 });
+    }
     app.new_tab(&url);
     app.active = 0;
     check("page and iframe both hold a request open", pump_until(app, |_| HANGING.load(Ordering::SeqCst) >= 2), "");
