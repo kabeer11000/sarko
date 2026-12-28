@@ -14,6 +14,8 @@ Measured (`browser --selftest --process`, shell part, offscreen GPU, GTX 1070, o
 loop turn with menu/address bar median 7-10 ms (max 10-18); tab switch 8-15 ms; wheel to painted
 frame median 6-11 ms (max 7-13).
 
+Update 2026-12-29 (tasks/process2.md section 6): find, zoom, devicePixelRatio, Stop, hard reload,
+new windows, navigating a hung tab and asynchronous tab start are done; the list below is older.
 Missing for remote tabs: find, zoom, view source, save page, DevTools/CDP, favicons, caret and
 selection text in the context menu, a page cancelling `contextmenu`, the page HUD/panel numbers,
 devicePixelRatio, hard reload (plain reload), Stop, BroadcastChannel across tabs, "Tabs kept in
