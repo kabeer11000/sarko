@@ -1,5 +1,19 @@
 # Lead handoff (resume point)
 
+## 2026-12-28 evening (lead)
+- Released alpha-20261228-12 to -14: engine thread no longer blocks on the render thread, one input
+  path for browser and embedders (embed stages 0 and 1; real-window mouse/keyboard not hand-checked),
+  snapshot and shutdown fixes, smaller composite dispatches, WebGL/WebGPU conformance, and the paint
+  order fix that brings Gmail's inbox back (fixed layer under a relative or body box).
+- Gmail leftovers: Compose not visible, refresh/page-arrow toolbar icons missing (not investigated,
+  not compared with Chrome). Static overflow-clipping boxes other than body still paint hoisted
+  layers in the wrong order (upgrade: clip chains, see paint_tree.rs).
+- Running: WPT regression check and SVG DOM work (C:/sarko-wt/wpt, VM).
+- Unmerged: C:/sarko-wt/paint (paint reuse by generation counter, off by default; never takes effect
+  until the mutable-node walks in events/scrolling/damage stop writing every frame).
+- Next: paint reuse, process-per-tab parity, relayout boundaries, split render_layers.rs,
+  CSS anchor positioning (largest WPT gap), Web Audio, start-up time.
+
 ## 2026-12-28 late morning (lead)
 - Released through alpha-20261228-9: forced layout cost, reftest fixes, incremental GC (plus two rooting fixes),
   testharness round. All agents finished and their worktrees are removed. Build VM stopped (disk kept).
