@@ -1,6 +1,7 @@
 //! View source (Ctrl+U, `sarko://source?tab=N`) and Save page (Ctrl+S). Both serialize the
 //! tab's current document, after scripts ran: the response bytes are not kept.
 //! ponytail: the original source needs the body kept per document or an HTTP cache lookup.
+//! A tab in its own process is asked for its document and both run when it answers.
 
 use crate::engine::{App, Tab, outside_copy};
 use std::path::Path;
@@ -19,8 +20,21 @@ fn file_name(title: &str) -> String {
 }
 
 impl App {
+    /// Tab `i`'s document: from its arena, or as its process last sent it.
+    pub(super) fn html_of(&self, i: usize) -> Option<String> {
+        document_html(&self.tabs[i]).or_else(|| self.remote_tab(i)?.source.clone())
+    }
+
     pub(super) fn view_source(&mut self) {
-        let t = &self.tabs[self.active];
+        if self.ask_source(None) {
+            return;
+        }
+        self.open_source(self.active);
+    }
+
+    /// Open the source page of tab `i`.
+    pub(crate) fn open_source(&mut self, i: usize) {
+        let t = &self.tabs[i];
         if !t.url().starts_with("sarko:") {
             let url = format!("sarko://source?tab={}", t.id);
             self.new_tab(&url);
@@ -28,12 +42,18 @@ impl App {
     }
 
     /// Write the active page into `dir` and list it with the downloads.
-    pub(crate) fn save_page(&mut self, dir: &Path) {
-        let t = &self.tabs[self.active];
+    pub fn save_page(&mut self, dir: &Path) {
+        if !self.ask_source(Some(dir.to_path_buf())) {
+            self.save_tab(self.active, dir);
+        }
+    }
+
+    pub(crate) fn save_tab(&mut self, i: usize, dir: &Path) {
+        let Some(mut html) = self.html_of(i) else { return };
+        let t = &self.tabs[i];
         if t.url().starts_with("sarko:") {
             return;
         }
-        let Some(mut html) = document_html(t) else { return };
         // Relative links and images keep pointing at the site.
         if t.url().starts_with("http") {
             let base = format!("<head><base href=\"{}\">", t.url().replace('&', "&amp;").replace('"', "&quot;"));

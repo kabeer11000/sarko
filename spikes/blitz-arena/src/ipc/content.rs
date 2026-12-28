@@ -483,6 +483,20 @@ impl Proc {
                     reply(Msg::Found { count: count as u32, index: index as u32 });
                 }
                 page_op::FIND_CLOSE => app.find_close(),
+                page_op::CONTEXT => {
+                    let (text, flag) = app.page_context();
+                    reply(Msg::PageData { op, flag, text });
+                }
+                page_op::SOURCE => {
+                    let mut text = crate::chrome::source::document_html(&app.tabs[0]).unwrap_or_default();
+                    // ponytail: a longer document is cut to fit one message; chunk it if one matters.
+                    let mut end = text.len().min(crate::ipc::MAX_FRAME / 2);
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    text.truncate(end);
+                    reply(Msg::PageData { op, flag: false, text });
+                }
                 page_op::SCALE => {
                     self.dpr = (n as f64).clamp(0.5, 5.0);
                     self.rescale(self.dpr);
@@ -505,14 +519,27 @@ impl Proc {
                     let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr, self.section.len) };
                     // Recorded at device scale; sent in CSS px, which the broker scales.
                     let s = r.scale();
-                    let n = r.scene().and_then(|scene| {
-                        if s == 1.0 {
-                            return self.scene_tx.encode(scene, w as u32, h as u32, out);
-                        }
+                    let to_css = vello::kurbo::Affine::scale(1.0 / s);
+                    let css = |scene: &vello::Scene| {
                         let mut css = vello::Scene::new();
-                        css.append(scene, Some(vello::kurbo::Affine::scale(1.0 / s)));
-                        self.scene_tx.encode(&css, w as u32, h as u32, out)
-                    });
+                        css.append(scene, Some(to_css));
+                        css
+                    };
+                    let n = match r.take_video_parts() {
+                        Some((base, mut overs)) => {
+                            for o in &mut overs {
+                                o.rect = to_css.transform_rect_bbox(o.rect);
+                                (o.cov, o.above) = (css(&o.cov), css(&o.above));
+                            }
+                            self.scene_tx.encode_cut(&css(&base), &overs, w as u32, h as u32, out)
+                        }
+                        None => r.scene().and_then(|scene| {
+                            if s == 1.0 {
+                                return self.scene_tx.encode(scene, w as u32, h as u32, out);
+                            }
+                            self.scene_tx.encode(&css(scene), w as u32, h as u32, out)
+                        }),
+                    };
                     r.present();
                     if let Some(n) = n {
                         return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });

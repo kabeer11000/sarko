@@ -3,7 +3,8 @@
 //! (storage shared per origin across processes and persisted by the broker). tasks/process2.md.
 
 use blitz_arena::chrome::pages::NEWTAB;
-use blitz_arena::engine::App;
+use blitz_arena::engine::{App, CHROME_H};
+use blitz_arena::input::Mods;
 use blitz_arena::remote::new_tabs;
 use blitz_arena::render::{Renderer, Want};
 use blitz_arena::ipc::tabs::Tabs;
@@ -403,6 +404,9 @@ pub fn serve(mut s: TcpStream) {
     let hdr = |name: &str| head.lines().skip(1).find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
     let cookie = hdr("cookie").unwrap_or_default();
     let signed_in = hdr("authorization").as_deref() == Some("Basic dTpw"); // u:p
+    if let Some(name) = path.strip_prefix("/m/") {
+        return serve_media(s, name);
+    }
     let (status, ct, extra, body) = match path.as_str() {
         "/w" => ("200 OK", "text/html", "Set-Cookie: srv=2; Max-Age=600; Path=/\r\n", WRITE.to_string()),
         "/r" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}"))),
@@ -427,6 +431,39 @@ pub fn serve(mut s: TcpStream) {
     };
     let out = format!("HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nCache-Control: no-store\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     let _ = s.write_all(out.as_bytes());
+}
+
+/// A tests/media fixture (pages get the media reporter, proc_media.rs).
+fn serve_media(mut s: TcpStream, name: &str) {
+    let audio = name == "audio.html";
+    let mut body = if audio {
+        "<!doctype html><title>audio</title><audio src=clip.mp4 controls></audio>".as_bytes().to_vec()
+    } else {
+        // Plain names only: no way out of the folder.
+        (!name.contains(['/', '\\', '%'])).then(|| std::fs::read(blitz_arena::tests_dir().join("media").join(name)).ok()).flatten().unwrap_or_default()
+    };
+    if let Some(clip) = std::env::var_os("MEDIA_BENCH") {
+        match name {
+            "bench.html" => body = "<!doctype html><title>bench</title><video src=bench.mp4 controls width=640></video>".into(),
+            "bench.mp4" => body = std::fs::read(clip).unwrap_or_default(),
+            _ => {}
+        }
+    }
+    let ct = match name.rsplit('.').next() {
+        Some("html") => {
+            let report = super::proc_media::REPORT;
+            // The cost page reports whole seconds: its reporter must not repaint the page.
+            let report = if name == "bench.html" { report.replace("currentTime.toFixed(2)", "currentTime.toFixed(0)") } else { report.into() };
+            body.extend_from_slice(report.as_bytes());
+            "text/html"
+        }
+        Some("js") => "text/javascript",
+        Some("png") => "image/png",
+        Some("webm") => "video/webm",
+        _ => "video/mp4",
+    };
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    let _ = s.write_all(head.as_bytes()).and_then(|()| s.write_all(&body));
 }
 
 /// The tab's title once it starts with `prefix` (the test pages report through it), or what
@@ -548,6 +585,14 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     let _ = std::fs::create_dir_all(&scratch);
     app.dir = scratch.clone();
     app.renderer = Some(Renderer::offscreen(Want::Gpu, app.w as u32, app.h as u32));
+    // MEDIA_BENCH: only the playback cost, with MEDIA_BENCH_LOCAL for the in-process baseline.
+    if std::env::var_os("MEDIA_BENCH").is_some() {
+        if std::env::var_os("MEDIA_BENCH_LOCAL").is_none() {
+            blitz_arena::remote::install(app, exe.clone(), None);
+        }
+        super::proc_media::cost(app);
+        return true;
+    }
     blitz_arena::remote::install(app, exe.clone(), None);
     let (tall, spin) = (format!("{base}/tall"), format!("{base}/spin"));
     let settled = |app: &App| app.remote_tab(app.active).is_some_and(|t| !t.loading && !t.rendering && !t.dirty && (t.scene.is_some() || !t.frame.is_empty()));
@@ -634,6 +679,36 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     check(&format!("shell: woken ({woke:?} ms)"), woke.is_ok() && until(app, settled));
     app.command("close-1");
     check("shell: the looping tab closes", app.tabs.len() == 1 && app.shell.remote.as_ref().is_some_and(|r| r.tabs.len() == 1));
+
+    // View source, save page and the context menu ask the tab's process.
+    app.save_page(&scratch);
+    let saved = until(app, |_| std::fs::read_to_string(scratch.join("tall.html")).is_ok_and(|s| s.contains("line 399")));
+    check("shell: save page writes the other process's document", saved);
+    app.command("m-source");
+    let viewed = until(app, |a| a.tabs.len() == 2 && a.tabs[1].url().starts_with("sarko://source") && a.tabs[0].arena().is_none());
+    check("shell: view source opens the source page", viewed && app.remote_tab(0).is_some_and(|t| t.source.as_ref().is_some_and(|s| s.contains("line 399"))));
+    app.command("close-1");
+    // A new, unscrolled tab: its first line is 16 px down.
+    app.new_tab(&tall);
+    let i = app.active;
+    until(app, |a| settled(a) && a.tabs[i].title == "tall");
+    let y = CHROME_H as f32 + 25.0;
+    app.pointer_move(9.0, y, Mods::default());
+    app.pointer_down(9.0, y, 0, Mods::default());
+    app.pointer_move(30.0, y, Mods::default());
+    app.pointer_move(45.0, y, Mods::default());
+    app.pointer_up(45.0, y, 0, Mods::default());
+    app.page_menu(20.0, y);
+    let got = until(app, |a| a.shell.ctx_text.contains("li"));
+    check(&format!("shell: the context menu gets the page's selection ({:?})", app.shell.ctx_text), got);
+    app.page_pressed();
+    app.command(&format!("close-{i}"));
+    app.activate(0);
+    until(app, settled);
+
+    super::proc_media::run(app, &mut check);
+    app.activate(0);
+    until(app, settled);
 
     // Exit and start again: the session brings the tab back into a process.
     app.save_session();

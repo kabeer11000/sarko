@@ -287,3 +287,68 @@ machine before relying on it.
 pixel-identical), `--jstest`, `--forms` 46/0, `--interaction` 0 failed, `sarko-host --selftest`
 0 failures, `cargo test -p sarko` 54 passed, `blitz-arena --lib ipc` 3 passed (before the SCALE
 change, which adds no codec). Not run: `--media`, `--anim`, `--jsrevive`, bench.
+
+## 7. Media proxy, and more of section 6 (2026-12-29, not committed; default stays single-process)
+
+Paths under spikes/blitz-arena/src.
+
+### Design (changed from section 5 item 1)
+Section 5 proposed a stand-in image whose pixels the broker substitutes when it rasters. Built
+instead: the scene is cut at each video and handed to the broker's retained-layer compositor, so
+the render thread draws new video frames alone (zero-copy textures, no re-raster, also while the
+tab process is busy).
+- media/proxy.rs: the content process forwards the media native ops (`Msg::Media`, tag 77; replies
+  are `CallDone`) to the broker, which runs the same `execute` code on the same player table. The
+  content keeps a player entry with no thread. MSE bytes go over in 16 MB pieces. The broker checks
+  ownership per process, allows http/https/host-less file URLs, caps 64 players per process and
+  drops them when the process's pipe closes.
+- render_layers.rs `video_parts` / `remote_frame`, ipc/scene.rs "SCV1" (bounds-checked),
+  render/remote.rs: base run, video items, the run above (controls, text over the video).
+- A tab with audible players is not auto-hibernated.
+- media/player.rs: Media Foundation and the MTA now start once per process and stay. Shutting
+  them down with the last player crashed the broker (read of unloaded memory under
+  Windows.Networking.Connectivity.dll) after closing a tab that played an http:// video. This
+  is shared code, so it applies to single-process mode too.
+
+### Also closed (section 6 items 3 and 4)
+`Msg::Page` CONTEXT / SOURCE, answered by `Msg::PageData` (tag 78): the context menu gets the
+selection and whether the focus takes text; view source and save page run when the document
+arrives. Paste already worked (Ctrl+V is forwarded). Documents over 20 MB are cut.
+
+### Measured (release, Windows GTX 1070, headless, 1080p30 H.264 + AAC, 10 s, shared desktop)
+`MEDIA_BENCH=<mp4> SARKO_PROCESS=1 browser --selftest --process` (add `MEDIA_BENCH_LOCAL=1` for
+the in-process baseline). Each composite includes a readback, which the window does not do.
+
+| | in-process | process per tab |
+|---|---|---|
+| composite median / p95 | 3.4 / 5.9 ms | 4.9 / 5.9 ms |
+| browser process CPU | 616 ms/s | 620 ms/s |
+| tab process CPU | - | 27 ms/s |
+| scenes sent by the tab | - | 4.5 /s |
+
+One run each; CPU varied 570-920 ms/s between runs on this machine. Not measured: the Intel UHD
+laptop, real YouTube, the windowed present path, battery or GPU load.
+
+### Proof
+`--selftest --process` checks (bin/browser_parts/proc_media.rs): progressive MP4 over HTTP,
+playback advances, broker composites frames with no new scene, controls above the video, pause
+and seek, close releases the player, audio, MSE append/EOS/play/seek past buffered, hibernate and
+revive with MSE data, poster; then save page, view source, context-menu selection.
+
+### Remaining
+- Media: the CPU renderer (`SARKO_RENDER=cpu`) and pixel-path frames show no video in process
+  mode; a rotated video fills its bounding box; MSE bytes held by the broker have no byte cap
+  (player count only); DRM/EME not looked at; sarko-host and Linux/macOS not tried (media is
+  Windows-only there anyway).
+- DevTools (section 6 item 2): not done. devtools/cdp.rs drives a local `App` tab; it needs the
+  CDP messages forwarded to a `Cdp` inside the content process, with its events sent back.
+- Section 6 items 5-11 unchanged.
+
+### Gates for section 7
+Passed: `--selftest --process` (63 checks), `--selftest --media` 22/0, `--selftest` (restore
+pixel-identical), `--jstest`, `--forms` 46/0, `--interaction` (exit 0), `--anim` 33/0,
+`sarko-host --selftest` (exit 0), `cargo test -p sarko` 54 passed, `blitz-arena --release --lib --
+ipc media` 14 passed. Not run: `--jsrevive`, `--process --compare`, bench, Linux.
+Seen once under load, then passed: "stuck: hibernating the looping tab does not block the shell"
+(2.5 s).
+

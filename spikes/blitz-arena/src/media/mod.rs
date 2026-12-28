@@ -25,8 +25,11 @@ mod mft;
 mod mse;
 mod webm;
 mod player;
+mod proxy;
 pub mod selftest;
 mod vp;
+
+pub use proxy::{gone, owner, remote_out, serve, set_remote, Remote, Req, OP_FETCH};
 
 /// Probe the installed decoders off the page thread: the first canPlayType otherwise blocks it
 /// while Media Foundation starts (~90 ms measured on Wikipedia's load).
@@ -53,6 +56,7 @@ use anyrender::{PaintScene, Scene};
 use blitz_dom::{local_name, BaseDocument, NodeId};
 use mse::Feed;
 use player::{Cmd, Player, Src};
+use proxy::{Reply, OP_VISIBILITY};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -67,13 +71,31 @@ struct Entry {
     feeds: Vec<Arc<Feed>>,
     /// Frame serial at the last state poll (a new frame marks the page for repaint).
     seen: u64,
-    /// Frame size and quarter second the page last repainted for.
-    drawn: (u32, u32, u64),
+    /// Frame size, quarter second and playing state the page last repainted for.
+    drawn: (u32, u32, u64, bool),
+    /// (hidden, out of view) last told to the broker (content process).
+    told: (bool, bool),
 }
 
 /// Every live player. Only touched with no arena active (entries live on the system heap).
 static PLAYERS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static NEXT: AtomicU32 = AtomicU32::new(1);
+
+/// This is a content process with media elements: its frames are cut at the videos
+/// (render/remote.rs).
+pub fn cuts_videos() -> bool {
+    proxy::remote().is_some() && arena::outside(|| PLAYERS.lock().is_ok_and(|all| !all.is_empty()))
+}
+
+/// Players held by this process (selftests).
+pub fn player_count() -> usize {
+    arena::outside(|| PLAYERS.lock().map_or(0, |all| all.len()))
+}
+
+/// The handle of the player whose frames `out` carries (0: none).
+pub(crate) fn handle_of(out: &Arc<crate::render::video::Out>) -> f64 {
+    arena::outside(|| PLAYERS.lock().map_or(0.0, |all| all.iter().find(|e| Arc::ptr_eq(&e.player.out, out)).map_or(0.0, |e| e.handle)))
+}
 
 /// Whether a player of the tab in arena `slot` is playing (keeps the tab unthrottled and live,
 /// engine.rs App::throttled / auto_sleep). ponytail: muted playback counts as audible.
@@ -99,7 +121,23 @@ pub fn set_visibility(slot: usize, doc: &BaseDocument, hidden: bool) {
                 (s.hidden, s.offscreen) = (hidden, out);
             }
         }
-    })
+    });
+    if proxy::remote().is_some() {
+        arena::outside(|| {
+            let changed: Vec<(f64, bool, bool)> = PLAYERS.lock().map(|mut all| {
+                all.iter_mut().filter(|e| e.slot == slot).filter_map(|e| {
+                    let now = e.player.shared.lock().ok().map(|s| (s.hidden, s.offscreen))?;
+                    (now != e.told).then(|| {
+                        e.told = now;
+                        (e.handle, now.0, now.1)
+                    })
+                }).collect()
+            }).unwrap_or_default();
+            for (h, hidden, out) in changed {
+                proxy::run(Req { op: OP_VISIBILITY, h, sb: 0, a: hidden as u8 as f64, b: out as u8 as f64, data: &[] });
+            }
+        })
+    }
 }
 
 /// A tab was closed (engine.rs close_tab): its players and posters go. Its page cannot release
@@ -107,6 +145,13 @@ pub fn set_visibility(slot: usize, doc: &BaseDocument, hidden: bool) {
 /// the old video's frame on a node with the same id.
 pub fn on_close(slot: usize) {
     arena::outside(|| {
+        // A content process's players are in its broker.
+        if proxy::remote().is_some() {
+            let gone: Vec<f64> = PLAYERS.lock().unwrap().iter().filter(|e| e.slot == slot).map(|e| e.handle).collect();
+            for h in gone {
+                proxy::run(Req { op: 207, h, sb: 0, a: 0.0, b: 0.0, data: &[] });
+            }
+        }
         PLAYERS.lock().unwrap().retain(|e| {
             if e.slot == slot {
                 e.feeds.iter().for_each(|f| f.close());
@@ -127,90 +172,185 @@ fn with<R>(h: f64, f: impl FnOnce(&mut Entry) -> R) -> Option<R> {
     arena::outside(|| PLAYERS.lock().unwrap().iter_mut().find(|e| e.handle == h).map(f))
 }
 
-fn add(p: *mut Root, node: u64, src: Src) -> Ret {
-    // SAFETY: the dispatcher passes the live tab root.
-    let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
-    let h = arena::outside(|| {
-        let h = new_handle();
-        PLAYERS.lock().unwrap().push(Entry { handle: h, slot, node, player: Player::spawn(src), feeds: Vec::new(), seen: 0, drawn: (0, 0, 0) });
-        h
-    });
-    Ret::Num(h)
+fn add(slot: usize, handle: f64, node: u64, player: Player) {
+    PLAYERS.lock().unwrap().push(Entry { handle, slot, node, player, feeds: Vec::new(), seen: 0, drawn: (0, 0, 0, false), told: (false, false) });
+}
+
+/// A new player of the tab `slot` for `node`: `url` (file: or web) or, without one, MSE.
+fn open(slot: usize, node: u64, url: Option<&url::Url>) -> Reply {
+    let src = match url {
+        None => Src::Mse,
+        Some(u) if u.scheme() == "file" => Src::Url(u.to_file_path().map(|p| p.display().to_string()).unwrap_or_default()),
+        Some(u) => Src::Url(u.to_string()),
+    };
+    let h = new_handle();
+    add(slot, h, node, Player::spawn(src));
+    Reply::Nums(vec![h])
+}
+
+/// Every op on an existing player: in this process, or in the broker for a content process's
+/// (proxy.rs `serve`). No arena active (all of it system heap).
+fn execute(req: Req) -> Reply {
+    let Req { op, h, sb, a, b, data } = req;
+    let sb = sb as usize;
+    let send = |c: Cmd| {
+        with(h, |e| e.player.send(c));
+        Reply::None
+    };
+    let nums = |r: Option<Vec<f64>>| r.map_or(Reply::None, Reply::Nums);
+    match op {
+        201 => nums(with(h, |e| {
+            let mut s = e.player.shared.lock().unwrap();
+            s.last_poll = Some(Instant::now());
+            vec![s.ready as f64, s.pos, s.duration, s.playing as u8 as f64, s.ended as u8 as f64, s.error as f64, s.w as f64, s.h as f64, s.seeking as u8 as f64, s.serial as f64, s.next_due, s.frame.is_some() as u8 as f64]
+        })),
+        202 => send(Cmd::Play),
+        203 => send(Cmd::Pause),
+        204 => {
+            // Flag synchronously so the page's next poll cannot see the pre-seek position.
+            with(h, |e| e.player.shared.lock().unwrap().seeking = true);
+            send(Cmd::Seek(a))
+        }
+        205 => send(Cmd::Volume(a.clamp(0.0, 1.0) as f32)),
+        206 => send(Cmd::Rate(a)),
+        207 => {
+            let mut all = PLAYERS.lock().unwrap();
+            if let Some(i) = all.iter().position(|e| e.handle == h) {
+                let e = all.swap_remove(i);
+                e.feeds.iter().for_each(|f| f.close());
+                // Dropping the sender ends the thread; it is not joined (keeps freeze fast).
+            }
+            Reply::None
+        }
+        209 => nums(with(h, |e| {
+            let s = e.player.shared.lock().unwrap();
+            vec![s.frames as f64, s.dropped as f64, s.frame_us as f64, s.hw as u8 as f64]
+        })),
+        221 => {
+            let mime = String::from_utf8_lossy(data).to_ascii_lowercase();
+            if can_play_mse(&mime) != "probably" {
+                return Reply::Nums(vec![-1.0]);
+            }
+            let video = mime.starts_with("video/");
+            let webm = mime.contains("webm");
+            nums(with(h, |e| {
+                let f = Arc::new(if webm { Feed::webm(video) } else { Feed::mp4(video) });
+                e.feeds.push(f.clone());
+                e.player.send(Cmd::Feed(video, f));
+                vec![e.feeds.len() as f64 - 1.0]
+            }))
+        }
+        222 => {
+            // The bytes are copied into the feed on the system heap.
+            with(h, |e| e.feeds.get(sb).map(|f| f.append(data, a)));
+            Reply::None
+        }
+        223 => Reply::Nums(with(h, |e| e.feeds.get(sb).map(|f| f.ranges())).flatten().unwrap_or_default().iter().flat_map(|&(s, e)| [s, e]).collect()),
+        224 => {
+            with(h, |e| e.feeds.get(sb).map(|f| f.remove(a, b)));
+            Reply::None
+        }
+        225 => {
+            with(h, |e| e.feeds.iter().for_each(|f| f.end()));
+            Reply::None
+        }
+        226 => {
+            with(h, |e| e.player.shared.lock().unwrap().duration = a);
+            Reply::None
+        }
+        227 => {
+            let mut bytes = with(h, |e| e.feeds.get(sb).map(|f| f.bytes())).flatten().unwrap_or_default();
+            // For the broker's caller: one chunk from offset `a`.
+            if a >= 0.0 {
+                bytes.drain(..(a as usize).min(bytes.len()));
+                bytes.truncate(proxy::CHUNK);
+            }
+            Reply::Bytes(bytes)
+        }
+        228 => {
+            with(h, |e| e.feeds.get(sb).map(|f| f.abort()));
+            Reply::None
+        }
+        _ => Reply::None,
+    }
 }
 
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
     let arg = |i: usize| a.get(i).unwrap_or(&none);
     let h = arg(0).num();
-    let send = |c: Cmd| {
-        with(h, |e| e.player.send(c));
-        Ret::Undef
-    };
+    let run = |sb: f64, a: f64, b: f64, data: &[u8]| arena::outside(|| proxy::run(Req { op: op as u16, h, sb: sb as u32, a, b, data }));
     let _ = blitz_paint::EXTERNAL_CONTENT.set(paint_element); // no-op once set
     match op {
-        200 => {
+        200 | 220 => {
             let r = unsafe { &*p };
-            let Ok(url) = r.doc.url().join(arg(1).str()) else { return Ret::Num(0.0) };
-            let target = match url.scheme() {
-                "file" => url.to_file_path().map(|p| p.display().to_string()).unwrap_or_default(),
-                "http" | "https" => url.to_string(),
-                _ => return Ret::Num(0.0),
-            };
-            let target = arena::outside(|| target.clone());
-            add(p, arg(0).num() as u64, Src::Url(target))
+            let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
+            let url = (op == 200).then(|| r.doc.url().join(arg(1).str()).ok()).flatten();
+            if op == 200 && !url.as_ref().is_some_and(|u| matches!(u.scheme(), "file" | "http" | "https")) {
+                return Ret::Num(0.0);
+            }
+            let node = arg(0).num() as u64;
+            Ret::Num(arena::outside(|| {
+                let url = url.as_ref().map(|u| u.as_str().to_string());
+                if proxy::remote().is_none() {
+                    let url = url.and_then(|u| url::Url::parse(&u).ok());
+                    return match open(slot, node, url.as_ref()) {
+                        Reply::Nums(v) => v[0],
+                        _ => 0.0,
+                    };
+                }
+                let data = url.as_deref().unwrap_or("").as_bytes();
+                let h = match proxy::run(Req { op: op as u16, h: 0.0, sb: 0, a: node as f64, b: 0.0, data }) {
+                    Reply::Nums(v) => v.first().copied().unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                if h != 0.0 {
+                    add(slot, h, node, Player::proxy());
+                }
+                h
+            }))
         }
         201 => {
-            let st = with(h, |e| {
-                let mut s = e.player.shared.lock().unwrap();
-                s.last_poll = Some(Instant::now());
-                let mut fresh = s.serial != e.seen;
-                e.seen = s.serial;
+            let Reply::Nums(v) = run(0.0, 0.0, 0.0, &[]) else { return Ret::Null };
+            let fresh = with(h, |e| {
+                if proxy::remote().is_some() && proxy::mirror(e, &v) {
+                    e.drawn = Default::default();
+                }
                 // The render thread shows new frames itself (render/video.rs): the page repaints
-                // only for what is its own, the geometry and the controls' progress bar.
-                let drawn = (s.w, s.h, (s.pos * 4.0) as u64);
-                if fresh {
-                    fresh = !e.player.out.live() || e.drawn != drawn;
-                    e.drawn = drawn;
-                }
-                let v = [s.ready as f64, s.pos, s.duration, s.playing as u8 as f64, s.ended as u8 as f64, s.error as f64, s.w as f64, s.h as f64, s.seeking as u8 as f64, s.serial as f64, s.next_due];
-                (v, fresh)
+                // only for what is its own, the geometry and the controls.
+                let drawn = (v[6] as u32, v[7] as u32, (v[1] * 4.0) as u64, v[3] != 0.0);
+                let serial = v[9] as u64;
+                let fresh = e.drawn != drawn || serial != e.seen && !e.player.out.live();
+                (e.seen, e.drawn) = (serial, drawn);
+                fresh
             });
-            match st {
-                Some((v, fresh)) => {
-                    if fresh {
-                        unsafe { (*p).js.repaint = true };
-                    }
-                    Ret::List(v.to_vec())
-                }
-                None => Ret::Null,
+            if fresh == Some(true) {
+                unsafe { (*p).js.repaint = true };
             }
+            // The page's eleven values (the frame flag is the proxy's).
+            Ret::List(v[..11].to_vec())
         }
-        202 => send(Cmd::Play),
-        203 => send(Cmd::Pause),
-        204 => {
-            // Flag synchronously so the page's next poll cannot see the pre-seek position.
-            with(h, |e| e.player.shared.lock().unwrap().seeking = true);
-            send(Cmd::Seek(arg(1).num()))
+        202 | 203 => {
+            run(0.0, 0.0, 0.0, &[]);
+            Ret::Undef
         }
-        205 => send(Cmd::Volume(arg(1).num().clamp(0.0, 1.0) as f32)),
-        206 => send(Cmd::Rate(arg(1).num())),
+        204..=206 | 226 => {
+            run(0.0, arg(1).num(), 0.0, &[]);
+            Ret::Undef
+        }
         207 => {
-            arena::outside(|| {
-                let mut all = PLAYERS.lock().unwrap();
-                if let Some(i) = all.iter().position(|e| e.handle == h) {
-                    let e = all.swap_remove(i);
-                    e.feeds.iter().for_each(|f| f.close());
-                    // Dropping the sender ends the thread; it is not joined (keeps freeze fast).
-                }
-            });
+            run(0.0, 0.0, 0.0, &[]);
+            if proxy::remote().is_some() {
+                // The proxy entry too.
+                arena::outside(|| PLAYERS.lock().unwrap().retain(|e| e.handle != h));
+            }
             Ret::Undef
         }
         208 => Ret::Str(if arg(1).num() == 1.0 { can_play_mse(arg(0).str()) } else { can_play(arg(0).str()) }.into()),
-        209 => with(h, |e| {
-            let s = e.player.shared.lock().unwrap();
-            Ret::List(vec![s.frames as f64, s.dropped as f64, s.frame_us as f64, s.hw as u8 as f64])
-        })
-        .unwrap_or(Ret::Null),
+        209 => match run(0.0, 0.0, 0.0, &[]) {
+            Reply::Nums(v) => Ret::List(v),
+            _ => Ret::Null,
+        },
         210 => Ret::Num(controls_hit(arg(0).num(), arg(1).num(), arg(2).num(), arg(3).num())),
         211 => {
             let r = unsafe { &*p };
@@ -228,55 +368,36 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             arena::outside(|| POSTERS.lock().unwrap().retain(|p| p.slot != slot));
             Ret::Undef
         }
-        220 => add(p, arg(0).num() as u64, Src::Mse),
-        221 => {
-            let mime = arg(1).str().to_ascii_lowercase();
-            if can_play_mse(&mime) != "probably" {
-                return Ret::Num(-1.0);
-            }
-            let video = mime.starts_with("video/");
-            let webm = mime.contains("webm");
-            with(h, |e| {
-                let f = Arc::new(if webm { Feed::webm(video) } else { Feed::mp4(video) });
-                e.feeds.push(f.clone());
-                e.player.send(Cmd::Feed(video, f));
-                e.feeds.len() as f64 - 1.0
-            })
-            .map_or(Ret::Num(-1.0), Ret::Num)
-        }
+        221 => match run(0.0, 0.0, 0.0, arg(1).str().as_bytes()) {
+            Reply::Nums(v) => Ret::Num(v.first().copied().unwrap_or(-1.0)),
+            _ => Ret::Num(-1.0),
+        },
         222 => {
-            // The bytes are copied into the feed on the system heap (`with` runs outside arenas).
-            let (sb, offset) = (arg(1).num() as usize, arg(3).num());
-            with(h, |e| e.feeds.get(sb).map(|f| f.append(arg(2).bytes(), offset)));
+            run(arg(1).num(), arg(3).num(), 0.0, arg(2).bytes());
             Ret::Undef
         }
-        223 => {
-            let sb = arg(1).num() as usize;
-            let r = with(h, |e| e.feeds.get(sb).map(|f| f.ranges())).flatten().unwrap_or_default();
-            Ret::List(r.iter().flat_map(|&(s, e)| [s, e]).collect())
-        }
+        223 => match run(arg(1).num(), 0.0, 0.0, &[]) {
+            Reply::Nums(v) => Ret::List(v),
+            _ => Ret::List(Vec::new()),
+        },
         224 => {
-            with(h, |e| e.feeds.get(arg(1).num() as usize).map(|f| f.remove(arg(2).num(), arg(3).num())));
+            run(arg(1).num(), arg(2).num(), arg(3).num(), &[]);
             Ret::Undef
         }
-        225 => {
-            with(h, |e| e.feeds.iter().for_each(|f| f.end()));
-            Ret::Undef
-        }
-        226 => {
-            with(h, |e| e.player.shared.lock().unwrap().duration = arg(1).num());
+        225 | 228 => {
+            run(arg(1).num(), 0.0, 0.0, &[]);
             Ret::Undef
         }
         227 => {
             // mseData(h, sb): every byte appended to SourceBuffer `sb`, as a Latin-1 string, so
             // media.js can keep it in the tab arena across hibernation (the native feed dies).
-            let sb = arg(1).num() as usize;
-            let bytes = with(h, |e| e.feeds.get(sb).map(|f| f.bytes())).flatten().unwrap_or_default();
-            Ret::Bytes(bytes.to_vec()) // copied into the tab arena (`bytes` is system heap)
-        }
-        228 => {
-            with(h, |e| e.feeds.get(arg(1).num() as usize).map(|f| f.abort()));
-            Ret::Undef
+            let bytes = match run(arg(1).num(), -1.0, 0.0, &[]) {
+                Reply::Bytes(b) => b,
+                _ => Vec::new(),
+            };
+            let ret = Ret::Bytes(bytes.to_vec()); // copied into the tab arena
+            arena::outside(|| drop(bytes)); // `bytes` is system heap
+            ret
         }
         _ => Ret::Throw(format!("unknown media op {op}")),
     }
@@ -382,6 +503,8 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
         // else its pixels (`img`, the last copy the player made, may be older).
         let out = out.filter(|_| !poster);
         let offered = out.as_ref().and_then(crate::render::video::offer);
+        // A content process's frame has no pixels here: the stand-in or nothing.
+        let empty = !poster && img.data.data().is_empty();
         if offered.is_none()
             && let Some(latest) = out.and_then(|o| o.latest()).and_then(|l| l.1.pixels())
         {
@@ -396,6 +519,7 @@ fn paint_element(doc: &BaseDocument, id: NodeId, w: f64, h: f64) -> Option<Scene
                 let sampler = vello::peniko::ImageSampler { quality: vello::peniko::ImageQuality::Low, ..Default::default() };
                 scene.draw_image(ImageBrushRef { image: &stand_in, sampler }, t * Affine::scale_non_uniform(iw, ih));
             }
+            None if empty => {}
             None => scene.draw_image(ImageBrushRef { image: &img, sampler: Default::default() }, t),
         }
     }
@@ -428,12 +552,16 @@ fn set_poster(slot: usize, node: u64, url: String) {
     let img = Arc::new(Mutex::new(None));
     all.push(Poster { slot, node, url: url.clone(), img: img.clone() });
     std::thread::spawn(move || {
-        let Ok(res) = crate::net::fetch(&url) else { return };
-        let Ok(d) = image::load_from_memory(&res.body) else { return };
+        let body = if proxy::remote().is_some() { proxy::fetch_poster(&url) } else { set_poster_bytes(&url) };
+        let Some(Ok(d)) = body.map(|b| image::load_from_memory(&b)) else { return };
         let d = d.to_rgba8();
         let (w, h) = d.dimensions();
         *img.lock().unwrap() = Some(ImageData { data: Blob::from(d.into_raw()), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h });
     });
+}
+
+fn set_poster_bytes(url: &str) -> Option<Vec<u8>> {
+    crate::net::fetch(url).ok().map(|r| r.body)
 }
 
 /// Scale factors for object-fit (`fill`, the initial value, is treated as `contain`: browsers'

@@ -129,8 +129,24 @@ impl Calls {
         answer.map_or(Ok(None), |r| r.recv().unwrap_or_else(|_| Err("broker gone".into())))
     }
 
-    /// Route storage, clipboard and file picks of this process through the broker.
+    /// A media op for the broker (media/proxy.rs), in order with the queued calls.
+    fn media(&self, req: crate::media::Req, reply: bool) -> Option<Vec<u8>> {
+        let id = if reply { self.next.fetch_add(1, Ordering::Relaxed) } else { 0 };
+        let answer = reply.then(|| {
+            let (s, r) = channel();
+            self.waiting.lock().unwrap().insert(id, (s, None));
+            r
+        });
+        let m = Msg::Media { id, op: req.op, h: req.h, sb: req.sb, a: req.a, b: req.b, data: req.data.to_vec() };
+        self.queue.lock().unwrap().extend(super::framed(&m));
+        self.flush();
+        answer?.recv().ok()?.ok()?
+    }
+
+    /// Route storage, clipboard, file picks and media of this process through the broker.
     pub fn install(&self) {
+        let c = self.clone();
+        crate::media::set_remote(Box::new(move |req, reply| c.media(req, reply)));
         let c = self.clone();
         crate::web::store::set_remote(Box::new(move |op, url, a, b, reply| {
             if (300..=304).contains(&op) {

@@ -52,6 +52,7 @@ mod stats;
 pub(crate) use stats::trace_on;
 pub use stats::{FrameStats, process_memory, stats_line, trace};
 mod last;
+mod remote;
 pub use last::LastState;
 
 /// Which backend `Renderer::offscreen` should build (benchmarks and the minifb fallback).
@@ -98,6 +99,8 @@ pub struct Renderer {
     pub motion: Option<crate::anim::throttle::Motion>,
     /// Last frames of hibernated tabs (render/last.rs).
     kept: Vec<last::Last>,
+    /// The recorder's frame cut at its videos (render/remote.rs).
+    video_cut: Option<(vello::Scene, Vec<crate::ipc::scene::Over>)>,
 }
 
 enum Backend {
@@ -221,24 +224,6 @@ impl Renderer {
         }
     }
 
-    /// Draw a recorded `scene` (frame coordinates) clipped to `region` (CSS px) of this frame:
-    /// the broker drawing a content process's frame. GPU and recorder only.
-    pub fn paint_scene(&mut self, scene: &vello::Scene, region: (u32, u32, u32, u32)) {
-        let (x, y, w, h) = self.device(region);
-        let scale = self.scale;
-        let into = match &mut self.backend {
-            Backend::Gpu(g) => g.frame.list.scene((x, y, w, h)),
-            Backend::Scene(s) => s,
-            Backend::Cpu(_) => return,
-        };
-        let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
-        arena::outside(|| {
-            into.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-            into.append(scene, Some(Affine::scale(scale)));
-            into.pop_layer();
-        })
-    }
-
     fn with(backend: Backend, w: u32, h: u32) -> Self {
         let name = match &backend {
             // Leaked once per Renderer so backend() can return &'static str.
@@ -247,7 +232,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new() };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None };
         r.frame = r.new_frame();
         r
     }
@@ -480,11 +465,22 @@ impl Renderer {
                 }
             }
             Backend::Scene(scene) => {
-                let mut vp = VelloScenePainter::new(scene);
-                let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
-                p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
-                blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
-                p.pop_layer();
+                let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
+                if crate::media::cuts_videos() {
+                    let (base, overs) = render_layers::video_parts(&self.mirror, |p| {
+                        p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                        blitz_paint::paint_scene_cached(p, doc, scale, w, h, x, y, &self.fx);
+                        p.pop_layer();
+                    });
+                    scene.append(&base, None);
+                    self.video_cut = (!overs.is_empty()).then(|| (std::mem::take(scene), overs));
+                } else {
+                    let mut vp = VelloScenePainter::new(scene);
+                    let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
+                    p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                    blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
+                    p.pop_layer();
+                }
             }
             Backend::Cpu(c) => {
                 let i = match c.by_size.iter().position(|(s, _)| *s == (w, h)) {
@@ -751,6 +747,7 @@ impl Renderer {
             Backend::Cpu(_) => true,
             Backend::Scene(s) => {
                 s.reset();
+                self.video_cut = None;
                 false
             }
         });

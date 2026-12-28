@@ -19,11 +19,24 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 use vello::low_level::vello_encoding::{self as enc, DrawTag, Encoding, GlyphRun, Patch, PathTag, Resources, StreamOffsets, Style, Transform};
-use vello::kurbo::{Cap, Diagonal2, Join, Stroke};
+use vello::kurbo::{Cap, Diagonal2, Join, Rect, Stroke};
 use vello::peniko::color::{ColorSpaceTag, DynamicColor, Flags, HueDirection, Missing};
 use vello::peniko::{self, Blob, ColorStop, Extend, Fill, FontData, ImageAlphaType, ImageData, ImageFormat, InterpolationAlphaSpace};
 
 const MAGIC: u32 = 0x5343_4e32; // "SCN2" (ramp patches carry colour space and hue)
+/// A frame cut at its videos: several scenes (`encode_cut`).
+const CUT: u32 = 0x5343_5631; // "SCV1"
+/// Videos one frame may carry.
+const MAX_VIDEOS: usize = 16;
+
+/// A video of a cut frame: the player's handle, where it goes (frame coordinates), its
+/// coverage mask and what is painted above it.
+pub struct Over {
+    pub handle: f64,
+    pub rect: Rect,
+    pub cov: vello::Scene,
+    pub above: vello::Scene,
+}
 /// Frames a shipped blob may go unused before both sides drop it.
 const KEEP: u64 = 300;
 
@@ -264,6 +277,33 @@ impl Tx {
     }
 }
 
+impl Tx {
+    /// A frame cut at its videos (at most `MAX_VIDEOS`): `base`, then each video's coverage and
+    /// what is above it. The number of bytes written, or None if it does not fit (the caller
+    /// then stops sending scenes).
+    pub fn encode_cut(&mut self, base: &vello::Scene, overs: &[Over], w: u32, h: u32, out: &mut [u8]) -> Option<usize> {
+        let overs = &overs[..overs.len().min(MAX_VIDEOS)];
+        out.get_mut(..4)?.copy_from_slice(&CUT.to_le_bytes());
+        out.get_mut(4..8)?.copy_from_slice(&(overs.len() as u32).to_le_bytes());
+        // One scene with its length in front.
+        let mut scene = |s: &vello::Scene, at: usize, out: &mut [u8]| {
+            let len = self.encode(s, w, h, out.get_mut(at + 4..)?)?;
+            out[at..at + 4].copy_from_slice(&(len as u32).to_le_bytes());
+            Some(at + 4 + len)
+        };
+        let mut at = scene(base, 8, out)?;
+        for o in overs {
+            for v in [o.handle, o.rect.x0, o.rect.y0, o.rect.x1, o.rect.y1] {
+                out.get_mut(at..at + 8)?.copy_from_slice(&v.to_le_bytes());
+                at += 8;
+            }
+            at = scene(&o.cov, at, out)?;
+            at = scene(&o.above, at, out)?;
+        }
+        Some(at)
+    }
+}
+
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "malformed scene")
 }
@@ -409,6 +449,36 @@ impl Rx {
         }
     }
 
+    /// Decode a frame of either kind: `scene` is what is under the first video, `overs` the
+    /// videos. Returns the frame size.
+    pub fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>) -> io::Result<(u32, u32)> {
+        overs.clear();
+        let mut i = In(b);
+        if i.u32()? != CUT {
+            return self.decode(b, scene);
+        }
+        let n = i.u32()? as usize;
+        if n > MAX_VIDEOS {
+            return Err(bad());
+        }
+        let size = self.decode(i.bytes()?, scene)?;
+        for _ in 0..n {
+            let handle = i.f64()?;
+            let rect = Rect::new(i.f64()?, i.f64()?, i.f64()?, i.f64()?);
+            if !rect.is_finite() {
+                return Err(bad());
+            }
+            let (mut cov, mut above) = (vello::Scene::new(), vello::Scene::new());
+            self.decode(i.bytes()?, &mut cov)?;
+            self.decode(i.bytes()?, &mut above)?;
+            overs.push(Over { handle, rect, cov, above });
+        }
+        if !i.0.is_empty() {
+            return Err(bad());
+        }
+        Ok(size)
+    }
+
     /// Decode a frame `Tx::encode` wrote into `scene` (replaced). Returns the frame size.
     pub fn decode(&mut self, b: &[u8], scene: &mut vello::Scene) -> io::Result<(u32, u32)> {
         let mut i = In(b);
@@ -521,7 +591,7 @@ impl Rx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vello::kurbo::{Affine, Rect};
+    use vello::kurbo::Affine;
     use vello::peniko::Color;
 
     #[test]
@@ -547,5 +617,15 @@ mod tests {
             assert!(rx.decode(&buf[..k], &mut out).is_err());
         }
         assert!(rx.decode(&[0xff; 64], &mut out).is_err());
+        // A frame cut at a video, and its truncations.
+        let over = Over { handle: 5.0, rect: Rect::new(1.0, 2.0, 3.0, 4.0), cov: s.clone(), above: vello::Scene::new() };
+        let c = tx.encode_cut(&s, &[over], 10, 20, &mut buf).unwrap();
+        let mut overs = Vec::new();
+        assert_eq!(rx.decode_frame(&buf[..c], &mut out, &mut overs).unwrap(), (10, 20));
+        assert_eq!((overs.len(), overs[0].handle, overs[0].rect), (1, 5.0, Rect::new(1.0, 2.0, 3.0, 4.0)));
+        assert!(overs[0].above.encoding().is_empty() && !overs[0].cov.encoding().is_empty());
+        for k in 0..c {
+            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs).is_err());
+        }
     }
 }

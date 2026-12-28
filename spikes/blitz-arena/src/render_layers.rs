@@ -20,6 +20,7 @@
 //! A run boundary inside a layer that a split would change (opacity, blend or mask already
 //! holding content) cannot be composited apart: the frame falls back to the single-scene path.
 
+use crate::ipc::scene::Over;
 use crate::render::video::{self, Out};
 use crate::render::{scroll, Mirror};
 use crate::render_fx::FxJob;
@@ -129,6 +130,8 @@ pub(crate) struct State {
     /// What the render side holds, by index.
     held: Vec<Kept>,
     image: Option<ImageData>,
+    /// The content process frame the render side holds the items of (`remote_frame`).
+    pub(crate) remote: Option<u64>,
     /// Rows rendered for the last frame, all items (trace, tests).
     pub(crate) drawn: u32,
 }
@@ -137,6 +140,7 @@ impl State {
     /// Forget what the render side holds (resize, new render side, an overflowed frame).
     pub(crate) fn reset(&mut self) {
         self.held.clear();
+        self.remote = None;
     }
 }
 
@@ -165,6 +169,8 @@ struct Shared {
     fallback: bool,
     jobs: Vec<FxJob>,
     keeps: Vec<u64>,
+    /// `video_parts`: cut at every video, whatever surrounds it (its pixels are not here).
+    cut_videos: bool,
     /// The element to paint apart (`paint_parts`), and what the compositor applies to it.
     detach: Option<blitz_dom::NodeId>,
     detached: Option<blitz_paint::Detached>,
@@ -466,7 +472,9 @@ impl PaintScene for LayerPainter<'_> {
             let [a, b, c, d, _, _] = transform.as_coeffs();
             // Under an opacity, blend or mask group, or turned: the frame is drawn in place (the
             // page then repaints for every video frame).
-            if b != 0.0 || c != 0.0 || a <= 0.0 || d <= 0.0 || self.open.iter().any(|(_, group)| *group) {
+            // ponytail: with `cut_videos` a turned video fills its bounding box, and one inside a
+            // group gets the group's alpha but is not isolated with it.
+            if !self.shared.borrow().cut_videos && (b != 0.0 || c != 0.0 || a <= 0.0 || d <= 0.0 || self.open.iter().any(|(_, group)| *group)) {
                 let Some(frame) = picture.pixels() else { return };
                 let to_stand_in = Affine::scale_non_uniform(1.0 / frame.width as f64, 1.0 / frame.height as f64);
                 let real = ImageBrush { image: &frame, sampler: image.sampler };
@@ -686,6 +694,7 @@ pub(crate) fn paint(
     static PARTIAL: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0"));
     let partial = *PARTIAL;
     let t_diff = std::time::Instant::now();
+    state.remote = None; // the render side's items are replaced
     let mut old = std::mem::take(&mut state.held).into_iter();
     let mut items = Vec::with_capacity(recs.len());
     let mut drawn = Vec::new();
@@ -776,6 +785,31 @@ pub(crate) fn paint(
     Some(LayerFrame { shift, band: band_h, items, size, image })
 }
 
+/// Paint a frame cut at its videos, for the broker's compositor: what is under the first one,
+/// then each video with what is above it.
+pub(crate) fn video_parts(mirror: &RefCell<Mirror>, paint: impl FnOnce(&mut crate::render_mirror::Outside<'_, LayerPainter<'_>>)) -> (vello::Scene, Vec<Over>) {
+    let shared = RefCell::new(Shared { plain: true, cut_videos: true, ..Default::default() });
+    let (recs, _) = video::capture(|| {
+        let mut lp = LayerPainter::new(&shared);
+        paint(&mut crate::render_mirror::Outside { inner: &mut lp, mirror });
+        lp.finish()
+    });
+    let replay = |cmds: Vec<RenderCommand>, into: &mut vello::Scene| Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(into), Affine::IDENTITY);
+    let (mut base, mut overs) = (vello::Scene::new(), Vec::<Over>::new());
+    for r in recs {
+        match r {
+            Rec::Run(_, cmds) => replay(cmds, overs.last_mut().map_or(&mut base, |o| &mut o.above)),
+            Rec::Video(_, cmds, out, rect) => {
+                let mut cov = vello::Scene::new();
+                replay(cmds, &mut cov);
+                overs.push(Over { handle: crate::media::handle_of(&out), rect, cov, above: vello::Scene::new() });
+            }
+            Rec::Backdrop(..) => {} // none without the filter hook
+        }
+    }
+    (base, overs)
+}
+
 /// A frame cut around one element (`paint_parts`), as recorded commands in scene coordinates.
 pub(crate) struct Parts {
     pub below: Vec<RenderCommand>,
@@ -833,6 +867,39 @@ fn rect_clips(open: &[(RenderCommand, bool)]) -> Option<Rect> {
         all = all.intersect(l.transform.transform_rect_bbox(bbox));
     }
     Some(all)
+}
+
+/// The layers of a content process's frame with videos (ipc/scene.rs), device px of a `size`
+/// region: `base`, then per video its frames under `cov` and the scene `above` it. `new`: the
+/// scenes were not held by the render side yet (else only the videos' frames change).
+pub(crate) fn remote_frame(state: &mut State, size: (u32, u32), base: &vello::Scene, overs: &[(&Over, Arc<Out>)], to: Affine, new: bool) -> LayerFrame {
+    let (w, h) = size;
+    let full = |scene: &vello::Scene, at: Affine| {
+        if !new {
+            return Draw::Keep;
+        }
+        let mut s = vello::Scene::new();
+        s.append(scene, Some(at));
+        Draw::Full(s)
+    };
+    let run = |scene: &vello::Scene| Item { band: false, cols: w, rows: h, origin: [0, 0], bounds: [0, 0, w, h], offset: 0, draw: full(scene, to), body: Body::Run };
+    let mut items = vec![run(base)];
+    for (o, out) in overs {
+        let rect = to.transform_rect_bbox(o.rect);
+        let cut = |v: f64, max: u32| v.clamp(0.0, max as f64) as u32;
+        let (x0, y0) = (cut(rect.x0.floor(), w.saturating_sub(1)), cut(rect.y0.floor(), h.saturating_sub(1)));
+        let (x1, y1) = (cut(rect.x1.ceil(), w).max(x0 + 1), cut(rect.y1.ceil(), h).max(y0 + 1));
+        let cov = full(&o.cov, Affine::translate((-(x0 as f64), -(y0 as f64))) * to);
+        items.push(Item { band: false, cols: x1 - x0, rows: y1 - y0, origin: [x0, y0], bounds: [x0, y0, x1, y1], offset: 0, draw: cov, body: Body::Video { out: out.clone(), rect } });
+        if !o.above.encoding().is_empty() {
+            items.push(run(&o.above));
+        }
+    }
+    let image = match &state.image {
+        Some(i) if (i.width, i.height) == size => i.clone(),
+        _ => state.image.insert(placeholder(w, h)).clone(),
+    };
+    LayerFrame { shift: 0, band: h, items, size, image }
 }
 
 /// The frame's draw of the composited page: the layer image at the content region.

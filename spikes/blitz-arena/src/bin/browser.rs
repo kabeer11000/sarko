@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 // Process per tab checks (--selftest --process; the mode itself: src/remote.rs).
 #[path = "browser_parts/proc_selftest.rs"]
 mod proc_selftest;
+#[path = "browser_parts/proc_media.rs"]
+mod proc_media;
 #[path = "browser_parts/proc_compare.rs"]
 mod proc_compare;
 

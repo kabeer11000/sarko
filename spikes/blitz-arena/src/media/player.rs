@@ -123,7 +123,7 @@ impl Player {
                     return;
                 }
                 let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-                if unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_err() {
+                if !platform() {
                     sh.lock().unwrap().error = 4;
                     return;
                 }
@@ -133,16 +133,34 @@ impl Player {
                     d.url = Some(u);
                 }
                 d.run();
-                drop(d);
-                let _ = unsafe { MFShutdown() };
             })
             .expect("spawn media thread");
         Player { tx, shared, out }
     }
 
+    /// A content process's stand-in for a player in its broker (proxy.rs): no thread.
+    pub fn proxy() -> Player {
+        let out = Arc::new(Out::default());
+        // The broker's render thread shows new frames: the page repaints for geometry only.
+        out.set_live(true);
+        Player { tx: channel().0, shared: Arc::new(Mutex::new(Shared { duration: f64::NAN, ..Default::default() })), out }
+    }
+
     pub fn send(&self, c: Cmd) {
         let _ = self.tx.send(c);
     }
+}
+
+/// Media Foundation and the MTA, started by the first player and kept for the process: shutting
+/// them down with the last player unloads DLLs that an HTTP source's pending callbacks still
+/// run in (a crash in Windows.Networking.Connectivity.dll on closing a tab with a web video).
+fn platform() -> bool {
+    static UP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // SAFETY: plain start-up calls; the MTA cookie is deliberately never given back.
+    *UP.get_or_init(|| unsafe {
+        let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
+        MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET).is_ok()
+    })
 }
 
 /// Where a track's samples come from: a Media Foundation source reader (URLs, files) or an

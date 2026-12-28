@@ -93,6 +93,17 @@ impl App {
         self.remote_at(i).map(|(t, j)| &t.tabs[j])
     }
 
+    /// View source / save page of the active tab: true if its document is in another process
+    /// and was asked for (`save` = the folder to save into, None to view).
+    pub(crate) fn ask_source(&mut self, save: Option<std::path::PathBuf>) -> bool {
+        let Some(tabs) = self.shell.remote.as_mut() else { return false };
+        let Some(State::Remote(r)) = self.tabs.get(self.active).map(|t| &t.state) else { return false };
+        let Some(j) = tabs.tabs.iter().position(|t| t.id == r.id) else { return false };
+        (tabs.tabs[j].source, tabs.tabs[j].want_source) = (None, Some(save));
+        tabs.send(j, &Msg::Page { op: crate::ipc::page_op::SOURCE, n: 0.0, text: String::new() });
+        true
+    }
+
     /// Tab `i` has a running content process.
     pub fn remote_live(&self, i: usize) -> bool {
         self.remote_tab(i).is_some_and(|t| t.proc.is_some())
@@ -226,11 +237,20 @@ impl App {
             tabs.request_frame(j);
         }
         tabs.sync_visible(self.visible);
+        let mut sources = Vec::new();
         for i in 0..self.tabs.len() {
             let State::Remote(r) = self.tabs[i].state else { continue };
             let z = self.tab_zoom(i);
             let Some(j) = tabs.tabs.iter().position(|t| t.id == r.id) else { continue };
             tabs.set_zoom(j, z);
+            // The context menu opened before the selection arrived.
+            if let Some((text, editable)) = tabs.tabs[j].context.take().filter(|_| i == self.active) {
+                (self.shell.ctx_text, self.shell.ctx_editable) = (text, editable);
+                self.chrome_dirty = true;
+            }
+            if tabs.tabs[j].source.is_some() {
+                sources.extend(tabs.tabs[j].want_source.take().map(|w| (i, w)));
+            }
             // The process's answer to a find in the tab on screen.
             if let Some((count, index)) = tabs.tabs[j].found.take() {
                 if let Some(f) = self.shell.find.as_mut().filter(|_| i == self.active) {
@@ -268,6 +288,13 @@ impl App {
         }
         let opened = std::mem::take(&mut tabs.opened);
         self.shell.remote = Some(tabs);
+        // The documents view source and save page waited for.
+        for (i, save) in sources {
+            match save {
+                Some(dir) => self.save_tab(i, &dir),
+                None => self.open_source(i),
+            }
+        }
         // New tabs the pages asked for.
         for (url, front) in opened {
             let cur = self.active;
@@ -302,8 +329,18 @@ impl App {
         let s = r.scale();
         match self.remote_tab(i) {
             Some(t) if t.scene.is_some() => {
+                let scene = t.scene.as_ref().expect("scene");
+                // The videos whose players here have them, at the size they are shown.
+                let pid = t.proc.as_ref().map_or(0, |c| c.child.pid);
+                let videos: Vec<_> = t.videos.iter().filter_map(|o| {
+                    let want = ((o.rect.width() * s).round() as u32, (o.rect.height() * s).round() as u32);
+                    Some((o, crate::media::remote_out(pid, o.handle, want)?))
+                }).collect();
                 r.fill(region, 0xffffff);
-                r.paint_scene(t.scene.as_ref().expect("scene"), region);
+                if videos.is_empty() || !r.paint_remote(region, t.frame_id, scene, &videos) {
+                    r.paint_scene(scene, region);
+                    t.videos.iter().for_each(|o| r.paint_scene(&o.above, region));
+                }
             }
             Some(t) if t.frame_w > 0 && t.frame.len() >= (t.frame_w * t.frame_h) as usize => {
                 // Pixels are CSS px: scale to the device (nearest; the CPU renderer only).

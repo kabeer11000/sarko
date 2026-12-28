@@ -22,3 +22,33 @@ pub fn installed_mask() -> u64 {
     0
 }
 pub fn preset_installed(_: u64) {}
+pub struct Req<'a> {
+    pub op: u16,
+    pub h: f64,
+    pub sb: u32,
+    pub a: f64,
+    pub b: f64,
+    pub data: &'a [u8],
+}
+pub type Remote = Box<dyn Fn(Req, bool) -> Option<Vec<u8>> + Send + Sync>;
+pub fn set_remote(_: Remote) {}
+pub fn serve(_: u32, _: Req) -> Option<Vec<u8>> {
+    None
+}
+pub fn gone(_: u32) {}
+pub fn owner(pid: u32) -> usize {
+    1 << 40 | pid as usize
+}
+pub fn remote_out(_: u32, _: f64, _: (u32, u32)) -> Option<std::sync::Arc<crate::render::video::Out>> {
+    None
+}
+pub const OP_FETCH: u16 = 230;
+pub fn cuts_videos() -> bool {
+    false
+}
+pub(crate) fn handle_of(_: &std::sync::Arc<crate::render::video::Out>) -> f64 {
+    0.0
+}
+pub fn player_count() -> usize {
+    0
+}

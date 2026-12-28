@@ -46,6 +46,14 @@ pub struct Content {
     pub proto: u32,
 }
 
+struct MediaOwner(u32);
+
+impl Drop for MediaOwner {
+    fn drop(&mut self) {
+        crate::media::gone(self.0);
+    }
+}
+
 impl Content {
     pub fn spawn(o: &Spawn) -> io::Result<Content> {
         let spawned = Instant::now();
@@ -67,8 +75,27 @@ impl Content {
         // Weak: the reader thread must not keep the process (and its job) alive after the tab
         // drops it.
         let served = services::Served::new(child.pid, tx.clone(), Arc::downgrade(&child), o.snap_dir.to_path_buf());
-        std::thread::spawn(move || loop {
+        std::thread::spawn(move || {
+            // The process's media players and audio go with it, however this thread ends.
+            let _media = MediaOwner(pid);
+            loop {
             match recv(&mut from) {
+                // In arrival order, as `Call`s are (media/proxy.rs).
+                Ok(Some(Msg::Media { id, op, h, sb, a, b, data })) => {
+                    let tx = net_tx.clone();
+                    let serve = move || {
+                        let res = crate::media::serve(pid, crate::media::Req { op, h, sb, a, b, data: &data });
+                        if id != 0 {
+                            let _ = send(&mut *tx.lock().unwrap(), &Msg::CallDone { id, res: Ok(res) });
+                        }
+                    };
+                    // A poster fetch waits for the network; nothing else here blocks.
+                    if op == crate::media::OP_FETCH {
+                        std::thread::spawn(serve);
+                    } else {
+                        serve();
+                    }
+                }
                 Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
                     let (tx, mtx) = (net_tx.clone(), mtx.clone());
                     std::thread::spawn(move || {
@@ -120,6 +147,7 @@ impl Content {
                     log::warn!(target: "process", "content process {pid}: {e}; dropping it");
                     return;
                 }
+            }
             }
         });
         Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, proto: 0 })
@@ -211,13 +239,13 @@ impl Content {
     }
 
     /// Decode the scene of `bytes` bytes the process wrote into the section (`Frame`) into
-    /// `scene`; returns its size.
-    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene) -> io::Result<(u32, u32)> {
+    /// `scene` (what is under the first video) and `overs` (the videos); returns its size.
+    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene, overs: &mut Vec<super::scene::Over>) -> io::Result<(u32, u32)> {
         let n = (bytes as usize).min(self.section.len);
         // Safety: n bytes fit in the section, which lives as long as self; the process does not
         // write it until the next Render.
         let b = unsafe { std::slice::from_raw_parts(self.section.ptr as *const u8, n) };
-        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode(b, scene)
+        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode_frame(b, scene, overs)
     }
 
     /// The frame of size (w, h) the process reported with `Frame` (valid until the next

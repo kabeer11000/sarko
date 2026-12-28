@@ -97,6 +97,12 @@ pub enum Msg {
     // content -> broker
     /// Answer to `Page` find: matches, and the current one.
     Found { count: u32, index: u32 },
+    /// Answer to a `Page` op that asks: `CONTEXT` (`flag` = editable, `text` = the selection),
+    /// `SOURCE` (`text` = the HTML).
+    PageData { op: u8, flag: bool, text: String },
+    /// A media op of the tab's page, which the broker runs (media/proxy.rs): `op` and its
+    /// arguments. `id` != 0: answered with `CallDone`.
+    Media { id: u32, op: u16, h: f64, sb: u32, a: f64, b: f64, data: Vec<u8> },
     /// window.open / target=_blank: a new foreground tab.
     NewWindow { url: String },
     /// First message of a content process: its dialect (`IPC_PROTO`), engine build id
@@ -143,6 +149,10 @@ pub mod page_op {
     /// `n` = device pixels per CSS px (the monitor's DPI scale): devicePixelRatio, image
     /// choice and raster detail. Scenes are still sent in CSS px.
     pub const SCALE: u8 = 6;
+    /// The selection and whether the focus takes text (the context menu); answered by `PageData`.
+    pub const CONTEXT: u8 = 7;
+    /// The current document as HTML (view source, save page); answered by `PageData`.
+    pub const SOURCE: u8 = 8;
 }
 
 /// `Call` ops besides page storage (300-319): what a sandboxed content process needs the
@@ -295,7 +305,9 @@ impl Msg {
             Msg::CookiesChanged => w.u8(24),
             Msg::Page { op, n, text } => w.u8(25).u8(*op).f32(*n).str(text),
             Msg::Found { count, index } => w.u8(75).u32(*count).u32(*index),
+            Msg::PageData { op, flag, text } => w.u8(78).u8(*op).u8(*flag as u8).str(text),
             Msg::NewWindow { url } => w.u8(76).str(url),
+            Msg::Media { id, op, h, sb, a, b, data } => w.u8(77).u32(*id).u32(*op as u32).u64(h.to_bits()).u32(*sb).u64(a.to_bits()).u64(b.to_bits()).bytes(data),
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
@@ -366,7 +378,9 @@ impl Msg {
             24 => Msg::CookiesChanged,
             25 => Msg::Page { op: r.u8()?, n: r.f32()?, text: r.str()? },
             75 => Msg::Found { count: r.u32()?, index: r.u32()? },
+            78 => Msg::PageData { op: r.u8()?, flag: r.u8()? != 0, text: r.str()? },
             76 => Msg::NewWindow { url: r.str()? },
+            77 => Msg::Media { id: r.u32()?, op: r.u32()? as u16, h: f64::from_bits(r.u64()?), sb: r.u32()?, a: f64::from_bits(r.u64()?), b: f64::from_bits(r.u64()?), data: r.bytes()? },
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             23 => Msg::Visible { visible: r.u8()? != 0 },
@@ -453,6 +467,8 @@ mod tests {
             Msg::Render { scene: true },
             Msg::Page { op: page_op::FIND, n: -1.0, text: "q".into() },
             Msg::Found { count: 3, index: 2 },
+            Msg::PageData { op: page_op::SOURCE, flag: true, text: "<p>".into() },
+            Msg::Media { id: 9, op: 222, h: 5.0, sb: 1, a: -1.5, b: 0.0, data: vec![1, 2, 3] },
             Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },
             Msg::Frame { w: 3, h: 4, us: 5, scene: 6 },
             Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },

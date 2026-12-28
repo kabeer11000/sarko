@@ -126,8 +126,8 @@ pub fn html(app: &App, url: &str) -> Option<String> {
 
 /// View source: the current document of the tab it was asked for.
 fn source(app: &App, tab: &str) -> String {
-    let t = tab.parse::<u64>().ok().and_then(|id| app.tabs.iter().find(|t| t.id == id));
-    let body = match t.and_then(|t| Some((t.url(), super::source::document_html(t)?))) {
+    let i = tab.parse::<u64>().ok().and_then(|id| app.tabs.iter().position(|t| t.id == id));
+    let body = match i.and_then(|i| Some((app.tabs[i].url(), app.html_of(i)?))) {
         Some((url, src)) => format!(
             "<div class='page'><p class='muted'>Current document of {}</p><pre style='white-space:pre-wrap;word-break:break-all;font-size:12px'>{}</pre></div>",
             esc(url),

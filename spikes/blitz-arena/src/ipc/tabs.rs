@@ -36,6 +36,10 @@ pub struct RemoteTab {
     pub frame_h: u32,
     /// The last frame as a scene for the broker's GPU (when `Tabs::gpu`; `frame` is then empty).
     pub scene: Option<vello::Scene>,
+    /// The videos of that frame, and what is above them (`scene` is what is under).
+    pub videos: Vec<super::scene::Over>,
+    /// Names the last scene frame (render/remote.rs `paint_remote`).
+    pub frame_id: u64,
     /// The process reported changes since the last frame; a `Render` is outstanding.
     pub dirty: bool,
     pub rendering: bool,
@@ -46,6 +50,12 @@ pub struct RemoteTab {
     pub hibernating: Option<bool>,
     /// The last find answer (matches, current), until the shell takes it.
     pub found: Option<(usize, usize)>,
+    /// The last context-menu answer (selection, editable), until the shell takes it.
+    pub context: Option<(String, bool)>,
+    /// The document as HTML, when view source or save page asked for it.
+    pub source: Option<String>,
+    /// What waits for `source`: Some(None) view it, Some(Some(folder)) save it there.
+    pub want_source: Option<Option<PathBuf>>,
 }
 
 fn tell_dpr(c: &mut Content, dpr: f32) {
@@ -214,12 +224,17 @@ impl Tabs {
             frame_w: 0,
             frame_h: 0,
             scene: None,
+            videos: Vec::new(),
+            frame_id: 0,
             dirty: true,
             rendering: false,
             last_active: Instant::now(),
             note: String::new(),
             hibernating: None,
             found: None,
+            context: None,
+            source: None,
+            want_source: None,
         });
         let i = self.tabs.len() - 1;
         self.start(i);
@@ -429,6 +444,8 @@ impl Tabs {
                     }
                     Msg::Dirty => t.dirty = true,
                     Msg::Hello { proto, .. } => c.proto = proto,
+                    Msg::PageData { op: page_op::CONTEXT, flag, text } => t.context = Some((text, flag)),
+                    Msg::PageData { op: page_op::SOURCE, text, .. } => t.source = Some(text),
                     Msg::Found { count, index } => {
                         t.found = Some((count as usize, index as usize));
                         chrome = true;
@@ -438,13 +455,16 @@ impl Tabs {
                         t.frame.clear();
                         t.frame.extend_from_slice(px);
                         t.scene = None;
+                        t.videos.clear();
                         (t.frame_w, t.frame_h) = (w, h);
                         t.rendering = false;
                         frame |= i == self.active;
                     }
                     Msg::Frame { scene: bytes, .. } => {
                         let mut s = t.scene.take().unwrap_or_default();
-                        match c.scene(bytes, &mut s) {
+                        static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                        t.frame_id = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        match c.scene(bytes, &mut s, &mut t.videos) {
                             Ok((w, h)) => {
                                 t.scene = Some(s);
                                 t.frame.clear();
@@ -536,7 +556,9 @@ impl Tabs {
     pub fn auto_sleep(&mut self, after: Duration) {
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            if i != self.active && t.proc.is_some() && !t.loading && t.last_active.elapsed() > after {
+            // A tab playing media stays live (its players are here, keyed by process).
+            let playing = t.proc.as_ref().is_some_and(|c| crate::media::audible(crate::media::owner(c.child.pid)));
+            if i != self.active && t.proc.is_some() && !t.loading && t.last_active.elapsed() > after && !playing {
                 self.begin_hibernate(i, false, false);
             }
         }
@@ -616,12 +638,17 @@ impl Tabs {
                 frame_w: 0,
                 frame_h: 0,
                 scene: None,
+                videos: Vec::new(),
+                frame_id: 0,
                 dirty: true,
                 rendering: false,
                 last_active: Instant::now(),
                 note: String::new(),
                 hibernating: None,
                 found: None,
+                context: None,
+                source: None,
+                want_source: None,
             });
         }
         if self.tabs.is_empty() {

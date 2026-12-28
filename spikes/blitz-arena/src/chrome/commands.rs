@@ -298,14 +298,22 @@ impl App {
     pub fn page_menu(&mut self, x: f32, y: f32) {
         self.shell.ctx_at = (x, y);
         self.shell.ctx_link = self.link_at(x, y - chrome_h() as f32).or_else(|| self.hover_link()).unwrap_or_default();
+        (self.shell.ctx_text, self.shell.ctx_editable) = self.page_context();
+        // A page in its own process answers later (remote.rs `remote_tick` fills the menu).
+        self.remote_input(|| crate::ipc::Msg::Page { op: crate::ipc::page_op::CONTEXT, n: 0.0, text: String::new() });
+        self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x / self.ui_scale(), y: y / self.ui_scale() });
+        self.chrome_dirty = true;
+    }
+
+    /// The active page's selected text, and whether its focus takes text.
+    pub(crate) fn page_context(&self) -> (String, bool) {
         let t = &self.tabs[self.active];
-        self.shell.ctx_text = match (t.arena(), t.root()) {
+        let text = match (t.arena(), t.root()) {
             (Some(a), Some(r)) => a.enter(|| r.doc.get_selected_text().map(|s| crate::engine::outside_copy(&s))).unwrap_or_default(),
             _ => String::new(),
         };
-        self.shell.ctx_editable = self.editable_focus() || matches!((t.arena(), t.root()), (Some(a), Some(r)) if a.enter(|| r.doc.caret.is_some()));
-        self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x / self.ui_scale(), y: y / self.ui_scale() });
-        self.chrome_dirty = true;
+        let editable = self.editable_focus() || matches!((t.arena(), t.root()), (Some(a), Some(r)) if a.enter(|| r.doc.caret.is_some()));
+        (text, editable)
     }
 
     pub fn toggle_panel(&mut self) {

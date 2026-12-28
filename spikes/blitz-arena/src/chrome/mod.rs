@@ -17,7 +17,7 @@ mod menus;
 mod mouse;
 pub mod progress;
 mod snapshot;
-mod source;
+pub(crate) mod source;
 pub mod downloads;
 pub mod favicon;
 pub mod find;
