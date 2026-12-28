@@ -12,7 +12,7 @@ transform/opacity animations recomposite instead of repainting; raster cached in
   painted frame whose interval exceeds `<ms>` (0 = every frame): main-thread phases (`input`
   = window events + wheel + hover, `js` = network + timers + rAF + chrome tick, `build` =
   chrome documents + style/layout + paint walk + layer record, `resolve`, `paint`, `sfx` =
-  software filters, `chrome`, `handoff` = waiting for the render thread to take the frame),
+  software filters, `chrome`, `handoff` = handing the frame to the render thread),
   render-thread phases of the previous frame (`r_fx` filter jobs, `r_compose` layer re-raster
   + composite, `r_vello` vello encode/submit of the frame scene, `r_acquire` swapchain image
   wait = vsync back-pressure, `r_present` blit + present) and `gpu` (timestamp queries).
@@ -269,3 +269,30 @@ Still on the main thread:
 3. Horizontal scrolling, fixed backgrounds, backdrops over scrolled content, process per tab,
    the CPU renderer, other OSes: as before.
 4. Not measured on the owner's iGPU.
+
+## The engine thread never waits for the render thread (2026-12-28)
+
+Telemetry from an Intel UHD laptop: "slow handoff" median 138 ms (`RenderThread::send` blocked
+until the previous frame was done). Now one frame credit: `Renderer::frame_ready()` is false
+while a sent frame is still queued; the loop then paints nothing (dirty state, wheel smoothing
+and autoscroll wait), carries on with input/JS/network, and the render thread wakes it when it
+takes the frame. No frame is dropped (`send` still waits for callers that skip `frame_ready`).
+
+`SARKO_RENDER_DELAY_MS=<ms>` makes the render thread slow and prints
+`slow render: handed=<us> presented=<us>` per frame. Over CDP, 40 clicks on a page that
+repaints every rAF, 150 ms delay, before -> after (GTX 1070):
+
+| | before | after |
+|---|---|---|
+| input to page handler, p50 / p95 ms | 104 / 150 | 2 / 2 |
+| Runtime.evaluate round trip p50 ms | 153 | <1 |
+| 10 ms setInterval, fired per second | 7 | 100 |
+| input to present, p50 / p95 ms | 411 / 458 | 404 / 461 |
+
+Static page: input to present 156 -> 155 ms. No delay, rAF page: input to handler 10/17 ->
+2/3 ms, present 41/50 -> 43/50. Input to present under a slow GPU is the pipeline depth (one
+frame queued, one rendering); waking on frame completion instead of take would cut it, at the
+cost of CPU/GPU overlap.
+
+Telemetry "slow js" is now "slow net|script|frames|sleep|devtools|checkpoint|tick", and
+"slow build" is "slow resolve|paint".

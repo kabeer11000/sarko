@@ -97,6 +97,26 @@ fn idle_update(window: &mut Window, t_frame: Instant, js_due: Option<f64>, poll:
     window.set_target_fps(60); // paces painted frames without a vsync wait (CPU renderer)
 }
 
+/// A turn over 100 ms is reported, at most one per 5 s.
+fn slow_turn(ms: f64, last: &mut Option<Instant>) -> bool {
+    let slow = ms > 100.0 && last.is_none_or(|t| t.elapsed() > Duration::from_secs(5));
+    if slow {
+        *last = Some(Instant::now());
+    }
+    slow
+}
+
+/// Telemetry for a slow turn, as its slowest phase and its work time: `phases`, and the engine's
+/// part of the turn (`engine` ms) split by `parts` (framelog::take_parts).
+fn report_slow(total: f64, parts: [f64; 6], engine: f64, phases: &[(&str, f64)]) {
+    let [net, script, frames, sleep, devtools, checkpoint] = parts;
+    // The rest of the engine turn (timers, rAF, chrome tick).
+    let tick = engine - parts.iter().sum::<f64>();
+    let engine = [("net", net), ("script", script), ("frames", frames), ("sleep", sleep), ("devtools", devtools), ("checkpoint", checkpoint), ("tick", tick)];
+    let worst = phases.iter().chain(&engine).max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |p| p.0);
+    blitz_arena::telemetry::event("session", Some(total), None, Some(&format!("slow {worst}")));
+}
+
 /// Show a CPU-rendered frame and pace painted frames to 60 Hz from the turn's start `t_frame`,
 /// waiting for the rest of the frame unless a key arrives. minifb's limiter slept out that rest
 /// after pumping messages, so a key pressed meanwhile reached the page up to a frame later.
@@ -1464,6 +1484,9 @@ fn run() {
         if blitz_arena::caret::tick(&app, window.is_active()) {
             app.content_dirty = true;
         }
+        // False while a frame still waits for the render thread: nothing is painted this turn
+        // (dirty state stays), and input, JS and network carry on.
+        let ready = app.renderer.as_ref().is_none_or(|r| r.frame_ready());
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
@@ -1648,7 +1671,8 @@ fn run() {
                 wheel_left -= dy as f64 * 6.0;
             }
         }
-        if wheel_left != 0.0 && in_page {
+        if wheel_left != 0.0 && in_page && ready {
+            // (One step per painted frame.)
             // Smooth-ish scrolling: a third of the remaining distance per frame.
             let step = if wheel_left.abs() < 4.0 { wheel_left } else { (wheel_left / 3.0).round() };
             wheel_left -= step;
@@ -1705,7 +1729,7 @@ fn run() {
             window.set_cursor_style(cursor_style(c));
         }
 
-        if autoscroll != 0.0 {
+        if autoscroll != 0.0 && ready {
             let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
             let (vw, vh) = app.view();
             app.wheel(vw as f32 / 2.0, (chrome_h() as u32 + vh / 2) as f32, 0.0, autoscroll);
@@ -1760,8 +1784,14 @@ fn run() {
         app.pump_network();
         app.tick_js();
         app.auto_sleep();
-        app.enforce_live_limit(); // settings: live tabs at most
-        app.checkpoint_session(); // crash safety: session.txt every 30 s when it changed
+        {
+            let _part = blitz_arena::framelog::scope(blitz_arena::framelog::Part::Sleep);
+            app.enforce_live_limit(); // settings: live tabs at most
+        }
+        {
+            let _part = blitz_arena::framelog::scope(blitz_arena::framelog::Part::Checkpoint);
+            app.checkpoint_session(); // crash safety: session.txt every 30 s when it changed
+        }
         app.chrome_tick();
         if app.shell.restart {
             break;
@@ -1783,7 +1813,7 @@ fn run() {
         // view (they still run and fire events; blitz_arena::anim::damage).
         // They wait while a lower rate would look the same (anim/throttle.rs).
         let mut anim_only = false;
-        if app.anim_frames.due && !app.content_dirty && throttle.wait().is_none() {
+        if ready && app.anim_frames.due && !app.content_dirty && throttle.wait().is_none() {
             anim_only = true;
             app.anim_frames.due = false;
             app.content_dirty = app.animation_frame_visible();
@@ -1794,7 +1824,7 @@ fn run() {
         // Until then the loop sleeps (idle_update), as for a timer.
         let wait = if covered { Some(Duration::from_millis(250)) } else { app.anim_frames.due.then(|| throttle.wait()).flatten() };
         let anim_due = wait.map(|d| blitz_arena::jsdom::now_ms() + d.as_secs_f64() * 1e3);
-        let painted = (app.content_dirty || app.chrome_dirty) && !minimized && !covered;
+        let painted = (app.content_dirty || app.chrome_dirty) && !minimized && !covered && ready;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
             let title = format!("{} - sarko{}{stats_text}", app.tabs[app.active].title, if stats_text.is_empty() { "" } else { " " });
@@ -1875,10 +1905,7 @@ fn run() {
                     let now = Instant::now();
                     let interval = ms(trace_last, now);
                     trace_last = now;
-                    let slow = ms(t_frame, now) > 100.0 && slow_logged.is_none_or(|t| t.elapsed() > Duration::from_secs(5));
-                    if slow {
-                        slow_logged = Some(now);
-                    }
+                    let slow = slow_turn(ms(t_frame, now), &mut slow_logged);
                     if slow || frame_trace.is_some_and(|min| interval > min) {
                         let level = if slow { log::Level::Warn } else { log::Level::Info };
                         let r = app.renderer.as_ref().unwrap();
@@ -1887,8 +1914,8 @@ fn run() {
                             // Sent as the slowest phase and the frame's work time.
                             let phases = [
                                 ("input", ms(t_frame, t_input)),
-                                ("js", ms(t_input, t_tick)),
-                                ("build", ms(t_tick, t_content)),
+                                ("resolve", l.resolve),
+                                ("paint", ms(t_tick, t_content) - l.resolve),
                                 ("chrome", ms(t_content, t_present)),
                                 ("handoff", ms(t_present, now)),
                                 ("fx", rt.fx),
@@ -1897,11 +1924,10 @@ fn run() {
                                 ("acquire", rt.acquire),
                                 ("present", rt.present),
                             ];
-                            let worst = phases.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |p| p.0);
-                            blitz_arena::telemetry::event("session", Some(ms(t_frame, now)), None, Some(&format!("slow {worst}")));
+                            report_slow(ms(t_frame, now), parts, ms(t_input, t_tick), &phases);
                         }
                         log::log!(target: "render", level,
-                            "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
+                            "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1} checkpoint={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
                             parts[0],
@@ -1909,6 +1935,7 @@ fn run() {
                             parts[2],
                             parts[3],
                             parts[4],
+                            parts[5],
                             ms(t_tick, t_content),
                             l.resolve,
                             l.scene,
@@ -1942,7 +1969,13 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some());
+                // A long turn while the render thread was behind painted nothing: still report it.
+                let took = t_frame.elapsed().as_secs_f64() * 1e3;
+                if !ready && slow_turn(took, &mut slow_logged) {
+                    let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
+                    report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))]);
+                }
+                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some() || !ready);
             }
             continue;
         }

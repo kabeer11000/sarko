@@ -118,9 +118,10 @@ pub enum Part {
     Frames,
     Sleep,
     Devtools,
+    Checkpoint,
 }
 
-static PARTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static PARTS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static SCRIPT_TOTAL: AtomicU64 = AtomicU64::new(0);
 
 /// Page JS ran for `d` (the outermost engine entry, js_sm/watchdog.rs).
@@ -144,7 +145,7 @@ impl Drop for Scope {
 }
 
 /// The parts since the last call, ms, for the log line. Call once per loop turn.
-pub fn take_parts() -> [f64; 5] {
+pub fn take_parts() -> [f64; 6] {
     std::array::from_fn(|i| PARTS[i].swap(0, Relaxed) as f64 / 1000.0)
 }
 

@@ -686,6 +686,18 @@ impl Renderer {
         matches!(&self.backend, Backend::Gpu(g) if matches!(g.link, Link::Thread(_)))
     }
 
+    /// `present()` would not wait for the render thread. False: paint later (the render thread
+    /// wakes the window when it takes the queued frame).
+    pub fn frame_ready(&self) -> bool {
+        match &self.backend {
+            Backend::Gpu(g) => match &g.link {
+                Link::Thread(t) => t.ready(),
+                Link::Inline(_) => true,
+            },
+            Backend::Cpu(_) | Backend::Scene(_) => true,
+        }
+    }
+
     /// Whether and how the page painted this frame may be scrolled without the engine.
     pub fn set_scroll_page(&mut self, page: Result<crate::offthread::Page, &'static str>) {
         if let Backend::Gpu(g) = &mut self.backend {

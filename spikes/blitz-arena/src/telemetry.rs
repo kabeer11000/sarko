@@ -7,7 +7,8 @@
 //! "exception <code>"), and warn/error log signatures (src/logging/tidy.rs strips URLs, paths,
 //! numbers and quoted text), and under `session`: GPU name and backend, thread count and window
 //! size with the time until the GPU was ready, and frames over 100 ms (at most one per 5 s) as
-//! their slowest phase. Never URLs, page content, cookies or typed text.
+//! their slowest phase (input, net, script, frames, sleep, devtools, checkpoint, tick, resolve,
+//! paint, chrome, handoff, or a render-thread phase). Never URLs, page content, cookies or typed text.
 //!
 //! Release builds only (update::TAG), never in test modes; off with the "Usage statistics"
 //! setting or SARKO_TELEMETRY=0. Events queue in memory (outside every arena) and a helper

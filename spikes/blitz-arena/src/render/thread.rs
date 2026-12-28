@@ -3,12 +3,14 @@
 
 use super::{Frame, GpuRender};
 use crate::offthread;
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 
 enum Msg {
-    Frame(Frame),
+    /// The frame, and when it was handed over (us since the epoch).
+    Frame(Frame, u64),
     Resize(u32, u32),
     Trim,
     /// The wheel moved or a press landed (src/offthread.rs, src/press.rs).
@@ -19,6 +21,8 @@ enum Msg {
 #[derive(Default)]
 struct Shared {
     repaint: AtomicBool,
+    /// The main thread found no frame credit: wake the window when the queued frame is taken.
+    wanted: AtomicBool,
     /// `FrameGuard::poisoned`.
     poisoned: AtomicBool,
     /// f64 bits of the last GPU frame time, ms, and its parts (render_guard::Part).
@@ -31,6 +35,8 @@ pub(crate) struct RenderThread {
     tx: Option<mpsc::Sender<Msg>>,
     /// The render thread took the frame sent.
     taken: mpsc::Receiver<()>,
+    /// A frame is queued and `taken` has not said otherwise: the one credit is used.
+    queued: Cell<bool>,
     /// Rendered frames come back for reuse (scene and job vectors keep their capacity).
     back: mpsc::Receiver<Frame>,
     shared: Arc<Shared>,
@@ -39,9 +45,12 @@ pub(crate) struct RenderThread {
 
 impl RenderThread {
     pub(crate) fn spawn(mut r: GpuRender) -> RenderThread {
-        // Sending a frame completes when the render thread takes it (`taken`), so at most one
-        // frame waits while another renders (the main thread is never more than a frame ahead).
-        // The channel itself never blocks: the window thread sends scroll wakes through it.
+        // One frame credit: at most one frame waits while another renders (the main thread is
+        // never more than a frame ahead). The main thread asks `ready` before painting and never
+        // waits. The channel itself never blocks: the window thread sends scroll wakes through it.
+        // SARKO_RENDER_DELAY_MS=<ms> (tests): an artificially slow render thread, which logs when
+        // each frame was handed over and presented.
+        let delay = std::env::var("SARKO_RENDER_DELAY_MS").ok().and_then(|v| v.parse().ok()).map(std::time::Duration::from_millis);
         let (tx, rx) = mpsc::channel::<Msg>();
         let (took, taken) = mpsc::channel();
         let wake = std::sync::Mutex::new(tx.clone());
@@ -94,9 +103,18 @@ impl RenderThread {
                             r.press_tick();
                             r.redraw();
                         }
-                        Ok(Msg::Frame(mut f)) => {
+                        Ok(Msg::Frame(mut f, handed)) => {
                             let _ = took.send(());
+                            if sh.wanted.swap(false, Ordering::SeqCst) {
+                                crate::chrome::win::wake_window();
+                            }
+                            if let Some(d) = delay {
+                                std::thread::sleep(d);
+                            }
                             r.frame(&mut f, &mut []);
+                            if delay.is_some() {
+                                eprintln!("slow render: handed={handed} presented={}", crate::framelog::now_us());
+                            }
                             let _ = back_tx.send(f);
                         }
                         Ok(Msg::Resize(w, h)) => r.resize(w, h),
@@ -122,7 +140,7 @@ impl RenderThread {
                 }
             })
             .expect("spawn render thread");
-        RenderThread { tx: Some(tx), taken, back, shared, handle: Some(handle) }
+        RenderThread { tx: Some(tx), taken, queued: Cell::new(false), back, shared, handle: Some(handle) }
     }
 
     /// A frame to paint into: one the render thread finished with, or a new one.
@@ -130,9 +148,26 @@ impl RenderThread {
         self.back.try_recv().ok()
     }
 
-    /// Hand `f` over; false if the render thread is gone.
+    /// A frame can be sent without waiting. If not, the render thread wakes the window when it
+    /// takes the queued one.
+    pub(crate) fn ready(&self) -> bool {
+        if self.queued.get() {
+            // Before looking: a take after the look must see the flag.
+            self.shared.wanted.swap(true, Ordering::SeqCst);
+            self.queued.set(matches!(self.taken.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        }
+        !self.queued.get()
+    }
+
+    /// Hand `f` over; false if the render thread is gone. Waits only if a frame is still queued
+    /// (callers that did not ask `ready`): frames carry layer deltas, none is ever dropped.
     pub(crate) fn send(&self, f: Frame) -> bool {
-        self.tx.as_ref().is_some_and(|tx| tx.send(Msg::Frame(f)).is_ok() && self.taken.recv().is_ok())
+        let Some(tx) = &self.tx else { return false };
+        if self.queued.replace(false) && self.taken.recv().is_err() {
+            return false;
+        }
+        self.queued.set(tx.send(Msg::Frame(f, crate::framelog::now_us())).is_ok());
+        self.queued.get()
     }
 
     pub(crate) fn resize(&self, w: u32, h: u32) {
