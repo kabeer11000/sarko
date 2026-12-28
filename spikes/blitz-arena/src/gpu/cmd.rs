@@ -21,7 +21,7 @@ fn opt_u64(v: Option<&V>) -> Option<u64> {
 
 fn err(e: E) -> String {
     match e {
-        E::Type(m) | E::Invalid(m) | E::Op(m) => m,
+        E::Type(m) | E::Invalid(m) | E::Op(m) | E::Oom(m) => m,
     }
 }
 

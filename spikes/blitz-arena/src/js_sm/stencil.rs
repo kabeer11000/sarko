@@ -34,11 +34,11 @@ use std::sync::{mpsc, Arc, Mutex};
 const MIN_BOOT: usize = 4 << 10;
 const MIN_PAGE: usize = 16 << 10;
 /// External classic scripts at least this long (bytes) are compiled on a helper thread as soon
-/// as their code arrives (`prefetch`). Above it the XDR is past COLLECT_MAX, so no
-/// delazification collection is lost. SARKO_OT_MIN overrides (tests, A/B).
-const MIN_OFFTHREAD: usize = 1 << 20;
+/// as their code arrives (`prefetch`); the page thread then only decodes, and collects
+/// delazifications as after its own compile (`FRESH`). SARKO_OT_MIN overrides (tests, A/B).
+const MIN_OFFTHREAD: usize = 128 << 10;
 /// Modules collect no delazifications (see `Collecting`), so they gain sooner.
-const MIN_OFFTHREAD_MODULE: usize = 256 << 10;
+const MIN_OFFTHREAD_MODULE: usize = 64 << 10;
 /// XDR bytes kept in memory per process, and on disk per profile; least recently used go first.
 const CAP: usize = 64 << 20;
 const DISK_CAP: u64 = 256 << 20;
@@ -372,6 +372,10 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
             if !boot {
                 count(from);
             }
+            let fresh = take_fresh(&key).filter(|&xdr| collects(module, xdr));
+            if let Some(xdr) = fresh {
+                return Some((s, Some(Miss { key, persist, xdr })));
+            }
             // ponytail: hits do not collect (the entry keeps what its first load called);
             // collect on hits too if later visits call many functions the first did not.
             return Some((s, None));
@@ -381,8 +385,11 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
         count(0);
     }
     let (s, xdr) = unsafe { compile(cx, opts, src, key, module, persist) }?;
-    let collect = !module && xdr > 0 && xdr <= COLLECT_MAX && crate::boot::cache_on("dl");
-    Some((s, collect.then_some(Miss { key, persist, xdr })))
+    Some((s, collects(module, xdr).then_some(Miss { key, persist, xdr })))
+}
+
+fn collects(module: bool, xdr: usize) -> bool {
+    !module && xdr > 0 && xdr <= COLLECT_MAX && crate::boot::cache_on("dl")
 }
 
 unsafe fn decode(cx: *mut JSContext, bytes: &[u8]) -> Option<*mut Stencil> {
@@ -495,6 +502,16 @@ fn pending_list() -> std::sync::MutexGuard<'static, Vec<u64>> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Entries a helper compiled that no page has evaluated yet (key, XDR length): the first
+/// decode is that script's first run, so it collects. System heap, like PENDING.
+static FRESH: Mutex<Vec<(Key, usize)>> = Mutex::new(Vec::new());
+
+fn take_fresh(key: &Key) -> Option<usize> {
+    let mut v = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+    let i = v.iter().position(|(k, _)| k == key)?;
+    Some(v.swap_remove(i).1)
+}
+
 /// Still compiling (`id` from `prefetch`)?
 pub(crate) fn pending(id: u64) -> bool {
     pending_list().contains(&id)
@@ -544,6 +561,9 @@ pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: 
                         mozjs::jsapi::JS::DestroyFrontendContext(fc);
                     }
                     mozjs::jsapi::DeleteOwningCompileOptions(owning);
+                    if xdr > 0 {
+                        arena::outside(|| FRESH.lock().unwrap_or_else(|e| e.into_inner()).push((key, xdr)));
+                    }
                     if knobs().trim_log {
                         arena::outside(|| log::info!(target: "js", "sm off-thread compile: {} B -> XDR {xdr} B, {:.0} ms", src.len(), t0.elapsed().as_secs_f64() * 1e3));
                     }

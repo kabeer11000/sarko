@@ -452,3 +452,65 @@ PC, so the gain from the early frame here is small; the laptop's 600-960 ms is w
   back: broke revive after a DLL update).
 - A second launch while the window is still coming up gets "already running" instead of
   focusing it. Process-per-tab mode: not measured.
+
+## Shorter main-thread turns while loading (2026-12-28, later)
+
+Owner's UHD laptop telemetry: script stalls median ~200 ms, input delay median 183 ms, p95 seconds.
+
+### Changed
+
+- Off-thread compile from 128 KiB (classic, was 1 MiB) and 64 KiB (modules, was 256 KiB). The
+  first decode of a helper-compiled classic script collects delazifications as a page-thread
+  compile would (`stencil::FRESH`), so the cache keeps its benefit (seen on the github replay).
+- Input turns (`loading::input`, set by the window thread in ui_window.rs, cleared by
+  browser.rs as it takes input): while a press, key or wheel turn waits, `pump_network` stops
+  after the current response, `run_scripts` after the current script, and `run_timers` does not
+  continue a yielded script list in the same turn. Pointer moves do not cut a slice. A single
+  long script is still one task. Windows window thread only.
+- Idle GC waits until there has been no input (moves included) for 2 s.
+
+### Measured
+
+Replay, cold profile, process pinned to 4 logical CPUs, desktop shared with other agents, long
+tasks in the 12 s after navigation, base = eb5be21b, medians, ms:
+
+| site (runs) | sum base -> new | longest | time over 50 ms |
+|---|---|---|---|
+| github (5) | 1338 -> 1222 | 470 -> 472 | 903 -> 772 |
+| github (6, second set) | 1711 -> 1728 | 539 -> 565 | 1161 -> 1228 |
+| x (5) | 1589 -> 1544 | 199 -> 199 | 839 -> 794 |
+| youtube (5) | 3727 -> 3583 | 1036 -> 1309 | 2927 -> 3033 |
+| youtube (6, second set) | 4045 -> 3942 | 1585 -> 1636 | 3409 -> 3292 |
+| guardian (5) | 1000 -> 929 | 375 -> 384 | 650 -> 558 |
+
+**No measurable change in long tasks**: every difference is inside the run-to-run spread (the
+two github and youtube sets disagree in sign). OT_MIN 64 / 128 / 256 KiB on github were also
+indistinguishable, and youtube's big bundles were already off-thread. Compiles of 100-460 KB
+scripts took 40-210 ms each on the loaded machine and no longer run on the page thread, but the
+longest tasks are something else (execution, style, layout). The input and GC changes are not
+measured: nothing here may send OS input, and CDP input does not pass the window thread.
+Not measured: UHD laptop, `bench --quick`.
+
+### Style sheets stay on the page thread
+
+Cost on the github replay (temporary log): the large sheets (125-835 KB) took 24-240 ms each
+in Blitz's handler, ~300-900 ms in total on a loaded machine pinned to 4 CPUs (noisy: the same
+835 KB sheet took 41 and 242 ms). So it is worth doing, but it is not a small change:
+
+- Atoms are not the blocker: the per-arena table is found from the current slot and locked.
+- Needed: a helper job with a drain before snapshot / unmap (`world::push_job` needs a live JS
+  world, and style sheets often arrive before one exists); an audit of stylo / selectors /
+  cssparser thread-locals and lazy statics first touched on a long-lived helper thread
+  (invariant 5); `StylesheetLoader` and `fetch_font_face` call the net provider (`TabNet`)
+  during the parse; and `pump_network` assumes synchronous delivery (link `load` events,
+  script-blocking sheets, the first-paint gate, `@import` tagging).
+
+### Checks
+
+`--selftest` (pixels identical across processes), `--selftest --jstest` 151 PASS and
+`--selftest --jsrevive` with `SARKO_OT_MIN=16384` and `SARKO_SM_AUDIT=1` (world audit 0; arena
+audit heap hits vary as on base), lib tests `input_turns` and `stencil`.
+
+Remaining: helper threads are shared with GC and Ion tasks (FIFO), and a world switch drains
+every compile; give compiles their own queue if stalls in the laptop's telemetry point there.
+`cargo test -p blitz-arena --lib` does not build for Linux (arena_rebase.rs, private imports).

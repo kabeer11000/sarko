@@ -199,6 +199,27 @@ pub fn on_freeze(p: *mut Root) {
     arena::outside(|| drop(saved));
 }
 
+/// The current pixels (top-down, straight alpha) of a WebGL or WebGPU <canvas>, for reads by
+/// page code (drawImage, toDataURL, createPattern): the element's image is only updated after
+/// the task, and on the GPU compositor it holds no pixels at all. None for any other canvas,
+/// or before its first GPU use in this process (the element's image is current then).
+pub(crate) fn canvas_pixels(p: *mut Root, node: u64) -> Option<(u32, u32, Blob<u8>)> {
+    let st = peek(p)?;
+    let slot = arena::slot_of(p as usize)?;
+    let frame = match st.gl.all.iter_mut().find(|c| c.1.node == node) {
+        Some((&id, c)) => gl::snapshot(slot, id, c),
+        None => {
+            let epoch = st.epoch;
+            let alpha = st.gpu_canvases.get(&node).map_or("premultiplied", |c| c.2.as_str());
+            arena::outside(|| table::is_live(slot, epoch).then(|| table::with(slot, |t| t.canvas_frame(node, alpha))).flatten())
+        }
+    };
+    let (w, h, px) = frame?;
+    let blob = Blob::new(Arc::new(px.to_vec())); // copied into the arena
+    arena::outside(|| drop(px));
+    Some((w, h, blob))
+}
+
 /// web::on_revive: a tab that used WebGPU will rebuild its objects on first use; open the
 /// adapter (hundreds of ms in a fresh process: instance + driver load) off the page thread now.
 pub fn on_revive(p: *mut Root) {
@@ -295,7 +316,15 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             }
         }
         let id = st.next_id;
-        let r = with_table(slot, st, |t| t.create(op, id, parent, json));
+        let mut r = with_table(slot, st, |t| t.create(op, id, parent, json));
+        if op == 962 && matches!(&r, Ret::Throw(m) if m.contains("lost")) {
+            arena::outside(|| {
+                table::drop_own_devices();
+                gl::out::drop_own_devices();
+                device::reset();
+            });
+            r = with_table(slot, st, |t| t.create(op, id, parent, json));
+        }
         if let Ret::Throw(_) = r {
             return r;
         }
@@ -415,6 +444,9 @@ fn refused(p: *mut Root, node: u64) -> bool {
 
 /// The raster image of element `node` (img, canvas 2D): (w, h, straight RGBA).
 fn image_of(p: *mut Root, node: u64) -> Option<(u32, u32, vello::peniko::Blob<u8>)> {
+    if let Some(frame) = canvas_pixels(p, node) {
+        return Some(frame);
+    }
     // SAFETY: as in set_image.
     let r = unsafe { &*p };
     match &r.doc.get_node(NodeId::from_u64(node))?.element_data()?.special_data {

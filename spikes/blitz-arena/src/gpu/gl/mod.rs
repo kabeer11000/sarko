@@ -23,7 +23,7 @@ mod draw;
 pub mod format;
 mod glsl;
 pub mod k;
-mod out;
+pub(super) mod out;
 mod params;
 mod pass;
 mod program;
@@ -435,6 +435,11 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
         }
         _ => Ret::Undef,
     }
+}
+
+/// gpu::canvas_pixels for a context with a live GPU side.
+pub(super) fn snapshot(slot: usize, id: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
+    out::snapshot(slot, id, c)
 }
 
 /// gpu::on_freeze: read textures and default framebuffers back into the arena; drop GPU state.

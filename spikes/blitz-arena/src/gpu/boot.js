@@ -25,13 +25,15 @@ if (g.isSecureContext !== false) {
   if (NP && !('gpu' in NP)) Object.defineProperty(NP, 'gpu', { get() { return api().gpu; }, configurable: true, enumerable: true });
   const names = ['GPU', 'GPUAdapter', 'GPUAdapterInfo', 'GPUDevice', 'GPUQueue', 'GPUBuffer', 'GPUTexture', 'GPUTextureView', 'GPUSampler',
     'GPUBindGroupLayout', 'GPUPipelineLayout', 'GPUBindGroup', 'GPUShaderModule', 'GPUComputePipeline', 'GPURenderPipeline',
-    'GPUCommandEncoder', 'GPUComputePassEncoder', 'GPURenderPassEncoder', 'GPUCommandBuffer', 'GPUQuerySet', 'GPUCanvasContext',
+    'GPUCommandEncoder', 'GPUComputePassEncoder', 'GPURenderPassEncoder', 'GPURenderBundle', 'GPURenderBundleEncoder', 'GPUCommandBuffer', 'GPUQuerySet', 'GPUCanvasContext',
     'GPUSupportedLimits', 'GPUSupportedFeatures', 'GPUError', 'GPUValidationError', 'GPUOutOfMemoryError', 'GPUInternalError',
     'GPUPipelineError', 'GPUUncapturedErrorEvent', 'GPUDeviceLostInfo', 'GPUCompilationInfo', 'GPUCompilationMessage'];
   for (const n of names) {
     if (n in g) continue;
     Object.defineProperty(g, n, { get: () => api().classes[n], set(v) { Object.defineProperty(g, n, { value: v, writable: true, configurable: true }); }, configurable: true });
   }
+  // No WebCodecs: three.js's WebGPU renderer tests `instanceof VideoFrame` on every texture.
+  if (!('VideoFrame' in g)) Object.defineProperty(g, 'VideoFrame', { value: class VideoFrame { constructor() { throw new TypeError('WebCodecs is not supported'); } }, writable: true, configurable: true });
   // createImageBitmap for encoded images (Blob/ArrayBuffer) and ImageData: decoded pixels the
   // WebGPU copyExternalImageToTexture path reads (_rgba). Other sources keep web.js's behaviour.
   if (!g.ImageBitmap) {

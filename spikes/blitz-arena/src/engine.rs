@@ -1157,7 +1157,7 @@ impl App {
         let mut done = done.into_iter();
         let mut handled = 0;
         while let Some((tab_id, req, res)) = done.next() {
-            if handled > 0 && started.elapsed() >= crate::jsdom::TIMER_SLICE {
+            if handled > 0 && (started.elapsed() >= crate::jsdom::TIMER_SLICE || crate::loading::input_waiting()) {
                 for (tab_id, req, res) in std::iter::once((tab_id, req, res)).chain(done.by_ref()) {
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                         t.load.ready.push((req, res));
@@ -1707,8 +1707,8 @@ impl App {
     /// Collect a tab's JS heap once it has settled: load-time garbage otherwise stays until
     /// SpiderMonkey's own triggers (Maps: 103 -> 45 MB of live arena). Once per page while it is
     /// hidden, once while it is shown.
-    // ponytail: a shown tab pays one 15-50 ms pause 10 s after loading, input or not; wait for
-    // input to stop, or slice the collection, if that is ever felt.
+    // It waits while the user is at the page (loading::input_active).
+    // ponytail: one unsliced 15-50 ms pause (more on a slow CPU); slice it if still felt.
     fn idle_gc(&mut self, i: usize) {
         let hidden = !self.shown(i);
         let t = &mut self.tabs[i];
@@ -1724,7 +1724,7 @@ impl App {
             t.load.quiet = Some((Instant::now(), key));
             return;
         };
-        if since.elapsed() < Duration::from_secs(if hidden { 3 } else { 10 }) {
+        if since.elapsed() < Duration::from_secs(if hidden { 3 } else { 10 }) || crate::loading::input_active() {
             return;
         }
         t.load.collected = Some(key);

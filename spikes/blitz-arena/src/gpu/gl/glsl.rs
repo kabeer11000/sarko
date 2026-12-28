@@ -1,21 +1,30 @@
 //! GLSL ES 1.00 / 3.00 (WebGL) -> GLSL 450 for naga's GLSL frontend (Vulkan flavour).
 //!
 //! A token-level rewrite, not a compiler: naga does the parsing and type checking. What changes:
-//! - `#version`, `#extension`, `#pragma` lines and precision statements/qualifiers go.
+//! - The source is preprocessed first (`preprocess`): macros expanded and inactive `#if`
+//!   branches gone, so that declarations are what the compiler would see. Precision
+//!   statements/qualifiers go.
+//! - Structs and constants declared after the first function but before a later uniform move
+//!   up with the uniform block (three.js declares uniforms between functions).
 //! - Attributes, varyings and fragment outputs get explicit locations (`Plan`).
 //! - Loose uniforms move into one std140 block per stage (binding `BLOCK_VS`/`BLOCK_FS`),
 //!   inserted before the first function. User uniform blocks get std140 and a binding.
 //! - `sampler2D s` becomes a texture + sampler pair; every use of `s` becomes
-//!   `sampler2D(s_t, s_s)` (naga's combined-sampler constructor).
+//!   `sampler2D(s_t, s_s)` (naga's combined-sampler constructor), and `s_t, s_s` where it is
+//!   passed to a function of the shader, whose sampler parameters are split the same way.
+//!   `uniform sampler2D s[N]` is N pairs `s_k_t, s_k_s`, indexed by a literal.
+//! - Matrix attributes and varyings (not IO in naga) are one vector per column, gathered into a
+//!   global before the page's main (or split from it after).
+//! - gl_VertexID / gl_InstanceID -> the Vulkan names.
+//! - std140 has no bool in naga: a loose `uniform bool b` is an `int` member, read as `bool(b)`.
 //! - ES 1.00 built-ins: texture2D/textureCube.. -> texture.., gl_FragColor/gl_FragData[k] ->
 //!   declared outputs, identifiers reserved in GLSL 450 renamed.
 //! - Vertex shaders: `main` wraps the page's main and maps GL clip space to wgpu's (y flipped so
 //!   framebuffer memory keeps GL's bottom-up row order; z from [-w, w] to [0, w]).
 //! - gl_PointSize is written to a dummy (wgpu draws 1-pixel points); gl_PointCoord is 0.5.
 //!
-//! ponytail: samplers as function parameters, arrays of samplers, mat2 and bool in uniform
-//! blocks are not rewritten (naga rejects them); a uniform declared after the first function
-//! is reported as unsupported.
+//! ponytail: sampler arrays indexed by an expression, samplers in structs, mat2, bool arrays
+//! and bools in structs or uniform blocks are not rewritten (naga rejects them).
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -60,6 +69,8 @@ pub struct Scan {
     /// Statement token ranges to replace: (start, end, kind).
     decls: Vec<(usize, usize, Decl)>,
     first_fn: Option<usize>,
+    /// Structs and constants after `first_fn` that a later uniform may need: (start, end).
+    hoist: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,10 +190,48 @@ fn blank(t: &Tok) -> bool {
     !t.ident && t.text.trim().is_empty() && !t.text.starts_with('#')
 }
 
+const DEFINES: &[&str] = &["GL_ES", "GL_FRAGMENT_PRECISION_HIGH", "GL_OES_standard_derivatives", "GL_EXT_shader_texture_lod", "GL_EXT_frag_depth", "GL_EXT_draw_buffers"];
+
+/// The source after GLSL's preprocessor, as tokens separated by spaces.
+fn preprocess(src: &str, v3: bool) -> Result<String, String> {
+    use pp_rs::token::{Punct as P, TokenValue as T};
+    let mut pp = pp_rs::pp::Preprocessor::new(src);
+    for d in DEFINES {
+        let _ = pp.add_define(d, "1");
+    }
+    let _ = pp.add_define("__VERSION__", if v3 { "300" } else { "100" });
+    let mut out = String::new();
+    for t in pp {
+        let t = t.map_err(|(e, at)| format!("preprocessor: {e:?} at byte {}", at.start))?;
+        match t.value {
+            T::Ident(s) => out.push_str(&s),
+            T::Integer(n) => {
+                let _ = write!(out, "{}{}", n.value, if n.signed { "" } else { "u" });
+            }
+            T::Float(f) => {
+                let _ = write!(out, "{:?}", f.value);
+            }
+            T::Punct(p) => out.push_str(match p {
+                P::AddAssign => "+=", P::SubAssign => "-=", P::MulAssign => "*=", P::DivAssign => "/=", P::ModAssign => "%=",
+                P::LeftShiftAssign => "<<=", P::RightShiftAssign => ">>=", P::AndAssign => "&=", P::XorAssign => "^=", P::OrAssign => "|=",
+                P::Increment => "++", P::Decrement => "--", P::LogicalAnd => "&&", P::LogicalOr => "||", P::LogicalXor => "^^",
+                P::LessEqual => "<=", P::GreaterEqual => ">=", P::EqualEqual => "==", P::NotEqual => "!=", P::LeftShift => "<<", P::RightShift => ">>",
+                P::LeftBrace => "{\n", P::RightBrace => "}\n", P::LeftParen => "(", P::RightParen => ")", P::LeftBracket => "[", P::RightBracket => "]",
+                P::LeftAngle => "<", P::RightAngle => ">", P::Semicolon => ";\n", P::Comma => ",", P::Colon => ":", P::Dot => ".",
+                P::Equal => "=", P::Bang => "!", P::Minus => "-", P::Tilde => "~", P::Plus => "+", P::Star => "*", P::Slash => "/",
+                P::Percent => "%", P::Pipe => "|", P::Caret => "^", P::Ampersand => "&", P::Question => "?",
+            }),
+            T::Version(_) | T::Extension(_) | T::Pragma(_) => continue,
+        }
+        out.push(' ');
+    }
+    Ok(out)
+}
+
 /// Scan a shader's global declarations.
 pub fn scan(src: &str, stage: Stage) -> Result<Scan, String> {
     let v3 = src.trim_start().starts_with("#version") && src.trim_start().lines().next().is_some_and(|l| l.contains("300"));
-    let toks = tokenize(src, v3);
+    let toks = tokenize(&preprocess(src, v3)?, v3);
     let mut s = Scan { v3, toks, ..Default::default() };
     let n = s.toks.len();
     let mut i = 0;
@@ -227,10 +276,15 @@ pub fn scan(src: &str, stage: Stage) -> Result<Scan, String> {
         if func {
             s.first_fn.get_or_insert(start);
         } else {
+            if s.first_fn.is_some() && s.toks[start..end].iter().find(|t| !blank(t)).is_some_and(|t| is(t, "struct") || is(t, "const")) {
+                s.hoist.push((start, end));
+            }
             declaration(&mut s, start, end, stage)?;
         }
         i = end;
     }
+    let last_uniform = s.decls.iter().filter(|d| matches!(d.2, Decl::Uniform)).map(|d| d.0).max().unwrap_or(0);
+    s.hoist.retain(|h| h.0 < last_uniform);
     // Uses of ES 1.00 fragment outputs.
     for k in 0..n {
         if s.toks[k].orig == "gl_FragColor" && !s.frag_data.contains(&0) {
@@ -254,7 +308,9 @@ fn declaration(s: &mut Scan, start: usize, end: usize, stage: Stage) -> Result<(
     if idx.is_empty() {
         return Ok(());
     }
-    if word(0) == "precision" {
+    // `invariant gl_Position;`: naga takes it on vertex outputs only, and nothing here
+    // reorders math between passes.
+    if word(0) == "precision" || word(0) == "invariant" && idx.len() <= 3 {
         s.decls.push((start, end, Decl::Drop));
         return Ok(());
     }
@@ -326,9 +382,6 @@ fn declaration(s: &mut Scan, start: usize, end: usize, stage: Stage) -> Result<(
     let d = match (storage.as_str(), stage) {
         ("uniform", _) if sampler => Decl::Sampler(list(&mut s.samplers, vars)),
         ("uniform", _) => {
-            if s.first_fn.is_some() {
-                return Err("uniforms declared after the first function are not supported".into());
-            }
             s.uniforms.extend(vars);
             Decl::Uniform
         }
@@ -357,6 +410,50 @@ fn sampler_types(ty: &str) -> (String, &'static str, String) {
     (format!("{prefix}texture{dim}"), if shadow { "samplerShadow" } else { "sampler" }, ty.to_string())
 }
 
+/// The std140 member type of a loose bool or bvec uniform (not arrays).
+fn bool_as_int(v: &Var) -> Option<&'static str> {
+    match (v.ty.as_str(), v.array) {
+        ("bool", 0) => Some("int"),
+        ("bvec2", 0) => Some("ivec2"),
+        ("bvec3", 0) => Some("ivec3"),
+        ("bvec4", 0) => Some("ivec4"),
+        _ => None,
+    }
+}
+
+fn is_sampler_type(w: &str) -> bool {
+    w.strip_prefix(['i', 'u']).unwrap_or(w).starts_with("sampler") && w.len() > "sampler".len()
+}
+
+/// Names declared or defined as functions at global scope (and, harmlessly, constructors in
+/// global initialisers: those never take a sampler).
+fn function_names(toks: &[Tok]) -> std::collections::HashSet<&str> {
+    let mut out = std::collections::HashSet::new();
+    let (mut braces, mut prev) = (0i32, None::<&Tok>);
+    for t in toks.iter().filter(|t| !blank(t) && !t.text.starts_with('#')) {
+        match t.text.as_str() {
+            "{" => braces += 1,
+            "}" => braces -= 1,
+            "(" if braces == 0 => {
+                if let Some(p) = prev.filter(|p| p.ident && p.text != "layout") {
+                    out.insert(p.text.as_str());
+                }
+            }
+            _ => {}
+        }
+        prev = Some(t);
+    }
+    out
+}
+
+/// (GL name, emitted identifier) of each texture unit a sampler uniform takes.
+pub fn sampler_elements(v: &Var) -> Vec<(String, String)> {
+    if v.array == 0 {
+        return vec![(v.name.clone(), v.emitted.clone())];
+    }
+    (0..v.array).map(|k| (format!("{}[{k}]", v.name), format!("{}_{k}", v.emitted))).collect()
+}
+
 /// GLSL 450 source for naga.
 pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
     let mut out = String::from("#version 450\n");
@@ -366,6 +463,12 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
         }
     }
     let _ = writeln!(out, "float _sarko_pointsize;");
+    // naga's GLSL frontend has no modf (three.js packs shadow depth with it).
+    if s.toks.iter().any(|t| t.ident && t.text == "modf") {
+        for ty in ["float", "vec2", "vec3", "vec4"] {
+            let _ = writeln!(out, "{ty} _sarko_modf({ty} x, out {ty} i) {{ i = trunc(x); return x - i; }}");
+        }
+    }
     let sampler_names: HashMap<&str, &Var> = s.samplers.iter().map(|v| (v.emitted.as_str(), v)).collect();
     let block_binding = if stage == Stage::Vertex { BLOCK_VS } else { BLOCK_FS };
     let mut decl_at: HashMap<usize, (usize, &Decl)> = HashMap::new();
@@ -381,19 +484,40 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                 b.push_str(" vec4 _sarko_vp;");
             }
             for v in &s.uniforms {
-                let _ = write!(b, " {} {}{};", v.ty, v.emitted, if v.array > 0 { format!("[{}]", v.array) } else { String::new() });
+                let _ = write!(b, " {} {}{};", bool_as_int(v).unwrap_or(&v.ty), v.emitted, if v.array > 0 { format!("[{}]", v.array) } else { String::new() });
             }
             b.push_str(" };\n");
         }
         b
     };
     let mut block_done = false;
+    // Matrix IO: what `main` does before and after the page's own.
+    let (mut before, mut after) = (String::new(), String::new());
+    let gathers = stage == Stage::Fragment && s.ins.iter().any(|v| v.ty.starts_with("mat") && v.array == 0);
     let mut i = 0;
     let n = s.toks.len();
+    let funcs = function_names(&s.toks);
+    let bools: HashMap<&str, &str> = s.uniforms.iter().filter(|v| bool_as_int(v).is_some()).map(|v| (v.emitted.as_str(), v.ty.as_str())).collect();
+    // Sampler parameters of the function being emitted: emitted name -> type.
+    let mut params: HashMap<&str, &str> = HashMap::new();
+    // One entry per open parenthesis: whether it is a call of one of the shader's functions.
+    let mut calls: Vec<bool> = Vec::new();
+    let mut braces = 0i32;
+    let next = |from: usize| (from..n).find(|&k| !blank(&s.toks[k]));
     while i < n {
         if Some(i) == s.first_fn && !block_done {
+            for &(a, b) in &s.hoist {
+                for t in s.toks[a..b].iter().filter(|t| !(t.ident && PRECISION.contains(&t.text.as_str()))) {
+                    out.push_str(&t.text);
+                }
+                out.push('\n');
+            }
             out.push_str(&uniform_block());
             block_done = true;
+        }
+        if let Some(&(_, end)) = s.hoist.iter().find(|h| h.0 == i) {
+            i = end;
+            continue;
         }
         if let Some((end, d)) = decl_at.get(&i) {
             let arr = |v: &Var| if v.array > 0 { format!("[{}]", v.array) } else { String::new() };
@@ -405,15 +529,35 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                     for &k in vs {
                         let v = &list[k];
                         let l = locs.get(&v.name).copied().or(v.loc).unwrap_or(0);
-                        let _ = write!(out, "layout(location = {l}) {} {dir} {} {}{}; ", v.interp, v.ty, v.emitted, arr(v));
+                        match v.ty.strip_prefix("mat").filter(|_| v.array == 0) {
+                            Some(shape) => {
+                                let cols = slots(&v.ty);
+                                let column = format!("vec{}", shape.chars().last().unwrap_or('4'));
+                                let name = &v.emitted;
+                                for c in 0..cols {
+                                    let _ = write!(out, "layout(location = {}) {} {dir} {column} _sarko_{name}_{c}; ", l + c, v.interp);
+                                    if dir == "in" {
+                                        let _ = write!(before, "{name}[{c}] = _sarko_{name}_{c}; ");
+                                    } else {
+                                        let _ = write!(after, "_sarko_{name}_{c} = {name}[{c}]; ");
+                                    }
+                                }
+                                let _ = write!(out, "{} {name}; ", v.ty);
+                            }
+                            None => {
+                                let _ = write!(out, "layout(location = {l}) {} {dir} {} {}{}; ", v.interp, v.ty, v.emitted, arr(v));
+                            }
+                        }
                     }
                 }
                 Decl::Sampler(vs) => {
                     for &k in vs {
                         let v = &s.samplers[k];
-                        let b = SAMPLERS + 2 * plan.samplers.get(&v.name).copied().unwrap_or(k as u32);
                         let (tex, smp, _) = sampler_types(&v.ty);
-                        let _ = write!(out, "layout(set = 0, binding = {b}) uniform {tex} {}_t; layout(set = 0, binding = {}) uniform {smp} {}_s; ", v.emitted, b + 1, v.emitted);
+                        for (name, id) in sampler_elements(v) {
+                            let b = SAMPLERS + 2 * plan.samplers.get(&name).copied().unwrap_or(k as u32);
+                            let _ = write!(out, "layout(set = 0, binding = {b}) uniform {tex} {id}_t; layout(set = 0, binding = {}) uniform {smp} {id}_s; ", b + 1);
+                        }
                     }
                 }
                 Decl::Block(b) => {
@@ -435,7 +579,7 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
             let w = t.text.as_str();
             match w {
                 _ if PRECISION.contains(&w) => {}
-                "main" if stage == Stage::Vertex => out.push_str("_sarko_main"),
+                "main" if stage == Stage::Vertex || gathers => out.push_str("_sarko_main"),
                 "gl_FragColor" if !s.v3 => out.push_str("_sarko_frag0"),
                 "gl_FragData" if !s.v3 => {
                     // gl_FragData [ k ] -> _sarko_fragk
@@ -446,7 +590,12 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                         continue;
                     }
                 }
+                "modf" => out.push_str("_sarko_modf"),
                 "gl_PointSize" => out.push_str("_sarko_pointsize"),
+                "gl_VertexID" => out.push_str("int(gl_VertexIndex)"),
+                "gl_InstanceID" => out.push_str("int(gl_InstanceIndex)"),
+                // naga has no `const` parameters.
+                "const" if braces == 0 && !calls.is_empty() => {}
                 "gl_PointCoord" => out.push_str("vec2(0.5)"),
                 "gl_FragDepthEXT" => out.push_str("gl_FragDepth"),
                 "texture2D" | "textureCube" | "texture3D" if !s.v3 => out.push_str("texture"),
@@ -454,15 +603,74 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                 "texture2DLod" | "textureCubeLod" | "texture2DLodEXT" | "textureCubeLodEXT" => out.push_str("textureLod"),
                 "texture2DProjLod" | "texture2DProjLodEXT" => out.push_str("textureProjLod"),
                 "texture2DGradEXT" | "textureCubeGradEXT" => out.push_str("textureGrad"),
-                _ => match sampler_names.get(w) {
-                    Some(v) => {
-                        let (_, _, comb) = sampler_types(&v.ty);
-                        let _ = write!(out, "{comb}({w}_t, {w}_s)");
+                // A sampler parameter of a definition or prototype.
+                _ if braces == 0 && !calls.is_empty() && is_sampler_type(w) => {
+                    let mut k = next(i + 1);
+                    while k.is_some_and(|k| PRECISION.contains(&s.toks[k].text.as_str())) {
+                        k = next(k.unwrap_or(n) + 1);
                     }
-                    None => out.push_str(w),
+                    match k.filter(|&k| s.toks[k].ident) {
+                        Some(k) => {
+                            let p = s.toks[k].text.as_str();
+                            let (tex, smp, _) = sampler_types(w);
+                            let _ = write!(out, "{tex} {p}_t, {smp} {p}_s");
+                            params.insert(p, w);
+                            i = k + 1;
+                            continue;
+                        }
+                        None => out.push_str(w),
+                    }
+                }
+                _ => match params.get(w).copied().or_else(|| sampler_names.get(w).map(|v| v.ty.as_str())) {
+                    Some(ty) => {
+                        let mut id = w.to_string();
+                        // s[2] of a sampler array: element 2's pair.
+                        if !params.contains_key(w) && sampler_names.get(w).is_some_and(|v| v.array > 0) {
+                            let open = next(i + 1).filter(|&k| is(&s.toks[k], "["));
+                            let index = open.and_then(|k| next(k + 1));
+                            let close = index.and_then(|k| next(k + 1)).filter(|&k| is(&s.toks[k], "]"));
+                            if let (Some(index), Some(close)) = (index, close) {
+                                if let Ok(x) = s.toks[index].text.trim_end_matches('u').parse::<u32>() {
+                                    let _ = write!(id, "_{x}");
+                                    i = close;
+                                }
+                            }
+                        }
+                        if calls.last() == Some(&true) {
+                            let _ = write!(out, "{id}_t, {id}_s");
+                        } else {
+                            let (_, _, comb) = sampler_types(ty);
+                            let _ = write!(out, "{comb}({id}_t, {id}_s)");
+                        }
+                    }
+                    None => match bools.get(w) {
+                        // Not a member or swizzle of the same name.
+                        Some(ty) if braces > 0 && (0..i).rev().find(|&k| !blank(&s.toks[k])).is_none_or(|k| !is(&s.toks[k], ".")) => {
+                            let _ = write!(out, "{ty}({w})");
+                        }
+                        _ => out.push_str(w),
+                    },
                 },
             }
         } else {
+            match t.text.as_str() {
+                "(" => {
+                    let prev = (0..i).rev().find(|&k| !blank(&s.toks[k]));
+                    calls.push(prev.is_some_and(|k| funcs.contains(s.toks[k].text.as_str())));
+                }
+                ")" => {
+                    calls.pop();
+                }
+                "{" => braces += 1,
+                "}" => {
+                    braces -= 1;
+                    if braces == 0 {
+                        params.clear();
+                    }
+                }
+                ";" if braces == 0 => params.clear(),
+                _ => {}
+            }
             out.push_str(&t.text);
         }
         i += 1;
@@ -471,7 +679,9 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
         out.push_str(&uniform_block());
     }
     if stage == Stage::Vertex {
-        out.push_str("\nvoid main() { _sarko_main(); gl_Position.xy = gl_Position.xy * _sarko_vp.xy + _sarko_vp.zw * gl_Position.w; gl_Position.y = -gl_Position.y; gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; }\n");
+        let _ = write!(out, "\nvoid main() {{ {before}_sarko_main(); {after}gl_Position.xy = gl_Position.xy * _sarko_vp.xy + _sarko_vp.zw * gl_Position.w; gl_Position.y = -gl_Position.y; gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; }}\n");
+    } else if gathers {
+        let _ = write!(out, "\nvoid main() {{ {before}_sarko_main(); }}\n");
     }
     out
 }
@@ -479,7 +689,7 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
 /// naga's GLSL frontend over the emitted source. Err: the info log.
 pub fn parse(src: &str, stage: Stage) -> Result<naga::Module, String> {
     let mut defines = naga::FastHashMap::default();
-    for d in ["GL_ES", "GL_FRAGMENT_PRECISION_HIGH", "GL_OES_standard_derivatives", "GL_EXT_shader_texture_lod", "GL_EXT_frag_depth", "GL_EXT_draw_buffers"] {
+    for d in DEFINES {
         defines.insert(d.to_string(), "1".to_string());
     }
     let stage = if stage == Stage::Vertex { naga::ShaderStage::Vertex } else { naga::ShaderStage::Fragment };

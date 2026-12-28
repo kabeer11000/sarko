@@ -380,6 +380,7 @@ dependencies = [
  "percent-encoding",
  "png",
  "pollster",
+ "pp-rs",
  "reqwest",
  "ring",
  "rustls",

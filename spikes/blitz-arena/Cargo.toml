@@ -42,6 +42,7 @@ wgpu-types = { version = "30", features = ["serde"] }
 # WebGL (src/gpu/gl): GLSL through naga's GLSL frontend, handed to wgpu as naga IR (same
 # versions as vello's wgpu; features only).
 naga = { version = "30", features = ["glsl-in"] }
+pp-rs = "0.2.1" # the preprocessor naga's GLSL frontend uses (gl/glsl.rs expands macros first)
 wgpu = { version = "30", default-features = false, features = ["naga-ir"] }
 # Embedding host (src/embed, src/bin/sarko_host.rs): stdio JSON protocol, child-HWND views.
 serde = { version = "1", features = ["derive"] }

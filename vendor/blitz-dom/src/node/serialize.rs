@@ -114,7 +114,7 @@ fn css_px_size(node: &Node) -> (Option<f32>, Option<f32>) {
 /// attribute and any CSS over it, with `translate`, `rotate`, `scale`, `transform-origin` and
 /// `transform-box`) of an element inside an `<svg>`, which usvg reads only as an attribute.
 /// `None` when the element has no style (the attribute is then kept).
-fn svg_transform(node: &Node) -> Option<Option<kurbo::Affine>> {
+pub(crate) fn svg_transform(node: &Node) -> Option<Option<kurbo::Affine>> {
     use style::computed_values::transform_box::T as TransformBox;
     use style::values::computed::CSSPixelLength;
     let style = node.primary_styles()?;

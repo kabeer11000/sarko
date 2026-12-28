@@ -264,9 +264,11 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
     // Samplers and blocks: one index space for both stages, by name.
     let mut samplers = Vec::new();
     for v in vs.samplers.iter().chain(&fs.samplers) {
-        if !plan.samplers.contains_key(&v.name) {
-            plan.samplers.insert(v.name.clone(), samplers.len() as u32);
-            samplers.push((v.name.clone(), gl_type(&v.ty)));
+        for (name, _) in glsl::sampler_elements(v) {
+            if !plan.samplers.contains_key(&name) {
+                plan.samplers.insert(name.clone(), samplers.len() as u32);
+                samplers.push((name, gl_type(&v.ty)));
+            }
         }
     }
     let mut blocks: Vec<String> = Vec::new();
@@ -305,6 +307,8 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
             let mut ls = Vec::new();
             leaves(m, &name, mem.ty, mem.offset, &mut ls);
             for (n, t, size, off, stride) in ls {
+                // A bool is an int in the block (glsl.rs); GL still calls it a bool.
+                let t = scan.uniforms.iter().find(|v| v.name == n && v.ty.starts_with('b')).map_or(t, |v| gl_type(&v.ty));
                 match uniforms.iter_mut().find(|u| u.0 == n) {
                     Some(u) if u.1 != t => return Err(format!("uniform '{n}' has different types")),
                     Some(u) => u.3[si] = Some(off),
@@ -400,12 +404,13 @@ pub fn location(l: &Linked, name: &str) -> Option<(u32, u32)> {
     if name.starts_with("gl_") || name.starts_with("webgl_") || name.starts_with("_webgl_") {
         return None;
     }
+    // Exact names first: each element of a sampler array is a uniform of its own.
+    if let Some(i) = l.uniforms.iter().position(|u| u.block.is_none() && u.name == name) {
+        return Some((i as u32, 0));
+    }
     for (i, u) in l.uniforms.iter().enumerate() {
         if u.block.is_some() {
             continue;
-        }
-        if u.name == name {
-            return Some((i as u32, 0));
         }
         if let Some(base) = u.name.strip_suffix("[0]") {
             if name == base {
@@ -435,17 +440,25 @@ pub fn set_uniform(c: &mut Ctx, prog: u32, idx: u32, elem: u32, base: u32, cols:
         return c.error(if transpose && !c.v2 { INVALID_VALUE } else { INVALID_OPERATION });
     }
     let count = vals.len() / per;
-    if count > 1 && u.size == 1 {
-        return c.error(INVALID_OPERATION);
-    }
-    if let Some((s, unit)) = &mut u.sampler {
-        let v = vals[0] as i32;
-        if v < 0 || v as usize >= super::MAX_UNITS {
+    if u.sampler.is_some() {
+        if vals.iter().any(|&v| (v as i32) < 0 || v as usize >= super::MAX_UNITS) {
             return c.error(INVALID_VALUE);
         }
-        *unit = v;
-        let _ = s;
+        // uniform1iv on a sampler array writes the following elements ("name[k]").
+        let array = u.name.strip_suffix("[0]").or_else(|| u.name.ends_with(']').then(|| u.name.rsplit_once('[').map_or("", |x| x.0))).map(|b| format!("{b}["));
+        if count > 1 && array.is_none() {
+            return c.error(INVALID_OPERATION);
+        }
+        for (k, &v) in vals.iter().enumerate() {
+            match l.uniforms.get_mut(idx as usize + k) {
+                Some(Uni { name, sampler: Some((_, unit)), .. }) if k == 0 || array.as_ref().is_some_and(|a| name.starts_with(a.as_str())) => *unit = v as i32,
+                _ => break,
+            }
+        }
         return;
+    }
+    if count > 1 && u.size == 1 {
+        return c.error(INVALID_OPERATION);
     }
     let n = count.min((u.size - elem.min(u.size)) as usize);
     for (si, off) in u.off.iter().enumerate() {

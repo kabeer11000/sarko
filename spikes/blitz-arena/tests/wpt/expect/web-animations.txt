@@ -5,11 +5,10 @@
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
 	FAIL	font-variation-settings with composite type accumulate
-/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	257/282
+/web-animations/animation-model/animation-types/accumulation-per-property-002.html	OK	311/335
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
-	FAIL	pointer-events: "fill" onto "none"
 	FAIL	rotate with underlying transform
 	FAIL	rotate without rotation axes
 	FAIL	scale
@@ -37,11 +36,10 @@
 	FAIL	dominant-baseline: "ideographic" onto "alphabetic"
 	FAIL	font-variant-caps: "unicase" onto "small-caps"
 	FAIL	font-variation-settings with composite type add
-/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	250/278
+/web-animations/animation-model/animation-types/addition-per-property-002.html	OK	304/331
 	FAIL	list-style: "outside url("http://localhost/test-2") square" onto "inside url("http://localhost/test-1") circle"
 	FAIL	place-self: "end" onto "start"
 	FAIL	place-self: "start" onto "end"
-	FAIL	pointer-events: "fill" onto "none"
 	FAIL	rotate with underlying transform
 	FAIL	rotate without rotation axes
 	FAIL	scale
@@ -80,16 +78,13 @@
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with effect easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with keyframe easing
 	FAIL	font-variant-caps uses discrete animation when animating between "small-caps" and "unicase" with linear easing
-/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	336/349
+/web-animations/animation-model/animation-types/interpolation-per-property-002.html	OK	396/406
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with effect easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with keyframe easing
 	FAIL	list-style uses discrete animation when animating between "inside url("http://localhost/test-1") circle" and "outside url("http://localhost/test-2") square" with linear easing
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with effect easing
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with keyframe easing
 	FAIL	place-self uses discrete animation when animating between "start" and "end" with linear easing
-	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with effect easing
-	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with keyframe easing
-	FAIL	pointer-events uses discrete animation when animating between "fill" and "none" with linear easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with effect easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with keyframe easing
 	FAIL	text-decoration uses discrete animation when animating between "underline" and "overline" with linear easing
@@ -315,7 +310,8 @@
 /web-animations/responsive/minHeight.html	OK	1/2
 	FAIL	minHeight clamped to 0px on keyframes
 /web-animations/responsive/offset-path.html	OK	1/1
-/web-animations/responsive/offsetDistance.html	OK	0/3	passes
+/web-animations/responsive/offsetDistance.html	OK	1/3	passes
+	PASS	offsetDistance percentages are supported
 /web-animations/responsive/offsetRotate.html	OK	0/1	passes
 /web-animations/responsive/opacity.html	OK	0/6	passes
 /web-animations/responsive/perspective.html	OK	1/3	passes
@@ -323,7 +319,7 @@
 /web-animations/responsive/rotate.html	OK	1/1
 /web-animations/responsive/rowGap.html	OK	1/3	passes
 	PASS	row-gap responsive to style changes
-/web-animations/responsive/shapeMargin.html	OK	0/1	passes
+/web-animations/responsive/shapeMargin.html	OK	1/1
 /web-animations/responsive/shapeOutside.html	OK	0/3	passes
 /web-animations/responsive/strokeDasharray.html	OK	0/1	passes
 /web-animations/responsive/text-size-adjust.html	OK	0/1	passes

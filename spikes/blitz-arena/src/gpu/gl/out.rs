@@ -49,7 +49,16 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
             Some(i) => i,
             None => {
                 all.retain(|o| !(o.slot == slot && o.ctx == ctx));
-                let dev = device::create_device(&serde_json::json!({})).ok()?;
+                let dev = match device::create_device(&serde_json::json!({})) {
+                    Ok(d) => d,
+                    Err(e) if device::is_lost(&e) => {
+                        all.retain(|o| o.dev.shared);
+                        super::super::table::drop_own_devices();
+                        device::reset();
+                        device::create_device(&serde_json::json!({})).ok()?
+                    }
+                    Err(_) => return None,
+                };
                 let ring = dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl ring"), size: RING, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
                 let epoch = super::next_gen();
                 c.epoch = epoch;
@@ -65,6 +74,11 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
         }
         Some(r)
     })
+}
+
+/// The own adapter lost its device (device.rs `reset`): contexts on own devices start over.
+pub fn drop_own_devices() {
+    lock(&OUTS).retain(|o| o.dev.shared);
 }
 
 pub fn drop_slot(slot: usize) {
@@ -384,8 +398,37 @@ pub fn generate_mipmap(slot: usize, ctx: u32, c: &mut Ctx, id: u32) {
 
 /// Present the default framebuffer on the <canvas> (compositor or readback), then clear it
 /// for the next frame unless preserveDrawingBuffer.
+fn alpha_mode(c: &Ctx) -> &'static str {
+    if !c.attrs.alpha { "opaque" } else if c.attrs.premultiplied { "premultiplied" } else { "straight" }
+}
+
+/// The default framebuffer, top-down with straight alpha. None before the context's first GPU
+/// use in this process (nothing is created for a read).
+pub fn snapshot(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
+    let epoch = c.epoch;
+    if !arena::outside(|| lock(&OUTS).iter().any(|o| o.slot == slot && o.ctx == ctx && o.epoch == epoch)) {
+        return None;
+    }
+    let alpha = alpha_mode(c);
+    // Presented (without preserveDrawingBuffer) or resized, and not drawn to since: the
+    // drawing buffer is clear, whatever the texture still holds.
+    if c.needs_clear {
+        let (w, h) = (c.size.0.max(1), c.size.1.max(1));
+        return Some((w, h, arena::outside(|| [0, 0, 0, if c.attrs.alpha { 0 } else { 255 }].repeat((w * h) as usize))));
+    }
+    with(slot, ctx, c, |o, c| {
+        let (color, _) = o.default_fb(c);
+        o.flush();
+        readback::read_texture_rgba(&o.dev, &color).map(|mut px| {
+            fix_frame(&mut px, color.width(), color.height(), alpha);
+            (color.width(), color.height(), px)
+        })
+    })
+    .flatten()
+}
+
 pub fn present(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, canvas_px: &mut HashMap<u64, std::sync::Arc<Vec<u8>>>) {
-    let alpha = if !c.attrs.alpha { "opaque" } else if c.attrs.premultiplied { "premultiplied" } else { "straight" };
+    let alpha = alpha_mode(c);
     let node = c.node;
     let (w, h) = (c.size.0.max(1), c.size.1.max(1));
     let px = canvas_px.entry(node).or_insert_with(|| std::sync::Arc::new(Vec::new()));

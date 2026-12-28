@@ -18,10 +18,46 @@
 
 use crate::arena::Arena;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 static LEGACY: AtomicBool = AtomicBool::new(false);
+
+// ---- Input turns
+//
+// Page work between two scripts, responses or a GC can wait; input cannot. The window thread
+// says here that input came (numbers only, outside every arena).
+// ponytail: only the Windows window thread calls `input`; other hosts never wait.
+
+/// A press, key or wheel turn the engine has not taken yet.
+static INPUT_WAITING: AtomicBool = AtomicBool::new(false);
+/// When input of any kind last came (ms since the Unix epoch).
+static INPUT_AT: AtomicU64 = AtomicU64::new(0);
+/// GC waits until input has been quiet this long.
+const INPUT_QUIET: u64 = 2000;
+
+/// Window thread: input arrived; `act` if the page should get it at once (not a pointer move).
+pub fn input(act: bool) {
+    INPUT_AT.store(crate::jsdom::now_ms() as u64, Ordering::Relaxed);
+    if act {
+        INPUT_WAITING.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Engine thread: it is taking the input that waits.
+pub fn input_taken() {
+    INPUT_WAITING.store(false, Ordering::Relaxed);
+}
+
+/// Input waits: finish the current script or response and give the loop its turn.
+pub fn input_waiting() -> bool {
+    INPUT_WAITING.load(Ordering::Relaxed)
+}
+
+/// The user is at the page now.
+pub fn input_active() -> bool {
+    (crate::jsdom::now_ms() as u64).saturating_sub(INPUT_AT.load(Ordering::Relaxed)) < INPUT_QUIET
+}
 
 /// Bench A/B switch (`bench --child-firstload ... legacy`): the pre-gate pipeline (paint as
 /// soon as Blitz's head stylesheets are in, previous page dropped at commit, sub-resource
@@ -600,6 +636,16 @@ fn navigate_keeps_queued_responses() {
     l.ready.push((1, Err(String::new())));
     l.navigate();
     assert_eq!(l.ready.len(), 1);
+}
+
+#[test]
+fn input_turns() {
+    input(false);
+    assert!(input_active() && !input_waiting(), "a pointer move does not cut a slice");
+    input(true);
+    assert!(input_waiting());
+    input_taken();
+    assert!(!input_waiting() && input_active());
 }
 
 #[test]

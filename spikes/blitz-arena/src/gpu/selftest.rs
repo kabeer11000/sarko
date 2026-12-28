@@ -141,6 +141,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let gl_done = wait(app, 1, "window.__gl !== undefined", 20);
     let px = eval(app, 1, "window.__gl.px + ' err ' + window.__gl.err");
     c.check("WebGL 2 textured quad (readPixels)", gl_done && px == format!("{GL_PX} err 0"), px);
+    let sh = eval(app, 1, "window.__shaders");
+    c.check("GLSL features + drawImage of a WebGL canvas", sh == "255,255,255,255 255,255,255,255 err 0", sh.chars().take(300).collect());
     // Hibernate (reads GPU contents into the arena) and revive in a new process.
     app.renderer = None;
     app.save_session();

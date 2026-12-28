@@ -766,8 +766,9 @@ pub fn run_scripts(p: *mut Root) {
         if r.js.css_wait.iter().any(|&(_, sheet)| kind != Kind::Classic || node == 0 || sheet < node) {
             return;
         }
-        // At least one script per call; then input and frames get their turn.
-        if kind != Kind::Source && r.js.next_script > first && started.elapsed() >= TIMER_SLICE {
+        // At least one script per call; then input and frames get their turn, at once if
+        // input waits.
+        if kind != Kind::Source && r.js.next_script > first && (started.elapsed() >= TIMER_SLICE || crate::loading::input_waiting()) {
             r.js.yielded = true;
             return;
         }
@@ -892,7 +893,8 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     // Scripts inserted after load whose code is already here (inline modules, external
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
     let r = root(p);
-    if r.js.yielded || r.js.compiling || (r.js.loaded && r.js.next_script < r.js.order.len()) {
+    // Not while input waits: a script may just have run in this turn (pump_network).
+    if (r.js.yielded || r.js.compiling || (r.js.loaded && r.js.next_script < r.js.order.len())) && !crate::loading::input_waiting() {
         run_scripts(p);
     }
     image_events(p);

@@ -32,12 +32,11 @@ pub fn poll_shared() {
 
 /// The renderer's adapter, else one opened here (renderer's backend order; CPU renderer,
 /// content processes). Initialised outside every arena.
-fn adapter() -> Option<&'static wgpu::Adapter> {
+fn adapter() -> Option<wgpu::Adapter> {
     if let Some(s) = SHARED.get() {
-        return Some(&s.adapter);
+        return Some(s.adapter.clone());
     }
-    static OWN: OnceLock<Option<(wgpu::Instance, wgpu::Adapter)>> = OnceLock::new();
-    OWN.get_or_init(|| {
+    lock(&OWN).get_or_insert_with(|| {
         for (backends, backend_options) in crate::render::instance_order() {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 display: None,
@@ -53,7 +52,23 @@ fn adapter() -> Option<&'static wgpu::Adapter> {
         None
     })
     .as_ref()
-    .map(|o| &o.1)
+    .map(|o| o.1.clone())
+}
+
+/// (None: not opened yet, or dropped after a device loss.)
+static OWN: Mutex<Option<Option<(wgpu::Instance, wgpu::Adapter)>>> = Mutex::new(None);
+
+/// Whether `create_device` failed because the adapter's device was removed (driver reset, or a
+/// call the driver could not survive). D3D12 has one device per adapter: it stays removed, and
+/// so does every later request, until all references are dropped (`reset`).
+pub(super) fn is_lost(e: &desc::E) -> bool {
+    matches!(e, desc::E::Op(m) if m.contains("lost"))
+}
+
+/// Forget the own adapter; the next use opens a new one. The caller drops the devices first.
+pub(super) fn reset() {
+    let old = lock(&OWN).take();
+    drop(old);
 }
 
 /// (UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL): the adapter's vendor and name with the

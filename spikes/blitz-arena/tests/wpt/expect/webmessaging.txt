@@ -21,14 +21,16 @@
 /webmessaging/broadcastchannel/basics.any.html	OK	7/7
 /webmessaging/broadcastchannel/blobs.html	OK	2/2
 /webmessaging/broadcastchannel/cross-origin.html	OK	0/1	passes
-/webmessaging/broadcastchannel/detached-iframe.html	OK	0/6	passes
+/webmessaging/broadcastchannel/detached-iframe.html	OK	4/6
+	FAIL	BroadcastChannel messages from detached iframe to parent should be ignored (BC created after detaching)
+	FAIL	BroadcastChannel messages from detached iframe to parent should be ignored (BC created before detaching)
 /webmessaging/broadcastchannel/inherited-origin.window.html?urlType=blank	TIMEOUT	0/2	passes
 /webmessaging/broadcastchannel/inherited-origin.window.html?urlType=origin	TIMEOUT	0/2	passes
 /webmessaging/broadcastchannel/inherited-origin.window.html?urlType=srcdoc	TIMEOUT	0/2	passes
 /webmessaging/broadcastchannel/interface.any.html	OK	13/13
 /webmessaging/broadcastchannel/messageerror-listener-gc.html	TIMEOUT	0/2	passes
 /webmessaging/broadcastchannel/opaque-origin.html	OK	4/4
-/webmessaging/broadcastchannel/ordering.html	OK	0/1	passes
+/webmessaging/broadcastchannel/ordering.html	OK	1/1
 /webmessaging/broadcastchannel/origin.window.html	TIMEOUT	0/1	passes
 /webmessaging/broadcastchannel/sandbox.html	OK	1/1
 /webmessaging/broadcastchannel/workers.html	OK	8/10
@@ -39,8 +41,8 @@
 /webmessaging/message-channels/basics.any.html	OK	1/1
 /webmessaging/message-channels/close.any.html	OK	6/6
 /webmessaging/message-channels/cross-document.html	OK	1/1
-/webmessaging/message-channels/detach-iframe-during-serialization.window.html	OK	0/1	passes
-/webmessaging/message-channels/detached-iframe.window.html	OK	0/2	passes
+/webmessaging/message-channels/detach-iframe-during-serialization.window.html	OK	1/1
+/webmessaging/message-channels/detached-iframe.window.html	OK	2/2
 /webmessaging/message-channels/dictionary-transferrable.any.html	OK	1/1
 /webmessaging/message-channels/historical.any.html	OK	3/3
 /webmessaging/message-channels/implied-start.any.html	OK	1/1

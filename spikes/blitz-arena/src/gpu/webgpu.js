@@ -283,7 +283,7 @@ class GPUDevice extends EventTarget {
   createComputePipelineAsync(desc) { return this._async(() => this.createComputePipeline(desc)); }
   createRenderPipelineAsync(desc) { return this._async(() => this.createRenderPipeline(desc)); }
   createCommandEncoder(desc = {}) { return make(GPUCommandEncoder, { [DEV]: this, label: desc.label || '', _c: [], _open: null }); }
-  createRenderBundleEncoder() { throw domErr('NotSupportedError', 'render bundles are not supported yet'); }
+  createRenderBundleEncoder(desc) { return make(GPURenderBundleEncoder, { [DEV]: this, _e: { _c: [] }, label: (desc && desc.label) || '' }); }
   createQuerySet(desc) { return this._make(GPUQuerySet, OP.querySet, desc, { _type: desc.type, _count: desc.count }); }
   pushErrorScope(filter) {
     const i = FILTERS.indexOf(filter);
@@ -357,8 +357,17 @@ class GPURenderPassEncoder extends PassBase {
   setStencilReference(r) { this._rec('sr', r); }
   beginOcclusionQuery(i) { this._rec('oq', i); }
   endOcclusionQuery() { this._rec('eoq'); }
-  executeBundles() { this._rec('bundles'); }
+  // A bundle is its recorded commands, replayed into the pass.
+  // ponytail: pipeline and bindings stay set afterwards (the spec clears them).
+  executeBundles(bundles) { for (const b of bundles) for (const c of b._c) this._rec(...c); }
 }
+class GPURenderBundle extends GPUObjectBase {}
+class GPURenderBundleEncoder extends PassBase {
+  finish(desc = {}) { return make(GPURenderBundle, { [DEV]: this[DEV], _c: this._e._c.splice(0), label: desc.label || '' }); }
+}
+for (const m of ['setVertexBuffer', 'setIndexBuffer', 'draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect'])
+  Object.defineProperty(GPURenderBundleEncoder.prototype, m, Object.getOwnPropertyDescriptor(GPURenderPassEncoder.prototype, m));
+delete GPURenderBundleEncoder.prototype.end;
 
 // ------------------------------------------------------------------ adapter
 class GPUAdapter {
@@ -447,7 +456,7 @@ const gpu = make(GPU, {});
 const classes = {
   GPU, GPUAdapter, GPUAdapterInfo, GPUDevice, GPUQueue, GPUBuffer, GPUTexture, GPUTextureView, GPUSampler, GPUBindGroupLayout,
   GPUPipelineLayout, GPUBindGroup, GPUShaderModule, GPUComputePipeline, GPURenderPipeline, GPUCommandEncoder, GPUComputePassEncoder,
-  GPURenderPassEncoder, GPUCommandBuffer, GPUQuerySet, GPUCanvasContext, GPUSupportedLimits, GPUSupportedFeatures, GPUError,
+  GPURenderPassEncoder, GPURenderBundle, GPURenderBundleEncoder, GPUCommandBuffer, GPUQuerySet, GPUCanvasContext, GPUSupportedLimits, GPUSupportedFeatures, GPUError,
   GPUValidationError, GPUOutOfMemoryError, GPUInternalError, GPUPipelineError, GPUUncapturedErrorEvent, GPUDeviceLostInfo,
   GPUCompilationInfo, GPUCompilationMessage,
 };

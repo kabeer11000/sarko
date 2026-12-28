@@ -531,7 +531,7 @@ fn tex_storage(c: &mut Ctx, a: &A) -> Ret {
 /// copyTexImage2D / copyTexSubImage2D/3D: (sub, target, level, internal, xoff, yoff, zoff, x, y, w, h)
 fn copy_tex_image(slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     let (sub, target, level, internal) = (a.b(0), a.u(1), a.i(2), a.u(3));
-    let (xo, yo, zo, x, y, w, h) = (a.i(4), a.i(5), a.i(6), a.i(7), a.i(8), a.i(9), a.i(10));
+    let (mut xo, mut yo, zo, mut x, mut y, mut w, mut h) = (a.i(4), a.i(5), a.i(6), a.i(7), a.i(8), a.i(9), a.i(10));
     let Some((bind, face)) = target_of(c, target).or_else(|| (c.v2 && matches!(target, TEXTURE_3D | TEXTURE_2D_ARRAY)).then(|| (bind_index(c, target).unwrap_or(0), 0))) else { return err(c, INVALID_ENUM) };
     let id = bound(c, bind);
     if id == 0 {
@@ -568,6 +568,18 @@ fn copy_tex_image(slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     let Some(f) = format::fmt(image.internal) else { return err(c, INVALID_OPERATION) };
     if f.kind != read_fmt || (!c.v2 && matches!(f.internal, RGBA8 | ALPHA | LUMINANCE_ALPHA) && !c.attrs.alpha && c.read_fb == 0) {
         return err(c, INVALID_OPERATION);
+    }
+    // copyTexSubImage leaves the texels of pixels outside the framebuffer as they are.
+    if sub {
+        let (fw, fh) = super::draw::read_size(slot, ctx, c);
+        let (left, top) = (x.saturating_neg().max(0), y.saturating_neg().max(0));
+        (xo, yo) = (xo.saturating_add(left), yo.saturating_add(top));
+        (x, y) = (x.max(0), y.max(0));
+        w = w.saturating_sub(left).min((fw as i32).saturating_sub(x));
+        h = h.saturating_sub(top).min((fh as i32).saturating_sub(y));
+        if w <= 0 || h <= 0 {
+            return Ret::Undef;
+        }
     }
     // The framebuffer region as RGBA8 (outside the framebuffer: zeros), converted.
     let rgba = super::draw::read_rgba(slot, ctx, c, x, y, w.max(0) as u32, h.max(0) as u32);

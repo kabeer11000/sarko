@@ -352,7 +352,7 @@
 /dom/events/window-event-restored-after-throwing-onerror.html	OK	1/1
 /dom/historical-mutation-events.html	OK	10/10
 /dom/historical.html	OK	80/80
-/dom/idlharness.window.html?exclude=Node	OK	981/1373
+/dom/idlharness.window.html?exclude=Node	OK	985/1373
 	FAIL	AbortController interface: attribute signal
 	FAIL	AbortController interface: new AbortController() must inherit property "signal" with the proper type
 	FAIL	AbortController interface: operation abort(optional any)
@@ -434,8 +434,6 @@
 	FAIL	Document interface: calling createElement(DOMString, optional (DOMString or ElementCreationOptions)) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions)) on new Document() with too few arguments must throw TypeError
 	FAIL	Document interface: calling createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions)) on xmlDoc with too few arguments must throw TypeError
-	FAIL	Document interface: calling createNodeIterator(Node, optional unsigned long, optional NodeFilter?) on new Document() with too few arguments must throw TypeError
-	FAIL	Document interface: calling createNodeIterator(Node, optional unsigned long, optional NodeFilter?) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createProcessingInstruction(DOMString, DOMString) on new Document() with too few arguments must throw TypeError
 	FAIL	Document interface: calling createProcessingInstruction(DOMString, DOMString) on xmlDoc with too few arguments must throw TypeError
 	FAIL	Document interface: calling createTextNode(DOMString) on new Document() with too few arguments must throw TypeError
@@ -461,7 +459,6 @@
 	FAIL	Document interface: new Document() must inherit property "createDocumentFragment()" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createElement(DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
-	FAIL	Document interface: new Document() must inherit property "createNodeIterator(Node, optional unsigned long, optional NodeFilter?)" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createProcessingInstruction(DOMString, DOMString)" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createRange()" with the proper type
 	FAIL	Document interface: new Document() must inherit property "createTextNode(DOMString)" with the proper type
@@ -504,7 +501,6 @@
 	FAIL	Document interface: xmlDoc must inherit property "createDocumentFragment()" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createElement(DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createElementNS(DOMString?, DOMString, optional (DOMString or ElementCreationOptions))" with the proper type
-	FAIL	Document interface: xmlDoc must inherit property "createNodeIterator(Node, optional unsigned long, optional NodeFilter?)" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createProcessingInstruction(DOMString, DOMString)" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createRange()" with the proper type
 	FAIL	Document interface: xmlDoc must inherit property "createTextNode(DOMString)" with the proper type
@@ -1690,7 +1686,7 @@
 	PASS	Moving an input from one form to another associates it with the new form
 	PASS	Moving an input into a form associates it with the form
 	PASS	Moving an input out of a form disassociates it
-/dom/nodes/moveBefore/fullscreen-preserve.html	OK	0/1	passes
+/dom/nodes/moveBefore/fullscreen-preserve.html	OK	1/1
 /dom/nodes/moveBefore/hover-style-update.html	OK	1/2
 	FAIL	Element loses hover when moved to different position
 /dom/nodes/moveBefore/iframe-document-preserve.window.html	TIMEOUT	0/7	passes

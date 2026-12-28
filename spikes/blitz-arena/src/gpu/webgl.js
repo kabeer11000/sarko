@@ -74,8 +74,8 @@ class Slot extends Stamp {
 // onto both prototypes below, since neither interface inherits from the other.
 const shared = {
   get canvas() { return st(this).canvas; },
-  get drawingBufferWidth() { return st(this).lost ? 0 : Math.max(1, st(this).canvas.width | 0); },
-  get drawingBufferHeight() { return st(this).lost ? 0 : Math.max(1, st(this).canvas.height | 0); },
+  get drawingBufferWidth() { return st(this).lost ? 0 : bufferSize(st(this).canvas)[0]; },
+  get drawingBufferHeight() { return st(this).lost ? 0 : bufferSize(st(this).canvas)[1]; },
   get drawingBufferColorSpace() { st(this); return 'srgb'; },
   getContextAttributes() { const s = st(this); return s.lost ? null : Object.assign({}, s.attrs); },
   isContextLost() { return st(this).lost; },
@@ -88,6 +88,13 @@ const shared = {
     if (!n) return null;
     return s.exts[n] || (s.exts[n] = extension(this, n));
   },
+};
+// The drawing buffer: the canvas size, scaled down to at most 8192 a side and 16 M pixels (a
+// 32767x32767 canvas is 4 GB, which no GPU has and the tab's arena cannot hold).
+const bufferSize = (c) => {
+  const w = Math.max(1, c.width | 0), h = Math.max(1, c.height | 0);
+  const k = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(16777216 / (w * h)));
+  return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
 };
 // One GL call (null once the context is lost).
 const gl = (x, f, ...a) => { const s = st(x); return s.lost ? null : N(OP.gl, s.id, F[f], ...a); };
@@ -516,7 +523,7 @@ for (const [Ctor, Kt, methods] of [[WebGLRenderingContext, K1, [M]], [WebGL2Rend
 Object.assign(classes, { WebGLRenderingContext, WebGL2RenderingContext });
 
 function newContext(canvas, version, a) {
-  return N(OP.glContext, canvas.__sarko_id, version, +a.alpha, +a.depth, +a.stencil, +a.antialias, +a.premultipliedAlpha, +a.preserveDrawingBuffer, Math.max(1, canvas.width | 0), Math.max(1, canvas.height | 0));
+  return N(OP.glContext, canvas.__sarko_id, version, +a.alpha, +a.depth, +a.stencil, +a.antialias, +a.premultipliedAlpha, +a.preserveDrawingBuffer, ...bufferSize(canvas));
 }
 
 // HTMLCanvasElement.getContext('webgl' | 'experimental-webgl' | 'webgl2', attributes).

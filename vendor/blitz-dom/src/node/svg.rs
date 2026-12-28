@@ -280,7 +280,7 @@ impl SvgImageData {
 }
 
 /// Map a `viewBox` onto a viewport of the given size per `preserveAspectRatio`.
-fn view_box_transform(
+pub(crate) fn view_box_transform(
     view_box: usvg::NonZeroRect,
     aspect: svgtypes::AspectRatio,
     width: f32,

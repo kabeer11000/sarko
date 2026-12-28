@@ -1623,18 +1623,19 @@ impl ElementCx<'_, '_> {
                 + item_layout.border.left);
 
             // Align the marker with the baseline of the first line of text in the list item
+            // sarko patch: a marker whose content shapes to no line (`content: ""`) panicked.
+            let Some(marker_line) = layout.lines().next() else { return };
             let y_offset = if let Some((text_layout, first_text_line)) = &self
                 .element
                 .inline_layout_data
                 .as_ref()
                 .and_then(|text_layout| Some((text_layout, text_layout.layout.lines().next()?)))
             {
-                (first_text_line.metrics().baseline
-                    - layout.lines().next().unwrap().metrics().baseline)
+                (first_text_line.metrics().baseline - marker_line.metrics().baseline)
                     / layout.scale()
                     + text_layout.block_offset
             } else {
-                layout.lines().next().map_or(0.0, |line| (strut_baseline - line.metrics().baseline) / layout.scale())
+                (strut_baseline - marker_line.metrics().baseline) / layout.scale()
             };
 
             let pos = Point {

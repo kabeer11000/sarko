@@ -43,7 +43,8 @@
 /css/cssom-view/cssom-geometryutils-same-origin-iframe.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-shadow-dom.html	OK	0/2	passes
 /css/cssom-view/cssom-geometryutils-text.html	OK	0/2	passes
-/css/cssom-view/cssom-geometryutils-transforms.html	OK	0/10	passes
+/css/cssom-view/cssom-geometryutils-transforms.html	OK	1/10	passes
+	PASS	Motion path properties used by this test are supported
 /css/cssom-view/cssom-getBoundingClientRect-001.html	OK	2/2
 /css/cssom-view/cssom-getBoundingClientRect-002.html	OK	1/1
 /css/cssom-view/cssom-getBoundingClientRect-003.html	OK	0/2	passes
@@ -95,12 +96,11 @@
 	FAIL	Hit test top left corner of box
 	FAIL	Hit test top right corner of box
 /css/cssom-view/elementFromPoint-visibility-hidden-resizer.html	OK	1/1
-/css/cssom-view/elementFromPoint.html	OK	6/11
+/css/cssom-view/elementFromPoint.html	OK	7/11
 	FAIL	Fieldsets
 	FAIL	Image Maps
 	FAIL	No viewport available
 	FAIL	no hit target at x,y
-	FAIL	transformed element at x,y
 /css/cssom-view/elementFromPosition.html	OK	15/16
 	FAIL	Point (0, 0), return root element(HTML)
 /css/cssom-view/elementScroll-002.html	OK	4/4
@@ -118,13 +118,13 @@
 /css/cssom-view/elementsFromPoint-shadowroot.html	OK	1/3	passes
 	PASS	elementsFromPoint() should throw TypeError with invalid arguments
 /css/cssom-view/elementsFromPoint-simple.html	OK	0/6	passes
-/css/cssom-view/elementsFromPoint-svg-text.html	OK	0/4	passes
+/css/cssom-view/elementsFromPoint-svg-text.html	OK	1/4	passes
+	PASS	elementsFromPoint for a point inside a <text>
 /css/cssom-view/elementsFromPoint-svg.html	OK	0/6	passes
 /css/cssom-view/elementsFromPoint-table.html	OK	0/4	passes
-/css/cssom-view/elementsFromPoint.html	OK	6/9
+/css/cssom-view/elementsFromPoint.html	OK	7/9
 	FAIL	No viewport available
 	FAIL	no hit target at x,y
-	FAIL	transformed element at x,y
 /css/cssom-view/focused-text-field-resize-does-not-scroll-viewport.html	OK	1/2
 	FAIL	Changing the document direction while a text field is focused does not scroll the viewport to reveal it
 /css/cssom-view/getBoundingClientRect-content-visibility-hidden.html	OK	0/4	passes

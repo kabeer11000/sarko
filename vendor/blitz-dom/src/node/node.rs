@@ -1734,6 +1734,11 @@ impl Node {
             y = (p.y / scale) as f32;
         }
 
+        // sarko patch: the elements inside `<svg>` are hit targets (svg_hit.rs).
+        if let Some(child) = self.svg_child_at(x, y) {
+            return Some(HitResult { node_id: child.id, x, y, is_text: false });
+        }
+
         let size = self.final_layout().size;
         let matches_self = !(x < self.scroll_offset().x as f32
             || x > size.width + self.scroll_offset().x as f32

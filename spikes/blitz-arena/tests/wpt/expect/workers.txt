@@ -103,13 +103,11 @@
 	TIMEOUT	A data: URL shared worker should not be shared among origins.
 /workers/data-url.html	OK	9/9
 /workers/dedicated-worker-from-blob-url.window.html	OK	3/3
-/workers/dedicated-worker-in-data-url-context.window.html	OK	2/4
-	FAIL	Create a data url dedicated worker in a data url frame
-	FAIL	Create a dedicated worker in a data url frame
+/workers/dedicated-worker-in-data-url-context.window.html	OK	4/4
 /workers/dedicated-worker-in-shared-worker.window.html	TIMEOUT	0/2	passes
 /workers/dedicated-worker-parse-error-failure.html	OK	2/2
 /workers/dedicated-worker-runtime-error-is-not-parse-error.html	OK	3/3
-/workers/detach-iframe-during-postmessage-serialization.window.html	OK	0/1	passes
+/workers/detach-iframe-during-postmessage-serialization.window.html	OK	1/1
 /workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html	OK	1/1
 /workers/interfaces/DedicatedWorkerGlobalScope/postMessage/imagedata-cloned-canvas-in-array.html	OK	1/1
 /workers/interfaces/DedicatedWorkerGlobalScope/postMessage/message-event-in-worker.html	OK	1/1
@@ -281,7 +279,7 @@
 /workers/semantics/xhr/005.html	OK	1/1
 /workers/semantics/xhr/006.html	OK	1/1
 /workers/shared-worker-from-blob-url.window.html	OK	4/4
-/workers/shared-worker-in-data-url-context.window.html	OK	0/2	passes
+/workers/shared-worker-in-data-url-context.window.html	OK	2/2
 /workers/shared-worker-name-via-options.html	OK	1/1
 /workers/shared-worker-options-mismatch.html	OK	32/32
 /workers/shared-worker-parse-error-failure.html	OK	2/2

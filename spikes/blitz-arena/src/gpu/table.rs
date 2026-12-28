@@ -17,6 +17,7 @@ pub(super) const TRANSIENT: u32 = 1 << 30;
 
 /// Error kinds, as GPUErrorFilter indices: validation, out-of-memory, internal.
 pub(super) const VALIDATION: u8 = 0;
+const OUT_OF_MEMORY: u8 = 1;
 
 /// A device's error scopes and uncaptured errors (filled by wgpu's error callback, which runs
 /// synchronously inside the failing call).
@@ -191,6 +192,17 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
     epoch
 }
 
+/// The own adapter lost its device: every own device in every tab is dead. Drop them and
+/// their objects, so that the next request opens a working device. The pages' ops on them
+/// become no-ops, as the spec has it for a lost device.
+pub(super) fn drop_own_devices() {
+    for t in tables().iter_mut() {
+        let dead: Vec<u32> = t.devs.iter().filter(|d| !d.1.shared).map(|d| *d.0).collect();
+        t.devs.retain(|_, d| d.shared);
+        t.objs.retain(|_, o| !dead.contains(&o.0));
+    }
+}
+
 /// The slot's document is gone (tab closed, navigated): drop its GPU objects.
 pub(super) fn drop_slot(slot: usize) {
     let gone: Vec<Table> = {
@@ -270,7 +282,7 @@ impl Table {
                     Ret::Num(id as f64)
                 }
                 Err(desc::E::Type(m)) => Ret::Throw(format!("TypeError: {m}")),
-                Err(desc::E::Op(m) | desc::E::Invalid(m)) => Ret::Throw(format!("OperationError: {m}")),
+                Err(desc::E::Op(m) | desc::E::Invalid(m) | desc::E::Oom(m)) => Ret::Throw(format!("OperationError: {m}")),
             };
         }
         let dev = self.dev_of(parent);
@@ -289,6 +301,14 @@ impl Table {
                 Ret::Num(id as f64)
             }
             Err(desc::E::Type(m)) => Ret::Throw(format!("TypeError: {m}")),
+            Err(desc::E::Oom(m)) => {
+                if let Some(d) = self.devs.get(&dev) {
+                    lock(&d.errs).report(OUT_OF_MEMORY, m);
+                }
+                self.dead.insert(id);
+                self.objs.insert(id, (dev, Obj::Invalid));
+                Ret::Num(id as f64)
+            }
             Err(desc::E::Invalid(m) | desc::E::Op(m)) => {
                 self.invalid(dev, m);
                 self.objs.insert(id, (dev, Obj::Invalid));
@@ -574,6 +594,13 @@ impl Table {
             px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         }
         Some((w, h, px))
+    }
+
+    /// The canvas's current texture read back (see gpu::canvas_pixels).
+    pub(super) fn canvas_frame(&mut self, node: u64, alpha: &str) -> Option<(u32, u32, Vec<u8>)> {
+        let tex = *self.canvas.get(&node)?;
+        let dev = self.objs.get(&tex)?.0;
+        self.present(dev, tex, alpha)
     }
 
     /// (w, h) if canvas texture `tex` of `dev` can be presented through the compositor.

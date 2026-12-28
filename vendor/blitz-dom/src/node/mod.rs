@@ -11,6 +11,9 @@ mod stylo_data;
 pub(crate) mod subtree_filter;
 #[cfg(feature = "svg")]
 mod svg;
+// sarko patch
+mod svg_hit;
+pub use svg_hit::svg_path;
 mod text;
 
 pub use crate::text::parley::{INLINE_BOX_CHAR, TextBrush, TextLayout, TextOffsetMap};

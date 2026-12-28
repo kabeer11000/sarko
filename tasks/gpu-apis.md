@@ -178,6 +178,58 @@ regenerates the manifest lines).
   compose.rs present gained `flip`; Cargo.toml `naga` (glsl-in) and `wgpu` (naga-ir) features,
   Cargo.lock adds pp-rs and unicode-xid.
 
+## Round 2026-12-28: stability, real engines, conformance
+
+Measured on the GTX 1070 (DX12), release build from the Linux VM (cargo xwin).
+
+| suite (subtests) | before | after |
+|---|---|---|
+| sarko-webgpu, 6 jobs | 1972/5725 | 5646/5725 |
+| sarko-webgpu, 1 job | 444/5725 | 5673/5725 |
+| sarko-webgl, 6 jobs | 22781/24049 | 23180/24042 |
+
+- **Unstable WebGPU counts.** One CTS test asks for a 256 GiB texture to provoke an
+  out-of-memory error. D3D12 removed the device instead, and D3D12 has one device per adapter:
+  the process-wide adapter kept the removed device, so every later requestDevice in that
+  process failed ("Parent device is lost"), and the count depended on which tests shared a
+  worker. Now textures over 4 GiB are an OOM error without reaching the driver (desc.rs), and a
+  requestDevice that fails with a lost device drops every own device and the adapter and opens
+  a new one (device.rs `reset`). The renderer's shared device is not covered (`SHARED` is set
+  once).
+- **three.js 0.180 did not render at all with WebGLRenderer** (every material failed to
+  compile) and threw with WebGPURenderer. Fixed: the GLSL source is preprocessed (pp-rs) before
+  the rewrite; uniforms after functions; sampler arrays and sampler function parameters;
+  gl_VertexID / gl_InstanceID; bool uniforms; matrix attributes and varyings; modf;
+  `invariant gl_Position`; `#define texture2D texture`; GPURenderBundle (replayed in JS);
+  a `VideoFrame` stub. A WebGLRenderer scene with shadows, transmission, clearcoat and
+  instancing now renders without errors on the CPU and GPU renderer paths.
+- **drawImage / toDataURL / createPattern of a WebGL or WebGPU canvas** read the current
+  drawing buffer (`gpu::canvas_pixels`); before, they saw the previous task's image, or zeros
+  on the GPU compositor. copyTexSubImage leaves texels outside the framebuffer alone.
+- A 32767x32767 WebGL canvas killed the tab (arena out of memory): the drawing buffer is now at
+  most 8192 a side and 16 M pixels.
+- Checked: `--selftest --gpu-apis` (parent 14, child 8, none failing; new check for the GLSL
+  features); WARP (`WGPU_BACKEND=dx12 WGPU_ADAPTER_NAME="Microsoft Basic Render"`) renders and
+  opens a device; without any adapter (`WGPU_BACKEND=metal` on Windows) getContext and
+  requestAdapter return null and the selftest skips. Linux build of the changes not run.
+- The WPT baselines were rewritten from these runs. 22 sarko-webgl subtests that passed in the
+  previous baseline already failed on the starting commit and are now recorded as failing:
+  bound-buffer-size-change-test and buffer-overflow-test (transform feedback bindings),
+  blitframebuffer-size-overflow, element-index-uint, and others.
+- Flaky: a WPT worker once died in Windows.Networking.Connectivity.dll (access violation, not
+  GPU code) during texture-upload-size; texture-switch-performance and origin-clean vary.
+
+Open:
+- WebGPURenderer: a scene with a transmissive material renders only the background (no
+  errors reported); without transmission, shadows and lit materials render.
+- A shadow sampler works as a global and as a function parameter; a GLSL prototype of a
+  function makes DXC reject the shader ("control reaches end of non-void function").
+- Sampler arrays indexed by an expression, samplers in structs, mat2 / bool arrays in uniforms.
+- WebGL: draw-buffers (147 subtests), instanced-rendering-bug (56), attrib-type-match (43),
+  buffer-copying (36), exif-orientation (152, image decoding), context lost/restored (26).
+- WebGPU: requestDevice limit tests time out (a device per case), createTexture /
+  createBindGroup cases for external textures, mapping of invalid mappedAtCreation buffers.
+
 ## Remaining
 1. WebGL: the ponytail limits above; Khronos failures (tasks/conformance.md): drawImage of a
    WebGL canvas into a 2D canvas, copyTexImage format checks, 16-bit/float texture

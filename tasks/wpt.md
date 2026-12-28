@@ -1,5 +1,48 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Full testharness with untracked directories, SVG hit testing (2026-12-28, not committed)
+
+Linux VM, `--profile fast`, 14 jobs. Upstream 924ba05a (tests/wpt/UPSTREAM). Untracked
+directories were never imported before: scripts/wpt/select.py with every other top-level
+directory (not webgl, webgpu) selects 13369 files that run off the static server.
+
+| set | before | after |
+|---|---|---|
+| untracked (13369 files) | 281272 / 373039 (75.4%) | **292818 / 374099 (78.3%)** |
+| tracked, no sarko-web* (9214 files) | not finished on Linux | 311092 / 335502 (92.7%) |
+
+So testharness as a whole is about 604k / 710k (85%); 95% needs about 70000 more, nearly all in
+the untracked directories.
+
+Done:
+- SVG hit testing (vendor/blitz-dom/src/node/svg_hit.rs): clicks, hover and elementFromPoint
+  reach elements inside `<svg>` (shapes, `<use>`, text, `pointer-events`, `clip-path: url()`);
+  before, only the `<svg>` itself was ever hit. Check: `SARKO_WPT_MANIFEST=sarko-svg.txt` (9/9,
+  before 5/9). pointer-events-fill-stroke-hittest 4302 -> 8910 / 8910.
+- Stylo: `shape-outside`, `shape-margin`, `shape-image-threshold`, `offset-anchor/distance/
+  position/rotate` are parsed, computed and animated (layout ignores them);
+  `layout.css.svg-properties.enabled`. css-shapes +5586, css/motion +1612.
+- Crash: an outside list marker that shapes to no line panicked in draw_marker (telemetry
+  "src/render.rs:1613"; no page reproducing it was found). The "node/node.rs:251" panic
+  (layout data of a text node) was already fixed by 8a862b30.
+- Linux build was broken at HEAD: `data_refs` / `functions` in src/arena_os/unix.rs were private
+  to arena_rebase.rs.
+
+Lost: html/.../the-dialog-element/inert-svg-hittest, 1 subtest: it passed because nothing in
+SVG was hit. Modal dialogs do not make the rest of the page inert for hit testing (a backdrop
+normally covers it). Other differences between runs are web-font load races (Ahem; css-grid,
+flexbox) or port numbers in subtest names.
+
+Not run: reftests, `--selftest` and the other gates, `bench`, `cargo test`, Windows build.
+
+Untracked failures by size (after the SVG and Stylo work, approximate): css-anchor-position
+11800 (parsing and layout; parse-only would break sites that feature-detect), svg 3700
+(idlharness and SVGAnimated* DOM interfaces, used by chart libraries), css-values 4100
+(calc-size, if()), css-gaps 3700 (new), mathml 3000, css-grid 2700, domparsing 2200
+(appendHTML/setHTMLUnsafe/streaming, new), css-masking 2100, css-shapes 1300, scroll-animations
+1700, css-transitions 1350, html/browsers 1400 (history, navigation), css-typed-om 1300,
+webrtc 1150 and webcodecs 1050 (missing). Tracked, unchanged: Web Audio is missing entirely.
+
 ## Interface shape, DOM events, Observable, small missing APIs (2026-12-28, not committed)
 
 Full testharness manifest, same 9618 files, HEAD build against this tree (8 jobs):

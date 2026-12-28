@@ -464,6 +464,9 @@ fn pattern_tainted(p: *mut Root, spec: &str) -> bool {
 /// Pixels of an <img> or <canvas> element as an image (straight alpha) and whether it is a
 /// canvas.
 fn source_image(p: *mut Root, node: u64) -> Option<(peniko::ImageData, bool)> {
+    if let Some((w, h, blob)) = crate::gpu::canvas_pixels(p, node) {
+        return Some((image_of(&blob, w, h), true));
+    }
     let s = state(p);
     if let Some(c) = s.canvases.get_mut(&node) {
         if !c.ops.is_empty() {
@@ -720,6 +723,9 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         323 => {
+            if let Some((w, h, data)) = crate::gpu::canvas_pixels(p, node) {
+                return Ret::Str(arena::outside(|| png_data_url(w, h, data.data())));
+            }
             let (w, h) = size();
             let c = canvas(p, node, w, h);
             if c.tainted {

@@ -107,6 +107,11 @@ pub fn read_rgba(slot: usize, ctx: u32, c: &mut Ctx, x: i32, y: i32, w: u32, h: 
     r.clone() // into the arena (callers keep it)
 }
 
+/// Size of the framebuffer reads come from.
+pub fn read_size(slot: usize, ctx: u32, c: &mut Ctx) -> (u32, u32) {
+    pass::with(slot, ctx, c, |o, c| pass::targets(o, c, true).map(|t| t.size)).flatten().unwrap_or((0, 0))
+}
+
 pub fn blit(slot: usize, ctx: u32, c: &mut Ctx, a: &A) {
     if read_format(c).is_none() || !draw_fb_ok(c) {
         return c.error(INVALID_FRAMEBUFFER_OPERATION);

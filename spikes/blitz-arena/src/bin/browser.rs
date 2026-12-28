@@ -1506,6 +1506,7 @@ fn run() {
                 auth = Some((tab, ch, String::new()));
             }
         }
+        blitz_arena::loading::input_taken();
         for (mods, seg) in take_input(&input, |k| window.is_key_down(k)) {
             let Mods { ctrl, shift, alt } = mods;
             let key = match seg {

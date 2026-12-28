@@ -619,11 +619,7 @@
 /html/dom/partial-updates/tentative/fragment/streaming-target-marker-removed.html	OK	0/1	passes
 /html/dom/partial-updates/tentative/template-for-case-sensitive-dom-inserted.html	OK	0/1	passes
 /html/dom/partial-updates/tentative/template-for-case-sensitive.html	OK	0/1	passes
-/html/dom/reflection-embedded.html	OK	9425/9429
-	FAIL	audio.src: IDL set to ""
-	FAIL	audio.src: setAttribute() to ""
-	FAIL	video.src: IDL set to ""
-	FAIL	video.src: setAttribute() to ""
+/html/dom/reflection-embedded.html	OK	9429/9429
 /html/dom/reflection-forms-weekmonth.html	OK	1616/1618
 	FAIL	input.type: IDL set to "weeK"
 	FAIL	input.type: setAttribute() to "weeK"
@@ -1907,7 +1903,7 @@
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-disconnected.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-in-viewport.html	TIMEOUT	0/1	passes
-/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-not-rendered.html	OK	0/1	passes
+/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-not-rendered.html	OK	1/1
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-source-deferred.html	OK	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-to-eager.html	TIMEOUT	0/1	passes
 /html/semantics/embedded-content/the-audio-element/audio-loading-lazy-window-onload.html	OK	1/1
@@ -2477,7 +2473,7 @@
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-in-scroller.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-in-viewport.html	CRASH	0/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-load-when-visible.html	OK	0/1	passes
-/html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	0/1	passes
+/html/semantics/embedded-content/the-video-element/video-loading-lazy-not-rendered.html	OK	1/1
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-poster-when-visible.html	OK	0/1	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-resume-on-loading-attribute-change.html	TIMEOUT	0/3	passes
 /html/semantics/embedded-content/the-video-element/video-loading-lazy-source-inserted-load-event.html	OK	1/1
@@ -3397,11 +3393,11 @@
 /html/semantics/interactive-elements/the-dialog-element/dialog-autofocus-just-once.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-autofocus-multiple-times.html	TIMEOUT	0/1	passes
 /html/semantics/interactive-elements/the-dialog-element/dialog-autofocus.html	TIMEOUT	0/1	passes
-/html/semantics/interactive-elements/the-dialog-element/dialog-cancel-events.html	TIMEOUT	0/1	passes
-/html/semantics/interactive-elements/the-dialog-element/dialog-cancel-preventDefault.html	TIMEOUT	0/1	passes
+/html/semantics/interactive-elements/the-dialog-element/dialog-cancel-events.html	OK	1/1
+/html/semantics/interactive-elements/the-dialog-element/dialog-cancel-preventDefault.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-cancel-with-input.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-cancel-with-select.html	OK	1/1
-/html/semantics/interactive-elements/the-dialog-element/dialog-canceling.html	OK	0/1	passes
+/html/semantics/interactive-elements/the-dialog-element/dialog-canceling.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-close-event-async.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-close-event.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/dialog-close-focus-no-previous.html	OK	0/1	passes
@@ -3499,7 +3495,7 @@
 /html/semantics/interactive-elements/the-dialog-element/modal-dialog-scroll-height.html	OK	0/1	passes
 /html/semantics/interactive-elements/the-dialog-element/modal-dialog-selection.html	OK	3/3
 /html/semantics/interactive-elements/the-dialog-element/multiple-centered-dialogs.html	OK	1/1
-/html/semantics/interactive-elements/the-dialog-element/non-modal-canceling.html	OK	0/1	passes
+/html/semantics/interactive-elements/the-dialog-element/non-modal-canceling.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/non-modal-dialog-does-not-block-mouse-events.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/non-modal-dialog-layout.html	OK	1/1
 /html/semantics/interactive-elements/the-dialog-element/popover-dialog-does-not-block-mouse-events.html	OK	1/1
@@ -3988,7 +3984,7 @@
 	FAIL	The element <dialog popover="manual">Dialog with popover=manual</dialog> should behave as a popover.
 /html/semantics/popovers/popover-beforetoggle-opening-event.html	OK	1/1
 /html/semantics/popovers/popover-change-type.html	OK	1/1
-/html/semantics/popovers/popover-close-request.html	OK	0/1	passes
+/html/semantics/popovers/popover-close-request.html	OK	1/1
 /html/semantics/popovers/popover-document-open.html	OK	1/1
 /html/semantics/popovers/popover-events.html	OK	5/6
 	FAIL	The toggle event is still fired if the popover is removed during focus/blur
@@ -4053,10 +4049,9 @@
 /html/semantics/popovers/popover-light-dismiss-on-scroll.html	OK	1/1
 /html/semantics/popovers/popover-light-dismiss-scroll-within.html	OK	0/1	passes
 /html/semantics/popovers/popover-light-dismiss-touch-scroll.html	OK	0/1	passes
-/html/semantics/popovers/popover-light-dismiss.html	OK	30/33
+/html/semantics/popovers/popover-light-dismiss.html	OK	31/33
 	FAIL	Moving focus back to the invoker element should not dismiss the popover
 	FAIL	Moving focus outside the popover should not dismiss the popover
-	FAIL	Pointer down in one document and pointer up in another document shouldn't dismiss popover
 /html/semantics/popovers/popover-manual-hide-does-not-close-auto.html	OK	2/2
 /html/semantics/popovers/popover-minimum-role.html	OK	0/2	passes
 /html/semantics/popovers/popover-move-documents-during-hide.html	ERROR	0/3	passes

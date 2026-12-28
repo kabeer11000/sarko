@@ -511,6 +511,10 @@ fn pump(mut window: minifb::Window, shared: &Shared) {
                     blocked::pointer(x, y);
                 }
                 publish(&window, shared, at);
+                // Scripts give way to a press or key at once, GC to any input.
+                if matches!(msg.message, WM_MOUSEFIRST..=WM_XBUTTONDBLCLK | WM_KEYFIRST..=WM_KEYLAST) {
+                    blitz_arena::loading::input(!matches!(msg.message, WM_MOUSEMOVE | WM_KEYUP | WM_SYSKEYUP));
+                }
                 // Any input ends the engine's idle wait (hover, window buttons).
                 if !matches!(msg.message, WM_NULL | WM_APP | WM_PAINT) {
                     wake_window();

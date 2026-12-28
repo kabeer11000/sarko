@@ -12,7 +12,13 @@ pub(super) enum E {
     Invalid(String),
     /// requestDevice failure (OperationError).
     Op(String),
+    /// An out-of-memory error: reported to the device, the object is invalid.
+    Oom(String),
 }
+
+/// Largest texture handed to the driver. Far beyond it, D3D12 removes the device instead of
+/// failing the allocation, which takes every WebGPU and WebGL context of the process with it.
+const MAX_TEXTURE_BYTES: u64 = 4 << 30;
 
 type R<T> = Result<T, E>;
 
@@ -152,9 +158,17 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
             for x in v.get("viewFormats").and_then(V::as_array).into_iter().flatten() {
                 vf.push(en::<wgpu::TextureFormat>(x.as_str().unwrap_or(""))?);
             }
+            let size = extent(v.get("size").unwrap_or(&V::Null));
+            let l = device.limits();
+            let texel = format.block_copy_size(None).unwrap_or(4) as u64 / (format.block_dimensions().0 * format.block_dimensions().1) as u64;
+            let bytes = (size.width as u64 * size.height as u64 * size.depth_or_array_layers as u64).saturating_mul(texel.max(1) * samples.max(1) as u64);
+            // Over-limit sizes go on to wgpu: those are validation errors.
+            if bytes > MAX_TEXTURE_BYTES && size.width.max(size.height) <= l.max_texture_dimension_2d && size.depth_or_array_layers <= l.max_texture_array_layers {
+                return Err(E::Oom(format!("texture of {} MB", bytes >> 20)));
+            }
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: label(v),
-                size: extent(v.get("size").unwrap_or(&V::Null)),
+                size,
                 mip_level_count: u32_(v, "mipLevelCount", 1),
                 sample_count: samples,
                 dimension: en_or(v, "dimension", wgpu::TextureDimension::D2)?,

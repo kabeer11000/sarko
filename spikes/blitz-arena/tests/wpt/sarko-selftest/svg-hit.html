@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- A click or elementFromPoint inside <svg> reaches the shape, the <use> or the text. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>body { margin: 0 }</style>
+<svg width="0" height="0" style="position:absolute"><symbol id="icon" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></svg>
+<svg id="s" width="200" height="100" viewBox="0 0 100 50" style="display:block">
+  <rect id="rect" x="0" y="0" width="20" height="20"/>
+  <g transform="translate(30 0)"><circle id="circle" cx="10" cy="10" r="10"/></g>
+  <path id="line" d="M60 5 L90 5" stroke="red" stroke-width="4" fill="none"/>
+  <use id="use" href="#icon" x="0" y="30" width="20" height="20"/>
+  <rect id="ghost" x="30" y="30" width="20" height="20" pointer-events="none"/>
+  <rect id="hidden" x="60" y="30" width="20" height="20" visibility="hidden"/>
+</svg>
+<script>
+for (const [x, y, id] of [[10, 10, "rect"], [80, 20, "circle"], [62, 2, "s"], [150, 10, "line"], [150, 30, "s"], [20, 80, "use"], [80, 80, "s"], [140, 80, "s"]])
+  test(() => assert_equals(document.elementFromPoint(x, y).id, id), `point ${x},${y} is ${id}`);
+test(() => {
+  let hit = "";
+  document.getElementById("s").addEventListener("click", e => hit = e.target.id);
+  document.getElementById("rect").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  assert_equals(hit, "rect");
+}, "events bubble from a shape");
+</script>
