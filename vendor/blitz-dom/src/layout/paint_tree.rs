@@ -8,6 +8,7 @@
 //! memoised per geometry generation, so replaying a cached list for a clean
 //! subtree can never paint or hit-test a box where layout no longer puts it.
 
+use markup5ever::local_name;
 use blitz_traits::node_id::NodeId;
 use std::cell::Cell;
 use std::ops::Range;
@@ -374,8 +375,8 @@ impl BaseDocument {
             let is_layer_root = stacking_context.is_none() || {
                 let node = &self.nodes[node_id];
                 node.is_paint_layer_root()
-                    && (node.clips_or_keeps_descendants()
-                        || !self.scratch.hoisted_through.contains(&node_id))
+                    && (!self.scratch.hoisted_through.contains(&node_id)
+                        || (node.clips_or_keeps_descendants() && !node.is_unscrolled_body()))
             };
             let keyed_base = self.scratch.keyed_children.len();
 
@@ -535,12 +536,36 @@ impl Node {
     /// boxes, and boxes that clip their contents. Stacking-context roots are
     /// handled by the caller.
     fn is_paint_layer_root(&self) -> bool {
-        use style::values::computed::{Contain, Overflow};
-
         let Some(style) = self.primary_styles() else {
             return true;
         };
         style.clone_position() != Position::Static || self.clips_or_keeps_descendants()
+    }
+
+    /// sarko patch: a `body` whose overflow is the viewport's (propagated) or cannot be scrolled
+    /// by the user: keeping its positioned descendants only for that clip would break their
+    /// order with the boxes hoisted past it (Gmail: `html, body { overflow: hidden }`).
+    // ponytail: any other static clipping box on the way still keeps them; the upgrade is clip
+    // chains, so that lifted boxes carry their clip with them.
+    fn is_unscrolled_body(&self) -> bool {
+        use style::values::computed::Overflow;
+
+        let tree = self.tree();
+        let Some(html) = self.parent.and_then(|id| tree.get(id)) else {
+            return false;
+        };
+        let is_body = self.data.is_element_with_tag_name(&local_name!("body"))
+            && html.data.is_element_with_tag_name(&local_name!("html"));
+        let (Some(style), Some(root)) = (self.primary_styles(), html.primary_styles()) else {
+            return false;
+        };
+        let visible = |o: Overflow| matches!(o, Overflow::Visible);
+        let fixed = |o: Overflow| !matches!(o, Overflow::Auto | Overflow::Scroll);
+        let (own, root) = (style.get_box(), root.get_box());
+        is_body
+            && !style.get_column().is_multicol()
+            && ((visible(root.overflow_x) && visible(root.overflow_y))
+                || (fixed(own.overflow_x) && fixed(own.overflow_y)))
     }
 
     /// Whether this box's positioned descendants must paint inside it for a reason other than
