@@ -3,7 +3,8 @@
 //! the items into the content texture the frame's scene draws.
 //!
 //! Composite, in paint order, into a region-size texture C (ping-pong, straight alpha like vello's
-//! output, combined premultiplied):
+//! output, combined premultiplied; an item painting less than half the region is composited over
+//! its own rectangle only and copied back):
 //! - a run: C = run over C (the run's texture read from its ring offset);
 //! - a backdrop: B = the filter chain on C's region (render_fx `backdrop_texture`), then
 //!   C = mix(C, B, coverage), the coverage being the element's fill rendered in white inside its
@@ -25,7 +26,9 @@ use vello::peniko::{Color, ImageData, ImageFormat};
 use vello::wgpu;
 
 const WGSL: &str = r#"
-struct P { off: vec2<i32>, region: vec2<i32>, k: f32, first: f32, pad2: vec2<f32> };
+// off: item texel = composite pixel + off (y modulo the height if `wrap`: a ring of rows);
+// at: the composite pixel of the dispatch's first invocation.
+struct P { off: vec2<i32>, region: vec2<i32>, k: f32, first: f32, at: vec2<i32>, wrap: i32 };
 @group(0) @binding(0) var layer: texture_2d<f32>;
 @group(0) @binding(1) var acc: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> p: P;
@@ -44,17 +47,18 @@ fn load(t: texture_2d<f32>, xy: vec2<i32>) -> vec4<f32> {
     return textureLoad(t, xy, 0);
 }
 
-// An item's texture is a ring of rows: C's xy is at row (y + off.y) % height of it.
+// An item's texture: a ring of rows (scrolled content), or cropped to what it paints.
 fn ring(t: texture_2d<f32>, xy: vec2<i32>) -> vec4<f32> {
-    let h = i32(textureDimensions(t).y);
-    return load(t, vec2<i32>(xy.x, (xy.y + p.off.y) % h));
+    var at = xy + p.off;
+    if (p.wrap != 0) { at.y = at.y % i32(textureDimensions(t).y); }
+    return load(t, at);
 }
 
 // C = layer over C.
 @compute @workgroup_size(8, 8)
 fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
     let s = vec2<i32>(textureDimensions(acc));
-    let xy = vec2<i32>(id.xy);
+    let xy = vec2<i32>(id.xy) + p.at;
     if (xy.x >= s.x || xy.y >= s.y) { return; }
     // The first pass starts the composite: nothing under it.
     let a = select(premul(textureLoad(acc, xy, 0)), vec4<f32>(0.0), p.first > 0.5);
@@ -67,7 +71,7 @@ fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(8, 8)
 fn backdrop(@builtin(global_invocation_id) id: vec3<u32>) {
     let s = vec2<i32>(textureDimensions(acc));
-    let xy = vec2<i32>(id.xy);
+    let xy = vec2<i32>(id.xy) + p.at;
     if (xy.x >= s.x || xy.y >= s.y) { return; }
     let a = premul(textureLoad(acc, xy, 0));
     let cov = ring(cover, xy).a;
@@ -75,6 +79,16 @@ fn backdrop(@builtin(global_invocation_id) id: vec3<u32>) {
     let uv = (vec2<f32>(xy - p.region) + 0.5) / p.k / vec2<f32>(textureDimensions(layer));
     let b = premul(textureSampleLevel(layer, samp, uv, 0.0));
     textureStore(dst, xy, straight(a * (1.0 - cov) + b * cov));
+}
+
+// The dispatch's rectangle back into the accumulator it came from (an item smaller than half
+// the region is composited there and back instead of over the whole region).
+@compute @workgroup_size(8, 8)
+fn back(@builtin(global_invocation_id) id: vec3<u32>) {
+    let s = vec2<i32>(textureDimensions(acc));
+    let xy = vec2<i32>(id.xy) + p.at;
+    if (xy.x >= s.x || xy.y >= s.y) { return; }
+    textureStore(dst, xy, textureLoad(acc, xy, 0));
 }
 "#;
 
@@ -88,6 +102,7 @@ struct Held {
 pub(crate) struct Compositor {
     blend: wgpu::ComputePipeline,
     backdrop: wgpu::ComputePipeline,
+    back: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     held: Vec<Held>,
@@ -95,13 +110,40 @@ pub(crate) struct Compositor {
     /// Where rows are rendered before they are copied into an item's ring.
     scratch: Option<wgpu::Texture>,
     plan: Option<Plan>,
-    /// Per item of the last frame: ring offset, ring height, scrolled with the page.
-    offsets: Vec<(u32, u32, bool)>,
+    /// Where the last frame's items are, and the viewport's row in the band.
+    places: Vec<Place>,
+    shift: i64,
     /// What the last frame's items are and whether their textures are held, and its size.
     parts: Vec<(Body, bool)>,
     size: (u32, u32),
     /// The frames of its video items.
     videos: Vec<Video>,
+}
+
+/// Where an item's texture lies (render_layers `Item`).
+#[derive(Clone, Copy)]
+struct Place {
+    offset: u32,
+    rows: u32,
+    band: bool,
+    origin: [u32; 2],
+    bounds: [u32; 4],
+}
+
+impl Place {
+    /// Whether compositing its rectangle there and back beats the whole `w` x `h` region.
+    fn small(&self, w: u32, h: u32) -> bool {
+        let [x0, y0, x1, y1] = self.bounds;
+        2 * ((x1 - x0).min(w) as u64 * (y1 - y0).min(h) as u64) < w as u64 * h as u64
+    }
+
+    /// The composite pixels [x0, y0, x1, y1) it paints, scrolled content `up` rows up.
+    fn rect(&self, up: i64, w: u32, h: u32) -> [u32; 4] {
+        let [x0, y0, x1, y1] = self.bounds;
+        let up = if self.band { up } else { 0 };
+        let row = |y: u32| (y as i64 - up).clamp(0, h as i64) as u32;
+        [x0.min(w), row(y0), x1.min(w), row(y1)]
+    }
 }
 
 /// A video item's frame on the GPU.
@@ -181,6 +223,8 @@ impl Video {
 }
 
 const STRIDE: u64 = 256;
+/// Bytes of one pass's parameters (the shader's `P`).
+const PARAMS: usize = 48;
 
 impl Compositor {
     pub(crate) fn new(device: &wgpu::Device) -> Compositor {
@@ -233,28 +277,29 @@ impl Compositor {
         });
         #[cfg(windows)]
         video_share::announce(device);
-        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, offsets: Vec::new(), parts: Vec::new(), size: (0, 0), videos: Vec::new() }
+        Compositor { blend: pipeline("blend"), backdrop: pipeline("backdrop"), back: pipeline("back"), layout, sampler, held: Vec::new(), generation: 0, scratch: None, plan: None, places: Vec::new(), shift: 0, parts: Vec::new(), size: (0, 0), videos: Vec::new() }
     }
 
     /// Bring the item textures up to date and composite them; the result is the texture `lf.image`
     /// stands for (render_list.rs draws it, or binds it to the image for a one-scene frame).
     pub(crate) fn run(&mut self, lf: LayerFrame, dy: i64, fx: &mut GpuFx, vello: &mut vello::Renderer, guard: &mut FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<wgpu::Texture> {
-        let LayerFrame { items, size: (w, h), .. } = lf;
-        self.offsets.clear();
+        let LayerFrame { items, size: (w, h), shift, .. } = lf;
+        self.places.clear();
+        self.shift = shift;
         // 1. Changed rows render, into the texture the item had, so the plan's bindings stay
         //    valid; unchanged items keep theirs.
-        let params = |height| vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height, antialiasing_method: vello::AaConfig::Area };
+        let params = |width, height| vello::RenderParams { base_color: Color::TRANSPARENT, width, height, antialiasing_method: vello::AaConfig::Area };
         let mut parts = Vec::with_capacity(items.len());
-        for (i, Item { band, rows: th, offset, draw, body }) in items.into_iter().enumerate() {
-            self.offsets.push((offset, th, band));
-            let same = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (w, th));
+        for (i, Item { band, cols: tw, rows: th, origin, bounds, offset, draw, body }) in items.into_iter().enumerate() {
+            self.places.push(Place { offset, rows: th, band, origin, bounds });
+            let same = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (tw, th));
             // A render that overflows is caught by the frame's guard (the main thread then
             // resends every item whole).
             match draw {
                 Draw::Keep => {}
                 Draw::Full(scene) => {
                     if !same {
-                        let tex = fx.fresh_target(device, w, th);
+                        let tex = fx.fresh_target(device, tw, th);
                         self.generation += 1;
                         let held = Held { tex, generation: self.generation };
                         match self.held.get_mut(i) {
@@ -262,17 +307,17 @@ impl Compositor {
                             None => self.held.push(held),
                         }
                     }
-                    if guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params(th), Part::Items).is_err() {
+                    if guard.render(vello, device, queue, &scene, &self.held[i].tex.create_view(&Default::default()), &params(tw, th), Part::Items).is_err() {
                         guard.fail();
                     }
                 }
                 Draw::Rows(rows) if same => {
-                    if self.scratch.as_ref().is_none_or(|t| t.width() != w || t.height() < th) {
+                    if self.scratch.as_ref().is_none_or(|t| t.width() < w || t.height() < th) {
                         self.scratch = Some(fx.fresh_target(device, w, th));
                     }
                     let Some(scratch) = &self.scratch else { return None };
                     for (at, rows, scene) in rows {
-                        if guard.render(vello, device, queue, &scene, &scratch.create_view(&Default::default()), &params(rows), Part::Items).is_ok() {
+                        if guard.render(vello, device, queue, &scene, &scratch.create_view(&Default::default()), &params(tw, rows), Part::Items).is_ok() {
                             let mut enc = device.create_command_encoder(&Default::default());
                             // Into the ring, in two pieces where it wraps.
                             let first = rows.min(th - at);
@@ -282,7 +327,7 @@ impl Compositor {
                                     from.origin.y = src;
                                     let mut to = self.held[i].tex.as_image_copy();
                                     to.origin.y = dst;
-                                    enc.copy_texture_to_texture(from, to, wgpu::Extent3d { width: w, height: n, depth_or_array_layers: 1 });
+                                    enc.copy_texture_to_texture(from, to, wgpu::Extent3d { width: tw, height: n, depth_or_array_layers: 1 });
                                 }
                             }
                             queue.submit([enc.finish()]);
@@ -294,7 +339,7 @@ impl Compositor {
                 Draw::Rows(_) => {}
             }
             // Without a texture the item is left out (the main thread lost track).
-            let ok = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (w, th));
+            let ok = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (tw, th));
             parts.push((body, ok));
         }
         self.held.truncate(parts.len());
@@ -365,34 +410,40 @@ impl Compositor {
         // in the viewport, filter chains, video frame sizes, size).
         let key = self.plan_key(&self.parts, self.size);
         if self.plan.as_ref().is_none_or(|p| p.key != key) {
-            if let Some(old) = self.plan.take() {
-                old.release(fx);
-            }
-            let plan = self.build(key, &self.parts, self.size, fx, device, queue);
+            // The accumulators carry over (every frame writes them whole, or from each other).
+            let acc = self.plan.take().map(|old| old.release(fx)).filter(|a| (a[0].width(), a[0].height()) == self.size);
+            let plan = self.build(key, acc, &self.parts, self.size, fx, device, queue);
             self.plan = Some(plan);
         }
         let plan = self.plan.as_ref()?;
         let (w, h) = (plan.acc[0].width(), plan.acc[0].height());
         let mut bytes = vec![0u8; plan.slots as usize * STRIDE as usize];
+        // Per slot, the pixels its passes cover.
+        let mut covers = vec![[0, 0, w, h]; plan.slots as usize];
         for s in &plan.steps {
             let step = match s {
-                Step::Compose { slot, item, region, k, first, .. } => Some((*slot, *item, *region, *k, *first)),
-                Step::Video { slot, item, video, .. } => self.videos.get(*video).and_then(|v| {
+                Step::Compose { slot, item, region, k, first, back, .. } => Some((*slot, *item, *region, *k, *first, back.is_some())),
+                Step::Video { slot, item, video, back, .. } => self.videos.get(*video).and_then(|v| {
                     let (rect, tex) = (v.rect, v.tex.as_ref()?);
-                    let y = rect.y0 - if self.offsets[*item].2 { dy as f64 } else { 0.0 };
-                    Some((*slot, *item, [rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32, false))
+                    let y = rect.y0 - if self.places[*item].band { dy as f64 } else { 0.0 };
+                    Some((*slot, *item, [rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32, false, back.is_some()))
                 }),
                 Step::Chain(_) => None,
             };
-            if let Some((slot, item, region, k, first)) = step {
-                let (off, rows, band) = self.offsets[item];
-                let off = if band { (off as i64 + dy).rem_euclid(rows.max(1) as i64) } else { off as i64 } as i32;
-                let p = &mut bytes[(slot * STRIDE) as usize..][..32];
-                for (j, v) in [0, off, region[0], region[1]].into_iter().enumerate() {
-                    p[j * 4..j * 4 + 4].copy_from_slice(&v.to_le_bytes());
-                }
-                p[16..20].copy_from_slice(&k.to_le_bytes());
-                p[20..24].copy_from_slice(&(if first { 1.0f32 } else { 0.0 }).to_le_bytes());
+            if let Some((slot, item, region, k, first, back)) = step {
+                let place = self.places[item];
+                let off = if place.band { (place.offset as i64 + dy).rem_euclid(place.rows.max(1) as i64) as i32 } else { -(place.origin[1] as i32) };
+                let at = if back {
+                    let r = place.rect(self.shift + dy, w, h);
+                    covers[slot as usize] = r;
+                    [r[0] as i32, r[1] as i32]
+                } else {
+                    [0, 0]
+                };
+                let p = &mut bytes[(slot * STRIDE) as usize..][..PARAMS];
+                let first = if first { 1.0f32 } else { 0.0 };
+                let words = [(-(place.origin[0] as i32)).to_le_bytes(), off.to_le_bytes(), region[0].to_le_bytes(), region[1].to_le_bytes(), k.to_le_bytes(), first.to_le_bytes(), at[0].to_le_bytes(), at[1].to_le_bytes(), i32::from(place.band).to_le_bytes()];
+                p[..words.len() * 4].copy_from_slice(words.as_flattened());
             }
         }
         if !bytes.is_empty() {
@@ -414,20 +465,30 @@ impl Compositor {
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
             for s in &plan.steps {
-                match s {
-                    Step::Chain(c) => fx.record_in(c, &mut pass),
-                    Step::Video { slot, item, video, from } => {
+                let (pipeline, bind, slot, back): (_, std::borrow::Cow<'_, wgpu::BindGroup>, _, _) = match s {
+                    Step::Chain(c) => {
+                        fx.record_in(c, &mut pass);
+                        continue;
+                    }
+                    Step::Video { slot, item, video, from, back } => {
                         let Some(tex) = self.videos.get(*video).and_then(|v| v.tex.as_ref()) else { continue };
                         let bind = self.bind(device, &plan.params, *slot, tex, &plan.acc[*from], &plan.acc[1 - *from], &self.held[*item].tex);
-                        pass.set_pipeline(&self.backdrop);
-                        pass.set_bind_group(0, &bind, &[]);
-                        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+                        (&self.backdrop, std::borrow::Cow::Owned(bind), *slot, back)
                     }
-                    Step::Compose { backdrop, bind, .. } => {
-                        pass.set_pipeline(if *backdrop { &self.backdrop } else { &self.blend });
-                        pass.set_bind_group(0, bind, &[]);
-                        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-                    }
+                    Step::Compose { backdrop, bind, slot, back, .. } => (if *backdrop { &self.backdrop } else { &self.blend }, std::borrow::Cow::Borrowed(bind), *slot, back),
+                };
+                let [x0, y0, x1, y1] = covers[slot as usize];
+                let (gx, gy) = (x1.saturating_sub(x0).div_ceil(8), y1.saturating_sub(y0).div_ceil(8));
+                if gx == 0 || gy == 0 {
+                    continue;
+                }
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &*bind, &[]);
+                pass.dispatch_workgroups(gx, gy, 1);
+                if let Some(back) = back {
+                    pass.set_pipeline(&self.back);
+                    pass.set_bind_group(0, back, &[]);
+                    pass.dispatch_workgroups(gx, gy, 1);
                 }
             }
         }
@@ -444,6 +505,7 @@ impl Compositor {
         hs.write_u32(h);
         for (i, (body, ok)) in parts.iter().enumerate() {
             hs.write_u8(*ok as u8);
+            hs.write_u8(self.places[i].small(w, h) as u8);
             if let Some(held) = self.held.get(i) {
                 hs.write_u64(held.generation);
             }
@@ -464,8 +526,8 @@ impl Compositor {
     /// The composite's passes for this structure: accumulators, a filter chain per backdrop,
     /// and every pass's bindings, made once.
     #[allow(clippy::too_many_arguments)]
-    fn build(&self, key: u64, parts: &[(Body, bool)], (w, h): (u32, u32), fx: &mut GpuFx, device: &wgpu::Device, queue: &wgpu::Queue) -> Plan {
-        let acc = [fx.fresh_target(device, w, h), fx.fresh_target(device, w, h)];
+    fn build(&self, key: u64, acc: Option<[wgpu::Texture; 2]>, parts: &[(Body, bool)], (w, h): (u32, u32), fx: &mut GpuFx, device: &wgpu::Device, queue: &wgpu::Queue) -> Plan {
+        let acc = acc.unwrap_or_else(|| [fx.fresh_target(device, w, h), fx.fresh_target(device, w, h)]);
         let params = device.create_buffer(&wgpu::BufferDescriptor { label: Some("sarko-compose"), size: (parts.len().max(1) as u64) * STRIDE, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut steps = Vec::new();
         let (mut a, mut slots) = (0usize, 0u64);
@@ -474,26 +536,32 @@ impl Compositor {
                 continue; // nothing held for it (cannot happen unless the main thread lost track)
             }
             let held = &self.held[item].tex;
+            // A small item goes there and back; the first pass must write the whole region.
+            let small = !steps.is_empty() && self.places[item].small(w, h);
+            let back = |slot| small.then(|| self.bind(device, &params, slot, held, &acc[1 - a], &acc[a], held));
             match body {
                 Body::Run => {
                     let bind = self.bind(device, &params, slots, held, &acc[a], &acc[1 - a], held);
-                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty() });
+                    steps.push(Step::Compose { backdrop: false, bind, slot: slots, item, region: [0, 0], k: 1.0, first: steps.is_empty(), back: back(slots) });
                 }
                 Body::Backdrop { k, ops, .. } => {
                     let Some((region, bw, bh)) = viewport_region(body, (w, h)) else { continue };
                     let chain = fx.chain(device, queue, &acc[a], Some((region, *k)), bw, bh, ops, true);
                     let bind = self.bind(device, &params, slots, &chain.out, &acc[a], &acc[1 - a], held);
+                    let back = back(slots);
                     steps.push(Step::Chain(chain));
-                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false });
+                    steps.push(Step::Compose { backdrop: true, bind, slot: slots, item, region, k: *k as f32, first: false, back });
                 }
                 // The backdrop pass with the video frame as B.
                 Body::Video { .. } => {
                     let Some(video) = self.videos.iter().position(|v| v.item == item && v.tex.is_some()) else { continue };
-                    steps.push(Step::Video { slot: slots, item, video, from: a });
+                    steps.push(Step::Video { slot: slots, item, video, from: a, back: back(slots) });
                 }
             }
             slots += 1;
-            a = 1 - a;
+            if !small {
+                a = 1 - a;
+            }
         }
         // Without a first run to start the composite, it starts from transparent.
         let clear = !matches!(steps.first(), Some(Step::Compose { first: true, .. }));
@@ -510,7 +578,7 @@ impl Compositor {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view(layer)) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view(acc)) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: params, offset: slot * STRIDE, size: std::num::NonZeroU64::new(32) }) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: params, offset: slot * STRIDE, size: std::num::NonZeroU64::new(PARAMS as u64) }) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view(out)) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&view(cover)) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
@@ -544,10 +612,12 @@ enum Step {
         k: f32,
         /// The first pass: the accumulator starts transparent.
         first: bool,
+        /// Copies the result back into the accumulator it came from (`Place::small`).
+        back: Option<wgpu::BindGroup>,
     },
     /// The backdrop pass with `videos[video]`'s current frame as B, from accumulator `from`.
     /// Bound when recorded: the texture changes with the frame.
-    Video { slot: u64, item: usize, video: usize, from: usize },
+    Video { slot: u64, item: usize, video: usize, from: usize, back: Option<wgpu::BindGroup> },
 }
 
 /// The composite for one structure of items (`Compositor::build`), recorded every frame.
@@ -563,11 +633,13 @@ struct Plan {
 }
 
 impl Plan {
-    fn release(self, fx: &mut GpuFx) {
+    /// Give the filter textures back; the accumulators are returned.
+    fn release(self, fx: &mut GpuFx) -> [wgpu::Texture; 2] {
         for s in self.steps {
             if let Step::Chain(c) = s {
                 fx.release(c);
             }
         }
+        self.acc
     }
 }

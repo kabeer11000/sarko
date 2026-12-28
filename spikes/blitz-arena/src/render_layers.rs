@@ -72,8 +72,13 @@ pub(crate) enum Body {
 pub(crate) struct Item {
     /// Scrolled content (moves with the page), else viewport-fixed.
     pub band: bool,
-    /// Texture height (the band's, or the viewport's).
+    /// Texture size: the region's width and the band's height; viewport items are cropped to
+    /// what they paint, with `origin` their top left corner in the region.
+    pub cols: u32,
     pub rows: u32,
+    pub origin: [u32; 2],
+    /// What the item paints, [x0, y0, x1, y1): band space for scrolled content, else the region.
+    pub bounds: [u32; 4],
     pub offset: u32,
     pub draw: Draw,
     pub body: Body,
@@ -97,6 +102,9 @@ struct Kept {
     /// (the last whole render), and the texture's height.
     top: i64,
     base: i64,
+    /// The texture's left edge and size.
+    x: u32,
+    cols: u32,
     rows: u32,
     /// None: cannot be compared, render it whole next time.
     sigs: Option<Vec<scroll::Sig>>,
@@ -524,6 +532,9 @@ impl PaintScene for LayerPainter<'_> {
     }
 }
 
+/// Cropped item textures are cut on multiples of this.
+const CROP: u32 = 64;
+
 /// Bytes of a slice of plain-data values.
 fn bytes<T: Copy>(v: &[T]) -> &[u8] {
     // SAFETY: called only on vello's `Pod` encoding types (no padding, no pointers) and u32.
@@ -687,22 +698,45 @@ pub(crate) fn paint(
             Rec::Backdrop(..) => continue,
             Rec::Video(space, cmds, out, rect) => (space, cmds, Body::Video { out, rect: rect + Vec2::new(0.0, -shift as f64) }),
         };
-        // The item's height, the document row at its top, and where its commands (recorded in
-        // band space) go in it.
-        let (rows, top, at) = match space {
-            Space::Band => (band_h, top, 0),
-            Space::Viewport => (h, 0, -shift),
-        };
-        let sigs = scroll::signatures(&cmds, top + at);
+        // Where the commands (recorded in band space) go in item space: the band, or the
+        // viewport.
+        let band = space == Space::Band;
+        let at = if band { 0 } else { -shift };
+        let tall = if band { band_h } else { h };
+        let bounds = scroll::bounds(&cmds, Affine::translate((0.0, at as f64))).map_or([0, 0, w, tall], |r| {
+            let cut = |v: f64, max: u32| v.clamp(0.0, max as f64) as u32;
+            [cut(r.x0.floor(), w), cut(r.y0.floor(), tall), cut(r.x1.ceil(), w), cut(r.y1.ceil(), tall)]
+        });
         let prev = old.next();
+        // The texture's rectangle: the whole band, or a viewport item's bounds on a coarse grid,
+        // kept while they stay inside it and it is not over twice their size (a box that moves or
+        // pulses would otherwise make a new texture, and a new composite plan, every few frames).
+        let [x, y, cols, rows] = if band {
+            [0, 0, w, band_h]
+        } else {
+            let span = |a: u32, b: u32, max: u32| {
+                let a = a.min(max - 1) / CROP * CROP;
+                (a, b.max(a + 1).next_multiple_of(CROP).min(max) - a)
+            };
+            let ((x, cols), (y, rows)) = (span(bounds[0], bounds[2], w), span(bounds[1], bounds[3], h));
+            let holds = |k: &&Kept| {
+                let (px, py) = (k.x, k.top as u32);
+                k.top >= 0 && px <= x && py <= y && px + k.cols >= x + cols && py + k.rows >= y + rows && k.cols * k.rows <= 2 * cols * rows && px + k.cols <= w && py + k.rows <= h
+            };
+            prev.as_ref().filter(holds).map_or([x, y, cols, rows], |k| [k.x, k.top as u32, k.cols, k.rows])
+        };
+        // The document row at the texture's top (the viewport row for viewport content).
+        let top = if band { top } else { y as i64 };
+        let sigs = scroll::signatures(&cmds, if band { top } else { at });
         let spans = match (&prev, &sigs) {
-            (Some(Kept { top: t, rows: r, sigs: Some(s), .. }), Some(new)) if *r == rows => scroll::dirty(s, *t, new, top, rows),
+            (Some(Kept { top: t, rows: r, x: px, cols: c, sigs: Some(s), .. }), Some(new)) if (*r, *px, *c) == (rows, x, cols) && (band || *t == top) => scroll::dirty(s, *t, new, top, rows),
             _ => None,
         }
         .filter(|s| partial || s.is_empty());
-        let render = |cmds: Vec<RenderCommand>, y: u32| {
+        let render = |cmds: Vec<RenderCommand>, row: u32| {
             let mut scene = vello::Scene::new();
-            Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut scene), Affine::translate((0.0, (at - y as i64) as f64)));
+            let to = Affine::translate((-(x as f64), (at - y as i64 - row as i64) as f64));
+            Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut scene), to);
             scene
         };
         let base = match (&spans, &prev) {
@@ -712,7 +746,7 @@ pub(crate) fn paint(
         let draw = match spans {
             None => {
                 // Nothing held (first paint, a reset after an overflow) is not churn.
-                churn |= space == Space::Band && !moved && prev.is_some();
+                churn |= band && !moved && prev.is_some();
                 drawn.push(rows);
                 Draw::Full(render(cmds, 0))
             }
@@ -727,10 +761,10 @@ pub(crate) fn paint(
                 Draw::Rows(spans.into_iter().map(|span| (ring(span.0), span.1 - span.0, render(scroll::cull(&cmds, new, top, span), span.0))).collect())
             }
         };
-        state.held.push(Kept { top, base, rows, sigs });
+        state.held.push(Kept { top, base, x, cols, rows, sigs });
         // Scrolled items are read from the viewport's row on.
-        let view_at = if space == Space::Band { shift } else { 0 };
-        items.push(Item { band: space == Space::Band, rows, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
+        let view_at = if band { shift } else { 0 };
+        items.push(Item { band, cols, rows, origin: [x, y], bounds, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
     }
     state.unstable = if churn && state.churned { 60 } else { state.unstable.saturating_sub(1) };
     state.churned = churn;

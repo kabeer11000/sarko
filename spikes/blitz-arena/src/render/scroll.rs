@@ -38,10 +38,6 @@ pub(crate) struct Sig {
     key: Key,
 }
 
-fn rows(r: Rect, pad: f64) -> (i64, i64) {
-    ((r.y0 - pad).floor() as i64, (r.y1 + pad).ceil() as i64)
-}
-
 /// Device bbox of `shape` under `t`, and whether it is exactly that rectangle.
 fn bbox(t: Affine, shape: &BezPath) -> (Rect, bool) {
     let local = shape.bounding_box();
@@ -50,10 +46,68 @@ fn bbox(t: Affine, shape: &BezPath) -> (Rect, bool) {
     (t.transform_rect_bbox(local), is_rect)
 }
 
-/// How far a stroke or glyph reaches per local unit, vertically.
-fn y_scale(t: Affine) -> f64 {
-    let [_, b, _, d, _, _] = t.as_coeffs();
-    b.abs() + d.abs()
+/// How far a stroke or glyph reaches per local unit, horizontally and vertically.
+fn scales(t: Affine) -> (f64, f64) {
+    let [a, b, c, d, _, _] = t.as_coeffs();
+    (a.abs() + c.abs(), b.abs() + d.abs())
+}
+
+/// The device rectangle a command can touch under `down` (a layer: its clip). None: nothing.
+fn reach(c: &RenderCommand, down: Affine) -> Option<Rect> {
+    let grown = |r: Rect, pad: f64| r.inflate(pad, pad);
+    Some(match c {
+        RenderCommand::PushLayer(l) => grown(bbox(down * l.transform, &l.clip).0, 1.0),
+        RenderCommand::PushMaskLayer(l) => grown(bbox(down * l.transform, &l.clip).0, 1.0),
+        RenderCommand::PushClipLayer(l) => grown(bbox(down * l.transform, &l.clip).0, 1.0),
+        RenderCommand::PopLayer => return None,
+        RenderCommand::Fill(f) => grown(bbox(down * f.transform, &f.shape).0, 2.0),
+        RenderCommand::Stroke(s) => {
+            let t = down * s.transform;
+            let pad = s.style.width * s.style.miter_limit.max(1.5);
+            let (sx, sy) = scales(t);
+            bbox(t, &s.shape).0.inflate(pad * sx + 2.0, pad * sy + 2.0)
+        }
+        RenderCommand::GlyphRun(g) => {
+            let t = down * g.transform;
+            let r = g.glyphs.iter().fold(None, |r: Option<Rect>, p| {
+                let at = t * vello::kurbo::Point::new(p.x as f64, p.y as f64);
+                let dot = Rect::from_points(at, at);
+                Some(r.map_or(dot, |r| r.union(dot)))
+            })?;
+            // ponytail: glyph ink taken to stay within two ems of its origin (no font
+            // metrics here); a font that paints further would leave a stale sliver.
+            let (sx, sy) = scales(t);
+            r.inflate((g.font_size as f64 * 2.0 + g.embolden.x.abs()) * sx + 2.0, (g.font_size as f64 * 2.0 + g.embolden.y.abs()) * sy + 2.0)
+        }
+        RenderCommand::BoxShadow(s) => {
+            let grow = s.spread.abs() + 3.0 * s.std_dev.abs() + s.offset.x.abs() + s.offset.y.abs();
+            grown((down * s.transform).transform_rect_bbox(s.box_shape.rect.inflate(grow, grow)), 2.0)
+        }
+    })
+}
+
+/// The rectangle `cmds` paint into under `down`: the draws, cut to their clips. None: unknown (a
+/// layer filter spreads past its clip).
+pub(crate) fn bounds(cmds: &[RenderCommand], down: Affine) -> Option<Rect> {
+    let mut clips = vec![Rect::new(-1e9, -1e9, 1e9, 1e9)];
+    let mut all: Option<Rect> = None;
+    for c in cmds {
+        let clip = *clips.last()?;
+        match c {
+            RenderCommand::PushLayer(l) if l.filter.is_some() || l.backdrop_filter.is_some() => return None,
+            RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_) => clips.push(clip.intersect(reach(c, down)?)),
+            RenderCommand::PopLayer => {
+                clips.pop();
+            }
+            _ => {
+                let Some(r) = reach(c, down).map(|r| r.intersect(clip)) else { continue };
+                if r.width() > 0.0 && r.height() > 0.0 {
+                    all = Some(all.map_or(r, |a| a.union(r)));
+                }
+            }
+        }
+    }
+    Some(all.unwrap_or(Rect::ZERO))
 }
 
 /// The signatures of `cmds`, painted with document row `top` at y = 0. None: the item cannot
@@ -75,73 +129,60 @@ pub(crate) fn signatures(cmds: &[RenderCommand], top: i64) -> Option<Vec<Sig>> {
     let mut out = Vec::with_capacity(cmds.len());
     for c in cmds {
         let clip = *clips.last()?;
-        let cut = |(a, b): (i64, i64)| (a.max(clip.0), b.min(clip.1));
-        let (span, key) = match c {
+        let span = match reach(c, down) {
+            Some(r) => ((r.y0.floor() as i64).max(clip.0), (r.y1.ceil() as i64).min(clip.1)),
+            None if matches!(c, RenderCommand::PopLayer) => clip,
+            None => (0, 0),
+        };
+        let key = match c {
             RenderCommand::PushLayer(l) => {
                 if l.filter.is_some() || l.backdrop_filter.is_some() {
                     return None;
                 }
-                let span = cut(rows(bbox(down * l.transform, &l.clip).0, 1.0));
                 clips.push(span);
-                (span, encoded(c)?)
+                encoded(c)?
             }
-            RenderCommand::PushMaskLayer(l) => {
-                let span = cut(rows(bbox(down * l.transform, &l.clip).0, 1.0));
+            RenderCommand::PushMaskLayer(_) => {
                 clips.push(span);
-                (span, encoded(c)?)
+                encoded(c)?
             }
             RenderCommand::PushClipLayer(l) => {
-                let (r, is_rect) = bbox(down * l.transform, &l.clip);
-                let span = cut(rows(r, 1.0));
                 clips.push(span);
-                (span, if is_rect { Key::Rect { kind: 0, x: (r.x0, r.x1), y: (r.y0, r.y1) } } else { encoded(c)? })
+                let (r, is_rect) = bbox(down * l.transform, &l.clip);
+                if is_rect { Key::Rect { kind: 0, x: (r.x0, r.x1), y: (r.y0, r.y1) } } else { encoded(c)? }
             }
             RenderCommand::PopLayer => {
                 clips.pop();
-                (clip, Key::Hash(1))
+                Key::Hash(1)
             }
-            RenderCommand::Fill(f) => {
-                let (r, is_rect) = bbox(down * f.transform, &f.shape);
-                let key = match &f.brush {
-                    Paint::Solid(color) if is_rect => {
+            RenderCommand::Fill(f) => match &f.brush {
+                Paint::Solid(color) => {
+                    let (r, is_rect) = bbox(down * f.transform, &f.shape);
+                    if is_rect {
                         let mut h = state.build_hasher();
                         color.components.iter().for_each(|v| h.write_u32(v.to_bits()));
                         h.write_u8(f.anti_aliasing.is_enabled() as u8);
                         Key::Rect { kind: h.finish() | 1, x: (r.x0, r.x1), y: (r.y0, r.y1) }
+                    } else {
+                        encoded(c)?
                     }
-                    Paint::Resource(_) | Paint::Custom(_) => return None,
-                    _ => encoded(c)?,
-                };
-                (cut(rows(r, 2.0)), key)
-            }
+                }
+                Paint::Resource(_) | Paint::Custom(_) => return None,
+                _ => encoded(c)?,
+            },
             RenderCommand::Stroke(s) => {
                 if matches!(s.brush, Paint::Resource(_) | Paint::Custom(_)) {
                     return None;
                 }
-                let t = down * s.transform;
-                let pad = s.style.width * s.style.miter_limit.max(1.5) * y_scale(t) + 2.0;
-                (cut(rows(bbox(t, &s.shape).0, pad)), encoded(c)?)
+                encoded(c)?
             }
             RenderCommand::GlyphRun(g) => {
                 if matches!(g.brush, Paint::Resource(_) | Paint::Custom(_)) {
                     return None;
                 }
-                let t = down * g.transform;
-                let (lo, hi) = g.glyphs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
-                    let y = (t * vello::kurbo::Point::new(p.x as f64, p.y as f64)).y;
-                    (lo.min(y), hi.max(y))
-                });
-                // ponytail: glyph ink taken to stay within two ems of its origin (no font
-                // metrics here); a font that paints further would leave a stale sliver.
-                let pad = (g.font_size as f64 * 2.0 + g.embolden.y.abs()) * y_scale(t) + 2.0;
-                let span = if lo <= hi { ((lo - pad).floor() as i64, (hi + pad).ceil() as i64) } else { (0, 0) };
-                (cut(span), encoded(c)?)
+                encoded(c)?
             }
-            RenderCommand::BoxShadow(s) => {
-                let grow = s.spread.abs() + 3.0 * s.std_dev.abs() + s.offset.x.abs() + s.offset.y.abs();
-                let r = (down * s.transform).transform_rect_bbox(s.box_shape.rect.inflate(grow, grow));
-                (cut(rows(r, 2.0)), encoded(c)?)
-            }
+            RenderCommand::BoxShadow(_) => encoded(c)?,
         };
         out.push(Sig { y0: span.0, y1: span.1, key });
     }
@@ -279,5 +320,15 @@ mod tests {
         let a = page(0, &[(10, Color::BLACK)]);
         let b = page(40, &[(50, Color::BLACK)]);
         assert_eq!(dirty(&a, 0, &b, 40, 640), Some(vec![(0, 88), (600, 640)]));
+    }
+
+    #[test]
+    fn bounds_are_the_draws_cut_to_their_clips() {
+        let mut r = Recording::new();
+        r.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, 100.0, 100.0));
+        r.fill(Fill::NonZero, Affine::translate((10.0, 20.0)), Color::BLACK, None, &Rect::new(0.0, 0.0, 30.0, 200.0), AntiAliasing::Enabled);
+        r.pop_layer();
+        assert_eq!(bounds(&r.commands, Affine::translate((0.0, -5.0))), Some(Rect::new(8.0, 13.0, 42.0, 96.0)));
+        assert_eq!(bounds(&[], Affine::IDENTITY), Some(Rect::ZERO));
     }
 }

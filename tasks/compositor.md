@@ -296,3 +296,52 @@ cost of CPU/GPU overlap.
 
 Telemetry "slow js" is now "slow net|script|frames|sleep|devtools|checkpoint|tick", and
 "slow build" is "slow resolve|paint".
+
+## Composite clipped to painted bounds; CPU row raster rejected (2026-12-28, weak iGPUs)
+
+Changed (render_layers.rs, render_compose.rs, render/scroll.rs):
+- Each item carries the bounds of its draws (`scroll::bounds`, cut to its clips; a layer filter:
+  the whole item). An item under half the region is composited over that rectangle into the
+  other accumulator and copied back in the same compute pass (`back` entry point), so there is no
+  extra pass or command list. Larger items keep the full ping-pong.
+- Viewport item textures are cropped to their bounds on a 64 px grid. The rectangle is kept while
+  the bounds stay inside it and it is at most twice their size; without that a moving fixed box
+  made a new texture and plan every few frames. Plan rebuilds reuse the accumulators.
+
+Limit: adjacent fixed boxes are one run (`LayerPainter::run`), so their bounds are the union. A
+header plus a sidebar plus a corner button covers the window and gains nothing. Next step if it
+matters: several rectangles per item (header, sidebar, button), dispatched separately.
+
+GTX 1070, pinned to 4 threads, 1536x826 CSS at 1.25, base = 1afcaf7f, medians (ms):
+
+| page (runs) | GPU p50 | GPU p95 | compute p50 | render-thread p50 | CPU/frame |
+|---|---|---|---|---|---|
+| fixed header only (3) | 0.37 -> 0.28 | 1.26 -> 1.17 | 0.25 -> 0.16 | 1.17 -> 1.21 | 3.26 -> 3.38 |
+| glass (5) | 2.25 -> 1.59 | 3.50 -> 2.58 | 2.15 -> 1.47 | 1.55 -> 1.44 | 3.92 -> 3.77 |
+| wikipedia (5) | 1.03 -> 0.82 | 5.14 -> 2.29 | 0.32 -> 0.31 | 5.28 -> 4.77 | 12.74 -> 12.53 |
+| panes (5, before the crop hysteresis) | 4.78 -> 2.81 | 12.80 -> 8.66 | 2.44 -> 1.18 | 5.70 -> 7.15 | 15.08 -> 17.77 |
+| header + sidebar + button (5) | 0.30 -> 0.30 | 0.91 -> 0.91 | 0.21 -> 0.21 | 1.23 -> 1.10 | 3.40 -> 3.19 |
+
+WARP (Microsoft Basic Render Driver, `SARKO_SOFT_GPU=1 WGPU_ADAPTER_NAME="Microsoft Basic"`),
+fixed header only, 3 runs of 90 frames: compute p50 60.1 -> 37.3, GPU p50 99.0 -> 68.8. The
+sidebar fixture showed no gain (87 vs 96 ms in one run); glass is too slow there (> 200 s).
+
+Cost: a small item is two dispatches instead of one. On panes (12-16 items) the composite's
+render-thread time after the hysteresis is still higher: p50 2.43 / 3.78 / 3.0 vs base 2.2 /
+3.45 / 2.4 in three alternating traced runs. Panes timing on this PC varies 2x between runs, so
+treat the size of it as unmeasured. Not measured on an Intel iGPU (none here).
+
+CPU row raster (vello_cpu for small dirty rows, uploaded into the ring): not built. Measured
+first with a temporary test:
+- Pixels do not match vello GPU. A text block: 46884 of 307200 pixels differ by more than 2
+  levels, 29240 by more than 8, max 74 (rects and rounded borders match within 1; gradients
+  and shadows within 5). Redrawn rows would visibly change next to GPU rows.
+- A 1920x64 redraw costs more calling-thread time on the CPU path: p50 1.24-1.39 ms vs
+  1.01-1.09 ms (vello encode + submit), pinned 1.83 vs 1.57.
+
+Gates: render lib tests 15/0 (scroll_check partial vs full and render-thread scroll vs engine
+frame included), --selftest all identical, --anim 33/0, --interaction 0 failed, --forms 46/0.
+Probe screenshots base vs new with chrome, scrolled (fixed fixture, glass, article, wikipedia):
+identical or 2-7 px off by 1, the same as two runs of the base build. Not run: --jstest,
+--media, --process, --chrome, sarko-host, bench hib/mem.
+
