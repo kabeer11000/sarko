@@ -462,6 +462,15 @@ fn compute_oof_layout_for_area_with_origin(
     OofLayoutResult { hoisted, unclaimed, scrollable_overflow_rect }
 }
 
+/// sarko patch: whether the margin box of `layout` is inside `area` (edge coordinates).
+fn fits(layout: &Layout, area: Rect<f32>) -> bool {
+    let (at, size, margin) = (layout.location, layout.size, layout.margin);
+    at.x - margin.left >= area.left - 0.5
+        && at.y - margin.top >= area.top - 0.5
+        && at.x + size.width + margin.right <= area.right + 0.5
+        && at.y + size.height + margin.bottom <= area.bottom + 0.5
+}
+
 /// The result of laying out a single out-of-flow box with [`layout_oof_box`].
 pub(crate) struct OofBoxLayout {
     /// The box's final layout (its `location` is relative to the containing block's border box)
@@ -844,6 +853,10 @@ pub(crate) fn perform_oof_layout(
         index += 1;
         hoisted.push(candidate.node);
 
+        // sarko patch: CSS anchor positioning: try the position options in order until one
+        // fits its inset-modified containing block; if none does, the first one.
+        let mut attempt = 0;
+        let mut last_resort = false;
         let OofBoxLayout {
             layout,
             surfaced,
@@ -851,17 +864,30 @@ pub(crate) fn perform_oof_layout(
             overflow,
             #[cfg(feature = "content_size")]
             contain,
-        } = layout_oof_box(
-            tree,
-            candidate,
-            area_size,
-            area_offset,
-            direction,
-            container_overflow,
-            #[cfg(feature = "grid")]
-            Some(node_id),
-            |_, _| {},
-        );
+        } = loop {
+            let anchored = tree.anchor_position(node_id, candidate.node, area_size, area_offset, attempt);
+            let (size, offset, replaced) =
+                anchored.map_or((area_size, area_offset, false), |a| (a.area_size, a.area_offset, a.replaces_area));
+            #[cfg(not(feature = "grid"))]
+            let _ = replaced;
+            let oof_box = layout_oof_box(
+                tree,
+                candidate,
+                size,
+                offset,
+                direction,
+                container_overflow,
+                #[cfg(feature = "grid")]
+                (!replaced).then_some(node_id),
+                |_, _| {},
+            );
+            let Some(anchored) = anchored else { break oof_box };
+            if last_resort || (!anchored.more && attempt == 0) || fits(&oof_box.layout, anchored.imcb) {
+                break oof_box;
+            }
+            last_resort = !anchored.more;
+            attempt = if anchored.more { attempt + 1 } else { 0 };
+        };
         let location = layout.location;
         let final_size = layout.size;
 

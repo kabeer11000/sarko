@@ -427,6 +427,11 @@ pub struct ScopedNameList(
 );
 
 impl ScopedNameList {
+    /// sarko patch: whether this `anchor-scope` value limits `name`.
+    pub fn sarko_contains(&self, name: &crate::Atom) -> bool {
+        self.0.iter().any(|a| a.0 == *name || &*a.0.to_string() == "all")
+    }
+
     /// Return the `none` value.
     pub fn none() -> Self {
         Self(crate::ArcSlice::default())

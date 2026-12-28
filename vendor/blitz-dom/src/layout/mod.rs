@@ -25,6 +25,7 @@ use taffy::{
 };
 
 pub(crate) mod construct;
+mod anchor; // sarko patch
 pub(crate) mod clamp; // sarko patch
 pub(crate) mod containment; // sarko patch
 pub(crate) mod counter_style; // sarko patch
@@ -144,6 +145,8 @@ pub struct LayoutPassState<'doc> {
     pub(crate) touched: bool,
     /// sarko patch: round every box (the rounding scale changed).
     pub(crate) round_all: bool,
+    /// sarko patch: CSS anchor positioning (layout/anchor.rs).
+    anchor: anchor::AnchorPass,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -185,6 +188,7 @@ impl<'doc> LayoutPassState<'doc> {
             round_k: 1.0,
             touched: false,
             round_all: false,
+            anchor: Default::default(), // sarko patch
         }
     }
 }
@@ -889,7 +893,26 @@ impl LayoutContainingBlock for LayoutPassState<'_> {
         Self: 'a;
 
     fn get_oof_item_style(&self, node_id: NodeId) -> Self::OofItemStyle<'_> {
-        self.child_layout_style(self.node_from_id(node_id))
+        let mut style = self.child_layout_style(self.node_from_id(node_id));
+        // sarko patch: anchor positioning (layout/anchor.rs)
+        if let Some((id, anchored)) = &self.anchor.current
+            && *id == dom_node_id(node_id)
+        {
+            style.anchored = Some(*anchored);
+        }
+        style
+    }
+
+    // sarko patch: anchor positioning (layout/anchor.rs)
+    fn anchor_position(
+        &mut self,
+        containing_block: NodeId,
+        node_id: NodeId,
+        area_size: taffy::Size<f32>,
+        area_offset: taffy::Point<f32>,
+        attempt: usize,
+    ) -> Option<taffy::AnchorPosition> {
+        self.resolve_anchor_position(dom_node_id(containing_block), dom_node_id(node_id), area_size, area_offset, attempt)
     }
 
     fn clear_hoisted_children(&mut self, node_id: NodeId) {

@@ -7,7 +7,7 @@ mod copy_getters;
 pub use copy_getters::CopyStyleGetters;
 
 mod wrapper;
-pub use wrapper::{StyleFlags, TaffyStyloStyle};
+pub use wrapper::{AnchoredStyle, StyleFlags, TaffyStyloStyle}; // sarko patch: AnchoredStyle
 
 pub mod convert;
 #[doc(inline)]

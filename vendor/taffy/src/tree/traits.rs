@@ -129,7 +129,7 @@
 use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
 use crate::CheapCloneStr;
 use crate::debug::debug_log;
-use crate::geometry::{AbsoluteAxis, Line, Size};
+use crate::geometry::{AbsoluteAxis, Line, Point, Rect, Size};
 use crate::style::CalcHandle;
 use crate::style::{AvailableSpace, CoreStyle, OofItemStyle};
 #[cfg(feature = "flexbox")]
@@ -204,6 +204,21 @@ pub trait LayoutPartialTree: TraversePartialTree {
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput;
 }
 
+/// sarko patch: see [`LayoutContainingBlock::anchor_position`].
+#[derive(Debug, Clone, Copy)]
+pub struct AnchorPosition {
+    /// The box's containing area (`position-area` shrinks or moves it)
+    pub area_size: Size<f32>,
+    /// Its offset from the containing block's border box
+    pub area_offset: Point<f32>,
+    /// Whether the area replaces the grid area of a grid containing block
+    pub replaces_area: bool,
+    /// The inset-modified containing block, as edges relative to the containing block's border box
+    pub imcb: Rect<f32>,
+    /// Whether there is another position option to try if the box overflows `imcb`
+    pub more: bool,
+}
+
 /// Extends [`LayoutPartialTree`] with the operations needed by the out-of-flow positioning pass
 /// ([`compute_oof_layout`](crate::compute_oof_layout)), which lays out the absolute/fixed boxes
 /// for which a node acts as the containing block.
@@ -221,6 +236,22 @@ pub trait LayoutContainingBlock: LayoutPartialTree {
     ///
     /// Interpreted in the containing block's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_oof_item_style(&self, node_id: NodeId) -> Self::OofItemStyle<'_>;
+
+    /// sarko patch: CSS anchor positioning. Called before an out-of-flow box is sized against
+    /// `containing_block`, for its `attempt`th position option (0: its own style). `Some` gives
+    /// the area to use, and `get_oof_item_style` then returns the box's resolved style.
+    #[inline(always)]
+    fn anchor_position(
+        &mut self,
+        containing_block: NodeId,
+        node_id: NodeId,
+        area_size: Size<f32>,
+        area_offset: Point<f32>,
+        attempt: usize,
+    ) -> Option<AnchorPosition> {
+        let _ = (containing_block, node_id, area_size, area_offset, attempt);
+        None
+    }
 
     /// Clear the list of out-of-flow (absolute/fixed) boxes whose containing block is `node_id`.
     ///

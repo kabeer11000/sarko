@@ -183,7 +183,8 @@ struct = "box"
 servo_pref = "layout.css.anchor-positioning.enabled"
 animation_type = "discrete"
 spec = "https://drafts.csswg.org/css-anchor-position-1/#propdef-anchor-name"
-affects = ""
+# sarko patch: layout reads it (blitz-dom layout/anchor.rs), so a change relays out.
+affects = "layout"
 
 [anchor-scope]
 type = "ScopedName"
@@ -192,7 +193,8 @@ struct = "box"
 servo_pref = "layout.css.anchor-positioning.enabled"
 animation_type = "discrete"
 spec = "https://drafts.csswg.org/css-anchor-position-1/#propdef-scope"
-affects = ""
+# sarko patch: layout reads it (blitz-dom layout/anchor.rs), so a change relays out.
+affects = "layout"
 
 [animation-delay]
 type = "Time"

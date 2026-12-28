@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- anchor(), anchor-size(), position-area, anchor-center and position-try-fallbacks. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+  .cb { position: relative; width: 400px; height: 400px }
+  .cb > div { position: absolute }
+  .t { position-anchor: --a; width: 10px; height: 10px }
+  #a { anchor-name: --a; left: 150px; top: 100px; width: 60px; height: 40px }
+  #low { anchor-name: --a; left: 150px; top: 370px; width: 60px; height: 30px }
+  #plain { left: anchor(--a right); top: anchor(--a bottom) }
+  #calc { left: calc(anchor(right) + 5px); top: anchor(top) }
+  .cb > #size { width: anchor-size(width); height: calc(anchor-size(height) / 2) }
+  #corner { position-area: bottom right }
+  #top { position-area: top }
+  #center { top: anchor(bottom); justify-self: anchor-center }
+  #missing { left: anchor(--missing left, 7px); top: 0 }
+  .cb > #flip { height: 20px; position-area: bottom right; position-try-fallbacks: flip-block }
+  /* Only under an anchor-scope: invisible to boxes outside it. */
+  #scope { anchor-scope: --b }
+  #scoped { anchor-name: --b; width: 5px; height: 5px }
+  #outside { left: anchor(--b right, 3px); top: 0 }
+</style>
+<div class="cb">
+  <div id="a"></div>
+  <div id="scope"><div id="scoped"></div></div>
+  <div class="t" id="plain"></div>
+  <div class="t" id="calc"></div>
+  <div class="t" id="size"></div>
+  <div class="t" id="corner"></div>
+  <div class="t" id="top"></div>
+  <div class="t" id="center"></div>
+  <div class="t" id="missing"></div>
+  <div class="t" id="outside"></div>
+</div>
+<div class="cb">
+  <div id="low"></div>
+  <div class="t" id="flip"></div>
+</div>
+<script>
+for (const [id, x, y, w, h] of [
+  ["plain", 210, 140, 10, 10],
+  ["calc", 215, 100, 10, 10],
+  ["size", 0, 0, 60, 20],
+  ["corner", 210, 140, 10, 10],
+  ["top", 175, 90, 10, 10],
+  ["center", 175, 140, 10, 10],
+  ["missing", 7, 0, 10, 10],
+  ["outside", 3, 0, 10, 10],
+  ["flip", 210, 350, 10, 20],
+])
+  test(() => {
+    const e = document.getElementById(id);
+    // #size has auto insets: only its size is under test.
+    const at = id === "size" ? [0, 0] : [e.offsetLeft, e.offsetTop];
+    assert_array_equals([...at, e.offsetWidth, e.offsetHeight], [x, y, w, h]);
+  }, id);
+</script>

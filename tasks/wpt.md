@@ -1,5 +1,49 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## CSS anchor positioning (2026-12-28, not committed)
+
+Linux VM, `--profile fast`, 444915c8 against this tree, upstream 924ba05a. The four directories
+are selected with select.py narrowed to them (1568 testharness URLs, 3371 reftests).
+
+| directory | testharness (1 job) | reftests (8 jobs) |
+|---|---|---|
+| css-anchor-position | 1896 -> **11601** / 13655 | 15 -> **87** / 247 |
+| css-position | 1307 / 1606, same | 152 / 261, same |
+| css-grid | 10770 / 16051, same | 1332 / 1836, same |
+| css-flexbox | 4516 / 4941, same | 932 / 1027, same |
+
+At 8 jobs css-grid testharness swings by thousands (13163, 13392; 100-subtest abspos files go
+0/100 alone on both builds): compare these directories at 1 job.
+
+Lost, all css-anchor-position, each passing before only because nothing was positioned or parsed:
+- anchor-invalid-fallback -4: getComputedStyle of min/max-* shows `anchor-size()` on a box that
+  is not absolutely positioned (should be the initial value; resolved_style.rs).
+- anchor-scope-shadow-names -3, anchor-name-in-shadow-002 -1: names are not tree-scoped.
+- anchor-position-multicol-001 -1: anchors inside columns are in flow coordinates.
+- position-try-order-include-base-002 -1: position-try-order.
+- anchor-scroll-js-expose -1 (now TIMEOUT) and reftest position-area-change: no scroll
+  compensation.
+
+Gates (Linux): `--selftest`, `--jstest` (150 PASS, 1 FAIL "navigator device APIs", same on the
+base), `--forms`, `--interaction`, `--anim`, `--jsrevive`, `cargo test -p sarko` (48 passed),
+sarko-anchor.txt 9/9. Not run: `bench`, `--media`, `--process`, `sarko-host`, Windows build,
+other WPT directories.
+
+Stylo already parsed everything behind `layout.css.anchor-positioning.enabled` (now on).
+Resolution is in layout: Taffy's out-of-flow loop asks `LayoutContainingBlock::anchor_position`
+(compute/oof.rs), and vendor/blitz-dom/src/layout/anchor.rs answers with px insets and sizes as a
+style override (`stylo_taffy::AnchoredStyle`). Nothing is stored past the layout pass; the tree
+is walked for anchor names only when an out-of-flow box uses anchor positioning.
+
+Covered: anchor(), anchor-size() (also in calc()), position-area, anchor-center, anchor-name /
+anchor-scope / position-anchor, position-try-fallbacks of position-area values and flip-block /
+inline / x / y.
+
+Next cluster, each a larger change: `@position-try` rules (a re-cascade per try; Stylo's servo
+side has no entry point for it) with flip-start and position-try-order; non-atomic inline
+anchors (needs rects from inline layout); scroll compensation and position-visibility
+(relayout or paint offsets on scroll); vertical writing modes; popover implicit anchors.
+
 ## Regression check of b06d2c50, SVG DOM, table part backgrounds (2026-12-28, not committed)
 
 6cecaded against b06d2c50, Linux VM, `--profile fast`, same manifest and job count. Full

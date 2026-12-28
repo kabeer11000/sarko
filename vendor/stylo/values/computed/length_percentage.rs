@@ -639,7 +639,60 @@ impl From<&CalcAnchorSide> for AnchorSide {
     }
 }
 
+// sarko patch: anchor functions for the servo engine (Gecko's `resolve_anchor` below calls into
+// Gecko); layout supplies the values (blitz-dom layout/anchor.rs).
+/// One `anchor()` or `anchor-size()` to resolve.
+pub enum SarkoAnchorRef<'a> {
+    /// `anchor()`
+    Offset(&'a crate::values::generics::position::TreeScoped<crate::values::DashedIdent>, AnchorSide),
+    /// `anchor-size()`
+    Size(
+        &'a crate::values::generics::position::TreeScoped<crate::values::DashedIdent>,
+        crate::values::generics::length::AnchorSizeKeyword,
+    ),
+}
+
 impl CalcLengthPercentage {
+    /// sarko patch: the value of this calc() with every anchor function replaced by `lookup`'s
+    /// result or its fallback; `None` if one has neither.
+    pub fn sarko_resolve_anchors(
+        &self,
+        basis: Length,
+        lookup: &dyn Fn(SarkoAnchorRef) -> Option<f32>,
+    ) -> Option<f32> {
+        fn visit(
+            node: &CalcNode,
+            lookup: &dyn Fn(SarkoAnchorRef) -> Option<f32>,
+        ) -> Result<Option<CalcNode>, ()> {
+            let (found, fallback) = match node {
+                CalcNode::Anchor(f) => (
+                    lookup(SarkoAnchorRef::Offset(&f.target_element, AnchorSide::from(&f.side))),
+                    f.fallback.as_ref(),
+                ),
+                CalcNode::AnchorSize(f) => (
+                    lookup(SarkoAnchorRef::Size(&f.target_element, f.size)),
+                    f.fallback.as_ref(),
+                ),
+                _ => return Ok(None),
+            };
+            Ok(Some(match found {
+                Some(px) => CalcNode::Leaf(ComputedLeaf::Length(Length::new(px))),
+                None => {
+                    let mut node = fallback.ok_or(())?.node.clone();
+                    node.map_node(|n| visit(n, lookup))?;
+                    node
+                },
+            }))
+        }
+        let mut node = self.node.clone();
+        node.map_node(|n| visit(n, lookup)).ok()?;
+        let resolved = Self {
+            clamping_mode: self.clamping_mode,
+            node,
+        };
+        Some(resolved.resolve(basis).px())
+    }
+
     /// Resolves the percentage.
     #[inline]
     pub fn resolve(&self, basis: Length) -> Length {

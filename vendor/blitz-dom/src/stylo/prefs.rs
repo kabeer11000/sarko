@@ -62,6 +62,8 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.transform-box.enabled", true);
         // sarko patch: the SVG properties, `pointer-events: visibleFill` and the other SVG values
         style_config::set_pref!("layout.css.svg-properties.enabled", true);
+        // sarko patch: CSS Anchor Positioning (layout/anchor.rs)
+        style_config::set_pref!("layout.css.anchor-positioning.enabled", true);
         style_config::set_pref!("layout.threads", -1);
     });
 }

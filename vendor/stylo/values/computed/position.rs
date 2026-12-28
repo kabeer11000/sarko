@@ -164,6 +164,13 @@ impl TryTacticAdjustment for Inset {
     }
 }
 
+impl Inset {
+    /// sarko patch: [`TryTacticAdjustment`] for layout's position-try fallbacks.
+    pub fn sarko_flip(&mut self, old_side: PhysicalSide, new_side: PhysicalSide) {
+        self.try_tactic_adjustment(old_side, new_side);
+    }
+}
+
 impl Position {
     /// `50% 50%`
     #[inline]

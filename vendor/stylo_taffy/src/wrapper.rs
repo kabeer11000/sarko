@@ -48,6 +48,19 @@ bitflags! {
     }
 }
 
+/// sarko patch: the values of an anchor-positioned box, resolved by layout (physical axes).
+#[derive(Copy, Clone, Debug)]
+pub struct AnchoredStyle {
+    pub inset: taffy::Rect<taffy::LengthPercentageAuto>,
+    pub size: taffy::Size<taffy::Dimension>,
+    pub min_size: taffy::Size<taffy::LengthPercentageAuto>,
+    pub max_size: taffy::Size<taffy::LengthPercentageAuto>,
+    pub margin: taffy::Rect<taffy::LengthPercentageAuto>,
+    /// `None`: the style's
+    pub align_self: Option<taffy::AlignSelf>,
+    pub justify_self: Option<taffy::AlignSelf>,
+}
+
 /// A wrapper struct for anything that `Deref`s to a [`stylo::ComputedValues`](ComputedValues) (can be pointed to by an `&` reference, [`Arc`](std::sync::Arc),
 /// [`Ref`](std::cell::Ref), etc). It implements [`taffy`]'s [layout traits](taffy::traits) and can used with Taffy's [layout algorithms](taffy::compute).
 pub struct TaffyStyloStyle<T: Deref<Target = ComputedValues>> {
@@ -57,6 +70,8 @@ pub struct TaffyStyloStyle<T: Deref<Target = ComputedValues>> {
     pub flags: StyleFlags,
     /// sarko patch: physical border widths that replace the style's (collapsed table borders)
     pub collapsed_border: Option<taffy::Rect<f32>>,
+    /// sarko patch: resolved anchor positioning values that replace the style's
+    pub anchored: Option<AnchoredStyle>,
     /// The writing mode of the algorithm laying this box out, whose inline/block axes the Taffy
     /// getters are expressed in (see [`crate::writing_mode`]). Defaults to the style's own.
     #[cfg(feature = "writing-mode")]
@@ -94,6 +109,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
             style,
             flags,
             collapsed_border: None,
+            anchored: None,
             #[cfg(feature = "writing-mode")]
             layout_wm,
             #[cfg(feature = "writing-mode")]
@@ -111,6 +127,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
             style,
             flags,
             collapsed_border: None,
+            anchored: None,
             #[cfg(feature = "writing-mode")]
             layout_wm,
             #[cfg(feature = "writing-mode")]
@@ -268,11 +285,19 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn inset(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
+        // sarko patch: anchor positioning
+        if let Some(anchored) = &self.anchored {
+            return anchored.inset;
+        }
         self.rect(convert::inset_rect(&self.style))
     }
 
     #[inline]
     fn size(&self) -> taffy::Size<taffy::Dimension> {
+        // sarko patch: anchor positioning
+        if let Some(anchored) = &self.anchored {
+            return anchored.size;
+        }
         if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
             return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
         }
@@ -291,6 +316,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn min_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
+        // sarko patch: anchor positioning
+        if let Some(anchored) = &self.anchored {
+            return anchored.min_size;
+        }
         if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
             return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
         }
@@ -303,6 +332,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn max_size(&self) -> taffy::Size<taffy::LengthPercentageAuto> {
+        // sarko patch: anchor positioning
+        if let Some(anchored) = &self.anchored {
+            return anchored.max_size;
+        }
         if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
             return taffy::Size { width: taffy::style_helpers::auto(), height: taffy::style_helpers::auto() };
         }
@@ -321,6 +354,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
 
     #[inline]
     fn margin(&self) -> taffy::Rect<taffy::LengthPercentageAuto> {
+        // sarko patch: anchor positioning
+        if let Some(anchored) = &self.anchored {
+            return anchored.margin;
+        }
         if self.flags.contains(StyleFlags::IS_SPLIT_INLINE) {
             let zero = taffy::LengthPercentageAuto::length(0.0);
             return taffy::Rect { left: zero, right: zero, top: zero, bottom: zero };
@@ -1123,6 +1160,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridItemStyle for TaffyStyloStyle
 impl<T: Deref<Target = ComputedValues>> taffy::OofItemStyle for TaffyStyloStyle<T> {
     #[inline]
     fn align_self(&self) -> Option<taffy::AlignSelf> {
+        // sarko patch: anchor positioning
+        if let Some(align) = self.anchored.and_then(|a| a.align_self) {
+            return Some(align);
+        }
         self.oof_self_alignment(
             self.style.get_position().align_self.0,
             !self.align_axis_is_inline(),
@@ -1131,6 +1172,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::OofItemStyle for TaffyStyloStyle<
 
     #[inline]
     fn justify_self(&self) -> Option<taffy::AlignSelf> {
+        // sarko patch: anchor positioning
+        if let Some(align) = self.anchored.and_then(|a| a.justify_self) {
+            return Some(align);
+        }
         self.oof_self_alignment(
             self.style.get_position().justify_self.0,
             self.align_axis_is_inline(),
