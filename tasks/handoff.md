@@ -1,5 +1,16 @@
 # Lead handoff (resume point)
 
+## 2026-12-28 morning (lead): owner daily-driving says performance feels 1:6 against Edge
+- Released alpha-20261228-4 (off-thread module compile) and -5 (async scroll past sticky/wheel
+  listeners/animations, querySelector and shadow style speed, WPT round). Service workers are in
+  master behind SARKO_SW=1 (not reviewed for security; do not enable by default).
+- Running: forced style/layout cost (C:/sarko-wt/perf), layout reftest clusters (C:/sarko-wt/wpt),
+  both building on the VM (i-04763c7be2e676b8c, running; stop it when the queue is empty).
+- Telemetry: main-thread "slow js" and "slow build" stalls dominate. Start-up still 2.5-3.5 s cold
+  on the laptop (lock wait 1.3-2 s, not yet rechecked on -5).
+- Measure trap: a release build run without SARKO_PORTABLE=1 installs itself and leaves sarko.exe
+  processes that ruin timings.
+
 ## 2026-12-25 afternoon (lead): owner goal -- WPT 95% total, performance on par with Edge
 - Owner: cut releases on own judgment after significant uplift. Released alpha-20261225-3 (offsetParent
   panic, GC abort on a stale reflector cell, one-strike GPU fallback, idle CPU).
