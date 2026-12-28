@@ -854,7 +854,8 @@ pub(crate) fn perform_oof_layout(
         hoisted.push(candidate.node);
 
         // sarko patch: CSS anchor positioning: try the position options in order until one
-        // fits its inset-modified containing block; if none does, the first one.
+        // fits its inset-modified containing block; if none does, the box's own style
+        // (`usize::MAX`).
         let mut attempt = 0;
         let mut last_resort = false;
         let OofBoxLayout {
@@ -886,7 +887,7 @@ pub(crate) fn perform_oof_layout(
                 break oof_box;
             }
             last_resort = !anchored.more;
-            attempt = if anchored.more { attempt + 1 } else { 0 };
+            attempt = if anchored.more { attempt + 1 } else { usize::MAX };
         };
         let location = layout.location;
         let final_size = layout.size;

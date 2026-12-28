@@ -204,6 +204,21 @@ impl crate::document::BaseDocument {
         }
         self.snapshots.clear();
 
+        // sarko patch: layout, not the cascade, applies @position-try rules, so a box with
+        // fallbacks is laid out again after any stylesheet change. (Stylo's list of changed
+        // rule names misses removals that hit its cascade data cache.)
+        if rules_changed {
+            for (_, node) in self.nodes.iter_mut() {
+                let falls_back = node
+                    .primary_styles()
+                    .is_some_and(|s| !s.get_position().position_try_fallbacks.value.0.is_empty());
+                if falls_back {
+                    node.clear_layout_cache();
+                    node.insert_damage(crate::layout::damage::ALL_DAMAGE);
+                }
+            }
+        }
+
         let mut sets = self.animations.sets.write();
         // sarko patch: an element without style data is not rendered: it left the document or
         // sits in a `display: none` subtree (the traversal drops those styles; CSS Animations:

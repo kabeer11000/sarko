@@ -1,4 +1,4 @@
 # CSS anchor positioning (vendor/blitz-dom/src/layout/anchor.rs):
 # SARKO_WPT_MANIFEST=sarko-anchor.txt browser --selftest --wpt
-# Expected: 9/9.
+# Expected: 12/12.
 /sarko-selftest/anchor.html

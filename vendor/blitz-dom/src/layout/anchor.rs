@@ -1,23 +1,30 @@
 //! sarko patch: CSS Anchor Positioning (css-anchor-position-1), resolved while the containing
 //! block lays out an absolutely positioned box (Taffy `LayoutContainingBlock::anchor_position`):
 //! `anchor()`, `anchor-size()` (also inside `calc()`), `position-area`, `anchor-center`,
-//! `anchor-name` / `anchor-scope` / `position-anchor`, and `position-try-fallbacks` made of
-//! `position-area` values and flip-block / flip-inline / flip-x / flip-y.
+//! `anchor-name` / `anchor-scope` / `position-anchor`, `position-try-fallbacks` (`@position-try`
+//! rules, `position-area` values and try tactics, each cascaded by Stylo's
+//! `resolve_position_try`) and `position-try-order`.
 //!
 //! The box becomes a plain abspos box with px insets and sizes, handed to Taffy as a style
 //! override. All state here lives for one layout pass. A box that uses nothing of the above
 //! costs a few discriminant checks; the tree is walked (once per pass) only if one does.
 //!
-//! ponytail: not done: `@position-try` rules and flip-start (need a re-cascade / axis swap),
-//! `position-try-order`, `position-visibility`, non-atomic inline boxes as anchors, scroll and
+//! ponytail: not done: the remembered "last successful" option, `position-visibility`, non-atomic inline boxes as anchors, scroll and
 //! transform adjustment of the anchor's rect, tree scoping of names across shadow roots,
 //! vertical writing modes, popover implicit anchors.
+
+mod area;
+mod resolved;
+
+use area::{center_on, region};
 
 use std::collections::HashMap;
 
 use style::Atom;
-use style::logical_geometry::{LogicalAxis, PhysicalSide};
+use style::logical_geometry::{LogicalAxis, PhysicalSide, WritingMode};
 use style::properties::ComputedValues;
+use style::servo_arc::Arc;
+use style::shared_lock::StylesheetGuards;
 use style::values::computed::length_percentage::{SarkoAnchorRef, Unpacked};
 use style::values::computed::{CSSPixelLength, LengthPercentage, Percentage};
 use style::values::generics::NonNegative;
@@ -27,14 +34,15 @@ use style::values::generics::length::{
 use style::values::generics::position::{AnchorSideKeyword, Inset};
 use style::values::specified::align::AlignFlags;
 use style::values::specified::position::{
-    PositionAnchorKeyword, PositionArea, PositionAreaAxis, PositionAreaTrack,
-    PositionTryFallbacksItem, PositionTryFallbacksTryTacticKeyword as Tactic,
+    PositionAnchorKeyword, PositionAreaAxis, PositionAreaTrack, PositionTryFallbacksItem,
+    PositionTryOrder,
 };
 use stylo_taffy::{AnchoredStyle, convert};
 use taffy::style_helpers::TaffyAuto as _;
 use taffy::{AnchorPosition, CoreStyle as _, Point, Rect, ResolveOrZero as _, Size};
 
 use super::{LayoutPassState, resolve_calc_value};
+use crate::stylo::BlitzNode;
 use crate::{BaseDocument, NodeId};
 
 type InsetValue = Inset<Percentage, LengthPercentage>;
@@ -48,6 +56,8 @@ pub(super) struct AnchorPass {
     /// The override for the box being positioned (read by `get_oof_item_style`).
     pub(super) current: Option<(NodeId, AnchoredStyle)>,
     names: Option<Names>,
+    /// The `position-try` styles computed in this pass: `current` points into their calc()s.
+    styles: Vec<Arc<ComputedValues>>,
 }
 
 #[derive(Default)]
@@ -103,16 +113,6 @@ fn uses_anchors(style: &ComputedValues) -> bool {
         || pos.align_self.0.value() == AlignFlags::ANCHOR_CENTER
         || pos.justify_self.0.value() == AlignFlags::ANCHOR_CENTER
         || !pos.position_try_fallbacks.value.0.is_empty()
-}
-
-/// A fallback this module can apply.
-fn supported(item: &PositionTryFallbacksItem) -> bool {
-    match item {
-        PositionTryFallbacksItem::PositionArea(_) => true,
-        PositionTryFallbacksItem::IdentAndOrTactic(t) => {
-            t.ident.is_empty() && t.try_tactic.iter().all(|k| *k != Tactic::FlipStart)
-        }
-    }
 }
 
 /// The containing block of a box's layout: where its `location` is relative to.
@@ -237,6 +237,26 @@ struct Resolver<'a> {
 }
 
 impl Resolver<'_> {
+    /// The default anchor: `position-anchor`, or a pseudo-element's originating element.
+    fn default_anchor(&self, style: &ComputedValues) -> Option<Rect<f32>> {
+        let (doc, boxed) = (self.doc, self.boxed);
+        let implicit_rect = || {
+            let parent = doc.nodes[boxed].parent?;
+            let p = doc.nodes.get(parent)?;
+            if p.before() != Some(boxed) && p.after() != Some(boxed) {
+                return None;
+            }
+            anchor_rect(doc, self.names, parent, boxed, self.cb)
+        };
+        let pos = style.get_position();
+        match &pos.position_anchor.value {
+            PositionAnchorKeyword::Ident(name) => self.named(&name.0),
+            PositionAnchorKeyword::Auto => implicit_rect(),
+            PositionAnchorKeyword::Normal if !pos.position_area.first.is_none() => implicit_rect(),
+            _ => None,
+        }
+    }
+
     fn named(&self, name: &Atom) -> Option<Rect<f32>> {
         let scope = scope_of(self.doc, self.boxed, name);
         self.names
@@ -483,36 +503,192 @@ impl Resolver<'_> {
     }
 }
 
-/// The part of one axis of the 3x3 grid that `track` selects. `area` and `anchor` are
-/// (start, end) on that axis.
-fn region(area: (f32, f32), anchor: (f32, f32), track: PositionAreaTrack) -> (f32, f32) {
-    let lines = [
-        area.0.min(anchor.0),
-        anchor.0,
-        anchor.1,
-        area.1.max(anchor.1),
-    ];
-    let (from, to) = match track {
-        PositionAreaTrack::Start => (0, 1),
-        PositionAreaTrack::Center => (1, 2),
-        PositionAreaTrack::End => (2, 3),
-        PositionAreaTrack::SpanStart => (0, 2),
-        PositionAreaTrack::SpanEnd => (1, 3),
-        PositionAreaTrack::SpanAll => (0, 3),
-    };
-    (lines[from], lines[to])
+/// One position option of a box, resolved.
+struct Placement {
+    anchored: AnchoredStyle,
+    /// The box's containing area and inset-modified containing block, as edges relative to the
+    /// containing block's border box.
+    area: Rect<f32>,
+    imcb: Rect<f32>,
+    /// `position-area` replaced the area.
+    replaces_area: bool,
 }
 
-/// The insets of an `anchor-center` box: the widest range of `area` centered on `anchor`.
-fn center_on(area: (f32, f32), anchor: (f32, f32)) -> (f32, f32) {
-    let center = (anchor.0 + anchor.1) / 2.0;
-    let half = (center - area.0).min(area.1 - center).max(0.0);
-    (center - half - area.0, area.1 - center - half)
+/// What all position options of a box share.
+struct Positioned<'a> {
+    doc: &'a BaseDocument,
+    names: &'a Names,
+    boxed: NodeId,
+    cb: NodeId,
+    area: Rect<f32>,
+    cb_wm: WritingMode,
+}
+
+/// The computed style of `boxed` with position option `item` applied; `None` if the option
+/// names no `@position-try` rule.
+fn option_style(
+    doc: &BaseDocument,
+    boxed: NodeId,
+    base: &Arc<ComputedValues>,
+    item: &PositionTryFallbacksItem,
+) -> Option<Arc<ComputedValues>> {
+    let node = doc.nodes.get(boxed)?;
+    let lock = doc.guard.read();
+    let guards = StylesheetGuards {
+        author: &lock,
+        ua_or_user: &lock,
+    };
+    let scope = base.get_position().position_try_fallbacks.scope;
+    doc.stylist
+        .resolve_position_try(base, &guards, scope, BlitzNode(node), item)
+}
+
+/// Resolve the insets, sizes, margins and alignment `style` gives the box.
+fn place(on: &Positioned<'_>, style: &ComputedValues) -> Placement {
+    let Positioned {
+        doc,
+        names,
+        boxed,
+        cb,
+        cb_wm,
+        ..
+    } = *on;
+    let pos = style.get_position();
+    let margin = style.get_margin();
+    let mut align = [pos.justify_self.0, pos.align_self.0];
+    let position_area = pos.position_area;
+    let self_wm = style.writing_mode;
+
+    let mut resolver = Resolver {
+        doc,
+        names,
+        boxed,
+        cb,
+        default: None,
+        area: on.area,
+        cb_rtl: !cb_wm.is_bidi_ltr(),
+        self_rtl: !self_wm.is_bidi_ltr(),
+    };
+    resolver.default = resolver.default_anchor(style);
+
+    // `position-area` replaces the area; insets that are `auto` become 0.
+    let mut replaces_area = false;
+    if let Some(anchor) = resolver.default
+        && !position_area.first.is_none()
+    {
+        let physical = position_area.to_physical(cb_wm, self_wm);
+        let (mut kx, mut ky) = (physical.first, physical.second);
+        if kx.axis() == PositionAreaAxis::Vertical || ky.axis() == PositionAreaAxis::Horizontal {
+            std::mem::swap(&mut kx, &mut ky);
+        }
+        if let (Some(tx), Some(ty)) = (kx.track(), ky.track()) {
+            let area = resolver.area;
+            let (left, right) = region((area.left, area.right), (anchor.left, anchor.right), tx);
+            let (top, bottom) = region((area.top, area.bottom), (anchor.top, anchor.bottom), ty);
+            resolver.area = Rect {
+                left,
+                right,
+                top,
+                bottom,
+            };
+            replaces_area = true;
+            for (i, (keyword, axis)) in [(kx, LogicalAxis::Inline), (ky, LogicalAxis::Block)]
+                .into_iter()
+                .enumerate()
+            {
+                if matches!(align[i].value(), AlignFlags::NORMAL | AlignFlags::AUTO)
+                    && let Some(default) = keyword.to_self_alignment(axis, &cb_wm)
+                {
+                    align[i] = default;
+                }
+            }
+        }
+    }
+
+    use PhysicalSide::{Bottom, Left, Right, Top};
+    let mut inset = [
+        resolver.inset(&pos.left, Left),
+        resolver.inset(&pos.right, Right),
+        resolver.inset(&pos.top, Top),
+        resolver.inset(&pos.bottom, Bottom),
+    ];
+    let area = resolver.area;
+    let zero = taffy::LengthPercentageAuto::length(0.0);
+    let mut alignment = [None, None];
+    for axis in 0..2 {
+        let i = axis * 2;
+        let flags = align[axis];
+        if flags.value() == AlignFlags::ANCHOR_CENTER
+            && inset[i].is_none()
+            && inset[i + 1].is_none()
+            && let Some(anchor) = resolver.default
+        {
+            let (start, end) = if axis == 0 {
+                center_on((area.left, area.right), (anchor.left, anchor.right))
+            } else {
+                center_on((area.top, area.bottom), (anchor.top, anchor.bottom))
+            };
+            inset[i] = Some(taffy::LengthPercentageAuto::length(start));
+            inset[i + 1] = Some(taffy::LengthPercentageAuto::length(end));
+        }
+        if replaces_area {
+            inset[i] = inset[i].or(Some(zero));
+            inset[i + 1] = inset[i + 1].or(Some(zero));
+        }
+        alignment[axis] = convert::item_alignment(flags, false);
+    }
+
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    let px = |v: Option<taffy::LengthPercentageAuto>, basis: f32| {
+        v.map_or(0.0, |v| v.resolve_or_zero(Some(basis), resolve_calc_value))
+    };
+    let imcb = Rect {
+        left: area.left + px(inset[0], width),
+        right: area.right - px(inset[1], width),
+        top: area.top + px(inset[2], height),
+        bottom: area.bottom - px(inset[3], height),
+    };
+    let auto = taffy::LengthPercentageAuto::AUTO;
+    let anchored = AnchoredStyle {
+        inset: Rect {
+            left: inset[0].unwrap_or(auto),
+            right: inset[1].unwrap_or(auto),
+            top: inset[2].unwrap_or(auto),
+            bottom: inset[3].unwrap_or(auto),
+        },
+        size: Size {
+            width: resolver.size(&pos.width, true),
+            height: resolver.size(&pos.height, false),
+        },
+        min_size: Size {
+            width: resolver.min_size(&pos.min_width, true),
+            height: resolver.min_size(&pos.min_height, false),
+        },
+        max_size: Size {
+            width: resolver.max_size(&pos.max_width, true),
+            height: resolver.max_size(&pos.max_height, false),
+        },
+        margin: Rect {
+            left: resolver.margin(&margin.margin_left, true),
+            right: resolver.margin(&margin.margin_right, true),
+            top: resolver.margin(&margin.margin_top, false),
+            bottom: resolver.margin(&margin.margin_bottom, false),
+        },
+        justify_self: alignment[0],
+        align_self: alignment[1],
+    };
+    Placement {
+        anchored,
+        area,
+        imcb,
+        replaces_area,
+    }
 }
 
 impl LayoutPassState<'_> {
     /// Set up the style override for out-of-flow box `boxed` of containing block `cb`, for the
-    /// `attempt`th of its position options (0: its own style, then its fallbacks).
+    /// `attempt`th of its position options in the order to try them (`usize::MAX`: the box's own
+    /// style, used when none fits).
     pub(super) fn resolve_anchor_position(
         &mut self,
         cb: NodeId,
@@ -529,222 +705,76 @@ impl LayoutPassState<'_> {
             return None;
         }
         let cb_style = doc.nodes.get(cb)?.primary_styles()?;
-        let (cb_wm, self_wm) = (cb_style.writing_mode, style.writing_mode);
-        if cb_wm.is_vertical() || self_wm.is_vertical() {
+        let cb_wm = cb_style.writing_mode;
+        if cb_wm.is_vertical() || style.writing_mode.is_vertical() {
             return None;
         }
-        let names = self.anchor.names.get_or_insert_with(|| collect_names(doc));
-        let pos = style.get_position();
-
-        let fallbacks: Vec<&PositionTryFallbacksItem> = pos
-            .position_try_fallbacks
-            .value
-            .0
-            .iter()
-            .filter(|item| supported(item))
-            .collect();
-        let fallback = attempt
-            .checked_sub(1)
-            .and_then(|i| fallbacks.get(i).copied());
-
-        let margin = style.get_margin();
-        let mut insets = [
-            pos.left.clone(),
-            pos.right.clone(),
-            pos.top.clone(),
-            pos.bottom.clone(),
-        ];
-        let mut margins = [
-            margin.margin_left.clone(),
-            margin.margin_right.clone(),
-            margin.margin_top.clone(),
-            margin.margin_bottom.clone(),
-        ];
-        let mut align = [pos.justify_self.0, pos.align_self.0];
-        let mut position_area: PositionArea = pos.position_area;
-        match fallback {
-            Some(PositionTryFallbacksItem::PositionArea(area)) => position_area = *area,
-            Some(PositionTryFallbacksItem::IdentAndOrTactic(t)) => {
-                use PhysicalSide::{Bottom, Left, Right, Top};
-                for &tactic in t.try_tactic.iter() {
-                    if !position_area.first.is_none() {
-                        position_area = position_area.with_tactic(cb_wm, tactic);
-                    }
-                    let (axis, a, b) = match tactic {
-                        Tactic::FlipInline | Tactic::FlipX => (0, Left, Right),
-                        Tactic::FlipBlock | Tactic::FlipY => (1, Top, Bottom),
-                        Tactic::FlipStart => continue,
-                    };
-                    let i = axis * 2;
-                    insets.swap(i, i + 1);
-                    margins.swap(i, i + 1);
-                    insets[i].sarko_flip(b, a);
-                    insets[i + 1].sarko_flip(a, b);
-                    let flags = align[axis].flags();
-                    align[axis] = match align[axis].value() {
-                        AlignFlags::START => AlignFlags::END | flags,
-                        AlignFlags::END => AlignFlags::START | flags,
-                        AlignFlags::SELF_START => AlignFlags::SELF_END | flags,
-                        AlignFlags::SELF_END => AlignFlags::SELF_START | flags,
-                        AlignFlags::LEFT => AlignFlags::RIGHT | flags,
-                        AlignFlags::RIGHT => AlignFlags::LEFT | flags,
-                        _ => align[axis],
-                    };
-                }
-            }
-            None => {}
-        }
-
-        let mut resolver = Resolver {
+        let on = Positioned {
             doc,
-            names,
+            names: self.anchor.names.get_or_insert_with(|| collect_names(doc)),
             boxed,
             cb,
-            default: None,
             area: Rect {
                 left: area_offset.x,
                 right: area_offset.x + area_size.width,
                 top: area_offset.y,
                 bottom: area_offset.y + area_size.height,
             },
-            cb_rtl: !cb_style.writing_mode.is_bidi_ltr(),
-            self_rtl: !self_wm.is_bidi_ltr(),
+            cb_wm,
         };
-
-        // The default anchor: `position-anchor`, or a pseudo-element's originating element.
-        let implicit = node.parent.filter(|&p| {
-            doc.nodes
-                .get(p)
-                .is_some_and(|p| p.before() == Some(boxed) || p.after() == Some(boxed))
-        });
-        let implicit_rect = || anchor_rect(doc, resolver.names, implicit?, boxed, cb);
-        resolver.default = match &pos.position_anchor.value {
-            PositionAnchorKeyword::Ident(name) => resolver.named(&name.0),
-            PositionAnchorKeyword::Auto => implicit_rect(),
-            PositionAnchorKeyword::Normal if !position_area.first.is_none() => implicit_rect(),
-            _ => None,
-        };
-
-        // `position-area` replaces the area; insets that are `auto` become 0.
-        let mut replaces_area = false;
-        if let Some(anchor) = resolver.default
-            && !position_area.first.is_none()
-        {
-            let physical = position_area.to_physical(cb_wm, self_wm);
-            let (mut kx, mut ky) = (physical.first, physical.second);
-            if kx.axis() == PositionAreaAxis::Vertical || ky.axis() == PositionAreaAxis::Horizontal
-            {
-                std::mem::swap(&mut kx, &mut ky);
-            }
-            if let (Some(tx), Some(ty)) = (kx.track(), ky.track()) {
-                let area = resolver.area;
-                let (left, right) =
-                    region((area.left, area.right), (anchor.left, anchor.right), tx);
-                let (top, bottom) =
-                    region((area.top, area.bottom), (anchor.top, anchor.bottom), ty);
-                resolver.area = Rect {
-                    left,
-                    right,
-                    top,
-                    bottom,
-                };
-                replaces_area = true;
-                for (i, (keyword, axis)) in [(kx, LogicalAxis::Inline), (ky, LogicalAxis::Block)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    if matches!(align[i].value(), AlignFlags::NORMAL | AlignFlags::AUTO)
-                        && let Some(default) = keyword.to_self_alignment(axis, &cb_wm)
-                    {
-                        align[i] = default;
-                    }
+        // The options: the box's own style (`None`), then its fallbacks.
+        let fallbacks = &style.get_position().position_try_fallbacks.value.0;
+        let order = style.get_position().position_try_order;
+        let (option, placement, count) = if order == PositionTryOrder::Normal {
+            // Cascade only the option being tried.
+            let item = attempt.checked_sub(1).and_then(|i| fallbacks.get(i));
+            let option = item.and_then(|item| option_style(doc, boxed, &style, item));
+            let placement = place(&on, option.as_deref().unwrap_or(&style));
+            (option, placement, fallbacks.len() + 1)
+        } else {
+            // Largest inset-modified containing block first (stable).
+            let mut computed = Vec::new();
+            computed.push((None, place(&on, &style)));
+            for item in fallbacks.iter() {
+                if let Some(option) = option_style(doc, boxed, &style, item) {
+                    let placement = place(&on, &option);
+                    computed.push((Some(option), placement));
                 }
             }
-        }
-
-        use PhysicalSide::{Bottom, Left, Right, Top};
-        let mut inset = [
-            resolver.inset(&insets[0], Left),
-            resolver.inset(&insets[1], Right),
-            resolver.inset(&insets[2], Top),
-            resolver.inset(&insets[3], Bottom),
-        ];
-        let area = resolver.area;
-        let zero = taffy::LengthPercentageAuto::length(0.0);
-        let mut alignment = [None, None];
-        for axis in 0..2 {
-            let i = axis * 2;
-            let flags = align[axis];
-            if flags.value() == AlignFlags::ANCHOR_CENTER
-                && inset[i].is_none()
-                && inset[i + 1].is_none()
-                && let Some(anchor) = resolver.default
-            {
-                let (start, end) = if axis == 0 {
-                    center_on((area.left, area.right), (anchor.left, anchor.right))
-                } else {
-                    center_on((area.top, area.bottom), (anchor.top, anchor.bottom))
+            if attempt != usize::MAX {
+                let room = |p: &Placement| match order {
+                    PositionTryOrder::MostWidth | PositionTryOrder::MostInlineSize => {
+                        p.imcb.right - p.imcb.left
+                    }
+                    _ => p.imcb.bottom - p.imcb.top,
                 };
-                inset[i] = Some(taffy::LengthPercentageAuto::length(start));
-                inset[i + 1] = Some(taffy::LengthPercentageAuto::length(end));
+                computed.sort_by(|a, b| room(&b.1).total_cmp(&room(&a.1)));
             }
-            if replaces_area {
-                inset[i] = inset[i].or(Some(zero));
-                inset[i + 1] = inset[i + 1].or(Some(zero));
-            }
-            alignment[axis] = convert::item_alignment(flags, false);
-        }
-
-        let (width, height) = (area.right - area.left, area.bottom - area.top);
-        let px = |v: Option<taffy::LengthPercentageAuto>, basis: f32| {
-            v.map_or(0.0, |v| v.resolve_or_zero(Some(basis), resolve_calc_value))
+            let count = computed.len();
+            let index = if attempt < count { attempt } else { 0 };
+            let (option, placement) = computed.swap_remove(index);
+            (option, placement, count)
         };
-        let imcb = Rect {
-            left: area.left + px(inset[0], width),
-            right: area.right - px(inset[1], width),
-            top: area.top + px(inset[2], height),
-            bottom: area.bottom - px(inset[3], height),
-        };
-        let auto = taffy::LengthPercentageAuto::AUTO;
-        let anchored = AnchoredStyle {
-            inset: Rect {
-                left: inset[0].unwrap_or(auto),
-                right: inset[1].unwrap_or(auto),
-                top: inset[2].unwrap_or(auto),
-                bottom: inset[3].unwrap_or(auto),
-            },
-            size: Size {
-                width: resolver.size(&pos.width, true),
-                height: resolver.size(&pos.height, false),
-            },
-            min_size: Size {
-                width: resolver.min_size(&pos.min_width, true),
-                height: resolver.min_size(&pos.min_height, false),
-            },
-            max_size: Size {
-                width: resolver.max_size(&pos.max_width, true),
-                height: resolver.max_size(&pos.max_height, false),
-            },
-            margin: Rect {
-                left: resolver.margin(&margins[0], true),
-                right: resolver.margin(&margins[1], true),
-                top: resolver.margin(&margins[2], false),
-                bottom: resolver.margin(&margins[3], false),
-            },
-            justify_self: alignment[0],
-            align_self: alignment[1],
-        };
-        let more = attempt < fallbacks.len();
+        let Placement {
+            anchored,
+            area,
+            imcb,
+            replaces_area,
+        } = placement;
+        self.anchor.styles.extend(option);
         self.anchor.current = Some((boxed, anchored));
         Some(AnchorPosition {
-            area_size: Size { width, height },
+            area_size: Size {
+                width: area.right - area.left,
+                height: area.bottom - area.top,
+            },
             area_offset: Point {
                 x: area.left,
                 y: area.top,
             },
             replaces_area,
             imcb,
-            more,
+            more: attempt < count - 1,
         })
     }
 }

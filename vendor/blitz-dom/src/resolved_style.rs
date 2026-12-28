@@ -771,19 +771,31 @@ impl BaseDocument {
             // `min-width: auto` / `min-height: auto` resolve to `auto` only for
             // boxes with a preferred aspect ratio and for flex and grid items;
             // otherwise (including when no box is generated) they resolve to `0px`
-            "min-width" | "min-height" => {
+            "min-width" | "min-height" | "max-width" | "max-height" => {
+                let is_min = property_name.starts_with("min");
+                // sarko patch: anchor-size() resolves at computed-value time.
+                let anchored = self.anchored_size_value(node_id, styles, property_name);
+                match anchored {
+                    Some(Some(value)) => return value,
+                    Some(None) if !is_min => return "none".to_string(),
+                    _ => {}
+                }
                 let pos_styles = styles.get_position();
-                let is_auto = if property_name == "min-width" {
-                    pos_styles.min_width.is_auto()
-                } else {
-                    pos_styles.min_height.is_auto()
-                };
+                let is_auto = anchored.is_some()
+                    || if property_name == "min-width" {
+                        pos_styles.min_width.is_auto()
+                    } else {
+                        pos_styles.min_height.is_auto()
+                    };
                 let has_aspect_ratio =
                     !matches!(pos_styles.aspect_ratio.ratio, PreferredRatio::None);
                 let preserves_auto =
                     generates_box && (has_aspect_ratio || self.is_flex_or_grid_item(node_id));
-                if is_auto && !preserves_auto {
+                if is_min && is_auto && !preserves_auto {
                     return format_px(0.0);
+                }
+                if is_min && anchored.is_some() {
+                    return "auto".to_string();
                 }
             }
             "transform" if has_layout_box => {

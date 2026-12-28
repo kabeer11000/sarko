@@ -238,7 +238,8 @@ pub trait LayoutContainingBlock: LayoutPartialTree {
     fn get_oof_item_style(&self, node_id: NodeId) -> Self::OofItemStyle<'_>;
 
     /// sarko patch: CSS anchor positioning. Called before an out-of-flow box is sized against
-    /// `containing_block`, for its `attempt`th position option (0: its own style). `Some` gives
+    /// `containing_block`, for the `attempt`th position option to try (`usize::MAX`: its own
+    /// style, when none fits). `Some` gives
     /// the area to use, and `get_oof_item_style` then returns the box's resolved style.
     #[inline(always)]
     fn anchor_position(

@@ -653,13 +653,21 @@ pub enum SarkoAnchorRef<'a> {
 }
 
 impl CalcLengthPercentage {
-    /// sarko patch: the value of this calc() with every anchor function replaced by `lookup`'s
-    /// result or its fallback; `None` if one has neither.
+    /// sarko patch: the px value of this calc() with its anchor functions substituted.
     pub fn sarko_resolve_anchors(
         &self,
         basis: Length,
         lookup: &dyn Fn(SarkoAnchorRef) -> Option<f32>,
     ) -> Option<f32> {
+        Some(self.sarko_substitute_anchors(lookup)?.resolve(basis).px())
+    }
+
+    /// sarko patch: this calc() with every anchor function replaced by `lookup`'s result or its
+    /// fallback; `None` if one has neither.
+    pub fn sarko_substitute_anchors(
+        &self,
+        lookup: &dyn Fn(SarkoAnchorRef) -> Option<f32>,
+    ) -> Option<LengthPercentage> {
         fn visit(
             node: &CalcNode,
             lookup: &dyn Fn(SarkoAnchorRef) -> Option<f32>,
@@ -686,11 +694,7 @@ impl CalcLengthPercentage {
         }
         let mut node = self.node.clone();
         node.map_node(|n| visit(n, lookup)).ok()?;
-        let resolved = Self {
-            clamping_mode: self.clamping_mode,
-            node,
-        };
-        Some(resolved.resolve(basis).px())
+        Some(LengthPercentage::new_calc(node, self.clamping_mode))
     }
 
     /// Resolves the percentage.

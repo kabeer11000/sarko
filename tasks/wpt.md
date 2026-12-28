@@ -36,13 +36,42 @@ style override (`stylo_taffy::AnchoredStyle`). Nothing is stored past the layout
 is walked for anchor names only when an out-of-flow box uses anchor positioning.
 
 Covered: anchor(), anchor-size() (also in calc()), position-area, anchor-center, anchor-name /
-anchor-scope / position-anchor, position-try-fallbacks of position-area values and flip-block /
+anchor-scope / position-anchor, position-try-fallbacks and flip-block /
 inline / x / y.
 
-Next cluster, each a larger change: `@position-try` rules (a re-cascade per try; Stylo's servo
-side has no entry point for it) with flip-start and position-try-order; non-atomic inline
+Next cluster, each a larger change: non-atomic inline
 anchors (needs rects from inline layout); scroll compensation and position-visibility
 (relayout or paint offsets on scroll); vertical writing modes; popover implicit anchors.
+
+### Second round: @position-try and invalid anchor-size() (2026-12-28, not committed)
+
+Against 6ca735f0, same selection:
+
+| directory | testharness (1 job) | reftests (8 jobs) |
+|---|---|---|
+| css-anchor-position | 11601 -> **11901** / 13655 | 87 -> **89** / 247 |
+| css-position, css-grid, css-flexbox | same | same |
+
+The css-grid and css-flexbox testharness totals also vary between runs of one build at 1 job
+(grid 12602 and 10770 on 6ca735f0), so compare runs made back to back.
+
+- `@position-try` rules, `flip-start` and `position-try-order`: every option is cascaded by
+  Stylo's `resolve_position_try`; the hand-written tactic flipping is gone. A stylesheet change
+  lays out boxes with fallbacks again.
+- `getComputedStyle` of `min-*`/`max-*` substitutes `anchor-size()` with the anchor's size or the
+  fallback, else the initial value (layout/anchor/resolved.rs).
+- Lost: reftest anchor-scroll-position-try-012 (scroll compensation).
+
+Remaining: resolved insets show the box's own style, not the applied option; `CSSPositionTryRule`
+is not in the CSSOM; the last successful option is not remembered; scroll following and
+`position-visibility` (need relayout or paint offsets on scroll, with a perf measurement);
+`@container anchored()`; tree-scoped names.
+`sheet.disabled = true` does not restyle (any rule, also on 6ca735f0), which fails the last
+subtest of at-position-try-invalidation.
+
+Gates after this round (Linux): `--selftest`, `--jstest` (150 PASS, the same 1 FAIL), `--forms`,
+`--interaction`, `--anim`, `--jsrevive`, `cargo test -p sarko` (48 passed), sarko-anchor.txt
+12/12. Not run: `bench`, `--media`, `--process`, `sarko-host`, Windows build.
 
 ## Regression check of b06d2c50, SVG DOM, table part backgrounds (2026-12-28, not committed)
 

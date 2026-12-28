@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- anchor(), anchor-size(), position-area, anchor-center and position-try-fallbacks. -->
+<!-- anchor(), anchor-size(), position-area, anchor-center, position-try fallbacks and order. -->
 <meta charset="utf-8">
 <script src="/resources/testharness.js"></script>
 <script src="/resources/testharnessreport.js"></script>
@@ -17,6 +17,10 @@
   #center { top: anchor(bottom); justify-self: anchor-center }
   #missing { left: anchor(--missing left, 7px); top: 0 }
   .cb > #flip { height: 20px; position-area: bottom right; position-try-fallbacks: flip-block }
+  @position-try --up { position-area: top right }
+  .cb > #rule { height: 20px; position-area: bottom right; position-try-fallbacks: --missing, --up }
+  .cb > #start { height: 20px; position-area: bottom; position-try-fallbacks: flip-start }
+  .cb > #tallest { position-area: top right; position-try-order: most-height; position-try-fallbacks: flip-block }
   /* Only under an anchor-scope: invisible to boxes outside it. */
   #scope { anchor-scope: --b }
   #scoped { anchor-name: --b; width: 5px; height: 5px }
@@ -33,10 +37,13 @@
   <div class="t" id="center"></div>
   <div class="t" id="missing"></div>
   <div class="t" id="outside"></div>
+  <div class="t" id="tallest"></div>
 </div>
 <div class="cb">
   <div id="low"></div>
   <div class="t" id="flip"></div>
+  <div class="t" id="rule"></div>
+  <div class="t" id="start"></div>
 </div>
 <script>
 for (const [id, x, y, w, h] of [
@@ -49,6 +56,10 @@ for (const [id, x, y, w, h] of [
   ["missing", 7, 0, 10, 10],
   ["outside", 3, 0, 10, 10],
   ["flip", 210, 350, 10, 20],
+  ["rule", 210, 350, 10, 20],
+  // flip-start swaps width and height, and `bottom` becomes `right`.
+  ["start", 210, 380, 20, 10],
+  ["tallest", 210, 140, 10, 10],
 ])
   test(() => {
     const e = document.getElementById(id);
