@@ -575,7 +575,7 @@ impl App {
     pub fn paint_scrollbar(&mut self) {
         let Some((x, _, _, ty, th, _)) = self.scrollbar() else { return };
         let s = self.ui_scale();
-        let hot = self.shell.sb_drag.is_some();
+        let hot = self.shell.sb_drag.is_some() || crate::offthread::dragging();
         let colour = if hot { 0x7d828a } else { 0xb4b8be };
         let Some(r) = self.renderer.as_mut() else { return };
         let inset = (3.0 * s).round() as u32;

@@ -8,8 +8,9 @@
 //! The thread runs no page code and enters no arena. Other platforms use minifb directly on the
 //! main thread (macOS windows must stay there).
 //!
-//! `SARKO_UI_SCROLL_TEST=<s>[,<notch>]` (measurements): 3 s after start, post wheel messages to
-//! our own window for `s` seconds, then log the present intervals. No desktop input.
+//! `SARKO_UI_SCROLL_TEST=<s>[,<notch>[,keys|bar]]` (measurements): 3 s after start, post wheel
+//! messages (Down/Up arrow presses; a drag of the scroll thumb) to our own window for `s`
+//! seconds, then log the present intervals. No desktop input.
 
 use blitz_arena::chrome::win::{wake_keys, wake_window};
 use blitz_arena::blocked::{self, Input};
@@ -61,6 +62,10 @@ struct State {
     wheel_at: (f32, f32),
     /// The engine let a turn wait too long and has not run since: no more waiting.
     stuck: bool,
+    /// Scrolling keys waiting for the engine: since when, and how far each goes.
+    steps: Vec<(Instant, u32, offthread::Step)>,
+    /// The pressed left button is on the scrollbar, and the engine does not hear of it.
+    bar: bool,
 }
 
 struct Shared {
@@ -99,8 +104,8 @@ fn drag_out(out: &Out) -> u8 {
     rx.recv().unwrap_or(0)
 }
 
-/// With whether Ctrl is down.
-struct Sink(Arc<Shared>, bool);
+/// With whether Ctrl, Shift and Alt are down.
+struct Sink(Arc<Shared>, bool, bool, bool);
 
 impl InputCallback for Sink {
     fn add_char(&mut self, c: u32) {
@@ -113,7 +118,30 @@ impl InputCallback for Sink {
     }
     fn set_key_state(&mut self, key: Key, down: bool) {
         let n = blitz_arena::press::next();
-        self.0.state().keys.push(Ev::Key(key, down, n));
+        let mut s = self.0.state();
+        s.keys.push(Ev::Key(key, down, n));
+        match key {
+            Key::LeftShift | Key::RightShift => self.2 = down,
+            Key::LeftAlt | Key::RightAlt => self.3 = down,
+            _ => {}
+        }
+        if down && !self.1 && !self.3 && s.steps.len() < 64 {
+            use offthread::Step;
+            let step = match key {
+                Key::Up => Some(Step::Line(-1.0)),
+                Key::Down => Some(Step::Line(1.0)),
+                Key::PageUp => Some(Step::Page(-1.0)),
+                Key::PageDown => Some(Step::Page(1.0)),
+                Key::Space => Some(Step::Page(if self.2 { -1.0 } else { 1.0 })),
+                Key::Home => Some(Step::End(-1.0)),
+                Key::End => Some(Step::End(1.0)),
+                _ => None,
+            };
+            if let Some(step) = step {
+                s.steps.push((Instant::now(), key as u32, step));
+            }
+        }
+        drop(s);
         match key {
             Key::LeftCtrl | Key::RightCtrl => self.1 = down,
             Key::Backspace if down => blocked::input(n, Input::Backspace),
@@ -155,7 +183,7 @@ impl Window {
                 // SAFETY: returns this thread's id.
                 let shared = Arc::new(Shared { state: Mutex::default(), tasks: Mutex::default(), quit: AtomicBool::new(false), thread: unsafe { GetCurrentThreadId() } });
                 setup(&mut window);
-                window.set_input_callback(Box::new(Sink(shared.clone(), false)));
+                window.set_input_callback(Box::new(Sink(shared.clone(), false, false, false)));
                 let _ = DRAG.set(shared.clone());
                 let _ = blitz_arena::dnd::os::VIA_WINDOW_THREAD.set(drag_out);
                 publish(&window, &shared, None);
@@ -252,6 +280,7 @@ impl Window {
             let mut s = self.shared.state();
             self.wheel = std::mem::take(&mut s.wheel);
             (s.wheel_since, s.stuck) = (None, false);
+            s.steps.clear();
             let click = s.clicks.pop_front();
             // Keys typed after a press that is not executed yet wait a turn: the engine reads
             // keys before buttons, and the press decides where they go.
@@ -412,6 +441,20 @@ fn publish(window: &minifb::Window, shared: &Shared, at: Option<(f32, f32)>) {
     let mut s = shared.state();
     let mut changed = (s.open, s.active, s.size) != (open, active, size);
     (s.open, s.active, s.size) = (open, active, size);
+    let mut buttons = buttons;
+    if buttons[0] && !s.buttons[0] && !s.bar {
+        let at = at.unwrap_or_else(|| cursor(window.get_window_handle() as usize));
+        s.bar = offthread::bar_down(at.0, at.1);
+        changed |= s.bar; // the thumb is drawn as held
+    }
+    if s.bar {
+        if buttons[0] {
+            buttons[0] = false;
+        } else {
+            (s.bar, changed) = (false, true);
+            offthread::bar_up();
+        }
+    }
     if s.buttons != buttons {
         s.buttons = buttons;
         // Where the button message says, else where the pointer is now.
@@ -448,7 +491,7 @@ fn pump(mut window: minifb::Window, shared: &Shared) {
             task(&mut window);
         }
         let hwnd = window.get_window_handle() as usize;
-        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick).min(click.as_mut().map_or(u32::MAX, |c| c.tick(hwnd))).min(overdue(shared));
+        let wait = test.as_mut().map_or(u32::MAX, ScrollTest::tick).min(click.as_mut().map_or(u32::MAX, |c| c.tick(hwnd))).min(overdue(shared)).min(overdue_keys(shared));
         // SAFETY: a standard message loop on the thread that owns the window.
         unsafe {
             // QS_ALLINPUT includes sent messages (resize, close), delivered during the wait.
@@ -464,6 +507,7 @@ fn pump(mut window: minifb::Window, shared: &Shared) {
                 let at = (WM_MOUSEFIRST..=WM_XBUTTONDBLCLK).contains(&msg.message) && msg.message != WM_MOUSEWHEEL;
                 let at = at.then(|| ((msg.lParam & 0xffff) as i16 as f32, ((msg.lParam >> 16) & 0xffff) as i16 as f32));
                 if let Some((x, y)) = at {
+                    offthread::bar_move(y);
                     blocked::pointer(x, y);
                 }
                 publish(&window, shared, at);
@@ -513,8 +557,28 @@ fn overdue(shared: &Shared) -> u32 {
         return left.as_millis() as u32 + 1;
     }
     s.wheel_since = None;
+    offthread::stalled();
     if offthread::wheel(s.wheel_at.0, s.wheel_at.1, -s.wheel as f64 * 6.0, true) {
         (s.wheel, s.stuck) = (0.0, true);
+    } else {
+        offthread::refused(offthread::refusal(s.wheel_at.0, s.wheel_at.1));
+    }
+    u32::MAX
+}
+
+/// Scrolling keys the engine has not taken within `offthread::WAIT`.
+fn overdue_keys(shared: &Shared) -> u32 {
+    let mut s = shared.state();
+    let Some(&(since, ..)) = s.steps.first() else { return u32::MAX };
+    let left = offthread::WAIT.saturating_sub(since.elapsed());
+    if !s.stuck && !left.is_zero() {
+        return left.as_millis() as u32 + 1;
+    }
+    offthread::stalled();
+    for (_, code, step) in std::mem::take(&mut s.steps) {
+        if offthread::key(code, step) {
+            s.stuck = true;
+        }
     }
     u32::MAX
 }
@@ -527,15 +591,29 @@ struct ScrollTest {
     end: Instant,
     notch: i16,
     since_us: u64,
+    what: What,
+}
+
+#[derive(Clone, Copy)]
+enum What {
+    Wheel,
+    Keys,
+    /// The held thumb's pointer (client device px).
+    Bar(Option<(f32, f32)>),
 }
 
 impl ScrollTest {
     fn from_env(hwnd: usize) -> Option<ScrollTest> {
         let v = std::env::var("SARKO_UI_SCROLL_TEST").ok()?;
+        let what = match v.rsplit(',').next() {
+            Some("keys") => What::Keys,
+            Some("bar") => What::Bar(None),
+            _ => What::Wheel,
+        };
         let mut parts = v.split(',').filter_map(|p| p.parse::<i64>().ok());
         let (secs, notch) = (parts.next()? as u64, parts.next().unwrap_or(40) as i16);
         let start = Instant::now() + Duration::from_secs(3);
-        Some(ScrollTest { hwnd, start, next: start, end: start + Duration::from_secs(secs), notch, since_us: 0 })
+        Some(ScrollTest { hwnd, start, next: start, end: start + Duration::from_secs(secs), notch, since_us: 0, what })
     }
 
     /// Post the wheel messages that are due; how long to wait for the next (ms).
@@ -543,6 +621,10 @@ impl ScrollTest {
         let now = Instant::now();
         if now >= self.end {
             if self.since_us != 0 {
+                if let What::Bar(Some((x, y))) = self.what {
+                    // SAFETY: our window.
+                    unsafe { PostMessageW(self.hwnd as HWND, WM_LBUTTONUP, 0, point(x, y)) };
+                }
                 report(std::mem::take(&mut self.since_us));
             }
             return u32::MAX;
@@ -551,16 +633,49 @@ impl ScrollTest {
             if self.since_us == 0 {
                 self.since_us = blitz_arena::framelog::now_us();
             }
-            self.next += Duration::from_millis(16);
+            // A key or a drag step goes about ten times as far as a wheel message; at about the
+            // wheel's speed, so a stall stays inside the painted band.
+            self.next += Duration::from_millis(match self.what {
+                What::Wheel => 16,
+                What::Bar(_) => 64,
+                What::Keys => 128,
+            });
             // Down for 1.5 s, up for 1.5 s.
             let dir = if now.duration_since(self.start).as_millis() / 1500 % 2 == 0 { -1 } else { 1 };
-            let mut p = POINT { x: 300, y: 400 };
-            // SAFETY: our window; lParam of a wheel message is in screen coordinates.
-            unsafe {
-                windows_sys::Win32::Graphics::Gdi::ClientToScreen(self.hwnd as HWND, &mut p);
-                let w = ((dir * self.notch) as u16 as usize) << 16;
-                let l = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as isize;
-                PostMessageW(self.hwnd as HWND, WM_MOUSEWHEEL, w, l);
+            let hwnd = self.hwnd as HWND;
+            match &mut self.what {
+                What::Wheel => {
+                    let mut p = POINT { x: 300, y: 400 };
+                    // SAFETY: our window; lParam of a wheel message is in screen coordinates.
+                    unsafe {
+                        windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut p);
+                        let w = ((dir * self.notch) as u16 as usize) << 16;
+                        let l = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as isize;
+                        PostMessageW(hwnd, WM_MOUSEWHEEL, w, l);
+                    }
+                }
+                What::Keys => {
+                    // Scan codes (extended) of the Down and Up arrows.
+                    let l = (if dir < 0 { 0x150 } else { 0x148 }) << 16;
+                    // SAFETY: our window.
+                    unsafe {
+                        PostMessageW(hwnd, WM_KEYDOWN, 0, l);
+                        PostMessageW(hwnd, WM_KEYUP, 0, l);
+                    }
+                }
+                What::Bar(held) => match held {
+                    // SAFETY (both): our window.
+                    None => {
+                        if let Some((x, y)) = offthread::thumb() {
+                            *held = Some((x, y));
+                            unsafe { PostMessageW(hwnd, WM_LBUTTONDOWN, 1, point(x, y)) };
+                        }
+                    }
+                    Some((x, y)) => {
+                        *y -= dir as f32;
+                        unsafe { PostMessageW(hwnd, WM_MOUSEMOVE, 1, point(*x, *y)) };
+                    }
+                },
             }
         }
         self.next.saturating_duration_since(Instant::now()).as_millis() as u32
@@ -627,11 +742,16 @@ impl ClickTest {
     }
 }
 
+/// lParam of a client mouse message.
+fn point(x: f32, y: f32) -> isize {
+    ((y as u16 as u32) << 16 | x as u16 as u32) as isize
+}
+
 fn report(since_us: u64) {
     let p = blitz_arena::framelog::presents(since_us);
     let mut gaps: Vec<f64> = p.windows(2).map(|w| (w[1] - w[0]) as f64 / 1000.0).collect();
     gaps.sort_by(f64::total_cmp);
     let at = |q: f64| gaps.get(((gaps.len().max(1) - 1) as f64 * q) as usize).copied().unwrap_or(0.0);
     let (alone, frames) = offthread::counts();
-    log::warn!(target: "ui", "scroll test: {} presents, interval p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} ms; {alone} wheel turns off the engine thread, {frames} scroll redraws", p.len(), at(0.5), at(0.95), at(0.99), at(1.0));
+    log::warn!(target: "ui", "scroll test: {} presents, interval p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} ms; {alone} wheel turns off the engine thread, {frames} scroll redraws {}", p.len(), at(0.5), at(0.95), at(0.99), at(1.0), offthread::why());
 }

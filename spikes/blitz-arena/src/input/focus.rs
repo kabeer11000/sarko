@@ -99,6 +99,12 @@ impl App {
         doc.get_focussed_node_id().filter(|&id| doc.try_root_element().is_none_or(|r| r.id != id))
     }
 
+    /// Whether `id` is the active document's <body>.
+    pub fn is_body(&self, id: NodeId) -> bool {
+        let Some(r) = self.tabs[self.active].root() else { return false };
+        r.doc.get_node(id).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == blitz_dom::local_name!("body"))
+    }
+
     /// Whether the focused element takes typing (<input>, <textarea>).
     pub fn editable_focus(&self) -> bool {
         let Some(r) = self.tabs[self.active].root() else { return false };

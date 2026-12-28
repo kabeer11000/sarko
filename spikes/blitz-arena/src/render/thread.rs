@@ -168,7 +168,7 @@ impl Drop for RenderThread {
     /// Stop the thread and wait for it: the surface it owns must go before the window.
     fn drop(&mut self) {
         offthread::set_wake(None); // holds a sender
-        offthread::set_hint(None);
+        offthread::set_hint(Err("no-render-thread"));
         self.tx = None;
         if let Some(h) = self.handle.take() {
             let _ = h.join();

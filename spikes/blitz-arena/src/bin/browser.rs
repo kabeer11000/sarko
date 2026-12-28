@@ -1359,6 +1359,7 @@ fn run() {
     let mut wheel_left = 0.0f64;
     // Scroll the render thread showed already (src/offthread.rs), as far as the page has it.
     let mut scrolled_alone = 0.0f64;
+    let mut viewed_alone = 0.0f64; // of that, by keys and the scrollbar
     // Minimize trim (see the loop); SARKO_RESTORE_TRACE=1 prints restore-to-frame times.
     let (mut minimized_at, mut trimmed, mut restored): (Option<Instant>, bool, Option<Instant>) = (None, false, None);
     let restore_trace = std::env::var_os("SARKO_RESTORE_TRACE").is_some();
@@ -1489,6 +1490,8 @@ fn run() {
                 }
                 Seg::Down(key) => key,
             };
+            // Scrolled by the window thread already, the page being busy (src/offthread.rs).
+            let scrolled = blitz_arena::offthread::claim(key as u32);
             // Whether the text typed just before this press (a Space's space) went to the page.
             let page_took_text = std::mem::take(&mut page_took_text);
             if let Some((tab, ch, secret)) = &mut auth {
@@ -1529,7 +1532,7 @@ fn run() {
                     _ => false,
                 },
             };
-            if !took {
+            if !took && !scrolled {
                 let page = app.view().1 as f64 / app.zoom() as f64 * 0.9;
                 match key {
                     Key::Down => app.scroll_by(40.0),
@@ -1630,19 +1633,29 @@ fn run() {
             wheel_left = 0.0;
         }
         // Wheel turns the render thread is already showing (src/offthread.rs): all of it now.
-        let alone = blitz_arena::offthread::target();
+        let (alone, view) = blitz_arena::offthread::totals();
         if alone != scrolled_alone {
-            let (x, y) = blitz_arena::offthread::point();
-            let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
-            app.wheel((x as f64 / scale) as f32, (y as f64 / scale) as f32, 0.0, alone - scrolled_alone);
-            // Shown before the page could cancel it (it was busy): it scrolls all the same.
-            if blitz_arena::offthread::take_forced() && app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
-                app.scroll_by(alone - scrolled_alone);
+            let (dview, dwheel) = (view - viewed_alone, (alone - scrolled_alone) - (view - viewed_alone));
+            if dview != 0.0 {
+                app.scroll_by(dview);
             }
-            scrolled_alone = alone;
+            if dwheel != 0.0 {
+                let (x, y) = blitz_arena::offthread::point();
+                let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
+                app.wheel((x as f64 / scale) as f32, (y as f64 / scale) as f32, 0.0, dwheel);
+                // Shown before the page could cancel it (it was busy): it scrolls all the same.
+                if blitz_arena::offthread::take_forced() && app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
+                    app.scroll_by(dwheel);
+                }
+            }
+            (scrolled_alone, viewed_alone) = (alone, view);
             app.content_dirty = true; // a frame must say it is applied, whether or not it moved
         }
         app.tick_input();
+        // Scrolling keys may bypass a busy page only while nothing else wants them.
+        let field = app.edit.is_some() || auth.is_some() || app.shell.find.as_ref().is_some_and(|f| f.focused);
+        let focus = app.tabs[app.active].arena().is_some_and(|a| a.enter(|| app.focused().is_some_and(|id| !app.is_body(id))));
+        blitz_arena::offthread::set_keys(!field && !focus);
         // Keep hover and the status-bar link current when the page scrolled under the pointer.
         let scroll = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
         if scroll != last_scroll {

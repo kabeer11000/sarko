@@ -51,7 +51,7 @@ pub(crate) struct Frame {
     /// A composited animation frame (render/anim_layer.rs); `list` then holds only overlays.
     pub anim: Option<crate::render::anim_layer::AnimFrame>,
     /// What the engine says about scrolling this page without it (src/offthread.rs).
-    pub scroll: Option<offthread::Page>,
+    pub scroll: Option<Result<offthread::Page, &'static str>>,
     /// `press::taken` when this frame was handed over (src/press.rs).
     pub press_acked: u64,
     /// The tab it shows (src/blocked.rs).
@@ -353,31 +353,42 @@ impl GpuRender {
         // frame: the animation steps back until the engine's next one).
         let kept = (f.layers.is_none() && !f.list.overlay && (f.anim.is_some() || f.partial.is_some())).then(|| self.scrollable.take()).flatten();
         self.scrollable = None;
-        let alone = self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none() && !f.list.overlay;
+        let alone = self.threaded && self.list_on && f.anim.is_none() && f.partial.is_none();
         let scroll = f.scroll.take();
+        // Why a frame leaves nothing to scroll.
+        let no_hint = if f.anim.is_some() || f.partial.is_some() { "partial-frame" } else { "no-layers" };
         let scrollable = f.layers.as_ref().filter(|_| alone).and_then(|lf| {
-            let rect = f.list.layers.iter().find(|l| matches!(l.content, render_list::Content::Page))?.rect;
+            let at = f.list.layers.iter().position(|l| matches!(l.content, render_list::Content::Page))?;
+            let rect = f.list.layers[at].rect;
+            let covers: Vec<_> = f.list.layers[at + 1..].iter().filter(|l| matches!(l.content, render_list::Content::Scene(_)) && render_list::intersects(l.rect, rect)).map(|l| l.rect).collect();
             // A backdrop over scrolled content has its region in the viewport: only the engine
             // moves it. One in a fixed or stuck box stays where it is.
             let fixed = lf.items.iter().any(|i| i.band && matches!(i.body, crate::render_layers::Body::Backdrop { .. })) || lf.band <= rect.3;
-            let page = scroll.filter(|_| !fixed);
+            let page = match scroll {
+                Some(page) if !fixed => page,
+                Some(Err(why)) => Err(why),
+                Some(Ok(_)) if lf.band <= rect.3 => Err("no-margin"),
+                Some(Ok(_)) if covers.iter().any(|c| c.0 <= rect.0 && c.1 <= rect.1 && c.0 + c.2 >= rect.0 + rect.2 && c.1 + c.3 >= rect.1 + rect.3) => Err("popup"),
+                Some(Ok(_)) => Err("backdrop"),
+                None => Err("no-page-state"),
+            };
             let fills = f.list.layers.iter().filter_map(|l| match l.content {
                 render_list::Content::Solid(rgb) if render_list::intersects(l.rect, rect) => Some((l.rect, rgb)),
                 _ => None,
             }).collect();
-            Some(Scrollable { page, rect, size: (w, h), band: lf.band, shift: lf.shift, fills, dy: 0 })
+            Some(Scrollable { page, rect, size: (w, h), band: lf.band, shift: lf.shift, fills, dy: 0, covers, at: std::time::Instant::now() })
         });
         let scrollable = scrollable.or(kept).map(|mut s| {
             if f.layers.is_none() {
                 return s;
             }
-            if s.page.is_some() {
+            if s.page.is_ok() {
                 self.step();
                 s.dy = s.offset(self.smooth);
             }
             s
         });
-        if scrollable.as_ref().is_none_or(|s| s.page.is_none()) {
+        if scrollable.as_ref().is_none_or(|s| s.page.is_err()) {
             self.smooth = offthread::target();
         }
         let dy = scrollable.as_ref().map_or(0, |s| s.dy);
@@ -388,7 +399,7 @@ impl GpuRender {
         if self.held.same_frame(key) {
             self.scrollable = scrollable;
             if self.threaded {
-                offthread::set_hint(self.scrollable.as_ref().and_then(Scrollable::hint));
+                offthread::set_hint(self.scrollable.as_ref().map_or(Err(no_hint), Scrollable::hint));
             }
             f.layers = None;
             f.jobs.clear();
@@ -509,7 +520,7 @@ impl GpuRender {
         }
         self.scrollable = scrollable;
         if self.threaded {
-            offthread::set_hint(self.scrollable.as_ref().and_then(Scrollable::hint));
+            offthread::set_hint(self.scrollable.as_ref().map_or(Err(no_hint), Scrollable::hint));
         }
         self.split = f.list.split().unwrap_or(self.split);
         f.list.clear();

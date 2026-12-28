@@ -14,19 +14,26 @@
 //!   applies the part it has not yet at its next turn, and each frame says how much it holds
 //!   (`Page::acked`), so the render thread shows `TARGET - acked` on top of it and both end at
 //!   the same place.
+//! - Keyboard scrolling keys go to the engine first too (the page may cancel them); only after
+//!   `WAIT`, and only with nothing focused, the window thread scrolls them. The page's scrollbar
+//!   is the window thread's whenever the page may be scrolled alone. Both move the viewport
+//!   (`VIEW`, part of `TARGET`), not what is under the pointer.
+//! - A wheel turn or key the engine let wait that could not be scrolled is reported once per
+//!   reason to the log and telemetry (`refused`).
 //!
 //! Window thread, render thread and engine thread only exchange numbers here: nothing points
 //! into an arena, and nothing in an arena depends on it (invariant 5).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Boxes a page may have that scroll (or take the wheel) on their own; more: the engine
 /// handles every wheel turn.
-const MAX_BLOCKERS: usize = 32;
+const MAX_BLOCKERS: usize = 128;
 
 /// How long a wheel turn waits for a page that may cancel it.
-pub const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+pub const WAIT: Duration = Duration::from_millis(100);
 
 /// What the engine says about the page it painted.
 #[derive(Clone, Default)]
@@ -43,6 +50,19 @@ pub struct Page {
     pub blocking: bool,
     /// x0, y0, x1, y1 in device px relative to the page region.
     pub blockers: Vec<[f32; 4]>,
+    /// A PageDown, CSS px of the page.
+    pub step: f64,
+    pub bar: Option<Bar>,
+}
+
+/// The page's scrollbar, window device px: its left edge, the track's top, the thumb's height
+/// and how far the thumb travels.
+#[derive(Clone, Copy, Default)]
+pub struct Bar {
+    pub x: f32,
+    pub top: f32,
+    pub thumb: f32,
+    pub travel: f32,
 }
 
 /// Where a wheel turn may be taken (window device px).
@@ -50,9 +70,27 @@ pub struct Hint {
     pub rect: [f32; 4],
     pub blockers: Vec<[f32; 4]>,
     pub blocking: bool,
+    pub scroll: f64,
+    pub max: f64,
+    pub acked: f64,
+    pub step: f64,
+    pub bar: Option<Bar>,
 }
 
-static HINT: Mutex<Option<Hint>> = Mutex::new(None);
+/// Or why the page may not be moved.
+static HINT: Mutex<Result<Hint, &'static str>> = Mutex::new(Err("no-frame"));
+/// The part of `TARGET` that scrolls the viewport (keys, scrollbar). Written under `HINT`.
+static VIEW: AtomicU64 = AtomicU64::new(0);
+/// No element has the keyboard (browser.rs, every turn).
+static KEYS: AtomicBool = AtomicBool::new(false);
+/// Scroll keys already scrolled that the engine has still to see, by key code.
+static SKIP: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// Scrollbar drag: pointer y and page scroll at the press.
+static DRAG: Mutex<Option<(f32, f64)>> = Mutex::new(None);
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+/// When a turn last had to be taken from a busy page.
+static STALL: Mutex<Option<Instant>> = Mutex::new(None);
+static REPORTED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 static TARGET: AtomicU64 = AtomicU64::new(0);
 /// The last wheel point taken (window device px, two f32s).
 static POINT: AtomicU64 = AtomicU64::new(0);
@@ -78,7 +116,7 @@ pub(crate) fn wake() {
     }
 }
 
-pub(crate) fn set_hint(hint: Option<Hint>) {
+pub(crate) fn set_hint(hint: Result<Hint, &'static str>) {
     *lock(&HINT) = hint;
 }
 
@@ -90,7 +128,7 @@ pub fn wheel(x: f32, y: f32, dy: f64, waited: bool) -> bool {
     let blocking = {
         let hint = lock(&HINT);
         match hint.as_ref() {
-            Some(h) if inside(&h.rect) && !h.blockers.iter().any(inside) && (waited || !h.blocking) => h.blocking,
+            Ok(h) if inside(&h.rect) && !h.blockers.iter().any(inside) && (waited || !h.blocking) => h.blocking,
             _ => return false,
         }
     };
@@ -103,6 +141,147 @@ pub fn wheel(x: f32, y: f32, dy: f64, waited: bool) -> bool {
     TAKEN.fetch_add(1, Relaxed);
     wake();
     true
+}
+
+/// Why a turn at (x, y) that the engine let wait is not scrolled.
+pub fn refusal(x: f32, y: f32) -> &'static str {
+    let inside = |r: &[f32; 4]| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+    match lock(&HINT).as_ref() {
+        Err(why) => why,
+        Ok(h) if !inside(&h.rect) => "outside-page",
+        Ok(h) if h.blockers.iter().any(inside) => "nested-scroller",
+        Ok(_) => "",
+    }
+}
+
+/// Why nothing may be moved right now ("" if something may).
+pub fn why() -> &'static str {
+    lock(&HINT).as_ref().err().copied().unwrap_or("")
+}
+
+/// Log and count `why` once a run: what the owner's telemetry says about pages that freeze.
+pub fn refused(why: &'static str) {
+    let mut seen = lock(&REPORTED);
+    if !why.is_empty() && why != "nothing-to-scroll" && !seen.contains(&why) {
+        seen.push(why);
+        log::info!(target: "ui", "busy page not scrolled off the main thread: {why}");
+        crate::telemetry::event("session", None, None, Some(&format!("noscroll {why}")));
+    }
+}
+
+/// A page was too busy to take a turn in the last half minute: the painted band is taller then
+/// (render_layers.rs).
+pub(crate) fn stalled_recently() -> bool {
+    lock(&STALL).is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+}
+
+pub fn stalled() {
+    *lock(&STALL) = Some(Instant::now());
+}
+
+/// Where the shown page is heading, CSS px.
+fn heading(h: &Hint) -> f64 {
+    (h.scroll + target() - h.acked).clamp(0.0, h.max.max(0.0))
+}
+
+/// Scroll the viewport by `to(hint, heading)`, kept inside the page.
+fn view_by(h: &Hint, to: f64) {
+    let from = heading(h);
+    let d = to.clamp(0.0, h.max.max(0.0)) - from;
+    if d != 0.0 {
+        VIEW.store((f64::from_bits(VIEW.load(Relaxed)) + d).to_bits(), Relaxed);
+        TARGET.store((target() + d).to_bits(), Relaxed);
+        TAKEN.fetch_add(1, Relaxed);
+        wake();
+    }
+}
+
+/// The engine: the whole distance, and the part of it that moves the viewport.
+pub fn totals() -> (f64, f64) {
+    let _writers = lock(&HINT);
+    (target(), f64::from_bits(VIEW.load(Relaxed)))
+}
+
+pub fn set_keys(free: bool) {
+    KEYS.store(free, Relaxed);
+}
+
+/// A scrolling key the engine let wait: scrolled here if it can be. `code` lets the engine
+/// know not to scroll it again (`claim`).
+#[derive(Clone, Copy)]
+pub enum Step {
+    Line(f64),
+    Page(f64),
+    End(f64),
+}
+
+pub fn key(code: u32, step: Step) -> bool {
+    let hint = lock(&HINT);
+    let Ok(h) = hint.as_ref() else { return false };
+    if !KEYS.load(Relaxed) {
+        return false;
+    }
+    let from = heading(h);
+    view_by(h, match step {
+        Step::Line(sign) => from + sign * 40.0,
+        Step::Page(sign) => from + sign * h.step,
+        Step::End(sign) => if sign < 0.0 { 0.0 } else { h.max },
+    });
+    lock(&SKIP).push(code);
+    true
+}
+
+/// The engine: whether this key press was scrolled already.
+pub fn claim(code: u32) -> bool {
+    let mut skip = lock(&SKIP);
+    skip.iter().position(|&c| c == code).map(|i| skip.remove(i)).is_some()
+}
+
+/// A left press at (x, y): true if it is on the scrollbar of a page that may move alone.
+pub fn bar_down(x: f32, y: f32) -> bool {
+    let hint = lock(&HINT);
+    let Ok(h) = hint.as_ref() else { return false };
+    let Some(b) = h.bar.filter(|b| x >= b.x && x < h.rect[2] && y >= h.rect[1] && y < h.rect[3] && h.max > 0.0) else { return false };
+    // A menu over it, or a scroller that reaches the edge: the engine's press.
+    if h.blockers.iter().any(|r| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]) {
+        return false;
+    }
+    let at = heading(h);
+    let thumb = b.top + b.travel * (at / h.max) as f32;
+    if y >= thumb && y < thumb + b.thumb {
+        *lock(&DRAG) = Some((y, at));
+        DRAGGING.store(true, Relaxed);
+    } else {
+        view_by(h, at + if y < thumb { -h.step } else { h.step });
+    }
+    true
+}
+
+pub fn bar_move(y: f32) {
+    let Some((y0, s0)) = *lock(&DRAG) else { return };
+    let hint = lock(&HINT);
+    let Ok(h) = hint.as_ref() else { return };
+    if let Some(b) = h.bar {
+        view_by(h, s0 + (y - y0) as f64 * h.max / b.travel.max(1.0) as f64);
+    }
+}
+
+pub fn bar_up() {
+    *lock(&DRAG) = None;
+    DRAGGING.store(false, Relaxed);
+}
+
+/// A point on the scroll thumb as shown (window device px), for the scroll test.
+pub fn thumb() -> Option<(f32, f32)> {
+    let hint = lock(&HINT);
+    let h = hint.as_ref().ok()?;
+    let b = h.bar.filter(|_| h.max > 0.0)?;
+    Some(((b.x + h.rect[2]) / 2.0, b.top + b.travel * (heading(h) / h.max) as f32 + b.thumb / 2.0))
+}
+
+/// The thumb is held (it is drawn darker).
+pub(crate) fn dragging() -> bool {
+    DRAGGING.load(Relaxed)
 }
 
 /// Whether a turn taken since the last call was one its page could have cancelled.
@@ -133,13 +312,13 @@ pub fn counts() -> (u64, u64) {
 /// `acked`: see `Page`.
 // ponytail: walks every node per painted frame (a few hundred us on large pages); keep a count
 // of sticky and scrolling boxes in style resolution if it shows in a profile.
-pub fn page(app: &crate::engine::App, acked: f64) -> Option<Page> {
+pub fn page(app: &crate::engine::App, acked: f64) -> Result<Page, &'static str> {
     use blitz_dom::local_name;
     use style::properties::longhands::position::computed_value::T as Position;
     use style::properties::longhands::background_attachment::single_value::computed_value::T as Attachment;
     use style::values::computed::Overflow;
-    let tab = app.tabs.get(app.active)?;
-    let (arena, root) = (tab.arena()?, tab.root()?);
+    use style::properties::longhands::visibility::computed_value::T as Visibility;
+    let Some((arena, root)) = app.tabs.get(app.active).and_then(|t| t.arena().zip(t.root())) else { return Err("no-document") };
     let doc = &root.doc;
     let k = doc.viewport().scale_f64();
     // Collected on the stack: nothing may allocate in the arena for this.
@@ -147,33 +326,45 @@ pub fn page(app: &crate::engine::App, acked: f64) -> Option<Page> {
     let mut n = 0;
     let (max, blocking, slack) = arena.enter(|| {
         let blocking = root.js.has_ctx() && crate::js::call(root.js.ctx as *mut _, "__sarko_wheel_blocking", 0.0, None) != 0.0;
-        let html = doc.try_root_element()?;
+        let html = doc.try_root_element().ok_or("no-document")?;
         for (_, node) in doc.tree().iter() {
             let Some(el) = node.element_data() else { continue };
             let Some(style) = node.primary_styles() else { continue };
             if style.get_background().background_attachment.0.iter().any(|a| *a == Attachment::Fixed) {
-                return None;
+                return Err("fixed-background");
+            }
+            // A hidden menu or drawer takes no wheel.
+            if style.get_inherited_box().visibility != Visibility::Visible {
+                continue;
             }
             let layout = node.final_layout();
             let scrolls = |o: Overflow, more: f32| matches!(o, Overflow::Auto | Overflow::Scroll) && more > 0.5;
             // The root's and a propagating body's overflow is the viewport's.
             let viewport = node.id == html.id || el.name.local == local_name!("body");
             let own = matches!(el.name.local, local_name!("iframe") | local_name!("textarea") | local_name!("select"))
-                || (!viewport && (scrolls(style.get_box().overflow_y, layout.scroll_height()) || scrolls(style.get_box().overflow_x, layout.scroll_width())));
+                // A sideways carousel passes a vertical turn on to the page.
+                || (!viewport && scrolls(style.get_box().overflow_y, layout.scroll_height()));
             if own {
                 let Some(r) = doc.get_client_bounding_rect(node.id).filter(|r| r.width > 0.0 && r.height > 0.0) else { continue };
-                *boxes.get_mut(n)? = [r.x * k, r.y * k, (r.x + r.width) * k, (r.y + r.height) * k].map(|v| v as f32);
+                *boxes.get_mut(n).ok_or("too-many-scrollers")? = [r.x * k, r.y * k, (r.x + r.width) * k, (r.y + r.height) * k].map(|v| v as f32);
                 n += 1;
             }
         }
         let view = doc.viewport().window_size.1 as f64 / k;
         let max = (html.final_layout().size.height.max(html.scroll_height()) as f64 - view).max(0.0);
-        Some((max, blocking, doc.sarko_sticky_slack()))
+        Ok::<_, &'static str>((max, blocking, doc.sarko_sticky_slack()))
     })?;
     // A page that cancels the wheel and has nothing to scroll (a map) keeps every turn.
     if blocking && max <= 0.0 {
-        return None;
+        return Err("wheel-listener-nothing-to-scroll");
+    }
+    if max <= 0.0 {
+        return Err("nothing-to-scroll");
     }
     let range = (root.scroll - slack.0 as f64, root.scroll + slack.1 as f64);
-    Some(Page { scroll: root.scroll, max, k, acked, range, blocking, blockers: boxes[..n].to_vec() })
+    // As the engine's PageDown (browser.rs).
+    let step = app.view().1 as f64 / app.zoom() as f64 * 0.9;
+    let s = app.scale() as f32;
+    let bar = app.scrollbar().map(|(x, top, track, _, thumb, _)| Bar { x: x * s, top: top * s, thumb: thumb * s, travel: (track - thumb) * s });
+    Ok(Page { scroll: root.scroll, max, k, acked, range, blocking, blockers: boxes[..n].to_vec(), step, bar })
 }

@@ -117,17 +117,17 @@ fn a_scroll_without_the_engine_matches_an_engine_frame() {
         doc.resolve_at_time_origin();
         let (up, down) = doc.sarko_sticky_slack();
         let acked = crate::offthread::target();
-        let page = crate::offthread::Page { scroll: from, max: 1e6, k: 1.0, acked, range: (from - up as f64, from + down as f64), blocking: false, blockers: Vec::new() };
+        let page = crate::offthread::Page { scroll: from, max: 1e6, k: 1.0, acked, range: (from - up as f64, from + down as f64), blocking: false, ..Default::default() };
         let mut pixels = vec![0u32; (W * H) as usize];
         for _ in 0..3 {
-            alone.set_scroll_page(Some(page.clone()));
+            alone.set_scroll_page(Ok(page.clone()));
             alone.paint_document(&arena, &mut doc, region);
             let shown = alone.present().is_some();
             if !alone.take_repaint() && shown {
                 break;
             }
         }
-        crate::offthread::set_hint(Some(crate::offthread::Hint { rect: [0.0, 0.0, W as f32, H as f32], blockers: Vec::new(), blocking: false }));
+        crate::offthread::set_hint(Ok(crate::offthread::Hint { rect: [0.0, 0.0, W as f32, H as f32], blockers: Vec::new(), blocking: false, scroll: from, max: 1e6, acked, step: 0.0, bar: None }));
         assert!(crate::offthread::wheel(10.0, 10.0, by, false));
         let Backend::Gpu(g) = &mut alone.backend else { return };
         let Link::Inline(r) = &mut g.link else { panic!("offscreen with readback runs inline") };

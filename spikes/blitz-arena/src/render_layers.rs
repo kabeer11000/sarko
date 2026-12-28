@@ -611,7 +611,17 @@ pub(crate) fn paint(
     let no_margin = *NO_MARGIN;
     // Nothing to scroll (an app shell, a login wall): a margin would only hold memory.
     let tall = doc.try_root_element().is_some_and(|r| r.final_layout().size.height.max(r.scroll_height()) as f64 > view + 0.5);
-    let margin_dev = if state.unstable > 0 || no_margin || !tall { 0.0 } else { (h as f64 / 2.0).floor() };
+    // After a stall the user scrolled through: twice the margin (within the largest texture),
+    // churning or not, or the next stall has nothing to scroll.
+    let half = (h as f64 / 2.0).floor();
+    let stalled = crate::offthread::stalled_recently();
+    let margin_dev = if no_margin || !tall || (state.unstable > 0 && !stalled) {
+        0.0
+    } else if stalled {
+        (h as f64).min((8192u32.saturating_sub(h) / 2) as f64).max(half).floor()
+    } else {
+        half
+    };
     let margin = margin_dev / scale;
     let s_dev = (scroll.y * scale).round();
     let shift_now = s_dev - (state.origin * scale).round();

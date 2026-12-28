@@ -167,7 +167,7 @@ First try before that (own layers on the band design, cut as full-band items): p
    layers only for running transform/opacity animations, the layer raster kept and the
    animated matrix/alpha applied when compositing (needs the animated value outside Stylo's
    restyle, or a cheap per-frame sample).
-4. Async scroll: done for the wheel (section below); what is left is listed there.
+4. Async scroll: wheel, keys and scrollbar done (sections below); what is left is listed there.
 5. Frame latency 1 vs 2 (`SARKO_FRAME_LATENCY`): needs an input-to-photon measurement.
 6. No iGPU here: run `bench --only scroll` on an Intel/AMD iGPU laptop (Vulkan and DX12) and
    under `start /affinity F`.
@@ -210,19 +210,6 @@ layer fallback are the suspects). Pixels: render/scroll_check.rs compares a rend
 with an engine frame at the same position (stuck header, stuck table head, fixed blur) and the
 layered page at rest with the one-scene renderer.
 
-Still on the main thread, in order of value:
-1. Past the band or a sticky boundary the page stops until the engine answers (at most about
-   1.5 margins = 0.75 viewport ahead). Next step: a taller band, or move sticky items alone.
-2. Scrollbar drag, keyboard scrolling, nested scrollers, horizontal wheel.
-3. Pages with a backdrop over scrolled content, fixed backgrounds, over 32 own-scrolling boxes,
-   a layer fallback, or churn (margin 0 for 60 frames).
-4. Hover does not update during a stall; an animation steps back to the last whole frame while
-   scrolled alone; the scrollbar thumb is stale.
-5. Process per tab (SARKO_PROCESS=1) and the CPU renderer: unchanged, engine scroll only.
-6. Other OSes: the window thread is Windows only; elsewhere today's path.
-7. Not measured on the owner's iGPU. A follower adds up to two composite items (full-size
-   passes), where its rows used to be re-rastered each scrolled frame.
-
 Cost on the engine side: bench --only scroll, master d7ab9b7b vs this, 5 alternating rounds for
 Wikipedia and GitHub, median main-thread ms p50 / p95: Wikipedia 3.17 / 6.21 -> 3.49 / 6.80,
 GitHub 3.84 / 7.65 -> 4.20 / 8.31 (+9-10%; identical binaries vary +-30% between rounds here).
@@ -231,3 +218,54 @@ Gates (2026-12-28): render lib tests and all lib tests 160/0; --selftest, --proc
 --interaction 0 failed, --forms 46/0, --media 22/0, --jsrevive, --jstest (js errors 0); --chrome
 79/1 (DevTools front end: the VM build had no .fetched/devtools archive). Not run: sarko-host
 --selftest, bench hib/mem, cargo test -p sarko (root crate untouched).
+
+### Gaps closed (2026-12-28, second round)
+
+Why pages did not scroll off-thread, found on the replays (wheel at device point 300,400):
+- The Guardian: the pointer was over a sideways carousel, and any own-scrolling box took the
+  wheel (3 such boxes, all horizontal-only). Only vertical scrollers block now; hidden ones
+  (`visibility`) do not; the cap is 128 (was 32).
+- Any popup over the page, the hovered-link status bubble included, disabled it. The redraw now
+  writes around popups (`Op::OverAt`, `redraw::uncovered`); popups take the wheel.
+- Bing images: churn had removed the margin. After a stall it is kept.
+Replay wheel turns taken, before -> after: bing images 19 -> 1045 (of 1250), Guardian 0 (round
+one) -> 1250, panes 1098 -> 1250. GitHub, Wikipedia, bing, reddit take turns; icon.kitchen and
+x have nothing to scroll; MDN's sidebar is under the pointer (nested); YouTube signed out:
+`wheel-listener-nothing-to-scroll`.
+
+Added:
+- Telemetry: a turn the engine let wait and that could not be scrolled sends
+  `session` / `noscroll <why>` once a run per reason (and logs under `ui`): fixed-background,
+  nested-scroller, outside-page, too-many-scrollers, no-layers, no-margin, backdrop, popup,
+  partial-frame, no-frame, no-document, wheel-listener-nothing-to-scroll, past-painted-area.
+- Arrows, PageUp/Down, Space, Home, End: the engine first; after 100 ms the window thread
+  scrolls, only with nothing focused and no address/find field. A page that then cancels the
+  key has been scrolled all the same.
+- Scrollbar: whenever the page may move alone, the window thread owns thumb drag and track
+  clicks (the engine never sees the press); the thumb moves with redraws.
+- Raster: for 30 s after a stall the margin is a viewport (band 3h, was 2h; at most 8192 px).
+  Costs one viewport of texture per band item and the record/raster of the extra rows, only
+  on pages that stalled under the user.
+
+`scripts/perf/async-scroll.sh` (GTX 1070, 60 Hz; p99 / max ms between presents; engine only is
+SARKO_RENDER_THREAD=0): sticky 17.0 / 17.2 (engine 1002 / 1009), blocking listener 17.2 / 110
+(1003 / 1009), animation 17.1 / 17.9 (1004 / 1015), arrow keys 232 / 250 (1054 / 1054; a press
+every 128 ms), thumb drag 17.1 / 17.8 (no presents), status bubble 17.1 / 17.4 (1003 / 1010),
+carousel 17.1 / 17.4 (1003 / 1024).
+
+Gates: blitz-arena lib tests 162/0 (8 ignored), --selftest identical, --jstest 151 PASS lines 0
+FAIL, --interaction 0 failed, --anim 33/0, --forms 46/0, --process all PASS, --chrome 79/1
+(DevTools front end: no .fetched archive in the worktree). Not run: bench (the engine-loop
+additions are not on a bench path), --media, --jsrevive, sarko-host, cargo test -p sarko (root
+crate untouched).
+
+Still on the main thread:
+1. Raster: a long stall still ends at the painted band (about 1.5 viewports ahead after the
+   first stall). Fast flings and held keys reach it (keys every 64 ms did, at the direction
+   changes of the test). `noscroll past-painted-area` will say how often.
+2. Nested vertical scrollers (MDN sidebar, app shells like icon.kitchen) and iframes: not
+   moved. Needs each scroller as its own layer (items with their own offset), the same work as
+   moving sticky boxes alone. Not started; wait for the `nested-scroller` counts.
+3. Horizontal scrolling, fixed backgrounds, backdrops over scrolled content, process per tab,
+   the CPU renderer, other OSes: as before.
+4. Not measured on the owner's iGPU.

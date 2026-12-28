@@ -135,7 +135,7 @@ struct Gpu {
     tab: u64,
     switched: bool,
     /// For the next presented frame (`set_scroll_page`).
-    scroll_page: Option<crate::offthread::Page>,
+    scroll_page: Option<Result<crate::offthread::Page, &'static str>>,
 }
 
 enum Link {
@@ -687,9 +687,9 @@ impl Renderer {
     }
 
     /// Whether and how the page painted this frame may be scrolled without the engine.
-    pub fn set_scroll_page(&mut self, page: Option<crate::offthread::Page>) {
+    pub fn set_scroll_page(&mut self, page: Result<crate::offthread::Page, &'static str>) {
         if let Backend::Gpu(g) = &mut self.backend {
-            g.scroll_page = page;
+            g.scroll_page = Some(page);
         }
     }
 

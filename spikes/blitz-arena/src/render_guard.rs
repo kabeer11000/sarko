@@ -93,6 +93,8 @@ pub enum Op<'a> {
     Copy((u32, u32, u32, u32), &'a wgpu::TextureView),
     /// `src` (straight alpha) with its origin at the rectangle's, blended over white.
     Over((u32, u32, u32, u32), &'a wgpu::TextureView),
+    /// `Over`, with `src`'s origin at the given point instead.
+    OverAt((u32, u32, u32, u32), (u32, u32), &'a wgpu::TextureView),
     /// An opaque 0RGB colour (`src` is any texture, unread).
     Fill((u32, u32, u32, u32), u32, &'a wgpu::TextureView),
 }
@@ -406,6 +408,7 @@ impl FrameGuard {
             let (rect, off, rgb, mode) = match *op {
                 Op::Copy(r, _) => (r, (0, 0), 0, 0u32),
                 Op::Over(r, _) => (r, (-(r.0 as i32), -(r.1 as i32)), 0, 1),
+                Op::OverAt(r, o, _) => (r, (-(o.0 as i32), -(o.1 as i32)), 0, 1),
                 Op::Fill(r, rgb, _) => (r, (0, 0), rgb, 2),
             };
             let color = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255].map(|c| c as f32 / 255.0);
@@ -422,7 +425,7 @@ impl FrameGuard {
             .iter()
             .enumerate()
             .map(|(i, op)| {
-                let (Op::Copy(_, src) | Op::Over(_, src) | Op::Fill(_, _, src)) = op;
+                let (Op::Copy(_, src) | Op::Over(_, src) | Op::OverAt(_, _, src) | Op::Fill(_, _, src)) = op;
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("sarko-guard"),
                     layout: &self.guard_layout,
@@ -446,7 +449,7 @@ impl FrameGuard {
             pass.dispatch_workgroups(1, 1, 1);
             pass.set_pipeline(&self.guard);
             for (op, bind) in ops.iter().zip(&binds) {
-                let (Op::Copy(r, _) | Op::Over(r, _) | Op::Fill(r, _, _)) = *op;
+                let (Op::Copy(r, _) | Op::Over(r, _) | Op::OverAt(r, _, _) | Op::Fill(r, _, _)) = *op;
                 pass.set_bind_group(0, bind, &[]);
                 pass.dispatch_workgroups(r.2.div_ceil(8), r.3.div_ceil(8), 1);
             }
