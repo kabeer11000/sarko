@@ -6,7 +6,7 @@
 //! API (input.rs); frames are painted on the CPU into the broker's shared section.
 
 use super::os::{self, Owned, Section};
-use super::{mods_from_bits, Msg};
+use super::{mods_from_bits, page_op, Msg};
 use crate::arena::Hibernated;
 use crate::common;
 use crate::engine::*;
@@ -129,6 +129,11 @@ struct Proc {
     /// A frame's scene did not fit the section: pixels from then on (ponytail: per process;
     /// sending big images over the pipe instead would keep the GPU path).
     scene_too_big: bool,
+    /// A navigation or stop was taken: the old page's scripts stay short (js::LEAVING) until
+    /// the next document arrives.
+    leaving: bool,
+    /// The broker's device scale (page_op::SCALE); frames sent as pixels stay at 1.
+    dpr: f64,
 }
 
 /// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes> <decoders>`
@@ -226,7 +231,14 @@ pub fn main(a: &[String]) {
             Ok(Some(Msg::LsChanged { origin, op, key, value })) => super::services::Calls::ls_changed(&origin, op, &key, &value),
             Ok(Some(Msg::CookiesChanged)) => super::services::Calls::cookies_changed(),
             Ok(Some(m)) => {
+                // The user is leaving or stopping this page: a script holding the thread must
+                // not make them wait for the watchdog (js::LEAVING). After the send, so the
+                // loop finds the message as soon as the script is gone.
+                let leaving = matches!(m, Msg::Navigate { .. } | Msg::Go { .. } | Msg::Page { op: page_op::STOP | page_op::RELOAD_HARD, .. });
                 let _ = mtx.send(Some(m));
+                if leaving {
+                    crate::js::LEAVING.store(true, Ordering::Relaxed);
+                }
             }
             // Broker gone: nothing left to serve.
             _ => std::process::exit(0),
@@ -246,7 +258,7 @@ pub fn main(a: &[String]) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0 };
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
@@ -268,8 +280,15 @@ pub fn main(a: &[String]) {
         }
         p.app.pump_network();
         p.app.tick_js();
+        if p.leaving && p.app.tabs[0].doc_req.is_none() {
+            p.leaving = false;
+            crate::js::LEAVING.store(false, Ordering::Relaxed);
+        }
         p.app.tick_input();
         p.after_input(&reply);
+        for url in std::mem::take(&mut *super::services::NEW_WINDOWS.lock().unwrap()) {
+            reply(Msg::NewWindow { url });
+        }
         // Titles are otherwise refreshed by painting, and a background tab is not painted.
         p.app.refresh_title(0);
         // Fresh, not the `busy` from before the pump: when the last load just finished, this
@@ -335,9 +354,17 @@ impl Proc {
             return;
         }
         let (w, h) = (self.app.w as u32, self.app.h as u32);
-        let mut r = self.other.take().unwrap_or_else(|| if scene { Renderer::recorder(w, h) } else { Renderer::offscreen(Want::Cpu, w, h) });
-        r.resize(w, h);
+        let r = self.other.take().unwrap_or_else(|| if scene { Renderer::recorder(w, h) } else { Renderer::offscreen(Want::Cpu, w, h) });
         self.other = self.app.renderer.replace(r);
+        self.rescale(if scene { self.dpr } else { 1.0 });
+    }
+
+    /// Give the renderer in use `scale`, at the view's size in device pixels.
+    fn rescale(&mut self, scale: f64) {
+        let (w, h) = (self.app.w as f64, self.app.h as f64);
+        let Some(r) = self.app.renderer.as_mut() else { return };
+        r.set_scale(scale);
+        r.resize((w * scale).round() as u32, (h * scale).round() as u32);
         self.app.content_dirty = true;
     }
 
@@ -355,7 +382,10 @@ impl Proc {
                 app.dir = dir.into();
                 app.new_tab(&url);
             }
-            Msg::Navigate { url } if live => app.load(0, normalize_url(&url), true),
+            Msg::Navigate { url } if live => {
+                self.leaving = true;
+                app.load(0, normalize_url(&url), true)
+            }
             Msg::Revive { file, history, hist } if !live && (hist as usize) < history.len() => {
                 let t0 = Instant::now();
                 let a = match os::take_file(file).and_then(Hibernated::revive_from_rw) {
@@ -425,12 +455,40 @@ impl Proc {
                 app.h = h as usize + CHROME_H;
                 self.scratch = vec![0; app.w * CHROME_H];
                 if let Some(r) = app.renderer.as_mut() {
-                    r.resize(w, app.h as u32);
+                    let s = r.scale();
+                    r.resize((w as f64 * s).round() as u32, (app.h as f64 * s).round() as u32);
                 }
                 app.content_dirty = true;
             }
             // The shell's traversal: back/forward revives kept pages (bfcache), 0 reloads.
-            Msg::Go { delta } if live => app.go(0, delta as isize),
+            Msg::Go { delta } if live => {
+                self.leaving = true;
+                app.go(0, delta as isize)
+            }
+            Msg::Page { op, n, text } if live => match op {
+                page_op::STOP => {
+                    self.leaving = true;
+                    app.stop(0)
+                }
+                page_op::RELOAD_HARD => {
+                    self.leaving = true;
+                    app.reload_hard(0)
+                }
+                page_op::ZOOM => {
+                    app.overrides.zoom.insert(TAB, n.clamp(0.25, 5.0));
+                    app.content_dirty = true;
+                }
+                page_op::FIND => {
+                    let (count, index) = app.find_for_broker(text, n as isize);
+                    reply(Msg::Found { count: count as u32, index: index as u32 });
+                }
+                page_op::FIND_CLOSE => app.find_close(),
+                page_op::SCALE => {
+                    self.dpr = (n as f64).clamp(0.5, 5.0);
+                    self.rescale(self.dpr);
+                }
+                _ => {}
+            },
             Msg::Render { scene } if live => {
                 let t0 = Instant::now();
                 let scene = scene && !self.scene_too_big;
@@ -445,7 +503,16 @@ impl Proc {
                     // Safety: the section stays mapped while self lives, and the broker reads it
                     // only after `Frame` (one Render in flight).
                     let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr, self.section.len) };
-                    let n = r.scene().and_then(|s| self.scene_tx.encode(s, w as u32, h as u32, out));
+                    // Recorded at device scale; sent in CSS px, which the broker scales.
+                    let s = r.scale();
+                    let n = r.scene().and_then(|scene| {
+                        if s == 1.0 {
+                            return self.scene_tx.encode(scene, w as u32, h as u32, out);
+                        }
+                        let mut css = vello::Scene::new();
+                        css.append(scene, Some(vello::kurbo::Affine::scale(1.0 / s)));
+                        self.scene_tx.encode(&css, w as u32, h as u32, out)
+                    });
                     r.present();
                     if let Some(n) = n {
                         return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });
@@ -456,6 +523,16 @@ impl Proc {
                     self.app.render_content(&mut self.scratch);
                 }
                 let app = &mut self.app;
+                if app.renderer.as_ref().is_some_and(|r| r.scale() != 1.0) {
+                    // Pixels (no GPU in the broker any more) are sent at CSS size.
+                    self.rescale(1.0);
+                    self.dpr = 1.0;
+                }
+                let app = &mut self.app;
+                if app.content_dirty {
+                    app.render_content(&mut self.scratch);
+                    app.content_dirty = false;
+                }
                 let Some(frame) = app.renderer.as_mut().and_then(|r| r.present()) else { return err("no frame".into()) };
                 // Safety: Resize keeps w * h within the section, which holds section.len bytes.
                 let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr as *mut u32, w * h) };
@@ -483,7 +560,7 @@ impl Proc {
             // Safety: deliberate fault for the crash isolation test.
             Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
             // Input for a tab that is not there yet (or no longer): nothing to do.
-            Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } => {}
+            Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } | Msg::Page { .. } => {}
             Msg::Unknown { .. } => {} // from a newer broker: it checks FEATURES before relying on one
             _ => err("unexpected message".into()),
         }

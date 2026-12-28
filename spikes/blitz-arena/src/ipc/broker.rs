@@ -38,6 +38,10 @@ pub struct Content {
     pub scene_rx: Option<super::scene::Rx>,
     /// Visibility last told to the process (a new process starts visible): Tabs::sync_visible.
     pub shown: bool,
+    /// Zoom last told to the process: Tabs::set_zoom.
+    pub zoom: f32,
+    /// Device scale last told to the process: Tabs::set_dpr.
+    pub dpr: f32,
     /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
     pub proto: u32,
 }
@@ -118,7 +122,7 @@ impl Content {
                 }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, proto: 0 })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, proto: 0 })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {

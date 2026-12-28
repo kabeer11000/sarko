@@ -4,6 +4,7 @@
 //! highlighted; highlighting every match needs a paint hook (tasks/chrome-ui.md).
 
 use crate::engine::{App, Root};
+use crate::ipc::{page_op, Msg};
 use blitz_dom::{BaseDocument, NodeId};
 
 #[derive(Default, Clone)]
@@ -52,6 +53,7 @@ impl App {
 
     pub fn find_close(&mut self) {
         if self.shell.find.take().is_some() {
+            self.remote_input(|| Msg::Page { op: page_op::FIND_CLOSE, n: 0.0, text: String::new() });
             self.with_root(|doc, _| doc.clear_text_selection());
             self.content_dirty = true;
             self.chrome_dirty = true;
@@ -83,6 +85,11 @@ impl App {
     /// Search again and select match `index + step` (0: re-run for an edited query).
     pub fn find_step(&mut self, step: isize) {
         let Some(f) = self.shell.find.clone() else { return };
+        // A tab in its own process searches there; the count comes back as `Found`.
+        if self.remote_input(|| Msg::Page { op: page_op::FIND, n: step as f32, text: f.query.clone() }) {
+            self.chrome_dirty = true;
+            return;
+        }
         let (count, index) = self
             .with_root(|doc, scroll| {
                 let m = matches(doc, &f.query);
@@ -111,6 +118,16 @@ impl App {
         }
         self.content_dirty = true;
         self.chrome_dirty = true;
+    }
+
+    /// A content process's side of `find_step`: (matches, current).
+    pub(crate) fn find_for_broker(&mut self, query: String, step: isize) -> (usize, usize) {
+        self.shell.find.get_or_insert_with(Find::default).query = query;
+        let id = self.tabs[self.active].id;
+        // The document may not have been laid out by a paint yet.
+        self.with_root(|doc, _| crate::anim::resolve(id, doc));
+        self.find_step(step);
+        self.shell.find.as_ref().map_or((0, 0), |f| (f.count, f.index))
     }
 
     /// Run `f` on the active tab's document inside its arena.

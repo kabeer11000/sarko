@@ -92,7 +92,13 @@ pub enum Msg {
     /// The broker's cookie jar changed: drop cached document.cookie values. Sent before the
     /// answer that caused it, and only to processes whose Hello lists `COOKIES_CHANGED`.
     CookiesChanged,
+    /// A chrome command on the page (`page_op`).
+    Page { op: u8, n: f32, text: String },
     // content -> broker
+    /// Answer to `Page` find: matches, and the current one.
+    Found { count: u32, index: u32 },
+    /// window.open / target=_blank: a new foreground tab.
+    NewWindow { url: String },
     /// First message of a content process: its dialect (`IPC_PROTO`), engine build id
     /// (`arena::build_id`) and `FEATURES`.
     Hello { proto: u32, engine: u64, features: Vec<String> },
@@ -123,6 +129,20 @@ pub enum Msg {
     Error { text: String },
     /// A tag this build does not know (from a newer peer): ignored, payload skipped.
     Unknown { tag: u8 },
+}
+
+/// `Msg::Page` ops.
+pub mod page_op {
+    pub const STOP: u8 = 1;
+    pub const RELOAD_HARD: u8 = 2;
+    /// `n` = the zoom factor.
+    pub const ZOOM: u8 = 3;
+    /// `text` = the query, `n` = the step (-1, 0, 1); answered by `Found`.
+    pub const FIND: u8 = 4;
+    pub const FIND_CLOSE: u8 = 5;
+    /// `n` = device pixels per CSS px (the monitor's DPI scale): devicePixelRatio, image
+    /// choice and raster detail. Scenes are still sent in CSS px.
+    pub const SCALE: u8 = 6;
 }
 
 /// `Call` ops besides page storage (300-319): what a sandboxed content process needs the
@@ -273,6 +293,9 @@ impl Msg {
                 }
             }
             Msg::CookiesChanged => w.u8(24),
+            Msg::Page { op, n, text } => w.u8(25).u8(*op).f32(*n).str(text),
+            Msg::Found { count, index } => w.u8(75).u32(*count).u32(*index),
+            Msg::NewWindow { url } => w.u8(76).str(url),
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
@@ -341,6 +364,9 @@ impl Msg {
                 Msg::CallDone { id, res }
             }
             24 => Msg::CookiesChanged,
+            25 => Msg::Page { op: r.u8()?, n: r.f32()?, text: r.str()? },
+            75 => Msg::Found { count: r.u32()?, index: r.u32()? },
+            76 => Msg::NewWindow { url: r.str()? },
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             23 => Msg::Visible { visible: r.u8()? != 0 },
@@ -425,6 +451,8 @@ mod tests {
             Msg::CallDone { id: 4, res: Err("QuotaExceededError".into()) },
             Msg::CallDone { id: 5, res: Ok(None) },
             Msg::Render { scene: true },
+            Msg::Page { op: page_op::FIND, n: -1.0, text: "q".into() },
+            Msg::Found { count: 3, index: 2 },
             Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },
             Msg::Frame { w: 3, h: 4, us: 5, scene: 6 },
             Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },

@@ -197,6 +197,10 @@ impl App {
     /// Stop loading: drop the document request (the old page stays) and every pending
     /// sub-resource. ponytail: page fetch()/XHR and scripts already requested still arrive.
     pub fn stop(&mut self, i: usize) {
+        let stop = crate::ipc::Msg::Page { op: crate::ipc::page_op::STOP, n: 0.0, text: String::new() };
+        if self.remote_with(i, |tabs, j| tabs.send(j, &stop)).is_some() {
+            return;
+        }
         let id = self.tabs[i].id;
         if let Some(req) = self.tabs[i].doc_req.take() {
             self.doc_reqs.remove(&req);

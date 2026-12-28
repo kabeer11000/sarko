@@ -223,3 +223,67 @@ New files: `ipc/scene.rs` (542 lines, 40 of them tests), `ipc/services.rs`,
     SARKO_PROCESS=1 target/fast/browser --selftest --process # Linux VM
     browser.exe --selftest --probe file:///.../tests/storage-bench.html   (PROBE_EVAL=document.title)
     bench.exe --quick --no-c --only proc
+
+## 6. Toward the default, 2026-12-29 (not committed; default stays single-process)
+
+The complaint: page script runs on the chrome's thread. Process mode fixes that; this pass
+closed the gaps found in the window-loop path. All paths below are in spikes/blitz-arena/src.
+
+### Closed
+| gap (as found) | fix |
+|---|---|
+| navigating / reloading a tab stuck in a script waited for the 10 s watchdog | ipc/content.rs reader sets `js::LEAVING` on Navigate, Go, Stop, hard reload; js_sm/watchdog.rs ends a script older than 500 ms; cleared when the next document arrives |
+| a new tab with no started spare held the window loop until the process was ready (up to 30 s) | ipc/tabs.rs: `Resize` and `Open` queue in the pipe; only revive waits for `Ready` |
+| find in page searched nothing | `Msg::Page` FIND / `Msg::Found` (chrome/find.rs) |
+| zoom did nothing | `Msg::Page` ZOOM, synced per process in remote.rs `remote_tick` |
+| target=_blank and window.open opened a second tab inside the content process (never shown) | ipc/services.rs `Picker::new_window` -> `Msg::NewWindow`, foreground tab; URLs a process may open are filtered (tabs.rs `may_open`) |
+| pages saw devicePixelRatio 1 (1x images and canvas on a scaled display) | `Msg::Page` SCALE; content records at device scale and sends the scene in CSS px |
+| Stop did nothing; Ctrl+Shift+R was a plain reload | `Msg::Page` STOP / RELOAD_HARD |
+
+New wire tags (append-only): 25 `Page`, 75 `Found`, 76 `NewWindow`. A kept older engine ignores
+25 and never sends 75 or 76.
+
+### Measured (release, Windows, GTX 1070, offscreen GPU, one run each, shared desktop)
+`browser --selftest --process --compare` (bin/browser_parts/proc_compare.rs), same window-loop
+calls in both modes:
+
+| | in-process | process per tab |
+|---|---|---|
+| longest loop turn while a page spins 3 s | 3001 ms | 4-5 ms |
+| navigate a tab in an endless loop -> new page painted | 10.0 s | 0.55-0.58 s |
+| new tab call holds the loop (median / max) | 0.1 / 0.1 ms | 8.4 / 9.1 ms (starting the next spare) |
+| new tab painted, local page (median / max) | 20 / 25 ms | 31 / 47 ms |
+| scroll frame, Wikipedia (median / p90) | 3.2-4.6 / 4.4-6.7 ms | 3.1-3.8 / 3.9-4.6 ms |
+| memory, one Wikipedia tab | 44-46 MB arena | 60 MB private, 89 MB working set, + 34-37 MB in the broker |
+| 150% scale, page pixels differing between the modes | - | 0.00% |
+
+The broker growth is for the first Wikipedia tab after an in-process run in the same process, and
+the in-process process-wide growth varied 74-122 MB, so only the arena and content-process numbers
+are per-tab figures. The +40% process scroll time of section 2 did not reproduce with this
+harness (offscreen, no readback, no window thread); confirm with `bench --only proc` on a quiet
+machine before relying on it.
+
+### Still open, by user impact (verified in code)
+1. Media: media/mod.rs `Player::spawn` runs inside the sandboxed process, which has no network or
+   devices. Design in section 5 item 1. Blocks the default. Stopgap to decide: a tab that creates a
+   player reloads in the broker process (media works, that tab loses isolation).
+2. DevTools / CDP: devtools/cdp.rs refuses `State::Remote`.
+3. Save page and view source do nothing (chrome/source.rs `document_html`, chrome/html.rs).
+4. Context menu has no Copy / Search selection / Paste for page text (chrome/commands.rs
+   `page_menu` reads the arena); a page cannot cancel `contextmenu` (input/pointer.rs).
+5. "Tabs kept in memory at most" counts only local tabs (chrome/settings.rs
+   `enforce_live_limit`); a fix must account for hibernation finishing later.
+6. `<link rel=icon>` ignored (chrome/favicon.rs falls back to /favicon.ico); page numbers in the
+   panel; BroadcastChannel across tabs.
+7. Retained layers and GPU CSS filters for content frames (section 5 item 2).
+8. Revive still waits on the window thread (milliseconds with a ready spare, 30 s worst case).
+9. window.open / _blank: no `window.opener`; a POST form to a new window loses its body.
+10. Not a process-mode gap, found on the way: with no script on the page, a target=_blank link
+    navigates the same tab in both modes (forms.js handles `_blank`; no JS context, no handler).
+11. Not done: sarko-host switch-over, `bench` compare, Linux run of this pass.
+
+### Gates, 2026-12-29
+`--selftest --process` PASS (42 checks), `--process --compare` PASS, `--selftest` (restore
+pixel-identical), `--jstest`, `--forms` 46/0, `--interaction` 0 failed, `sarko-host --selftest`
+0 failures, `cargo test -p sarko` 54 passed, `blitz-arena --lib ipc` 3 passed (before the SCALE
+change, which adds no codec). Not run: `--media`, `--anim`, `--jsrevive`, bench.

@@ -498,6 +498,8 @@ impl App {
     }
 
     pub fn document_arrived(&mut self, i: usize, res: &Result<net::Response, String>) {
+        // The new document's scripts get their full time again (content processes).
+        crate::js::LEAVING.store(false, std::sync::atomic::Ordering::Relaxed);
         let tab_id = self.tabs[i].id;
         // stream.rs: `res` is the prefix of a document still arriving. A preview it replaces
         // is never a back/forward page.

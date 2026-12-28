@@ -12,7 +12,7 @@
 
 use super::broker::{Content, Spawn};
 use super::os::Sandbox;
-use super::Msg;
+use super::{page_op, Msg};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -44,13 +44,28 @@ pub struct RemoteTab {
     pub note: String,
     /// `Hibernate` sent and not answered yet; true: revive right after (the round trip button).
     pub hibernating: Option<bool>,
+    /// The last find answer (matches, current), until the shell takes it.
+    pub found: Option<(usize, usize)>,
+}
+
+fn tell_dpr(c: &mut Content, dpr: f32) {
+    if c.dpr != dpr {
+        c.dpr = dpr;
+        let _ = c.send(&Msg::Page { op: page_op::SCALE, n: dpr, text: String::new() });
+    }
+}
+
+/// What a content process (untrusted) may have opened: web pages; local files only from one.
+fn may_open(from: &str, url: &str) -> bool {
+    ["http://", "https://", "data:", "about:blank"].iter().any(|p| url.starts_with(p)) || (from.starts_with("file:") && url.starts_with("file:"))
 }
 
 pub struct Tabs {
     pub tabs: Vec<RemoteTab>,
     pub active: usize,
-    /// URLs the pages asked to open in new tabs (Ctrl+click, middle click).
-    pub opened: Vec<String>,
+    /// URLs the pages asked to open in new tabs; true: in front (window.open, target=_blank),
+    /// else behind (Ctrl+click, middle click).
+    pub opened: Vec<(String, bool)>,
     spare: Option<Content>,
     exe: PathBuf,
     sandbox: Sandbox,
@@ -62,6 +77,8 @@ pub struct Tabs {
     cap: usize,
     /// Ask processes for scenes this process rasters on its GPU (ipc/scene.rs) instead of pixels.
     pub gpu: bool,
+    /// The window's device scale; new processes start with it (1 without a GPU).
+    pub dpr: f32,
     /// This process's font-pack mapping: scenes refer to pack fonts by address.
     pub pack: std::sync::Arc<Vec<&'static [u8]>>,
     /// HTTP auth challenges of this process's fetches not matched to a tab yet.
@@ -85,7 +102,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
         t.refill_spare();
         t
     }
@@ -108,21 +125,30 @@ impl Tabs {
         }
     }
 
-    /// A ready content process of the current view size: the spare (replaced at once) or a
-    /// new one.
+    /// A content process of the current view size: the spare (replaced at once) or a new
+    /// one. It may still be starting: messages queue in its pipe, so a new tab never waits
+    /// for it (`pump` takes its `Hello`).
     fn take_process(&mut self) -> Result<Content, String> {
         let c = match self.spare.take() {
             Some(c) => c,
             None => self.spawn().map_err(|e| e.to_string())?,
         };
-        let c = self.make_ready(c)?;
+        let c = self.prepare(c)?;
         self.refill_spare();
         Ok(c)
     }
 
-    /// Wait for `c`'s Hello and Ready, then size it to the view.
-    fn make_ready(&self, mut c: Content) -> Result<Content, String> {
+    /// Size `c` to the view and give it the scene receiver.
+    fn prepare(&self, mut c: Content) -> Result<Content, String> {
         c.scene_rx = Some(super::scene::Rx::new(self.pack.clone()));
+        c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
+        // Before the page loads: it picks its images by the scale.
+        tell_dpr(&mut c, self.dpr);
+        Ok(c)
+    }
+
+    /// Wait for `c`'s Hello and Ready (before a revive, whose answer is waited for).
+    fn wait_ready(&self, mut c: Content) -> Result<Content, String> {
         let mut hello = (0, 0);
         c.wait_for(30, |m| {
             if let Msg::Hello { proto, engine, .. } = m {
@@ -132,7 +158,6 @@ impl Tabs {
         })?;
         c.proto = hello.0;
         log::debug!(target: "process", "content process speaks dialect {}, engine {:016x}", hello.0, hello.1);
-        c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
         Ok(c)
     }
 
@@ -144,9 +169,11 @@ impl Tabs {
                 Some(k) => self.old_spares.swap_remove(k).1,
                 None => self.spawn_old(old).map_err(|e| e.to_string())?,
             };
-            return Ok((self.make_ready(c)?, Some(old)));
+            let c = self.prepare(c)?;
+            return Ok((self.wait_ready(c)?, Some(old)));
         }
-        Ok((self.take_process()?, None))
+        let c = self.take_process()?;
+        Ok((self.wait_ready(c)?, None))
     }
 
     /// The kept engine that wrote `snapshot`, when that is not the current one.
@@ -192,6 +219,7 @@ impl Tabs {
             last_active: Instant::now(),
             note: String::new(),
             hibernating: None,
+            found: None,
         });
         let i = self.tabs.len() - 1;
         self.start(i);
@@ -227,6 +255,19 @@ impl Tabs {
         if let Some(c) = self.tabs.get(i).and_then(|t| t.proc.as_ref()) {
             let _ = c.send(m);
         }
+    }
+
+    /// Keep tab i's process at zoom `z` (a new process starts at 1).
+    pub fn set_zoom(&mut self, i: usize, z: f32) {
+        if let Some(c) = self.tabs[i].proc.as_mut().filter(|c| c.zoom != z) {
+            c.zoom = z;
+            let _ = c.send(&Msg::Page { op: page_op::ZOOM, n: z, text: String::new() });
+        }
+    }
+
+    pub fn set_dpr(&mut self, dpr: f32) {
+        self.dpr = dpr;
+        self.tabs.iter_mut().filter_map(|t| t.proc.as_mut()).for_each(|c| tell_dpr(c, dpr));
     }
 
     pub fn navigate(&mut self, i: usize, url: &str) {
@@ -387,6 +428,11 @@ impl Tabs {
                         (t.url, t.title, t.loading, t.history, t.hist, t.hover, t.cursor) = (url, title, loading, history, hist as usize, hover, cursor);
                     }
                     Msg::Dirty => t.dirty = true,
+                    Msg::Hello { proto, .. } => c.proto = proto,
+                    Msg::Found { count, index } => {
+                        t.found = Some((count as usize, index as usize));
+                        chrome = true;
+                    }
                     Msg::Frame { w, h, scene: 0, .. } => {
                         let px = c.frame(w, h);
                         t.frame.clear();
@@ -409,7 +455,8 @@ impl Tabs {
                         t.rendering = false;
                         frame |= i == self.active;
                     }
-                    Msg::OpenTab { url } => self.opened.push(url),
+                    Msg::OpenTab { url } if may_open(&t.url, &url) => self.opened.push((url, false)),
+                    Msg::NewWindow { url } if may_open(&t.url, &url) => self.opened.push((url, true)),
                     Msg::DragOp { op } => crate::dnd::OS_OP.store(op, std::sync::atomic::Ordering::Relaxed), // the OLE target reports it
                     Msg::Error { text } => {
                         // Anything but the broker's own download note refuses a pending
@@ -574,6 +621,7 @@ impl Tabs {
                 last_active: Instant::now(),
                 note: String::new(),
                 hibernating: None,
+                found: None,
             });
         }
         if self.tabs.is_empty() {

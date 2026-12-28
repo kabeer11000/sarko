@@ -185,6 +185,10 @@ pub fn turn() -> u64 {
 
 static TIME_LIMIT_MS: AtomicU64 = AtomicU64::new(0);
 
+/// A content process: the broker asked to navigate away or stop, so a script that has held
+/// the thread for half a second is ended now instead of at the time limit (ipc/content.rs).
+pub static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Run `f` with every engine entry inside it limited to `ms` of script time (0 = the engine's
 /// default, 10 s). A script over the limit is terminated (uncatchable) and reported as an error.
 pub fn with_time_limit<R>(ms: u64, f: impl FnOnce() -> R) -> R {

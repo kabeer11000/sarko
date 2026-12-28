@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 // Process per tab checks (--selftest --process; the mode itself: src/remote.rs).
 #[path = "browser_parts/proc_selftest.rs"]
 mod proc_selftest;
+#[path = "browser_parts/proc_compare.rs"]
+mod proc_compare;
 
 #[global_allocator]
 static GLOBAL: arena::Router = arena::Router;
@@ -1247,6 +1249,9 @@ fn run() {
     if selftest.as_deref() == Some("--selftest") && std::env::args().any(|a| a == "--process") {
         let exe = std::env::current_exe().expect("own path");
         let mut app = new_app(files.clone(), statics_fp, chrome, dir.clone(), (1100, 800), Duration::from_secs(3600));
+        if std::env::args().any(|a| a == "--compare") {
+            std::process::exit(if proc_compare::compare(exe, &mut app) { 0 } else { 1 });
+        }
         let ok = proc_selftest::selftest(exe.clone(), &dir, &files) & proc_selftest::shell(exe, &mut app);
         std::process::exit(if ok { 0 } else { 1 });
     }

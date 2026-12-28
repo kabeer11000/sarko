@@ -221,7 +221,7 @@ impl App {
     }
 
     /// Zoom of tab i: an embedder's for that tab, else its site's, else the default.
-    fn tab_zoom(&self, i: usize) -> f32 {
+    pub(crate) fn tab_zoom(&self, i: usize) -> f32 {
         let Some(t) = self.tabs.get(i) else { return self.shell.settings.zoom };
         self.overrides.zoom.get(&t.id).copied().or_else(|| self.shell.profile.site_zoom(t.url())).unwrap_or(self.shell.settings.zoom)
     }

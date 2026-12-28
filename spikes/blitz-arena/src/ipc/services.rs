@@ -197,9 +197,20 @@ impl Calls {
 }
 
 /// `<input type=file>` in a content process: the broker shows the dialog.
+/// Windows the page asked for, until the content loop takes them.
+pub(super) static NEW_WINDOWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 struct Picker(Calls);
 
 impl crate::api::policy::Policy for Picker {
+    // This process holds one tab: the broker opens the new one (the content loop sends it).
+    // ponytail: the new tab has no window.opener, and a POST form's body is not carried over.
+    fn new_window(&mut self, _opener: u64, url: &str) -> bool {
+        if !url.starts_with("sarko:") && crate::engine::javascript_url(url).is_none() {
+            NEW_WINDOWS.lock().unwrap().push(url.to_string());
+        }
+        false
+    }
     fn file_chooser(&mut self, _tab: u64, multiple: bool) -> Option<std::sync::mpsc::Receiver<Vec<PathBuf>>> {
         let (tx, rx) = channel();
         let c = self.0.clone();

@@ -53,8 +53,14 @@ fn spawn_timer() {
                             // Safety: as below.
                             unsafe { mozjs::jsapi::JS_RequestInterruptCallback(cx) };
                         }
+                        // The page is being left: its long script ends now.
+                        let armed = ARMED_US.load(SeqCst);
+                        let leaving = crate::js::LEAVING.load(SeqCst) && armed != 0 && crate::framelog::now_us().saturating_sub(armed) > 500_000;
+                        if leaving && d != 0 {
+                            DEADLINE.store(1, SeqCst);
+                        }
                         // Past the deadline, or a slot is filling up (module docs).
-                        if d != 0 && !cx.is_null() && (crate::arena::pressure::HIT.swap(false, SeqCst) || now_ms() > d) {
+                        if d != 0 && !cx.is_null() && (leaving || crate::arena::pressure::HIT.swap(false, SeqCst) || now_ms() > d) {
                             // Safety: thread-safe by contract (js/public/Interrupt.h); cx is the
                             // context of the running entry. A late request after the entry ended
                             // only makes the next entry's callback find a fresh deadline.
@@ -110,7 +116,7 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
         return true;
     }
     DEADLINE.store(0, SeqCst);
-    let msg = format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst));
+    let msg = if crate::js::LEAVING.load(SeqCst) { "script terminated: the page is being left".to_string() } else { format!("script terminated: ran longer than {} ms", LIMIT.load(SeqCst)) };
     crate::js::log(super::current().host, crate::js::UNCAUGHT, &msg);
     // The page console is off in release builds: the owner's log must still say which script
     // froze the browser and for how long.

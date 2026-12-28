@@ -9,7 +9,7 @@
 use crate::engine::{App, State, CHROME_H};
 use crate::ipc::os::Sandbox;
 use crate::ipc::tabs::{RemoteTab, Tabs};
-use crate::ipc::Msg;
+use crate::ipc::{page_op, Msg};
 use crate::net::CacheMode;
 use std::path::{Path, PathBuf};
 
@@ -122,7 +122,8 @@ impl App {
                     if !same {
                         tabs.navigate(j, url);
                     } else if tabs.tabs[j].proc.is_some() {
-                        tabs.send(j, &Msg::Go { delta: 0 });
+                        let hard = mode == CacheMode::Reload;
+                        tabs.send(j, &if hard { Msg::Page { op: page_op::RELOAD_HARD, n: 0.0, text: String::new() } } else { Msg::Go { delta: 0 } });
                     } else {
                         tabs.ensure_live(j);
                     }
@@ -216,6 +217,7 @@ impl App {
             tabs.tabs.iter_mut().for_each(|t| t.dirty = true);
         }
         tabs.resize(vw, vh);
+        tabs.set_dpr(if gpu { self.scale() as f32 } else { 1.0 });
         tabs.active = active.unwrap_or(usize::MAX);
         let (chrome, frame) = tabs.pump();
         self.content_dirty |= frame;
@@ -224,6 +226,18 @@ impl App {
             tabs.request_frame(j);
         }
         tabs.sync_visible(self.visible);
+        for i in 0..self.tabs.len() {
+            let State::Remote(r) = self.tabs[i].state else { continue };
+            let z = self.tab_zoom(i);
+            let Some(j) = tabs.tabs.iter().position(|t| t.id == r.id) else { continue };
+            tabs.set_zoom(j, z);
+            // The process's answer to a find in the tab on screen.
+            if let Some((count, index)) = tabs.tabs[j].found.take() {
+                if let Some(f) = self.shell.find.as_mut().filter(|_| i == self.active) {
+                    (f.count, f.index) = (count, index);
+                }
+            }
+        }
         for tab in &mut self.tabs {
             let State::Remote(r) = tab.state else { continue };
             let Some(t) = tabs.tabs.iter().find(|t| t.id == r.id) else { continue };
@@ -254,11 +268,13 @@ impl App {
         }
         let opened = std::mem::take(&mut tabs.opened);
         self.shell.remote = Some(tabs);
-        // New tabs the pages asked for open in the background.
-        for url in opened {
+        // New tabs the pages asked for.
+        for (url, front) in opened {
             let cur = self.active;
             self.new_tab(&url);
-            self.activate(cur);
+            if !front {
+                self.activate(cur);
+            }
         }
     }
 

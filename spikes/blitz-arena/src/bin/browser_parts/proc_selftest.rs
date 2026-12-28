@@ -388,7 +388,7 @@ q.onsuccess = () => {
 };
 </script>"#;
 
-fn serve(mut s: TcpStream) {
+pub fn serve(mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -413,6 +413,11 @@ fn serve(mut s: TcpStream) {
         "/bench" => ("200 OK", "text/html", "", std::fs::read_to_string(blitz_arena::tests_dir().join("storage-bench.html")).unwrap_or_default()),
         "/f" => ("200 OK", "text/html", "", FEATURES.to_string()),
         "/spin" => ("200 OK", "text/html", "", "<!doctype html><title>spin</title><script>document.title = 'spin|'; setTimeout(function loop() { setTimeout(loop, 0); for (;;) {} }, 200);</script>".to_string()),
+        "/hang" => ("200 OK", "text/html", "", "<!doctype html><title>hang</title><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} document.title = 'done'; }, 200);</script>".to_string()),
+        "/width" => ("200 OK", "text/html", "", "<!doctype html><title>w</title><script>setInterval(() => { document.title = 'width ' + innerWidth; }, 50);</script>".to_string()),
+        "/blank" => ("200 OK", "text/html", "", "<!doctype html><title>opener</title><script>document.body</script><a href='/tall' target='_blank' style='position:fixed;left:0;top:0;width:200px;height:100px'>go</a>".to_string()),
+        "/open" => ("200 OK", "text/html", "", "<!doctype html><title>opener</title><button onclick=\"window.open('/tall')\" style='position:fixed;left:0;top:0;width:200px;height:100px'>go</button>".to_string()),
+        "/dpr" => ("200 OK", "text/html", "", "<!doctype html><title>d</title><body style='font:20px sans-serif'><div style='width:300px;height:100px;background:#2457c5'></div><p>Text at a device scale, 0123456789</p><script>setInterval(() => { document.title = 'dpr ' + devicePixelRatio; }, 50);</script>".to_string()),
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
@@ -644,7 +649,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
 }
 
 /// One turn of the window loop, as far as it goes without a window.
-fn turn(app: &mut App) {
+pub fn turn(app: &mut App) {
     app.pump_network();
     app.tick_js();
     app.render_chrome();
@@ -655,7 +660,7 @@ fn turn(app: &mut App) {
     let _ = app.renderer.as_mut().map(|r| r.present());
 }
 
-fn until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
+pub fn until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
         turn(app);
@@ -668,7 +673,7 @@ fn until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
 }
 
 /// (median, max)
-fn stats(v: &mut [f64]) -> (f64, f64) {
+pub fn stats(v: &mut [f64]) -> (f64, f64) {
     v.sort_by(f64::total_cmp);
     (v.get(v.len() / 2).copied().unwrap_or(0.0), v.last().copied().unwrap_or(0.0))
 }
