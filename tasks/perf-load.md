@@ -585,3 +585,59 @@ Base = 467e485c. VM builds, gate replay, windowed, node pinned to 2 CPU threads,
   18481; every lost test passes or fails the same as base when rerun alone (flaky).
 - Not done: stylist cascade rebuild on each new sheet (~90 samples of forced reads), counter
   walk (~30), first style of new subtrees (the bulk of forced layout).
+
+## 2026-12-28 (perf): forced reflow cost after a small change
+Base = 9ce5cc1f, VM release builds, GTX 1070, PC shared. New micro benchmark:
+`node scripts/perf/reflow.mjs <work dir> <runs> base=<exe> new=<exe> edge` over
+tests/reflow-bench.html (600 cards, ~6000 nodes, one DOM write + one layout read).
+
+Cause: a forced reflow after any change walked the whole document three times. Taffy's
+rounding visited every box (with a scroll clamp each; 55-70% of samples), the CSS counter walk
+visited every element on every frame that built a box, and a restyle of one element was handed
+to the style thread pool (wake + wait).
+
+- Incremental rounding (taffy `RoundTree::sarko_rounded_already`, `LayoutData::round_dirty`,
+  `round_at`): a subtree nothing wrote to, at the same cumulative offset, is skipped. Marked by
+  `Node::unrounded_layout_mut`, `set_unrounded_layout`, `cache_store`, `cache_clear`. A new
+  scale or a vertical writing-mode pass rounds everything. Flags live in the arena.
+  Checked with a temporary build that rounded everything again after each pass and compared:
+  0 mismatches over the micro benchmark and four site replays (not committed).
+- Counter walk (`Node::counter_free`): an undamaged subtree with no list item, counter property
+  or counter/quote content is skipped.
+- Small restyles (< 64 elements, `sarko_small_restyle`) run on the calling thread.
+
+us per write+read, median of 3 alternating runs:
+
+| case | base | new | Edge (headless) |
+|---|---|---|---|
+| text change, offsetWidth | 2448 | 1157 | 765 |
+| class toggle, offsetHeight | 2285 | 960 | 840 |
+| leaf width, getBoundingClientRect | 2204 | 1091 | 774 |
+| append child, offsetLeft | 2670 | 1433 | 824 |
+| text change, read a far element | 1601 | 95 | 24 |
+| class toggle, getComputedStyle | 171 | 80 | 18 |
+| color change, offsetTop | 95 | 77 | 13 |
+| data attribute, clientWidth | 34 | 35 | 2 |
+
+Site replays (gate, SARKO_LOG=info SARKO_FORCED_LOG=1, 3 runs per build alternating, medians):
+forced style+layout Reddit 829 -> 601 ms, Guardian 460 -> 326 ms, Wikipedia 121 -> 120 ms,
+GitHub (6 runs) 129 -> 94 ms. Load event: Reddit 4037 -> 3278 ms, Guardian 1610 -> 1269 ms,
+others within noise. (The Reddit archive is still the bot wall, see 2026-12-25.)
+
+Gates: --selftest (pixel-identical revive), --jstest 149/0 (adds "geometry after small changes
+matches a fresh copy"), --jsrevive, --interaction, --anim, --forms, --media. WPT reftests
+(CSS2, css-lists, counter-styles, content, flexbox, grid, position, overflow, multicol, sizing,
+display; 11699): 9761 both, no status differences. Replay screenshots: github, guardian, mdn,
+youtube identical; wikipedia (pulsing dot) and x (differs run to run on base too) are animated.
+`cargo test -p blitz-dom` on the VM: 146 pass, 3 `edge_tests` panic inside parley_engine
+(not checked on base; no text-shaping code changed). Not run: `cargo test -p sarko`, bench.
+
+Remaining, by size:
+- Text/geometry changes in a large grid or flex container: taffy's grid algorithm itself
+  (1.2-1.7x Edge); no sarko overhead left stands out.
+- Style-only reads in a loop: restyle damage stays on nodes until the next layout, so each
+  getComputedStyle revisits every element changed earlier in the turn (80 vs 18 us, grows with
+  the loop).
+- Every resolve still walks all nodes in `collect_positioned` (~30-60 us per 6000 nodes).
+- Not touched: stylist cascade rebuild on each new sheet, first style of new subtrees (the bulk
+  of Reddit's forced time), GC.

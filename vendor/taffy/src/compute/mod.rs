@@ -380,6 +380,10 @@ pub fn round_layout(tree: &mut impl RoundTree, node_id: NodeId) {
 
     /// Recursive function to apply rounding to all descendents
     fn round_layout_inner(tree: &mut impl RoundTree, node_id: NodeId, cumulative_x: f32, cumulative_y: f32) {
+        // sarko patch: a subtree nothing wrote to, at the same offset, rounds as before.
+        if tree.sarko_rounded_already(node_id, cumulative_x, cumulative_y) {
+            return;
+        }
         let unrounded_layout = tree.get_unrounded_layout(node_id);
         let mut layout = unrounded_layout;
 

@@ -289,6 +289,8 @@ pub struct BaseDocument {
     /// sarko patch: the device scale of the last `round_layout`; 0 before the first. A layout
     /// pass that laid out nothing at the same scale skips rounding (see `resolve_layout`).
     pub(crate) sarko_rounded_k: f32,
+    /// sarko patch: the last rounding was the vertical writing-mode one.
+    pub(crate) sarko_round_all: bool,
     /// sarko patch: a box with a vertical `writing-mode` was laid out in this document. Until then
     /// layout, rounding and geometry take the horizontal-only path.
     pub(crate) sarko_vertical: bool,
@@ -676,6 +678,7 @@ impl BaseDocument {
             style_threading: config.style_threading,
             incremental_layout: config.incremental.unwrap_or(true),
             sarko_rounded_k: 0.0,
+            sarko_round_all: false,
             sarko_vertical: false,
             sarko_clamps: Vec::new(),
             sarko_clamp_seen: Vec::new(),

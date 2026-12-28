@@ -139,6 +139,9 @@ pub struct Node {
     /// Written by the style traversal from the node's new primary style, so that layout
     /// passes can test it without reading styles.
     pub out_of_flow: AtomicBool,
+    /// sarko patch: the last counter walk found nothing counter-related in this subtree
+    /// (layout/counters.rs); it skips the subtree while it stays undamaged.
+    pub counter_free: AtomicBool,
     /// sarko patch: last known position in the parent's `children` (a hint, verified on
     /// use), so sibling steps are O(1) instead of a linear scan of the parent's children:
     /// stylo's tree walks (querySelector, nth-child, sibling combinators) step siblings
@@ -330,7 +333,9 @@ impl Node {
 
     #[inline]
     pub fn unrounded_layout_mut(&mut self) -> &mut Layout {
-        &mut self.layout_data_mut().unrounded_layout
+        let data = self.layout_data_mut();
+        data.round_dirty = true; // sarko patch: see `LayoutData::round_dirty`
+        &mut data.unrounded_layout
     }
 
     /// sarko patch: see layout/multicol.rs.
@@ -518,6 +523,7 @@ impl Node {
 
             flags: NodeFlags::empty(),
             out_of_flow: AtomicBool::new(false),
+            counter_free: AtomicBool::new(false),
             child_index_hint: AtomicU32::new(0),
             subtree_filter: super::subtree_filter::own_filter(&data), // sarko patch
             data,

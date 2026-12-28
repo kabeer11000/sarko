@@ -785,6 +785,17 @@ body { font-family: sans-serif; margin: 20px }
     e.remove(); st.remove();
     return color && width && again && inherit;
   })());
+  // Incremental layout rounding and counter walk (perf): after a small change, subtrees that
+  // were not laid out again must read as in a freshly built copy.
+  check('geometry after small changes matches a fresh copy', (() => {
+    const html = '<div style="height:10.3px"></div><div style="display:flex"><div style="flex:1"><b>a</b></div><div style="flex:1"><ol><li>x</li></ol><p style="margin:0;padding:.4px">t<span>s</span></p></div></div>';
+    const make = () => { const e = document.createElement('div'); e.style.cssText = 'position:absolute;left:0;top:0;width:100.7px'; e.innerHTML = html; document.body.appendChild(e); return e; };
+    const rects = (e) => [...e.querySelectorAll('*')].map((n) => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, n.offsetTop, n.offsetWidth].join(); }).join(';');
+    const change = (e) => { e.firstChild.style.height = '10.8px'; e.style.width = '101.9px'; e.querySelector('ol').prepend(document.createElement('li')); };
+    const a = make(); void a.offsetWidth; change(a); const got = rects(a); a.remove();
+    const b = make(); change(b); const want = rects(b); b.remove();
+    return got === want;
+  })());
   const sc = structuredClone({ d: new Date(5), m: new Map([[1, { a: [1] }]]), u: undefined });
   check('structuredClone', sc.d.getTime() === 5 && sc.m.get(1).a[0] === 1 && 'u' in sc);
   const u = new URL('https://user:pw@example.com:8080/a/../b?q=1#h');

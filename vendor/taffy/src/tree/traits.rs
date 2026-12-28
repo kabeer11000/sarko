@@ -278,6 +278,11 @@ pub trait RoundTree: TraverseTree {
     fn get_unrounded_layout(&self, node_id: NodeId) -> Layout;
     /// Get a reference to the node's final layout
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout);
+    /// sarko patch: whether the node's subtree already has the final layouts that rounding it
+    /// at this cumulative offset would give (records the offset when not).
+    fn sarko_rounded_already(&mut self, _node_id: NodeId, _x: f32, _y: f32) -> bool {
+        false
+    }
     /// Whether the node is an out-of-flow (absolute/fixed) box. Out-of-flow boxes are hoisted to
     /// their containing block, so [`round_layout`](crate::round_layout) skips them when visiting a
     /// node's children and instead visits them via their containing block's hoisted child list.

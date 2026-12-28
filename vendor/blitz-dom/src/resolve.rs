@@ -626,6 +626,7 @@ impl BaseDocument {
             // most hovers) at the same scale, every final layout is what the last rounding made.
             if state.touched || k != rounded_k {
                 state.round_k = k;
+                state.round_all = k != rounded_k || state.sarko_round_all;
                 #[cfg(feature = "writing-mode")]
                 if state.sarko_vertical {
                     state.physicalise_and_round_layout(root_element_id);
@@ -636,6 +637,11 @@ impl BaseDocument {
                 taffy::round_layout(&mut state, root_element_id);
                 state.round_k = 1.0;
                 state.sarko_rounded_k = k;
+                // The vertical pass writes final layouts its own way: the next one rounds all.
+                #[cfg(feature = "writing-mode")]
+                {
+                    state.sarko_round_all = state.sarko_vertical;
+                }
             }
         }
 

@@ -143,7 +143,9 @@ impl crate::document::BaseDocument {
             // Style the elements, resolving their data
             let mut traverser = RecalcStyle::new(context);
             // `Sequential` bypasses Stylo's global pool. See `StyleThreading`.
-            let parallel = matches!(self.style_threading, StyleThreading::Parallel);
+            // sarko patch: handing a small restyle to the pool costs a wake and a wait (~150 us
+            // for a class toggle on one card, the work itself being ~15 us).
+            let parallel = matches!(self.style_threading, StyleThreading::Parallel) && (rules_changed || !self.sarko_small_restyle(self.root_element().id, &mut 64));
             let _traversal_lock = parallel.then(|| {
                 PARALLEL_TRAVERSAL_LOCK
                     .lock()
@@ -248,6 +250,35 @@ impl crate::document::BaseDocument {
         self.stylist.rule_tree().maybe_gc();
 
         style::thread_state::exit(ThreadState::LAYOUT);
+    }
+
+    /// sarko patch: whether the pending restyle is likely to visit fewer than `budget`
+    /// elements: new elements, and everything below a restyle hint or a snapshot (their
+    /// invalidation may reach all of it), count.
+    fn sarko_small_restyle(&self, id: NodeId, budget: &mut u32) -> bool {
+        let node = &self.nodes[id];
+        let data = node.try_stylo_element_data().and_then(|d| d.get());
+        let all = node.has_snapshot() || data.as_ref().is_none_or(|d| !d.has_styles() || !d.hint.is_empty());
+        drop(data);
+        if all {
+            return self.sarko_count_elements(id, budget);
+        }
+        if node.has_dirty_descendants() {
+            for &child in &node.children {
+                if self.nodes[child].is_element() && !self.sarko_small_restyle(child, budget) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn sarko_count_elements(&self, id: NodeId, budget: &mut u32) -> bool {
+        match budget.checked_sub(1) {
+            Some(left) => *budget = left,
+            None => return false,
+        }
+        self.nodes[id].children.iter().all(|&child| !self.nodes[child].is_element() || self.sarko_count_elements(child, budget))
     }
 
     /// Compute the style of an element which the regular style traversal

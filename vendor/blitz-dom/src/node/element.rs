@@ -199,9 +199,17 @@ pub struct LayoutData {
     /// sarko patch: the physical border widths of a collapsed table or a cell of one, which
     /// replace its own (layout/table_borders.rs). Read through `Node::collapsed_border`.
     pub collapsed_border: Option<taffy::Rect<f32>>,
+    /// sarko patch: incremental rounding. Set by whatever lays the node out or writes its
+    /// unrounded layout; while clear, the subtree's final layouts are those of a rounding at
+    /// `round_at` (the parent's cumulative offset), so the next rounding skips it.
+    pub round_dirty: bool,
+    pub round_at: (f32, f32),
 }
 
 impl LayoutData {
+    pub fn final_layout_ref(&self) -> &Layout {
+        &self.final_layout
+    }
     pub const fn new() -> Self {
         Self {
             cache: Cache::new(),
@@ -209,6 +217,8 @@ impl LayoutData {
             final_layout: Layout::new(),
             scroll_offset: crate::Point::ZERO,
             scrollable_overflow: KurboRect::ZERO,
+            round_dirty: true,
+            round_at: (0.0, 0.0),
             #[cfg(feature = "writing-mode")]
             writing_mode: stylo_taffy::WritingMode::empty(),
             multicol: None,

@@ -564,6 +564,8 @@ impl LayoutPassState<'_> {
             }
             let mut layout = *self.nodes[child].unrounded_layout();
             if matches!(spanning, Spanning::Passes) {
+                // Boxes below may move without this one running: round through it.
+                self.nodes[child].unrounded_layout_mut();
                 let at = (x + layout.location.x, y + layout.location.y);
                 let grown = self.layout_spanners(child, at, row, out);
                 if grown != 0.0 {

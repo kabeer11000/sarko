@@ -142,6 +142,8 @@ pub struct LayoutPassState<'doc> {
     /// sarko patch: set when this pass computed a box (cache store) or changed a stored
     /// unrounded layout. Unset after `compute_root_layout`: nothing moved, rounding is skipped.
     pub(crate) touched: bool,
+    /// sarko patch: round every box (the rounding scale changed).
+    pub(crate) round_all: bool,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -182,6 +184,7 @@ impl<'doc> LayoutPassState<'doc> {
             orthogonal_percent_basis: None,
             round_k: 1.0,
             touched: false,
+            round_all: false,
         }
     }
 }
@@ -856,9 +859,10 @@ impl LayoutPartialTree for LayoutPassState<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        let slot = self.node_from_id_mut(node_id).unrounded_layout_mut();
-        let changed = *slot != *layout;
-        *slot = *layout;
+        let data = self.node_from_id_mut(node_id).layout_data_mut();
+        let changed = data.unrounded_layout != *layout;
+        data.unrounded_layout = *layout;
+        data.round_dirty |= changed; // sarko patch: see `LayoutData::round_dirty`
         self.touched |= changed; // sarko patch: see `touched`
     }
 
@@ -943,14 +947,18 @@ impl taffy::CacheTree for LayoutPassState<'_> {
         layout_output: taffy::LayoutOutput,
     ) {
         self.touched = true; // sarko patch: a box was laid out (inline layout writes go with it)
-        self.node_from_id_mut(node_id)
-            .cache_mut()
-            .store(inputs, layout_output);
+        let data = self.node_from_id_mut(node_id).layout_data_mut();
+        data.round_dirty = true; // sarko patch: see `LayoutData::round_dirty`
+        data.cache.store(inputs, layout_output);
     }
 
     #[inline]
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.node_from_id_mut(node_id).clear_layout_cache();
+        let node = self.node_from_id_mut(node_id);
+        if let Some(data) = node.try_layout_data_mut() {
+            data.round_dirty = true;
+        }
+        node.clear_layout_cache();
     }
 }
 
@@ -1081,6 +1089,17 @@ impl RoundTree for LayoutPassState<'_> {
         let layout = &scale_layout(layout, 1.0 / self.round_k, false);
         *self.node_from_id_mut(node_id).final_layout_mut() = *layout;
         self.clamp_node_scroll_offset(dom_node_id(node_id));
+    }
+
+    fn sarko_rounded_already(&mut self, node_id: NodeId, x: f32, y: f32) -> bool {
+        let all = self.round_all;
+        let data = self.node_from_id_mut(node_id).layout_data_mut();
+        if !all && !data.round_dirty && data.round_at == (x, y) {
+            return true;
+        }
+        data.round_dirty = false;
+        data.round_at = (x, y);
+        false
     }
 
     fn is_out_of_flow(&self, node_id: NodeId) -> bool {

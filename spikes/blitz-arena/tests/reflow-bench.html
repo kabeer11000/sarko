@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reflow bench</title>
+<!-- DOM writes interleaved with layout reads (forced reflow cost). Result: window.__result,
+     microseconds per write+read pair, and document.title. ?n=<cards> (default 600, ~6000 nodes). -->
+<style>
+body { margin: 0; font: 14px sans-serif }
+.wrap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
+.card { border: 1px solid #ccc; padding: 6px }
+.card h3 { margin: 0 0 4px; font-size: 15px }
+.row { display: flex; gap: 4px }
+.row span { flex: 1 }
+.tag { border-radius: 3px; background: #eee; padding: 0 4px }
+.on { font-weight: bold }
+.wide { padding-left: 20px }
+header { position: sticky; top: 0; background: #fff; height: 30px }
+</style>
+<header id="head">header <span id="count">0</span></header>
+<div class="wrap" id="wrap"></div>
+<script>
+const cards = +new URLSearchParams(location.search).get('n') || 600;
+const wrap = document.getElementById('wrap');
+let html = '';
+for (let i = 0; i < cards; i++)
+  html += `<div class="card"><h3>Card ${i}</h3><p>Some text that wraps onto a second line when the column is narrow enough, item ${i}.</p><div class="row"><span class="tag">a${i}</span><span class="tag">b</span><span class="tag">c</span></div></div>`;
+wrap.innerHTML = html;
+
+const at = i => wrap.children[(i * 37) % cards];
+let sink = 0;
+const cases = {
+  text: i => { const s = at(i).querySelector('span'); s.firstChild.data = 'x' + i; sink += s.offsetWidth; },
+  klass: i => { const c = at(i); c.classList.toggle('wide'); sink += c.offsetHeight; },
+  color: i => { const c = at(i); c.style.color = i & 1 ? 'red' : 'blue'; sink += c.offsetTop; },
+  width: i => { const s = at(i).querySelector('span'); s.style.width = (10 + i % 30) + 'px'; sink += s.getBoundingClientRect().width; },
+  append: i => { const d = document.createElement('span'); d.textContent = '+'; at(i).querySelector('.row').appendChild(d); sink += d.offsetLeft; },
+  far: i => { document.getElementById('count').textContent = i; sink += wrap.lastElementChild.getBoundingClientRect().top; },
+  computed: i => { const c = at(i); c.classList.toggle('on'); sink += getComputedStyle(c).fontWeight.length; },
+  attr: i => { at(i).setAttribute('data-x', i); sink += at(i).clientWidth; },
+};
+
+function run() {
+  const only = new URLSearchParams(location.search).get('case');
+  const q = new URLSearchParams(location.search), max = +q.get("max") || 400, ms = +q.get("ms") || 1500;
+  const out = {};
+  document.body.offsetHeight;
+  for (const name in cases) {
+    if (only && name !== only) continue;
+    const fn = cases[name];
+    fn(0);
+    let n = 0;
+    const t0 = performance.now();
+    while (n < max && performance.now() - t0 < ms) fn(++n);
+    out[name] = Math.round((performance.now() - t0) * 1000 / n);
+  }
+  window.__result = out;
+  document.title = JSON.stringify(out);
+}
+addEventListener('load', () => setTimeout(run, 500));
+</script>

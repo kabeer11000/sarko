@@ -12,6 +12,7 @@
 //! generate no counters and are skipped.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 
 use markup5ever::local_name;
 use style::counter_style::CounterStyle;
@@ -77,7 +78,7 @@ pub(crate) fn resolve_counters(doc: &mut BaseDocument, root: NodeId) -> bool {
             root,
             quote_depth: 0,
         };
-        walk.element(root, root);
+        let _ = walk.element(root, root);
         walk.out
     };
 
@@ -110,15 +111,39 @@ pub(crate) fn resolve_counters(doc: &mut BaseDocument, root: NodeId) -> bool {
     damaged
 }
 
+/// Whether an element's style creates, changes or shows a counter.
+fn takes_part(style: &ComputedValues) -> bool {
+    let c = style.get_counters();
+    style.get_box().display.is_list_item()
+        || !c.counter_reset.is_empty()
+        || !c.counter_increment.is_empty()
+        || !c.counter_set.is_empty()
+}
+
+/// The same for ::before / ::after; `content` that is only strings and images takes no part.
+fn pseudo_takes_part(style: &ComputedValues) -> bool {
+    takes_part(style)
+        || matches!(&style.get_counters().content, Content::Items(items)
+            if items.items.iter().any(|i| !matches!(i, ContentItem::String(..) | ContentItem::Image(..))))
+}
+
 impl Walk<'_> {
-    fn element(&mut self, id: NodeId, scope: NodeId) {
+    /// Walk `id`'s subtree; false if something in it takes part in counters or quotes.
+    fn element(&mut self, id: NodeId, scope: NodeId) -> bool {
         let doc = self.doc;
         let node = &doc.nodes[id];
+        // Nothing to contribute and nothing changed: the walk would leave no trace. Without
+        // this, every frame that builds a box walked the whole document.
+        if node.counter_free.load(Ordering::Relaxed) && !node.has_damaged_descendants() && node.damage().is_some_and(|d| d.is_empty()) {
+            return true;
+        }
+        let mut free = true;
         if node.is_element() {
-            let Some(style) = node.primary_styles().map(|s| s.clone()) else { return };
+            let Some(style) = node.primary_styles().map(|s| s.clone()) else { return true };
             if style.get_box().display.is_none() {
-                return;
+                return true;
             }
+            free = !takes_part(&style);
             self.apply(Some(id), scope, &style);
             if style.get_box().display.is_list_item() {
                 let marker = self.marker(&style);
@@ -134,25 +159,29 @@ impl Walk<'_> {
                 })
                 .unwrap_or((None, None));
             if let Some(before) = before {
+                free &= !pseudo_takes_part(&before);
                 self.pseudo(id, false, &before);
             }
             for &child in &node.children {
-                self.element(child, id);
+                free &= self.element(child, id);
             }
             if let Some(after) = after {
+                free &= !pseudo_takes_part(&after);
                 self.pseudo(id, true, &after);
             }
         } else {
             // Text and comments have no children; the document node has the root element.
             for &child in &node.children {
-                self.element(child, id);
+                free &= self.element(child, id);
             }
         }
+        node.counter_free.store(free, Ordering::Relaxed);
         // Counters created by this element's children go out of scope with it; they are on
         // top of the stack (those of deeper descendants were dropped already).
         while self.stack.last().is_some_and(|c| c.scope == id) {
             self.stack.pop();
         }
+        free
     }
 
     fn pseudo(&mut self, host: NodeId, after: bool, style: &ComputedValues) {
