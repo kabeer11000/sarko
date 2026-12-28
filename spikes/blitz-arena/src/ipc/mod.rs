@@ -52,7 +52,7 @@ pub enum Msg {
     /// handle the broker opened and passed with `Child::send_file`: the sandboxed content
     /// process cannot open files itself.
     Revive { file: u64, history: Vec<String>, hist: u32 },
-    /// Input in window coordinates (the content's view starts at y = CHROME_H, as in the
+    /// Input in page coordinates (0,0 = the view's top-left), as in the
     /// browser window); `mods` = ctrl 1 | shift 2 | alt 4. These map 1:1 to App's input.rs API.
     PointerMove { x: f32, y: f32, mods: u8 },
     PointerDown { x: f32, y: f32, button: u8, mods: u8 },

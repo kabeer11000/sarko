@@ -108,12 +108,8 @@ pub struct Shell {
     pub find: Option<find::Find>,
     /// Closed tabs (history, index) for Ctrl+Shift+T, newest last.
     pub closed: Vec<(Vec<String>, usize)>,
-    /// Page zoom per tab id (absent: 100%).
-    pub zoom: HashMap<u64, f32>,
     /// Process mode: ids of tabs that are hibernated (the mirrored tab list has no arenas).
     pub asleep: std::collections::HashSet<u64>,
-    /// Embedder-sized tabs (src/api): their own viewport instead of the window's.
-    pub viewports: HashMap<u64, Viewport>,
     /// First tab shown when the strip overflows.
     pub tab_scroll: usize,
     /// Console lines scrolled up from the newest (diagnostics panel; 0 = follow new output).
@@ -225,12 +221,12 @@ impl App {
     /// Zoom of tab i: an embedder's for that tab, else its site's, else the default.
     fn tab_zoom(&self, i: usize) -> f32 {
         let Some(t) = self.tabs.get(i) else { return self.shell.settings.zoom };
-        self.shell.zoom.get(&t.id).copied().or_else(|| self.shell.profile.site_zoom(t.url())).unwrap_or(self.shell.settings.zoom)
+        self.overrides.zoom.get(&t.id).copied().or_else(|| self.shell.profile.site_zoom(t.url())).unwrap_or(self.shell.settings.zoom)
     }
 
     /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
     pub fn page_viewport(&self, i: usize) -> Viewport {
-        if let Some(vp) = self.tabs.get(i).and_then(|t| self.shell.viewports.get(&t.id)) {
+        if let Some(vp) = self.tabs.get(i).and_then(|t| self.overrides.viewports.get(&t.id)) {
             return vp.clone(); // an embedder's view (src/api)
         }
         let (vw, vh) = self.view();
@@ -591,13 +587,13 @@ pub fn tab_of(id: &str) -> Option<usize> {
 }
 
 impl App {
-    /// App CSS px to the page's CSS px, still offset by CHROME_H (what input.rs expects):
+    /// Page-area CSS px (0,0 = its top-left; what input.rs takes) to the document's CSS px:
     /// divides by the active document's zoom (DPI is already out, see `ui_scale`).
     pub fn page_xy(&self, x: f32, y: f32) -> (f32, f32) {
         let s = self.tabs.get(self.active).and_then(|t| t.root()).map_or(1.0, |r| r.doc.viewport().zoom);
         if s == 1.0 || x < 0.0 {
             return (x, y);
         }
-        (x / s, chrome_h() as f32 + (y - chrome_h() as f32) / s)
+        (x / s, y / s)
     }
 }

@@ -3,7 +3,7 @@
 //! them through the engine's own input methods (input.rs `App::pointer_*`, `key_*`, `wheel`),
 //! the same path real input takes, never OS input.
 
-use crate::engine::{App, CHROME_H};
+use crate::engine::App;
 use crate::input::Mods;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -90,7 +90,7 @@ impl Driver {
     }
 
     fn play(&mut self, app: &mut App, s: [f64; 6]) {
-        let (x, y) = (s[1] as f32, s[2] as f32 + CHROME_H as f32);
+        let (x, y) = (s[1] as f32, s[2] as f32);
         match s[0] as u32 {
             1 => {
                 self.at = (x, y);

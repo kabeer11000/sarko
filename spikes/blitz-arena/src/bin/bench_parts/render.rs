@@ -46,7 +46,7 @@ pub(super) struct Input {
 /// One browser-shaped frame scrolling by `dy`: (input phases, phase stats, GPU ms of a recent
 /// frame, total ms).
 pub(super) fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
-    let (x, y) = (W as f32 / 2.0, (CHROME_H + 400) as f32);
+    let (x, y) = (W as f32 / 2.0, 400.0);
     let t = Instant::now();
     app.wheel(x, y, 0.0, dy);
     let t1 = Instant::now();

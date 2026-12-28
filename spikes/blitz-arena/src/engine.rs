@@ -286,6 +286,7 @@ pub struct App {
     pub waking: Option<u64>,
     /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
     pub shell: crate::chrome::Shell,
+    pub overrides: crate::api::Overrides,
 }
 
 impl Drop for App {

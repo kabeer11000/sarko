@@ -3,7 +3,7 @@
 //! (storage shared per origin across processes and persisted by the broker). tasks/process2.md.
 
 use blitz_arena::chrome::pages::NEWTAB;
-use blitz_arena::engine::{chrome_h, App};
+use blitz_arena::engine::App;
 use blitz_arena::remote::new_tabs;
 use blitz_arena::render::{Renderer, Want};
 use blitz_arena::ipc::tabs::Tabs;
@@ -302,7 +302,6 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
 
 /// Clipboard, file picks, downloads and HTTP auth through the broker.
 fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(&str, bool)) {
-    use blitz_arena::engine::CHROME_H;
     use blitz_arena::ipc::Msg;
     let i = tabs.open(&format!("{base}/f"));
     tabs.active = i;
@@ -312,8 +311,8 @@ fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(
     let clip = blitz_arena::input::clip_get().unwrap_or_default();
     check(&format!("clipboard: page writeText reaches the broker's clipboard ({t}, {clip:?})"), t == "c|written" && clip == "from-page");
     let click = |tabs: &mut Tabs, x: f32, y: f32| {
-        tabs.send(i, &Msg::PointerDown { x, y: y + CHROME_H as f32, button: 0, mods: 0 });
-        tabs.send(i, &Msg::PointerUp { x, y: y + CHROME_H as f32, button: 0, mods: 0 });
+        tabs.send(i, &Msg::PointerDown { x, y, button: 0, mods: 0 });
+        tabs.send(i, &Msg::PointerUp { x, y, button: 0, mods: 0 });
     };
     click(tabs, 30.0, 30.0);
     let t = wait_title(tabs, i, "f|");
@@ -574,7 +573,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     check(&format!("shell: switched to the other tab in {:.1} ms", t0.elapsed().as_secs_f64() * 1e3), back && app.active == 0);
     // Wheel notch -> a new frame from the other tab's process.
     let mut times = Vec::new();
-    let y = chrome_h() as f32 + 200.0;
+    let y = 200.0;
     for _ in 0..30 {
         app.content_dirty = false;
         let t0 = Instant::now();

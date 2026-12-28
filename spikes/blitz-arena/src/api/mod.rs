@@ -24,7 +24,7 @@ pub mod policy;
 pub mod view;
 
 pub use input::{Button, Ime, Input, Mods, Wheel};
-pub use view::{Geometry, InputEvent, Outcome};
+pub use view::{Geometry, InputEvent, Outcome, Overrides, send};
 
 use crate::arena::{self, Arena};
 use crate::engine::*;
@@ -85,6 +85,7 @@ impl Engine {
             waking: None,
             exiting: false,
             shell: Default::default(),
+            overrides: Default::default(),
         };
         Ok(Engine { app, gpu, press: (0, Default::default(), false), _statics: statics })
     }
@@ -118,8 +119,8 @@ impl Engine {
     /// tab exists, so its first document is laid out at the right size).
     pub fn set_geometry(&mut self, id: u64, g: &Geometry) {
         arena::outside(|| {
-            self.app.shell.viewports.insert(id, g.viewport());
-            self.app.shell.zoom.insert(id, g.zoom);
+            self.app.overrides.viewports.insert(id, g.viewport());
+            self.app.overrides.zoom.insert(id, g.zoom);
         });
     }
 
@@ -151,44 +152,31 @@ impl Engine {
         app.active = i;
         app.tick_input(); // focus()/blur() the page asked for since, before keys are routed
         let scroll = app.tabs[i].root().map_or(0.0, |r| r.scroll);
-        let at = |x: f32, y: f32| g.engine_xy(x, y);
         let page = g.css_height() * 0.9;
         let mut out = Outcome::default();
         match *ev {
-            Input::PointerMove { x, y, mods } => {
-                let (x, y) = at(x, y);
-                app.pointer_move(x, y, mods)
-            }
             Input::PointerDown { x, y, button, mods } => {
-                let (x, y) = at(x, y);
+                let (x, y) = g.css_xy(x, y);
                 self.press = (button as u8, mods, view::blank_target_at(app, x, y));
                 // Blitz follows links on a main-button click only: a middle click opens here.
                 if button == Button::Middle {
                     out.open = app.link_at(x, y).map(|u| (u, "background_tab"));
                 }
-                app.pointer_down(x, y, button as u8, mods);
+                send(app, g.scale, ev);
             }
-            Input::PointerUp { x, y, button, mods } => {
-                let (x, y) = at(x, y);
-                app.pointer_up(x, y, button as u8, mods)
-            }
-            Input::PointerLeave => app.pointer_leave(),
-            Input::Wheel { x, y, delta } => {
-                let ((x, y), (dx, dy)) = (at(x, y), delta.css(g.scale));
-                app.wheel(x, y, dx, dy)
-            }
-            Input::KeyDown { key, code, mods } => {
-                if !app.key_down(key, code, mods) && (mods.ctrl || mods.alt || !view::scroll_key(app, key, mods.shift, page)) {
+            Input::KeyDown { key, mods, .. } => {
+                if !send(app, g.scale, ev) && (mods.ctrl || mods.alt || !view::scroll_key(app, key, mods.shift, page)) {
                     out.unhandled = true;
                 }
             }
-            Input::KeyUp { key, code, mods } => app.key_up(key, code, mods),
             Input::Text(text) | Input::Ime(Ime::Commit(text)) => {
-                if !app.text_input(text) && text == " " {
+                if !send(app, g.scale, ev) && text == " " {
                     view::scroll_key(app, " ", false, page);
                 }
             }
-            Input::Ime(Ime::Preedit { .. } | Ime::Cancel) => {}
+            _ => {
+                send(app, g.scale, ev);
+            }
         }
         app.tick_input();
         // Links and GET form submissions the event caused.
@@ -268,10 +256,7 @@ impl Engine {
         self.discard(i);
         let app = &mut self.app;
         let id = app.tabs.remove(i).id;
-        arena::outside(|| {
-            app.shell.viewports.remove(&id);
-            app.shell.zoom.remove(&id);
-        });
+        arena::outside(|| app.overrides.forget(id));
         app.active = app.active.min(app.tabs.len().saturating_sub(1));
     }
 }

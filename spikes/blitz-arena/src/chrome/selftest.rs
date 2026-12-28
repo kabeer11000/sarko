@@ -184,8 +184,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
     frame(app);
     let scale = app.tabs[0].root().map_or(0.0, |r| r.doc.viewport().zoom);
     c.check("Ctrl+= zooms the page", (app.zoom() - 1.25).abs() < 0.001 && (scale - 1.25).abs() < 0.001, format!("zoom {} viewport scale {scale}", app.zoom()));
-    let (px, py) = app.page_xy(125.0, CHROME_H as f32 + 125.0);
-    c.check("pointer coordinates follow zoom", (px - 100.0).abs() < 0.01 && (py - CHROME_H as f32 - 100.0).abs() < 0.01, format!("({px}, {py})"));
+    let (px, py) = app.page_xy(125.0, 125.0);
+    c.check("pointer coordinates follow zoom", (px - 100.0).abs() < 0.01 && (py - 100.0).abs() < 0.01, format!("({px}, {py})"));
     app.shell_key("Key0", CTRL);
     c.check("Ctrl+0 resets zoom", app.zoom() == 1.0, app.zoom());
 
@@ -363,7 +363,7 @@ pub(super) fn page_click_start(app: &mut App, sel: &str) -> bool {
     let rect = a.enter(|| r.doc.query_selector(sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
     let Some(rect) = rect else { return false };
     let z = app.zoom();
-    let (x, y) = ((rect.x + rect.width / 2.0) as f32 * z, (rect.y + rect.height / 2.0) as f32 * z + CHROME_H as f32);
+    let (x, y) = ((rect.x + rect.width / 2.0) as f32 * z, (rect.y + rect.height / 2.0) as f32 * z);
     app.pointer_move(x, y, NONE);
     app.pointer_down(x, y, 0, NONE);
     app.pointer_up(x, y, 0, NONE);

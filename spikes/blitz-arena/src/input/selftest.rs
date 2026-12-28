@@ -27,17 +27,17 @@ pub fn selftest(app: &mut App) -> bool {
         app.render_content(&mut buf);
         buf.clone()
     };
-    let px = |b: &[u32], x: f32, y: f32| b[y as usize * w + x as usize] & 0xffffff;
+    let px = |b: &[u32], x: f32, y: f32| b[(y as usize + CHROME_H) * w + x as usize] & 0xffffff;
     fn doc_of(app: &App) -> &BaseDocument {
         &app.tabs[0].root().unwrap().doc
     }
     fn id(app: &App, s: &str) -> NodeId {
         doc_of(app).get_element_by_id(s).unwrap()
     }
-    // Window coordinates of an element's centre.
+    // Page coordinates of an element's centre.
     fn at(app: &App, s: &str) -> (f32, f32) {
         let r = doc_of(app).get_client_bounding_rect(id(app, s)).unwrap();
-        ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32)
+        ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32)
     }
     fn log(app: &App) -> String {
         doc_of(app).get_node(id(app, "log")).unwrap().text_content()
@@ -199,7 +199,7 @@ pub fn selftest(app: &mut App) -> bool {
     eval(app, "const ce = document.createElement('div'); ce.id = 'ce'; ce.contentEditable = 'true'; ce.style.cssText = 'position:fixed;top:300px;left:10px;width:300px;font-size:20px'; ce.textContent = 'hello'; document.body.appendChild(ce); window.__ie = []; ce.addEventListener('beforeinput', (e) => __ie.push('b:' + e.inputType)); ce.addEventListener('input', (e) => __ie.push(e.inputType + ':' + e.data));");
     render(app);
     let r = doc_of(app).get_client_bounding_rect(id(app, "ce")).unwrap();
-    let (cx, cy) = ((r.x + r.width - 5.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+    let (cx, cy) = ((r.x + r.width - 5.0) as f32, (r.y + r.height / 2.0) as f32);
     app.pointer_move(cx, cy, none);
     app.pointer_down(cx, cy, 0, none);
     app.pointer_up(cx, cy, 0, none);
@@ -243,7 +243,7 @@ fn site_shortcuts(app: &mut App) -> i32 {
     let click = |app: &mut App, s: &str| {
         let doc = &app.tabs[0].root().unwrap().doc;
         let r = doc.get_client_bounding_rect(doc.get_element_by_id(s).unwrap()).unwrap();
-        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32);
         app.pointer_move(x, y, Mods::default());
         app.pointer_down(x, y, 0, Mods::default());
         app.pointer_up(x, y, 0, Mods::default());
@@ -301,7 +301,7 @@ const a = document.createElement('a'); a.id = id; a.href = href; if (blank) a.ta
     for id in ["jl1", "jl2"] {
         let doc = &app.tabs[0].root().unwrap().doc;
         let r = doc.get_client_bounding_rect(doc.get_element_by_id(id).unwrap()).unwrap();
-        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32 + CHROME_H as f32);
+        let (x, y) = ((r.x + 20.0) as f32, (r.y + r.height / 2.0) as f32);
         app.pointer_move(x, y, Mods::default());
         app.pointer_down(x, y, 0, Mods::default());
         app.pointer_up(x, y, 0, Mods::default());

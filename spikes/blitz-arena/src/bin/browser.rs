@@ -11,6 +11,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 
+use blitz_arena::api::{self, Button, Input, Wheel};
 use blitz_arena::arena::{self, Arena};
 use blitz_arena::common;
 use blitz_arena::engine::*;
@@ -297,7 +298,7 @@ fn selftest_run(app: &mut App, child: bool) {
             let rect = app.tabs[0].root().and_then(|r| r.doc.query_selector(&sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
             match rect {
                 Some(r) => {
-                    let (x, y) = ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32 + chrome_h() as f32);
+                    let (x, y) = ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32);
                     let m = blitz_arena::input::Mods::default();
                     app.pointer_move(x, y, m);
                     app.pointer_down(x, y, 0, m);
@@ -845,6 +846,9 @@ fn cursor_style(c: CursorIcon) -> CursorStyle {
     }
 }
 
+/// minifb's left, middle and right buttons as the API names them (index into `was_down`).
+const BUTTONS: [Button; 3] = [Button::Main, Button::Middle, Button::Right];
+
 /// The App every mode starts from (window size in pixels, idle time before auto-hibernate).
 fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, (w, h): (usize, usize), idle_after: Duration) -> App {
     // Browsing data and the favicon cache of the profile (src/chrome/profile.rs, favicon.rs).
@@ -878,6 +882,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         status: String::new(),
         exiting: false,
         shell,
+        overrides: Default::default(),
         idle_after,
         visible: true,
         shown_views: Vec::new(),
@@ -911,7 +916,7 @@ fn show_window(app: &mut App, window: &mut Window) {
 /// tiles, and print what each frame cost. PROBE_DRAG_PROF=<file> samples the drag only.
 fn probe_drag(app: &mut App, buf: &mut [u32], frames: u32) {
     let m = blitz_arena::input::Mods::default();
-    let (cx, cy) = (app.w as f32 * 0.6, app.h as f32 * 0.5);
+    let (cx, cy) = (app.w as f32 * 0.6, app.h as f32 * 0.5 - chrome_h() as f32);
     let prof = std::env::var("PROBE_DRAG_PROF").ok().and_then(|path| Some((path, blitz_arena::prof::Prof::start()?)));
     app.pointer_move(cx, cy, m);
     app.pointer_down(cx, cy, 0, m);
@@ -1523,14 +1528,14 @@ fn run() {
                     } else if ctrl == alt && !app.shell_text(&typed) {
                         // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many
                         // layouts) are text.
-                        page_took_text = app.text_input(&typed);
+                        page_took_text = api::send(&mut app, scale as f32, &Input::Text(&typed));
                     }
                     continue;
                 }
                 Seg::Up(key) => {
                     if app.edit.is_none() && !app.shell.find.as_ref().is_some_and(|f| f.focused) {
                         if let Some((k, code)) = dom_key(key) {
-                            app.key_up(k, code, mods);
+                            api::send(&mut app, scale as f32, &Input::KeyUp { key: k, code, mods });
                         }
                     }
                     continue;
@@ -1573,9 +1578,9 @@ fn run() {
             // The page first (focused input, JS listeners, Tab focus), then the shell's
             // scrolling keys if the page did not take the key.
             let took = match dom_key(key) {
-                Some((k, code)) => app.key_down(k, code, mods),
+                Some((key, code)) => api::send(&mut app, scale as f32, &Input::KeyDown { key, code, mods }),
                 None => match letter(key) {
-                    Some((k, code)) if ctrl => app.key_down(&k, &code, mods),
+                    Some((k, code)) if ctrl => api::send(&mut app, scale as f32, &Input::KeyDown { key: &k, code: &code, mods }),
                     _ => false,
                 },
             };
@@ -1596,12 +1601,16 @@ fn run() {
 
         let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
         let in_page = mouse.0 >= 0.0 && !app.over_chrome(mouse.0, mouse.1);
+        // The page's view, for api::send: device px from the page area's top-left.
+        let dpr = scale as f32;
+        let at = (mouse.0 * dpr, (mouse.1 - chrome_h() as f32) * dpr);
+        let wheel = |dy: f64| Wheel::Pixels { dx: 0.0, dy: dy * scale };
         if mouse != last_mouse {
             app.chrome_move(mouse.0, mouse.1, was_down[0]);
             if in_page && app.shell.sb_drag.is_none() {
-                app.pointer_move(mouse.0, mouse.1, mods);
+                api::send(&mut app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
             } else if was_in_page {
-                app.pointer_leave();
+                api::send(&mut app, dpr, &Input::PointerLeave);
             }
             was_in_page = in_page;
             last_mouse = mouse;
@@ -1622,7 +1631,7 @@ fn run() {
             if !down {
                 app.chrome_up();
                 if std::mem::take(&mut page_press[b]) {
-                    app.pointer_up(mouse.0, mouse.1, b as u8, mods);
+                    api::send(&mut app, dpr, &Input::PointerUp { x: at.0, y: at.1, button: BUTTONS[b], mods });
                     if b == 2 && app.take_context_menu() {
                         app.page_menu(mouse.0, mouse.1);
                     }
@@ -1642,10 +1651,10 @@ fn run() {
             }
             app.page_pressed();
             page_press[b] = true;
-            app.pointer_down(mouse.0, mouse.1, b as u8, mods);
+            api::send(&mut app, dpr, &Input::PointerDown { x: at.0, y: at.1, button: BUTTONS[b], mods });
             if b == 1 {
                 // Middle click on a link: open it in a background tab.
-                if let Some(url) = app.link_at(mouse.0, mouse.1) {
+                if let Some(url) = app.link_at(mouse.0, mouse.1 - chrome_h() as f32) {
                     let i = app.active;
                     app.new_tab(&url);
                     app.activate(i);
@@ -1676,7 +1685,7 @@ fn run() {
             // Smooth-ish scrolling: a third of the remaining distance per frame.
             let step = if wheel_left.abs() < 4.0 { wheel_left } else { (wheel_left / 3.0).round() };
             wheel_left -= step;
-            app.wheel(mouse.0, mouse.1, 0.0, step);
+            api::send(&mut app, dpr, &Input::Wheel { x: at.0, y: at.1, delta: wheel(step) });
         } else if !in_page {
             wheel_left = 0.0;
         }
@@ -1690,7 +1699,8 @@ fn run() {
             if dwheel != 0.0 {
                 let (x, y) = blitz_arena::offthread::point();
                 let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
-                app.wheel((x as f64 / scale) as f32, (y as f64 / scale) as f32, 0.0, dwheel);
+                let y = y as f32 - chrome_h() as f32 * dpr;
+                api::send(&mut app, dpr, &Input::Wheel { x: x as f32, y, delta: wheel(dwheel) });
                 // Shown before the page could cancel it (it was busy): it scrolls all the same.
                 if blitz_arena::offthread::take_forced() && app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
                     app.scroll_by(dwheel);
@@ -1709,7 +1719,7 @@ fn run() {
         if scroll != last_scroll {
             last_scroll = scroll;
             if in_page {
-                app.pointer_move(mouse.0, mouse.1, mods);
+                api::send(&mut app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
             }
         }
         let link = if in_page { app.hover_link() } else { None };
@@ -1732,7 +1742,7 @@ fn run() {
         if autoscroll != 0.0 && ready {
             let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
             let (vw, vh) = app.view();
-            app.wheel(vw as f32 / 2.0, (chrome_h() as u32 + vh / 2) as f32, 0.0, autoscroll);
+            api::send(&mut app, dpr, &Input::Wheel { x: vw as f32 / 2.0 * dpr, y: (vh / 2) as f32 * dpr, delta: wheel(autoscroll) });
             if app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
                 autoscroll = -autoscroll; // bounce at the ends
             }

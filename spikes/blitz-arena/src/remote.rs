@@ -6,7 +6,7 @@
 //!
 //! The process table is `Shell::remote` (None: every tab in this process).
 
-use crate::engine::{chrome_h, App, State, CHROME_H};
+use crate::engine::{App, State, CHROME_H};
 use crate::ipc::os::Sandbox;
 use crate::ipc::tabs::{RemoteTab, Tabs};
 use crate::ipc::Msg;
@@ -107,12 +107,6 @@ impl App {
             }
             None => false,
         }
-    }
-
-    /// Window y to the content process's (its view starts at CHROME_H, ours below the
-    /// bookmarks bar too).
-    pub(crate) fn remote_y(&self, y: f32) -> f32 {
-        y - chrome_h() as f32 + CHROME_H as f32
     }
 
     /// A navigation of tab `i`: true if a content process takes it. Moves the tab between

@@ -8,7 +8,8 @@
 //! tick (vsync stand-in). Columns: main-thread ms per frame p50/p95/p99, render-side ms (filter
 //! jobs + layer composite + vello encode on the render thread) p50/p95, GPU ms p50/p95, and
 //! the share of frames that miss the 16.7 ms budget on either thread (main ms or render-side
-//! ms over budget). A weak machine: run the bench under `start /affinity F` (4 threads).
+//! ms over budget), input-to-present latency p50/p95 (wheel to the frame on the GPU: main +
+//! render-side + GPU ms of each frame) and frames the overflow guard held back. A weak machine: run the bench under `start /affinity F` (4 threads).
 
 use super::render::scroll_frame;
 use super::*;
@@ -61,6 +62,7 @@ pub fn child(args: &[String]) {
     // Render-thread composite and vello encode/submit (compositor-layers H0).
     let (mut compose, mut vello) = (Vec::new(), Vec::new());
     let mut dy = 40.0;
+    let (mut latency, mut held) = (Vec::new(), 0usize);
     let cpu0 = self_cpu();
     let tw = Instant::now();
     let mut next = Instant::now();
@@ -75,6 +77,8 @@ pub fn child(args: &[String]) {
         main.push(total);
         render.push(side);
         gpu.push(g);
+        latency.push(total + side + g);
+        held += app.renderer.as_mut().is_some_and(|r| r.take_repaint()) as usize;
         for (v, p) in parts.iter_mut().zip(app.renderer.as_ref().expect("renderer").gpu_parts()) {
             v.push(p);
         }
@@ -102,6 +106,7 @@ pub fn child(args: &[String]) {
         "gpu_p50": r2(pct(&gpu, 0.5)), "gpu_p95": r2(pct(&gpu, 0.95)),
         "gpu_items_p50": r2(pct(&parts[0], 0.5)), "gpu_compute_p50": r2(pct(&parts[1], 0.5)), "gpu_frame_p50": r2(pct(&parts[2], 0.5)), "gpu_filters_p50": r2(pct(&parts[3], 0.5)),
         "miss_pct": r2(miss as f64 * 100.0 / frames as f64),
+        "latency_p50": r2(pct(&latency, 0.5)), "latency_p95": r2(pct(&latency, 0.95)), "held": held,
         "fps": r2(frames as f64 / wall),
         "cpu_ms_per_frame": r2((self_cpu() - cpu0) / frames as f64),
     });
@@ -124,7 +129,7 @@ pub fn suite(cfg: &Cfg) -> Value {
 
 pub fn markdown(s: &mut String, r: &Value) {
     let _ = writeln!(s, "## Scroll frames (median of {} runs, GPU no readback, scale {}, 40 px per 16.7 ms tick, tasks/compositor.md)\n", f(&r["runs"]), f(&r["scale"]));
-    let _ = writeln!(s, "| site | main p50 | p95 | p99 | render-side p50 | p95 | GPU p50 | p95 | miss % | fps | CPU ms/frame |\n|---|---|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(s, "| site | main p50 | p95 | p99 | render-side p50 | p95 | GPU p50 | p95 | miss % | fps | CPU ms/frame | latency p50 | p95 | held |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for p in r["pages"].as_array().into_iter().flatten() {
         if let Some(e) = p.get("error") {
             let _ = writeln!(s, "| {} | {} ||||||||||", f(&p["name"]), f(e));
@@ -133,8 +138,8 @@ pub fn markdown(s: &mut String, r: &Value) {
         let g = |k: &str| f(&p[k]);
         let _ = writeln!(
             s,
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-            g("name"), g("main_p50"), g("main_p95"), g("main_p99"), g("render_p50"), g("render_p95"), g("gpu_p50"), g("gpu_p95"), g("miss_pct"), g("fps"), g("cpu_ms_per_frame")
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            g("name"), g("main_p50"), g("main_p95"), g("main_p99"), g("render_p50"), g("render_p95"), g("gpu_p50"), g("gpu_p95"), g("miss_pct"), g("fps"), g("cpu_ms_per_frame"), g("latency_p50"), g("latency_p95"), g("held")
         );
     }
     let _ = writeln!(s);

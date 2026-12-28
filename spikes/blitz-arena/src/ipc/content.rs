@@ -202,6 +202,7 @@ pub fn main(a: &[String]) {
         waking: None,
         exiting: false,
         shell: Default::default(),
+        overrides: Default::default(),
     };
     // Storage, clipboard and file picks go to the broker (ipc/services.rs).
     let calls = super::services::Calls::new(tx.clone());

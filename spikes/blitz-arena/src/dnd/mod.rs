@@ -135,10 +135,9 @@ fn tab_id(app: &App) -> u64 {
     app.tabs[app.active].id
 }
 
-/// Window CSS px to the page's client CSS px.
+/// Page-area CSS px to the document's client CSS px (zoom).
 fn client(app: &App, (x, y): (f32, f32)) -> (f32, f32) {
-    let (x, y) = app.page_xy(x, y);
-    (x, y - chrome_h() as f32)
+    app.page_xy(x, y)
 }
 
 fn mods_json(m: Mods) -> String {
@@ -232,7 +231,7 @@ pub(crate) fn mousedown_prevented() {
     });
 }
 
-/// input.rs `pointer_move` (window CSS px): true if a drag took the move.
+/// input.rs `pointer_move` (page-area CSS px): true if a drag took the move.
 pub(crate) fn moved(app: &mut App, wx: f32, wy: f32, mods: Mods) -> bool {
     let tab = tab_id(app);
     let step = DRAG.with(|d| match &mut *d.borrow_mut() {
@@ -437,7 +436,8 @@ pub(crate) fn paint_overlay(app: &mut App) {
             && let Some(r) = app.renderer.as_mut()
         {
             let s = r.scale();
-            r.draw_image(&img.data, at.0 as f64 * s - img.off.0, at.1 as f64 * s - img.off.1);
+            let top = chrome_h() as f32; // the frame is the window's; the page starts below it
+            r.draw_image(&img.data, at.0 as f64 * s - img.off.0, (at.1 + top) as f64 * s - img.off.1);
         }
     });
 }
@@ -586,7 +586,8 @@ pub(crate) fn os_tick(app: &mut App) {
     }
     let events = os_take();
     for e in events {
-        let s = app.scale() as f32;
+        // OS events are window device px.
+        let (s, top) = (app.scale() as f32, chrome_h() as f32);
         let os_drag = DRAG.with(|d| matches!(&*d.borrow(), Phase::Active(a) if a.os.is_some()));
         match e {
             OsEvent::Enter { files, text, x, y, mods } => {
@@ -599,16 +600,16 @@ pub(crate) fn os_tick(app: &mut App) {
                     continue;
                 }
                 let tab = tab_id(app);
-                DRAG.with(|d| *d.borrow_mut() = Phase::Active(Active { tab, at: (x / s, y / s), op: 0, os: Some(files), img: None, input: None }));
+                DRAG.with(|d| *d.borrow_mut() = Phase::Active(Active { tab, at: (x / s, y / s - top), op: 0, os: Some(files), img: None, input: None }));
                 over(app, mods);
             }
             OsEvent::Over { x, y, mods } if os_drag => {
-                set_at((x / s, y / s));
+                set_at((x / s, y / s - top));
                 over(app, mods);
             }
             OsEvent::Leave if os_drag => cancel_page(app),
             OsEvent::Drop { x, y, mods } if os_drag => {
-                set_at((x / s, y / s));
+                set_at((x / s, y / s - top));
                 over(app, mods);
                 let files = DRAG.with(|d| match &mut *d.borrow_mut() {
                     Phase::Active(a) => a.os.take().unwrap_or_default(),

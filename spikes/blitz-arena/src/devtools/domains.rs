@@ -87,9 +87,9 @@ impl Devtools {
         self.inspect = None;
         let Some(i) = index(app, tab) else { return };
         let prev = std::mem::replace(&mut app.active, i);
-        let (x, y) = app.page_xy(x, y);
+        let (x, y) = app.page_xy(x, y - chrome_h() as f32); // the menu's window coordinates
         app.active = prev;
-        let p = json!({ "x": x, "y": y - chrome_h() as f32 });
+        let p = json!({ "x": x, "y": y });
         let _ = self.page_call(app, i, "Sarko.inspectAt", &p, Route { conn, session: session.to_string(), id: Value::Null });
     }
 
@@ -98,7 +98,7 @@ impl Devtools {
     fn start_gesture(&mut self, app: &mut App, tab: Option<u64>, p: &Value, route: Route) -> Result<(), String> {
         let i = tab.and_then(|t| index(app, t)).ok_or("'Input.synthesizeScrollGesture' needs a page session")?;
         self.live(app, i)?;
-        let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + chrome_h() as f32);
+        let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32);
         let left = (-p["xDistance"].as_f64().unwrap_or(0.0), -p["yDistance"].as_f64().unwrap_or(0.0));
         let speed = p["speed"].as_f64().filter(|s| *s > 0.0).unwrap_or(800.0);
         let g = super::cdp::Gesture { tab: app.tabs[i].id, x, y, left, speed, last: std::time::Instant::now(), route };
@@ -354,7 +354,7 @@ impl Devtools {
                 let w = if w > 0.0 { (w * s).round() as u32 } else { cur.window_size.0 };
                 let h = if h > 0.0 { (h * s).round() as u32 } else { cur.window_size.1 };
                 let id = app.tabs[i].id;
-                crate::arena::outside(|| app.shell.viewports.insert(id, blitz_traits::shell::Viewport::new(w, h, s as f32, blitz_traits::shell::ColorScheme::Light)));
+                crate::arena::outside(|| app.overrides.viewports.insert(id, blitz_traits::shell::Viewport::new(w, h, s as f32, blitz_traits::shell::ColorScheme::Light)));
                 // As in Chrome, the emulated device's screen is screenWidth x screenHeight, by
                 // default the emulated viewport (window.screen never smaller than the window).
                 let sw = p["screenWidth"].as_f64().filter(|&v| v > 0.0).map_or(w, |v| (v * s).round() as u32);
@@ -367,7 +367,7 @@ impl Devtools {
             }
             "Emulation.clearDeviceMetricsOverride" => {
                 let id = app.tabs[need()?].id;
-                app.shell.viewports.remove(&id);
+                app.overrides.viewports.remove(&id);
                 app.content_dirty = true;
                 json!({})
             }
@@ -507,7 +507,7 @@ fn mods(p: &Value) -> Mods {
 /// embedders do, never the OS. They act on the active tab: tab `i` is made active meanwhile.
 fn mouse(app: &mut App, i: usize, p: &Value) {
     let prev = std::mem::replace(&mut app.active, i);
-    let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32 + chrome_h() as f32);
+    let (x, y) = (p["x"].as_f64().unwrap_or(0.0) as f32, p["y"].as_f64().unwrap_or(0.0) as f32);
     let b = match p["button"].as_str() {
         Some("middle") => 1,
         Some("right") => 2,

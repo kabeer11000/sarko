@@ -46,7 +46,7 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
                 close_all(app);
                 continue;
             };
-            let (x, y) = ((rc.x + 10.0) as f32, (rc.y + rc.height / 2.0) as f32 + CHROME_H as f32);
+            let (x, y) = ((rc.x + 10.0) as f32, (rc.y + rc.height / 2.0) as f32);
             app.pointer_move(x, y, Mods::default());
             app.pointer_down(x, y, 0, Mods::default());
             app.pointer_up(x, y, 0, Mods::default());

@@ -114,6 +114,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
         status: String::new(),
         exiting: false,
         shell: Default::default(),
+        overrides: Default::default(),
         idle_after: Duration::from_secs(3600),
         visible: true,
         shown_views: Vec::new(),

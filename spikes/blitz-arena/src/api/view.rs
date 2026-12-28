@@ -1,11 +1,60 @@
 //! A view's geometry and input: device-pixel rectangles and events from an embedder, mapped
-//! onto the engine's (CSS px, content area starting at y = CHROME_H; see input.rs).
+//! onto the engine's (page-area CSS px; see input.rs). `send` is the one input path into a
+//! page: embedders' views (`Engine::input`) and the browser's own window both use it.
 
-use crate::engine::{App, CHROME_H};
+use super::{Input, Ime};
+use crate::engine::App;
 use crate::input::Mods;
 use blitz_dom::local_name;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use serde::Deserialize;
+use std::collections::HashMap;
+
+/// Per-tab layout an embedder (or DevTools emulation) set, by tab id; it may be set before the
+/// tab exists. Absent: the window's page area and the site's zoom.
+#[derive(Default)]
+pub struct Overrides {
+    pub viewports: HashMap<u64, Viewport>,
+    pub zoom: HashMap<u64, f32>,
+}
+
+impl Overrides {
+    pub fn forget(&mut self, tab: u64) {
+        self.viewports.remove(&tab);
+        self.zoom.remove(&tab);
+    }
+}
+
+/// Deliver one event to the active tab's page. Coordinates and pixel wheel deltas are device px
+/// of its view, `scale` device px per CSS px. True when the page used a key or text; the
+/// scrolling keys, navigation and window requests that follow are the caller's policy.
+pub fn send(app: &mut App, scale: f32, ev: &Input) -> bool {
+    let css = |x: f32, y: f32| (x / scale, y / scale);
+    match *ev {
+        Input::PointerMove { x, y, mods } => {
+            let (x, y) = css(x, y);
+            app.pointer_move(x, y, mods)
+        }
+        Input::PointerDown { x, y, button, mods } => {
+            let (x, y) = css(x, y);
+            app.pointer_down(x, y, button as u8, mods)
+        }
+        Input::PointerUp { x, y, button, mods } => {
+            let (x, y) = css(x, y);
+            app.pointer_up(x, y, button as u8, mods)
+        }
+        Input::PointerLeave => app.pointer_leave(),
+        Input::Wheel { x, y, delta } => {
+            let ((x, y), (dx, dy)) = (css(x, y), delta.css(scale));
+            app.wheel(x, y, dx, dy)
+        }
+        Input::KeyDown { key, code, mods } => return app.key_down(key, code, mods),
+        Input::KeyUp { key, code, mods } => app.key_up(key, code, mods),
+        Input::Text(text) | Input::Ime(Ime::Commit(text)) => return app.text_input(text),
+        Input::Ime(Ime::Preedit { .. } | Ime::Cancel) => {}
+    }
+    false
+}
 
 /// Size and scale of a view. `width`/`height` are device pixels, `scale` the device pixel
 /// ratio, `zoom` the page zoom on top of it (CSS px = device px / (scale * zoom)).
@@ -25,10 +74,9 @@ impl Geometry {
         vp
     }
 
-    /// Device px of the view -> the engine's input coordinates (CSS px before zoom, offset by
-    /// the browser's chrome strip, which input.rs subtracts again).
-    pub fn engine_xy(&self, x: f32, y: f32) -> (f32, f32) {
-        (x / self.scale, y / self.scale + CHROME_H as f32)
+    /// Device px of the view -> page-area CSS px before zoom (what input.rs takes).
+    pub fn css_xy(&self, x: f32, y: f32) -> (f32, f32) {
+        (x / self.scale, y / self.scale)
     }
 
     /// Viewport height in page CSS px.
@@ -103,14 +151,14 @@ pub fn disposition(button: u8, m: Mods, blank: bool) -> Option<&'static str> {
     }
 }
 
-/// Does the link under engine coordinates (x, y) of the active tab have target=_blank?
+/// Does the link under page-area coordinates (x, y) of the active tab have target=_blank?
 pub fn blank_target_at(app: &App, x: f32, y: f32) -> bool {
     let (x, y) = app.page_xy(x, y);
     let tab = &app.tabs[app.active];
     let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return false };
     a.enter(|| {
         let doc = &r.doc;
-        let Some(hit) = doc.hit(x, y - CHROME_H as f32 + r.scroll as f32) else { return false };
+        let Some(hit) = doc.hit(x, y + r.scroll as f32) else { return false };
         let mut n = Some(hit.node_id);
         while let Some(node) = n.and_then(|id| doc.get_node(id)) {
             if node.element_data().is_some_and(|e| e.name.local == local_name!("a")) && node.attr(local_name!("href")).is_some() {

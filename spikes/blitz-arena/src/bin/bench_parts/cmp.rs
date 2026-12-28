@@ -147,7 +147,7 @@ pub fn child(args: &[String]) {
     let (mut hov, mut ev, mut res, mut scene, mut pre) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let pr = prof("hover");
     for k in 0..40u32 {
-        let (x, y) = ((k % 8) as f32 * vw as f32 / 8.0 + 37.0, CHROME_H as f32 + (k / 8) as f32 * vh as f32 / 5.0 + 41.0);
+        let (x, y) = ((k % 8) as f32 * vw as f32 / 8.0 + 37.0, (k / 8) as f32 * vh as f32 / 5.0 + 41.0);
         let t = Instant::now();
         // The animation clock step pointer_move starts with (restyle/relayout at frame time),
         // timed on its own.

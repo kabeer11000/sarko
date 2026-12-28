@@ -218,7 +218,7 @@ impl App {
             }
             self.shell.closed.push((t.history.clone(), t.hist));
         }
-        self.shell.zoom.remove(&t.id);
+        self.overrides.zoom.remove(&t.id);
         self.close_tab(i);
     }
 
@@ -293,7 +293,7 @@ impl App {
     /// The page's context menu, at window pixels (x, y).
     pub fn page_menu(&mut self, x: f32, y: f32) {
         self.shell.ctx_at = (x, y);
-        self.shell.ctx_link = self.link_at(x, y).or_else(|| self.hover_link()).unwrap_or_default();
+        self.shell.ctx_link = self.link_at(x, y - chrome_h() as f32).or_else(|| self.hover_link()).unwrap_or_default();
         let t = &self.tabs[self.active];
         self.shell.ctx_text = match (t.arena(), t.root()) {
             (Some(a), Some(r)) => a.enter(|| r.doc.get_selected_text().map(|s| crate::engine::outside_copy(&s))).unwrap_or_default(),
@@ -314,7 +314,7 @@ impl App {
     pub fn set_zoom(&mut self, z: f32) {
         let t = &self.tabs[self.active];
         let (id, url) = (t.id, t.url().to_string());
-        self.shell.zoom.remove(&id); // an embedder's per-tab zoom gives way
+        self.overrides.zoom.remove(&id); // an embedder's per-tab zoom gives way
         let default = (z - self.shell.settings.zoom).abs() < 0.001;
         self.shell.profile.set_site_zoom(&url, (!default).then_some(z));
         self.status = format!("zoom {:.0}%", z * 100.0);

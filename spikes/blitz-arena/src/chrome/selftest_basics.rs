@@ -92,11 +92,11 @@ fn address(app: &mut App, c: &mut Checks) {
             id.and_then(|id| r.doc.get_node(id)?.element_data()?.text_input_data().map(|t| crate::engine::outside_copy(&t.editor.text().to_string()))).unwrap_or_default()
         })
     };
-    let (x, y) = (100.0, CHROME_H as f32 + 20.0);
+    let (x, y) = (100.0, 20.0);
     app.pointer_move(x, y, Default::default());
     app.pointer_down(x, y, 2, Default::default());
     app.pointer_up(x, y, 2, Default::default());
-    app.page_menu(x, y);
+    app.page_menu(x, CHROME_H as f32 + y);
     frame(app);
     shot(app, "field-menu");
     let ok = click(app, "m-paste", 0) && value(app).contains("XY");

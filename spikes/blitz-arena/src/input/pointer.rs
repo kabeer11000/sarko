@@ -14,11 +14,11 @@ use cursor_icon::CursorIcon;
 use std::time::Instant;
 
 pub(super) fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, buttons: u8, mods: Mods) -> BlitzPointerEvent {
-    let cy = y - chrome_h() as f32;
     BlitzPointerEvent {
         id: BlitzPointerId::MOUSE,
         is_primary: true,
-        coords: PointerCoords { page_x: x, page_y: cy + scroll, screen_x: x, screen_y: y, client_x: x, client_y: cy },
+        // screen_y keeps the browser window's toolbar offset, which pages can read.
+        coords: PointerCoords { page_x: x, page_y: y + scroll, screen_x: x, screen_y: y + chrome_h() as f32, client_x: x, client_y: y },
         button,
         buttons: MouseEventButtons::from_bits_truncate(buttons),
         mods: mods.kt(),
@@ -55,8 +55,7 @@ fn link_of(doc: &BaseDocument, mut n: NodeId) -> Option<String> {
 impl App {
 
     pub fn pointer_move(&mut self, x: f32, y: f32, mods: Mods) {
-        let ry = self.remote_y(y);
-        if self.remote_input(|| Msg::PointerMove { x, y: ry, mods: mods_to_bits(mods) }) {
+        if self.remote_input(|| Msg::PointerMove { x, y, mods: mods_to_bits(mods) }) {
             return;
         }
         if crate::dnd::moved(self, x, y, mods) {
@@ -78,8 +77,7 @@ impl App {
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
-        let ry = self.remote_y(y);
-        if self.remote_input(|| Msg::PointerDown { x, y: ry, button, mods: mods_to_bits(mods) }) {
+        if self.remote_input(|| Msg::PointerDown { x, y, button, mods: mods_to_bits(mods) }) {
             return;
         }
         crate::caret::reset();
@@ -101,8 +99,7 @@ impl App {
 
     pub fn pointer_up(&mut self, x: f32, y: f32, button: u8, mods: Mods) {
         super::CONTEXT_MENU.set(false);
-        let ry = self.remote_y(y);
-        if self.remote_input(|| Msg::PointerUp { x, y: ry, button, mods: mods_to_bits(mods) }) {
+        if self.remote_input(|| Msg::PointerUp { x, y, button, mods: mods_to_bits(mods) }) {
             // ponytail: the process does not report a cancelled contextmenu; always ours.
             super::CONTEXT_MENU.set(button == 2);
             return;
@@ -150,8 +147,7 @@ impl App {
     /// Wheel at (x, y) by (dx, dy) pixels; positive dy scrolls down (DOM deltaY). Scrolls the
     /// innermost scrollable box under the pointer, chaining to the viewport.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f64, dy: f64) {
-        let ry = self.remote_y(y);
-        if self.remote_input(|| Msg::Wheel { x, y: ry, dy: dy as f32 }) {
+        if self.remote_input(|| Msg::Wheel { x, y, dy: dy as f32 }) {
             return;
         }
         let (x, y) = self.page_xy(x, y);
@@ -195,13 +191,13 @@ impl App {
         a.enter(|| link_of(&r.doc, r.doc.get_hover_node_id()?))
     }
 
-    /// URL of the link at window coordinates (middle-click, ctrl+click).
+    /// URL of the link at page coordinates (middle-click, ctrl+click).
     pub fn link_at(&self, x: f32, y: f32) -> Option<String> {
         let (x, y) = self.page_xy(x, y);
         let tab = &self.tabs[self.active];
         let (a, r) = (tab.arena()?, tab.root()?);
         a.enter(|| {
-            let hit = r.doc.hit(x, y - chrome_h() as f32 + r.scroll as f32)?;
+            let hit = r.doc.hit(x, y + r.scroll as f32)?;
             link_of(&r.doc, hit.node_id)
         })
     }

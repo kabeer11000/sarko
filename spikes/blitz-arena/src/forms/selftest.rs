@@ -259,7 +259,7 @@ fn at(app: &App, id: &str) -> Option<(f32, f32)> {
         None => r.doc.get_element_by_id(id)?,
     };
     let rect = r.doc.get_client_bounding_rect(n)?;
-    Some(((rect.x + rect.width / 2.0) as f32, (rect.y + rect.height / 2.0) as f32 + CHROME_H as f32))
+    Some(((rect.x + rect.width / 2.0) as f32, (rect.y + rect.height / 2.0) as f32))
 }
 
 fn click(app: &mut App, id: &str) -> bool {
@@ -644,7 +644,7 @@ fn live(app: &mut App) -> bool {
         }
         let rect = app.tabs[app.active].root().and_then(|r| r.doc.get_client_bounding_rect(b));
         if let Some(rc) = rect {
-            let (x, y) = ((rc.x + rc.width / 2.0) as f32, (rc.y + rc.height / 2.0) as f32 + CHROME_H as f32);
+            let (x, y) = ((rc.x + rc.width / 2.0) as f32, (rc.y + rc.height / 2.0) as f32);
             app.pointer_down(x, y, 0, Mods::default());
             app.pointer_up(x, y, 0, Mods::default());
         }

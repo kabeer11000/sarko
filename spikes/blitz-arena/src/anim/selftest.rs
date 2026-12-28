@@ -204,7 +204,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.near("width animation relayouts (#l 10 -> 210 px, half way)", width(app, "l") / 100.0, 1.1);
 
     // Hover transition through the real input path.
-    app.pointer_move(50.0, (CHROME_H + 370) as f32, Default::default());
+    app.pointer_move(50.0, 370.0, Default::default());
     frame(app, &mut buf);
     super::advance(200);
     frame(app, &mut buf);

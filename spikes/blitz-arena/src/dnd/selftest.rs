@@ -49,11 +49,11 @@ fn load(app: &mut App, buf: &mut [u32]) -> bool {
     false
 }
 
-/// Window coordinates of an element's centre, moved by (dx, dy).
+/// Page coordinates of an element's centre, moved by (dx, dy).
 fn at(app: &App, id: &str, dx: f32, dy: f32) -> (f32, f32) {
     let r = app.tabs[app.active].root().unwrap();
     let rect = r.doc.get_element_by_id(id).and_then(|n| r.doc.get_client_bounding_rect(n));
-    rect.map_or((-1.0, -1.0), |b| ((b.x + b.width / 2.0) as f32 + dx, (b.y + b.height / 2.0) as f32 + CHROME_H as f32 + dy))
+    rect.map_or((-1.0, -1.0), |b| ((b.x + b.width / 2.0) as f32 + dx, (b.y + b.height / 2.0) as f32 + dy))
 }
 
 fn value(app: &App, id: &str) -> String {
@@ -164,14 +164,14 @@ pub fn run(app: &mut App, child: bool) -> bool {
     app.pointer_move(r.0, r.1 + 10.0, none);
     app.pointer_move(away.0, away.1, none);
     let f = frame(app, &mut buf);
-    let px = f.get(away.1 as usize * w + away.0 as usize).copied().unwrap_or(0) & 0xffffff;
+    let px = f.get((away.1 as usize + CHROME_H) * w + away.0 as usize).copied().unwrap_or(0) & 0xffffff;
     let (pr, pg) = (px >> 16, (px >> 8) & 255);
     c.check("drag image: faded #red at the pointer", pr > 230 && (60..120).contains(&pg), format!("{px:06x}"));
     c.check("cursor shows no drop over a non-target", app.cursor() == crate::input::CursorIcon::NoDrop, format!("{:?}", app.cursor()));
     app.key_down("Escape", "Escape", none);
     app.pointer_up(away.0, away.1, 0, none);
     let f = frame(app, &mut buf);
-    let px = f.get(away.1 as usize * w + away.0 as usize).copied().unwrap_or(0) & 0xffffff;
+    let px = f.get((away.1 as usize + CHROME_H) * w + away.0 as usize).copied().unwrap_or(0) & 0xffffff;
     c.check("Escape cancels; drag image gone", px == 0xffffff, format!("{px:06x}"));
 
     // 3. Escape over a target: dragleave, dragend with none, nothing moved.
@@ -253,13 +253,13 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let file = app.dir.join("dnd-drop.txt");
     let _ = std::fs::write(&file, "file body 42");
     let z = at(app, "zone", 0.0, 0.0);
-    os_push(OsEvent::Enter { files: vec![file.clone()], text: None, x: z.0, y: z.1, mods: none });
+    os_push(OsEvent::Enter { files: vec![file.clone()], text: None, x: z.0, y: z.1 + CHROME_H as f32, mods: none });
     app.tick_input();
     let over = eval(app, "window.__zoneOver");
     c.check("OS drag: types show Files, files hidden until the drop", over == "Files|0", &over);
     c.check("OS drag: copy accepted", OS_OP.load(Relaxed) == 1, OS_OP.load(Relaxed));
-    os_push(OsEvent::Over { x: z.0 + 5.0, y: z.1, mods: none });
-    os_push(OsEvent::Drop { x: z.0 + 5.0, y: z.1, mods: none });
+    os_push(OsEvent::Over { x: z.0 + 5.0, y: z.1 + CHROME_H as f32, mods: none });
+    os_push(OsEvent::Drop { x: z.0 + 5.0, y: z.1 + CHROME_H as f32, mods: none });
     app.tick_input();
     for _ in 0..5 {
         app.tick_js();
@@ -298,7 +298,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
         let hero = eval(app, "(() => { const r = document.getElementById('hero').getBoundingClientRect(); return r.left + ' ' + r.top; })()");
         let hero: Vec<f32> = hero.split(' ').filter_map(|v| v.parse().ok()).collect();
         if let [hx, hy] = hero[..] {
-            let s = (hx + 100.0, hy + 60.0 + CHROME_H as f32);
+            let s = (hx + 100.0, hy + 60.0);
             drag(app, s, &[(s.0 + 30.0, s.1 + 20.0), (s.0 + 60.0, s.1 + 40.0)]);
         }
         let res = eval(app, "stkCheck()");

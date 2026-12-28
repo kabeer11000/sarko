@@ -535,3 +535,34 @@ Windows, Linux and macOS, not Windows only (replaces the "DX12-only for now" def
 - Video: same rule (D3D12 shared texture today; VideoToolbox and VA-API still to do).
 - A platform counts as zero-copy only after it was measured there. Linux can be tested on the
   build VM in software only; macOS has no test machine yet.
+
+### Progress (2026-12-28): stages 0 and 1
+**Stage 1 done.**
+- `api::send(app, scale, &Input) -> bool` (src/api/view.rs) is the one input path into a page.
+  `Engine::input` and the browser window loop (pointer, wheel, keys, text, off-thread wheel
+  catch-up, autoscroll) both call it. Scrolling keys, navigation and new-window policy stay
+  with each caller: they differ (the browser scrolls Space on keydown, embedders on text).
+- `App::pointer_*`, `wheel`, `link_at`, `page_xy` take page-area CSS px; `CHROME_H` is gone
+  from input, dnd, remote and ipc (`Msg` pointer coordinates are page px; `remote_y` deleted).
+  `Geometry::engine_xy` is now `css_xy`, so the bookmarks bar can no longer offset an
+  embedder's input. Page `screenY` still includes the toolbar height, as before.
+- Per-tab viewport and zoom moved from `Shell` to `App.overrides` (`api::Overrides`).
+
+**Stage 0.** Scroll suite now also reports input-to-present latency (main + render-side + GPU
+ms per frame) and frames held by the overflow guard. It is the offscreen path: no number yet
+for a real window's swapchain or for the browser loop's own input handling.
+New build: latency p50/p95 about wikipedia 7/12 ms, cards 3/5 ms, article 2/4 ms; held 1/0/2.
+
+**Measured** (release, shared PC under load, `bench --quick --only scroll`, before -> after):
+wikipedia main p50 median of 8 runs 4.1 -> 4.4 ms, p95 8.5 -> 8.3 (single runs spread
+2.8-6.8 ms, so no difference is shown either way); cards and article (3 runs) 3.2 -> 2.5 and
+2.2 -> 1.5 ms. Hibernate, revive, memory and idle CPU were not measured (no code there changed).
+
+**Gates** (VM-built Windows exes, run locally): selftest, jstest 151, interaction 46, forms 53,
+anim 37, dnd 42, process 43, jsrevive, pagestate, sarko-host 0 failures, lib tests for
+embed/ipc/cookies and the browser's unit tests pass. `--chrome` is 80/81 both before and after
+("DevTools opens in a tab and F12 closes it"). No test drives the real window loop's input
+(no OS input allowed): that needs a hand check.
+
+**Next (stage 2).** The browser still reads and changes pages through `App` directly:
+`link_at` (middle click), `take_context_menu`, `scroll_by`, `take_navigation`, zoom.
