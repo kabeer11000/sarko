@@ -17,9 +17,14 @@
 /IndexedDB/delete-request-queue.any.html	OK	0/1	passes
 /IndexedDB/error-attributes.any.html	OK	1/1
 /IndexedDB/event-dispatch-active-flag.any.html	TIMEOUT	0/1
-/IndexedDB/fire-error-event-exception.any.html	OK	0/17	passes
-/IndexedDB/fire-success-event-exception.any.html	OK	0/6	passes
-/IndexedDB/fire-upgradeneeded-event-exception.any.html	OK	0/6	passes
+/IndexedDB/fire-error-event-exception.any.html	OK	12/17
+	FAIL	Exception in error event handler on connection
+	FAIL	Exception in error event handler on connection, with preventDefault
+	FAIL	Exception in error event listener on connection
+	FAIL	Exception in first error event listener on connection, transaction active in second
+	FAIL	Exception in second error event listener on connection
+/IndexedDB/fire-success-event-exception.any.html	OK	6/6
+/IndexedDB/fire-upgradeneeded-event-exception.any.html	OK	6/6
 /IndexedDB/get-databases.any.html	OK	4/5
 	FAIL	Ensure that databases() doesn't pick up changes that haven't commited.
 /IndexedDB/globalscope-indexedDB-SameObject.any.html	OK	1/1
@@ -27,9 +32,11 @@
 /IndexedDB/idb-binary-key-detached.any.html	OK	0/2	passes
 /IndexedDB/idb-binary-key-roundtrip.any.html	OK	16/16
 /IndexedDB/idb-explicit-commit-throw.any.html	OK	1/1
-/IndexedDB/idb-explicit-commit.any.html	TIMEOUT	2/12	passes
-	PASS	Explicitly committed data can be read back out.
-	PASS	commit() on a version change transaction does not cause errors.
+/IndexedDB/idb-explicit-commit.any.html	TIMEOUT	8/12
+	FAIL	Calling txn.commit() when txn is inactive should throw.
+	NOTRUN	Transactions that explicitly commit and have errors should abort.
+	NOTRUN	Transactions that handle all errors properly should behave as expected when an explicit commit is called in an onerror handler.
+	TIMEOUT	Transactions with same scope should stay in program order, even if one calls commit.
 /IndexedDB/idb_binary_key_conversion.any.html	OK	2/5	passes
 	PASS	ArrayBuffer
 	PASS	Empty ArrayBuffer
@@ -37,13 +44,18 @@
 /IndexedDB/idbcursor-advance-continue-async.any.html	OK	4/4
 /IndexedDB/idbcursor-advance-exception-order.any.html	OK	1/3	passes
 	PASS	IDBCursor.advance exception order: TypeError vs. TransactionInactiveError
-/IndexedDB/idbcursor-advance-invalid.any.html	OK	4/6
-	FAIL	IDBCursor.advance() - invalid - attempt to call advance twice
+/IndexedDB/idbcursor-advance-invalid.any.html	OK	5/6
 	FAIL	IDBCursor.advance() - invalid - pass negative numbers
 /IndexedDB/idbcursor-advance.any.html	OK	6/6
-/IndexedDB/idbcursor-continue-exception-order.any.html	OK	0/3	passes
+/IndexedDB/idbcursor-continue-exception-order.any.html	OK	1/3	passes
+	PASS	IDBCursor.continue exception order: InvalidStateError vs. DataError
 /IndexedDB/idbcursor-continue.any.html	OK	8/8
-/IndexedDB/idbcursor-continuePrimaryKey-exception-order.any.html	OK	0/13	passes
+/IndexedDB/idbcursor-continuePrimaryKey-exception-order.any.html	OK	5/13	passes
+	PASS	InvalidStateError(deleted source) v.s. InvalidAccessError(incorrect direction)
+	PASS	InvalidStateError(deleted source) v.s. InvalidAccessError(incorrect source)
+	PASS	InvalidStateError(iteration complete) v.s. DataError(unset key)
+	PASS	InvalidStateError(iteration ongoing) v.s. DataError(unset key)
+	PASS	TransactionInactiveError v.s. InvalidStateError(deleted index)
 /IndexedDB/idbcursor-continuePrimaryKey-exceptions.any.html	OK	0/3	passes
 /IndexedDB/idbcursor-continuePrimaryKey.any.html	OK	0/2	passes
 /IndexedDB/idbcursor-delete-exception-order.any.html	OK	2/3
@@ -54,7 +66,7 @@
 	FAIL	IDBCursor direction - index - prevunique
 /IndexedDB/idbcursor-direction-objectstore-keyrange.any.html	OK	4/4
 /IndexedDB/idbcursor-direction-objectstore.any.html	OK	4/4
-/IndexedDB/idbcursor-direction.any.html	OK	0/5	passes
+/IndexedDB/idbcursor-direction.any.html	OK	5/5
 /IndexedDB/idbcursor-iterating-update.any.html	OK	2/2
 /IndexedDB/idbcursor-key.any.html	OK	3/3
 /IndexedDB/idbcursor-primarykey.any.html	OK	3/3
@@ -63,45 +75,35 @@
 	FAIL	The source of the request from IDBIndex::update() is the cursor itself
 	FAIL	The source of the request from IDBObjectStore::delete() is the cursor itself
 	FAIL	The source of the request from IDBObjectStore::update() is the cursor itself
-/IndexedDB/idbcursor-request.any.html	OK	0/4	passes
+/IndexedDB/idbcursor-request.any.html	OK	4/4
 /IndexedDB/idbcursor-reused.any.html	OK	1/1
-/IndexedDB/idbcursor-source.any.html	OK	0/2	passes
-/IndexedDB/idbcursor-update-exception-order.any.html	OK	2/4
-	FAIL	IDBCursor.update exception order: InvalidStateError vs. DataError
+/IndexedDB/idbcursor-source.any.html	OK	2/2
+/IndexedDB/idbcursor-update-exception-order.any.html	OK	3/4
 	FAIL	IDBCursor.update exception order: TransactionInactiveError vs. ReadOnlyError
-/IndexedDB/idbcursor_advance_index.any.html	OK	5/8
-	FAIL	Calling advance() should throw DOMException when the cursor is currently being iterated.
+/IndexedDB/idbcursor_advance_index.any.html	OK	7/8
 	FAIL	Calling advance() should throws an exception TransactionInactiveError when the transaction is not active.
-	FAIL	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
-/IndexedDB/idbcursor_advance_objectstore.any.html	OK	2/5	passes
-	PASS	Calling advance() with count argument 0 should throw TypeError.
-	PASS	object store - iterate cursor number of times specified by count
+/IndexedDB/idbcursor_advance_objectstore.any.html	OK	5/5
 /IndexedDB/idbcursor_continue_delete_objectstore.any.html	OK	1/1
-/IndexedDB/idbcursor_continue_index.any.html	OK	4/10	passes
-	PASS	Add next element, and iterate to it
-	PASS	Delete next element, and iterate to it
-	PASS	Iterate to the next record
-	PASS	Iterate using nextunique
-/IndexedDB/idbcursor_continue_invalid.any.html	OK	0/1	passes
-/IndexedDB/idbcursor_continue_objectstore.any.html	OK	3/8	passes
-	PASS	Add next element, and iterate to it
-	PASS	Delete next element, and iterate to it
-	PASS	Iterate to the next record
-/IndexedDB/idbcursor_delete_index.any.html	OK	3/5
-	FAIL	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
-	FAIL	Throw InvalidStateError when the cursor is being iterated
-/IndexedDB/idbcursor_delete_objectstore.any.html	OK	3/5
-	FAIL	If the cursor's source or effective object store has been deleted, the implementation MUST throw a DOMException of type InvalidStateError
-	FAIL	Throw InvalidStateError when the cursor is being iterated
+/IndexedDB/idbcursor_continue_index.any.html	OK	5/10
+	FAIL	Attempt to iterate to the next record when the direction is set for the previous record
+	FAIL	Attempt to iterate to the previous record when the direction is set for the next record
+	FAIL	Attempt to pass a key parameter that is not a valid key
+	FAIL	Calling continue() should throw an exception TransactionInactiveError when the transaction is not active.
+	FAIL	Iterate using 'prevunique'
+/IndexedDB/idbcursor_continue_invalid.any.html	OK	1/1
+/IndexedDB/idbcursor_continue_objectstore.any.html	OK	5/8
+	FAIL	Attempt to iterate to the next record when the direction is set for the next record
+	FAIL	Attempt to iterate to the previous record when the direction is set for the next record
+	FAIL	Attempt to pass a key parameter is not a valid key
+/IndexedDB/idbcursor_delete_index.any.html	OK	5/5
+/IndexedDB/idbcursor_delete_objectstore.any.html	OK	5/5
 /IndexedDB/idbcursor_iterating.any.html	OK	1/1
-/IndexedDB/idbcursor_update_index.any.html	OK	6/9
+/IndexedDB/idbcursor_update_index.any.html	OK	7/9
 	FAIL	Modify a record in the object store 
 	FAIL	No argument
-	FAIL	Throw InvalidStateError when the cursor is being iterated
-/IndexedDB/idbcursor_update_objectstore.any.html	OK	6/9
+/IndexedDB/idbcursor_update_objectstore.any.html	OK	7/9
 	FAIL	Modify a record in the object store 
 	FAIL	No argument
-	FAIL	Throw InvalidStateError when the cursor is being iterated
 /IndexedDB/idbdatabase-createObjectStore-exception-order.any.html	OK	2/4
 	FAIL	IDBDatabase.createObjectStore exception order: SyntaxError vs. ConstraintError
 	FAIL	IDBDatabase.createObjectStore exception order: TransactionInactiveError vs. SyntaxError
@@ -112,8 +114,7 @@
 /IndexedDB/idbdatabase_close.any.html	OK	0/2	passes
 /IndexedDB/idbdatabase_createObjectStore.any.html	OK	26/27
 	FAIL	autoInc and keyPath array
-/IndexedDB/idbdatabase_deleteObjectStore.any.html	OK	2/3
-	FAIL	Deleted object store's name should be removed from database's list. Attempting to use a deleted IDBObjectStore should throw an InvalidStateError
+/IndexedDB/idbdatabase_deleteObjectStore.any.html	OK	3/3
 /IndexedDB/idbdatabase_transaction.any.html	OK	3/5
 	FAIL	Attempt to open a transaction with invalid mode
 	FAIL	If storeNames is an empty list, the implementation must throw a DOMException of type InvalidAccessError
@@ -144,7 +145,13 @@
 /IndexedDB/idbindex-getAllKeys-enforcerange.any.html	OK	1/1
 /IndexedDB/idbindex-multientry.any.html	OK	3/3
 /IndexedDB/idbindex-objectStore-SameObject.any.html	OK	1/1
-/IndexedDB/idbindex-query-exception-order.any.html	OK	0/12	passes
+/IndexedDB/idbindex-query-exception-order.any.html	OK	6/12
+	FAIL	IDBIndex.count exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBIndex.get exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBIndex.getAll exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBIndex.getAllKeys exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBIndex.openCursor exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBIndex.openKeyCursor exception order: TransactionInactiveError vs. DataError
 /IndexedDB/idbindex-rename-abort.any.html	OK	1/2
 	FAIL	IndexedDB index rename in aborted transaction
 /IndexedDB/idbindex-rename-errors.any.html	OK	0/6	passes
@@ -152,9 +159,8 @@
 	PASS	IndexedDB index rename to the same name succeeds
 /IndexedDB/idbindex-request-source.any.html	OK	7/7
 /IndexedDB/idbindex_count.any.html	OK	4/4
-/IndexedDB/idbindex_get.any.html	OK	6/8
+/IndexedDB/idbindex_get.any.html	OK	7/8
 	FAIL	get() throws InvalidStateError on index deleted by aborted upgrade
-	FAIL	get() throws InvalidStateError when the index is deleted
 /IndexedDB/idbindex_getAll-options.any.html	OK	29/30
 	FAIL	Get all values with invalid query keys
 /IndexedDB/idbindex_getAll.any.html	OK	20/21
@@ -165,17 +171,15 @@
 	FAIL	Get all keys with invalid query keys
 /IndexedDB/idbindex_getAllRecords.any.html	OK	28/29
 	FAIL	Get all records with invalid query keys
-/IndexedDB/idbindex_getKey.any.html	OK	6/8
+/IndexedDB/idbindex_getKey.any.html	OK	7/8
 	FAIL	getKey() throws InvalidStateError on index deleted by aborted upgrade
-	FAIL	getKey() throws InvalidStateError when the index is deleted
 /IndexedDB/idbindex_indexNames.any.html	OK	1/1
 /IndexedDB/idbindex_keyPath.any.html	OK	2/3
 	FAIL	IDBIndex's keyPath attribute returns the same object.
-/IndexedDB/idbindex_openCursor.any.html	OK	1/3	passes
-	PASS	If the transaction has been aborted, throw TransactionInactiveError
-/IndexedDB/idbindex_openKeyCursor.any.html	OK	2/4
+/IndexedDB/idbindex_openCursor.any.html	OK	2/3
+	FAIL	If the index is deleted by an aborted upgrade, throw InvalidStateError
+/IndexedDB/idbindex_openKeyCursor.any.html	OK	3/4
 	FAIL	Throw InvalidStateError on index deleted by aborted upgrade
-	FAIL	Throw InvalidStateError when the index is deleted
 /IndexedDB/idbindex_reverse_cursor.any.html	OK	2/2
 /IndexedDB/idbindex_tombstones.any.html	OK	4/4
 /IndexedDB/idbkeyrange-includes.any.html	OK	10/11
@@ -186,17 +190,24 @@
 /IndexedDB/idbobjectstore-add-put-exception-order.any.html	OK	4/6
 	FAIL	IDBObjectStore.add exception order: TransactionInactiveError vs. ReadOnlyError
 	FAIL	IDBObjectStore.put exception order: TransactionInactiveError vs. ReadOnlyError
-/IndexedDB/idbobjectstore-clear-exception-order.any.html	OK	0/2	passes
+/IndexedDB/idbobjectstore-clear-exception-order.any.html	OK	1/2
+	FAIL	IDBObjectStore.clear exception order: TransactionInactiveError vs. ReadOnlyError
 /IndexedDB/idbobjectstore-cross-realm-methods.html	TIMEOUT	0/11	passes
-/IndexedDB/idbobjectstore-delete-exception-order.any.html	OK	1/3	passes
-	PASS	IDBObjectStore.delete exception order: ReadOnlyError vs. DataError
+/IndexedDB/idbobjectstore-delete-exception-order.any.html	OK	2/3
+	FAIL	IDBObjectStore.delete exception order: TransactionInactiveError vs. ReadOnlyError
 /IndexedDB/idbobjectstore-deleteIndex-exception-order.any.html	OK	1/3	passes
 	PASS	IDBObjectStore.deleteIndex exception order: InvalidStateError #2 vs. TransactionInactiveError
 /IndexedDB/idbobjectstore-getAll-enforcerange.any.html	OK	1/1
 /IndexedDB/idbobjectstore-getAllKeys-enforcerange.any.html	OK	1/1
 /IndexedDB/idbobjectstore-index-finished.any.html	OK	0/1	passes
 /IndexedDB/idbobjectstore-put-unique-index-constraint-is-atomic.any.html	OK	1/1
-/IndexedDB/idbobjectstore-query-exception-order.any.html	OK	0/12	passes
+/IndexedDB/idbobjectstore-query-exception-order.any.html	OK	6/12
+	FAIL	IDBObjectStore.count exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBObjectStore.get exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBObjectStore.getAll exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBObjectStore.getAllKeys exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBObjectStore.openCursor exception order: TransactionInactiveError vs. DataError
+	FAIL	IDBObjectStore.openKeyCursor exception order: TransactionInactiveError vs. DataError
 /IndexedDB/idbobjectstore-rename-abort.any.html	OK	0/2	passes
 /IndexedDB/idbobjectstore-rename-errors.any.html	OK	0/6	passes
 /IndexedDB/idbobjectstore-rename-store.any.html	OK	1/11	passes
@@ -204,18 +215,15 @@
 /IndexedDB/idbobjectstore-request-source.any.html	OK	11/11
 /IndexedDB/idbobjectstore-transaction-SameObject.any.html	OK	1/1
 /IndexedDB/idbobjectstore_add.any.html	OK	16/16
-/IndexedDB/idbobjectstore_clear.any.html	OK	3/4
-	FAIL	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError 
-/IndexedDB/idbobjectstore_count.any.html	OK	3/4
-	FAIL	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError 
+/IndexedDB/idbobjectstore_clear.any.html	OK	4/4
+/IndexedDB/idbobjectstore_count.any.html	OK	4/4
 /IndexedDB/idbobjectstore_createIndex.any.html	TIMEOUT	17/22
 	FAIL	Attempt to create an index that requires unique values on an object store already contains duplicates
 	FAIL	Event order when unique constraint is triggered
 	FAIL	Event ordering for ConstraintError on request
 	FAIL	Event ordering for a later deleted index
 	TIMEOUT	TransactionInactiveError vs. ConstraintError. Transaction-state check should precede index name check.
-/IndexedDB/idbobjectstore_delete.any.html	OK	6/7
-	FAIL	If the object store has been deleted, the implementation must throw a DOMException of type InvalidStateError
+/IndexedDB/idbobjectstore_delete.any.html	OK	7/7
 /IndexedDB/idbobjectstore_deleteIndex.any.html	OK	1/1
 /IndexedDB/idbobjectstore_get.any.html	OK	6/7
 	FAIL	When an invalid key is used, throw DataError
@@ -254,7 +262,7 @@
 	FAIL	IDBTransaction.objectStoreNames - unusual names
 	FAIL	IDBTransaction.objectStoreNames - value after close
 /IndexedDB/idbversionchangeevent.any.html	OK	0/1	passes
-/IndexedDB/idlharness.any.html	OK	98/207	passes
+/IndexedDB/idlharness.any.html	OK	100/207	passes
 	PASS	IDBCursor interface object name
 	PASS	IDBCursor interface: existence and properties of interface prototype object
 	PASS	IDBCursor interface: existence and properties of interface prototype object's "constructor" property
@@ -291,6 +299,8 @@
 	PASS	IDBIndex interface: existence and properties of interface prototype object
 	PASS	IDBIndex interface: existence and properties of interface prototype object's "constructor" property
 	PASS	IDBIndex interface: existence and properties of interface prototype object's @@unscopables property
+	PASS	IDBIndex interface: operation get(any)
+	PASS	IDBIndex interface: operation getKey(any)
 	PASS	IDBKeyRange interface object name
 	PASS	IDBKeyRange interface: [object IDBKeyRange] must inherit property "bound(any, any, optional boolean, optional boolean)" with the proper type
 	PASS	IDBKeyRange interface: [object IDBKeyRange] must inherit property "includes(any)" with the proper type
@@ -420,7 +430,10 @@
 /IndexedDB/structured-clone.any.html?61-80	ERROR	20/20
 /IndexedDB/structured-clone.any.html?81-100	ERROR	20/20
 /IndexedDB/transaction-abort-generator-revert.any.html	OK	2/2
-/IndexedDB/transaction-abort-index-metadata-revert.any.html	OK	0/6	passes
+/IndexedDB/transaction-abort-index-metadata-revert.any.html	OK	3/6
+	FAIL	Created stores get their indexes marked as deleted after the transaction that created them aborts
+	FAIL	Created+deleted stores still have their indexes marked as deleted after the transaction aborts
+	FAIL	Deleted stores get their indexes marked as not-deleted after the transaction that deleted them aborts
 /IndexedDB/transaction-abort-multiple-metadata-revert.any.html	OK	0/3	passes
 /IndexedDB/transaction-abort-object-store-metadata-revert.any.html	OK	0/4	passes
 /IndexedDB/transaction-abort-request-error.any.html	TIMEOUT	0/1	passes
@@ -442,7 +455,7 @@
 /IndexedDB/transaction-scheduling-rw-scopes.any.html	OK	0/1	passes
 /IndexedDB/transaction-scheduling-within-database.any.html	TIMEOUT	0/1	passes
 /IndexedDB/transaction_bubble-and-capture.any.html	OK	0/1	passes
-/IndexedDB/upgrade-transaction-deactivation-timing.any.html	TIMEOUT	0/1
+/IndexedDB/upgrade-transaction-deactivation-timing.any.html	TIMEOUT	0/3	passes
 /IndexedDB/upgrade-transaction-lifecycle-backend-aborted.any.html	OK	1/2
 	FAIL	in a setTimeout(0) callback after the abort event is fired for a transaction aborted due to an unhandled request failure
 /IndexedDB/upgrade-transaction-lifecycle-committed.any.html	OK	1/2

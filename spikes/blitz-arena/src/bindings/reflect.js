@@ -167,7 +167,17 @@
     'Current', 'Description', 'Disabled', 'Expanded', 'HasPopup', 'Hidden', 'Invalid', 'KeyShortcuts', 'Label', 'Level', 'Live', 'Modal', 'MultiLine', 'MultiSelectable',
     'Orientation', 'Placeholder', 'PosInSet', 'Pressed', 'ReadOnly', 'Relevant', 'Required', 'RoleDescription', 'RowCount', 'RowIndex', 'RowIndexText', 'RowSpan', 'Selected',
     'SetSize', 'Sort', 'ValueMax', 'ValueMin', 'ValueNow', 'ValueText'];
-  const nullable = (a, n) => Object.assign(Object.getOwnPropertyDescriptor({ get [n]() { return get(this, a); }, set [n](v) { if (v === null) del(this, a); else set(this, a, String(v)); } }, n), { enumerable: true });
+  const nullable = (a, n) => Object.assign(Object.getOwnPropertyDescriptor({ get [n]() { return get(this, a); }, set [n](v) { if (v === null || v === undefined) del(this, a); else set(this, a, String(v)); } }, n), { enumerable: true });
   for (const k of aria) if (k !== 'ActiveDescendant' && !(('aria' + k) in EP)) Object.defineProperty(EP, 'aria' + k, nullable('aria-' + k.toLowerCase(), 'aria' + k));
   if (!('role' in EP)) Object.defineProperty(EP, 'role', nullable('role', 'role'));
+  // DOMTokenList attributes whose element interfaces only exist here (the rest: platform.js).
+  for (const [P, name, ns] of [[classOf('area').prototype, 'relList', 'http://www.w3.org/1999/xhtml'], [classOf('link').prototype, 'sizes', 'http://www.w3.org/1999/xhtml'],
+    [classOf('output').prototype, 'htmlFor', 'http://www.w3.org/1999/xhtml'], [globalThis.SVGAElement && globalThis.SVGAElement.prototype, 'relList', 'http://www.w3.org/2000/svg']]) {
+    if (!P) continue;
+    const attr = name === 'relList' ? 'rel' : name === 'htmlFor' ? 'for' : name, lists = new WeakMap();
+    Object.defineProperty(P, name, {
+      get() { if (this.namespaceURI !== ns) return undefined; let l = lists.get(this); if (!l) lists.set(this, (l = new globalThis.DOMTokenList(this, attr, name === 'relList' ? ['noreferrer', 'noopener', 'opener'] : null))); return l; },
+      set(v) { set(this, attr, String(v)); }, configurable: true, enumerable: true,
+    });
+  }
 })();

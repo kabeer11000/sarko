@@ -180,7 +180,7 @@
       strategy = toStrategy(strategy);
       // 1-2. underlyingSourceDict: autoAllocateChunkSize, cancel, pull, start, type.
       const src = underlyingSource === undefined ? null : underlyingSource;
-      const d = {};
+      const d = { __proto__: null };
       const aacs = member(src, 'autoAllocateChunkSize');
       if (aacs !== undefined) d.autoAllocateChunkSize = enforceRange(aacs, 'autoAllocateChunkSize');
       d.cancel = callback(member(src, 'cancel'), 'cancel');

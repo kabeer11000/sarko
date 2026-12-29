@@ -139,7 +139,7 @@ pub fn decode_document(bytes: &[u8], content_type: &str, url: &str, parent: Opti
     // XML and JSON are UTF-8 unless labelled (no <meta>, no parent or locale fallback).
     let xml = content_type.contains("xml") || content_type.contains("json");
     let enc = charset_param(content_type)
-        .or_else(|| if xml { None } else { prescan(&bytes[..bytes.len().min(1024)]) })
+        .or_else(|| if xml { None } else { let head = &bytes[..bytes.len().min(1024)]; prescan(head).or_else(|| xml_declaration(head)) })
         .or(parent.filter(|e| *e != UTF_16BE && *e != UTF_16LE && !xml))
         .unwrap_or(if url.starts_with("http") && !xml { WINDOWS_1252 } else { UTF_8 });
     let (text, used, _) = enc.decode(bytes);
@@ -191,6 +191,17 @@ pub fn form_encoding(accept_charset: Option<&str>, doc: &'static Encoding) -> &'
 
 const fn ws(b: u8) -> bool {
     matches!(b, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
+}
+
+/// HTML "get an XML encoding": `<?xml ... encoding="..."?>` at the very start.
+fn xml_declaration(b: &[u8]) -> Option<&'static Encoding> {
+    let decl = b.strip_prefix(b"<?xml")?;
+    let decl = &decl[..decl.iter().position(|&c| c == b'>')?];
+    let at = decl.windows(8).position(|w| w == b"encoding")? + 8;
+    let rest = decl[at..].trim_ascii_start().strip_prefix(b"=")?.trim_ascii_start();
+    let (&quote, rest) = rest.split_first().filter(|(q, _)| matches!(q, b'"' | b'\''))?;
+    let label = &rest[..rest.iter().position(|&c| c == quote)?];
+    Encoding::for_label(label).map(|e| if e == UTF_16BE || e == UTF_16LE { UTF_8 } else { e })
 }
 
 /// HTML "prescan a byte stream to determine its encoding".

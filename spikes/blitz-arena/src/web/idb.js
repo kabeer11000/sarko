@@ -201,6 +201,7 @@ function buildIndex(store, ix) {
 }
 
 // ---- requests and transactions
+const listenerThrew = () => err('AbortError', 'An event listener threw.');
 class IDBRequest extends Emitter {
   constructor(source, tx) { super(); this.source = source; this.transaction = tx; this.readyState = 'pending'; this._result = undefined; this._error = null; this.onsuccess = this.onerror = null; }
   get result() { if (this.readyState !== 'done') throw err('InvalidStateError', 'request not finished'); return this._result; }
@@ -247,7 +248,7 @@ class IDBTransaction extends Emitter {
     return new IDBObjectStore(this, name);
   }
   _req(source, run) {
-    if (this._done) throw err('TransactionInactiveError', 'The transaction has finished.');
+    if (this._done || this._committing) throw err('TransactionInactiveError', 'The transaction has finished.');
     const r = new IDBRequest(source, this);
     this._q.push([r, run]);
     this._kick();
@@ -261,13 +262,22 @@ class IDBTransaction extends Emitter {
     if (this._snap && !holding(this.db._m, this._gen)) return this._lost();
     while (this._q.length) {
       const [r, run] = this._q.shift();
-      try { r._result = run(); r.readyState = 'done'; r.dispatchEvent(mkEvent('success')); }
+      let ok = false;
+      try {
+        r._result = run(); r.readyState = 'done'; ok = true; r.dispatchEvent(mkEvent('success'));
+        if (r._threw && !this._committing) { this._q = []; return this._abort(listenerThrew()); }
+      }
       catch (e) {
+        if (ok) throw e;
         r._error = e; r.readyState = 'done';
         const ev = mkEvent('error', { bubbles: true });
         let prevented = false; ev.preventDefault = () => { prevented = true; };
         r.dispatchEvent(ev);
-        if (!prevented) { this.error = e; this.dispatchEvent(ev); return this._abort(e); }
+        if (r._threw && !this._committing) { this._q = []; return this._abort(listenerThrew()); }
+        if (!prevented) {
+          this.error = e; this.dispatchEvent(ev);
+          return this._abort(this._threw ? listenerThrew() : e);
+        }
       }
     }
     // Requests queued by promise continuations of this task still get in: commit later.
@@ -302,8 +312,9 @@ class IDBTransaction extends Emitter {
     this.dispatchEvent(mkEvent('abort'));
     if (this._after) this._after(this.error);
   }
-  abort() { if (this._done) throw err('InvalidStateError', 'The transaction has finished.'); this._q = []; this._abort(); }
-  commit() { this._kick(); }
+  _open() { if (this._done || this._committing) throw err('InvalidStateError', 'The transaction has finished.'); }
+  abort() { this._open(); this._q = []; this._abort(); }
+  commit() { this._open(); this._committing = true; this._kick(); }
 }
 
 const list = (names) => { const a = names.slice().sort(); a.contains = (n) => a.includes(n); a.item = (i) => a[i] ?? null; return a; };
@@ -348,17 +359,17 @@ class IDBObjectStore {
   }
   put(value, key) { const run = this._put(value, key, false); return this.transaction._req(this, run); }
   add(value, key) { const run = this._put(value, key, true); return this.transaction._req(this, run); }
-  get(q) { const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? C.clone(e[1]) : undefined; }); }
-  getKey(q) { const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? copyKey(e[0]) : undefined; }); }
-  _all(q, n, pick) { const a = getAllArgs(q, n); return this.transaction._req(this, () => getAllFrom(storeEntries(this._s), a, pick)); }
+  get(q) { this._s; const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? C.clone(e[1]) : undefined; }); }
+  getKey(q) { this._s; const r = toRange(q); return this.transaction._req(this, () => { const e = this._s.recs.find(([k]) => inRange(r, k)); return e ? copyKey(e[0]) : undefined; }); }
+  _all(q, n, pick) { this._s; const a = getAllArgs(q, n); return this.transaction._req(this, () => getAllFrom(storeEntries(this._s), a, pick)); }
   getAll(q, n) { return this._all(q, n, pickValue); }
   getAllKeys(q, n) { return this._all(q, n, pickKey); }
   getAllRecords(o) { return this._all(o === undefined ? {} : o, undefined, pickRecord); }
-  count(q) { const r = toRange(q); return this.transaction._req(this, () => this._s.recs.filter(([k]) => inRange(r, k)).length); }
-  delete(q) { this.transaction._write(); const r = toRange(q); return this.transaction._req(this, () => { const s = this._s; s.recs = s.recs.filter(([k]) => !inRange(r, k)); return undefined; }); }
-  clear() { this.transaction._write(); return this.transaction._req(this, () => { this._s.recs = []; return undefined; }); }
-  openCursor(q, dir) { return cursor(this, toRange(q), dir, true, () => storeEntries(this._s)); }
-  openKeyCursor(q, dir) { return cursor(this, toRange(q), dir, false, () => storeEntries(this._s)); }
+  count(q) { this._s; const r = toRange(q); return this.transaction._req(this, () => this._s.recs.filter(([k]) => inRange(r, k)).length); }
+  delete(q) { this._s; this.transaction._write(); const r = toRange(q); return this.transaction._req(this, () => { const s = this._s; s.recs = s.recs.filter(([k]) => !inRange(r, k)); return undefined; }); }
+  clear() { this._s; this.transaction._write(); return this.transaction._req(this, () => { this._s.recs = []; return undefined; }); }
+  openCursor(q, dir) { this._s; return cursor(this, toRange(q), dir, true, () => storeEntries(this._s)); }
+  openKeyCursor(q, dir) { this._s; return cursor(this, toRange(q), dir, false, () => storeEntries(this._s)); }
   index(name) { if (!this._s.indexes[name]) throw err('NotFoundError', `No index named ${name}`); return new IDBIndex(this, name); }
   createIndex(name, keyPath, opts) {
     if (this.transaction.mode !== 'versionchange') throw err('InvalidStateError', 'Not in a versionchange transaction');
@@ -379,29 +390,44 @@ class IDBIndex {
   get unique() { return this._ix.unique; }
   get multiEntry() { return this._ix.multiEntry; }
   _entries() { return indexEntries(this.objectStore._s, this._ix); }
+  _live() { if (!this._ix) throw err('InvalidStateError', 'The index has been deleted.'); }
   _req(run) { return this.objectStore.transaction._req(this, run); }
-  get(q) { const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? C.clone(e[2]) : undefined; }); }
-  getKey(q) { const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? copyKey(e[1]) : undefined; }); }
-  _all(q, n, pick) { const a = getAllArgs(q, n); return this._req(() => getAllFrom(this._entries(), a, pick)); }
+  get(q) { this._live(); const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? C.clone(e[2]) : undefined; }); }
+  getKey(q) { this._live(); const r = toRange(q); return this._req(() => { const e = this._entries().find(([k]) => inRange(r, k)); return e ? copyKey(e[1]) : undefined; }); }
+  _all(q, n, pick) { this._live(); const a = getAllArgs(q, n); return this._req(() => getAllFrom(this._entries(), a, pick)); }
   getAll(q, n) { return this._all(q, n, pickValue); }
   getAllKeys(q, n) { return this._all(q, n, pickKey); }
   getAllRecords(o) { return this._all(o === undefined ? {} : o, undefined, pickRecord); }
-  count(q) { const r = toRange(q); return this._req(() => this._entries().filter(([k]) => inRange(r, k)).length); }
-  openCursor(q, dir) { return cursor(this, toRange(q), dir, true, () => this._entries()); }
-  openKeyCursor(q, dir) { return cursor(this, toRange(q), dir, false, () => this._entries()); }
+  count(q) { this._live(); const r = toRange(q); return this._req(() => this._entries().filter(([k]) => inRange(r, k)).length); }
+  openCursor(q, dir) { this._live(); return cursor(this, toRange(q), dir, true, () => this._entries()); }
+  openKeyCursor(q, dir) { this._live(); return cursor(this, toRange(q), dir, false, () => this._entries()); }
 }
 
 class IDBCursor {
-  constructor(source, req, dir, withValue) { this.source = source; this.request = req; this.direction = dir; this._wv = withValue; }
+  constructor(source, req, dir, withValue) { this._source = source; this._request = req; this._dir = dir; this._wv = withValue; this._got = false; }
+  get source() { return this._source; }
+  get request() { return this._request; }
+  get direction() { return this._dir; }
   // The same key objects until the cursor moves (https://w3c.github.io/IndexedDB/#dom-idbcursor-key).
   get key() { if (!this._e) return undefined; if (this._k === undefined || this._ke !== this._e) { this._ke = this._e; this._k = copyKey(this._e[0]); this._pk = copyKey(this._e[1]); } return this._k; }
   get primaryKey() { return this._e ? (this.key, this._pk) : undefined; }
   get value() { return this._wv && this._e ? C.clone(this._e[2]) : undefined; }
-  continue(key) { this._next(key === undefined ? null : valid(key), 1); }
-  advance(n) { if (!(n > 0)) throw new TypeError('advance count must be positive'); this._next(null, n); }
-  continuePrimaryKey(key, pk) { this._next(key, 1, pk); }
-  update(v) { const s = this._store(); return s.put(v, s.keyPath == null ? this._e[1] : undefined); }
-  delete() { return this._store().delete(this._e[1]); }
+  // The transaction, then the source, then a value to step from.
+  _ready() {
+    const s = this._store();
+    if (s.transaction._done) throw err('TransactionInactiveError', 'The transaction has finished.');
+    s._s;
+    if (this._source instanceof IDBIndex) this._source._live();
+    if (!this._got) throw err('InvalidStateError', 'The cursor is iterating or past its end.');
+  }
+  continue(key) { this._ready(); this._next(key === undefined ? null : valid(key), 1); }
+  advance(n) {
+    if (!(n >= 1)) throw new TypeError('advance count must be positive');
+    this._ready(); this._next(null, Math.floor(n));
+  }
+  continuePrimaryKey(key, pk) { this._ready(); this._next(key, 1, pk); }
+  update(v) { const s = this._store(); s.transaction._write(); this._ready(); return s.put(v, s.keyPath == null ? this._e[1] : undefined); }
+  delete() { const s = this._store(); s.transaction._write(); this._ready(); return s.delete(this._e[1]); }
   _store() { return this.source instanceof IDBIndex ? this.source.objectStore : this.source; }
 }
 class IDBCursorWithValue extends IDBCursor {}
@@ -427,11 +453,13 @@ function cursor(source, range, dir, withValue, entries) {
     if (i >= all.length) { cur._e = null; return null; }
     cur._e = all[i];
     pos = [all[i][0], all[i][1]];
+    cur._got = true;
     return cur;
   };
   const req = tx._req(source, step(null, 1));
-  cur.request = req;
+  cur._request = req;
   cur._next = (target, n, pk) => {
+    cur._got = false;
     tx._q.push([req, step(target, n, pk)]);
     req.readyState = 'pending';
     tx._kick();
@@ -503,6 +531,7 @@ class IDBFactory {
       req._result = db;
       req.readyState = 'done';
       req.dispatchEvent(mkEvent('upgradeneeded', { oldVersion: old, newVersion: want }));
+      if (req._threw) tx._abort(listenerThrew());
     };
     later(() => { let m; try { m = load(name); } catch (e) { return failed(unreadable(e)); } start(m, false); });
     return req;

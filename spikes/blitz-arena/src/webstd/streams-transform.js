@@ -16,7 +16,7 @@
       readableStrategy = toStrategy(readableStrategy);
       // 1-2. transformerDict: cancel, flush, readableType, start, transform, writableType.
       const t = transformer === undefined ? null : transformer;
-      const d = {};
+      const d = { __proto__: null };
       d.cancel = callback(member(t, 'cancel'), 'cancel');
       d.flush = callback(member(t, 'flush'), 'flush');
       const readableType = member(t, 'readableType');

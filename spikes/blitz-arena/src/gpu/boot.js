@@ -45,6 +45,10 @@ if (g.isSecureContext !== false) {
     const prev = g.createImageBitmap;
     g.ImageBitmap = ImageBitmap;
     g.createImageBitmap = function (src, ...rest) {
+      // HTML createImageBitmap(): an empty crop rectangle or resize is refused before decoding.
+      if (rest.length >= 4 && (!Number(rest[2]) || !Number(rest[3]))) return Promise.reject(new RangeError('The crop rect width or height is 0.'));
+      const o = rest.length >= 4 ? rest[4] : rest[0];
+      if (o && (o.resizeWidth !== undefined && !Number(o.resizeWidth) || o.resizeHeight !== undefined && !Number(o.resizeHeight))) return Promise.reject(new DOMException('The resize width or height is 0.', 'InvalidStateError'));
       const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength)
         : g.Blob && src instanceof g.Blob ? src._b : null;
       if (g.ImageData && src instanceof g.ImageData) return Promise.resolve(bitmap(src.width, src.height, new Uint8Array(src.data)));

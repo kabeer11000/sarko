@@ -174,15 +174,22 @@ function move(t, value) {
       case 'Date': return keep(new Date(v.getTime()));
       case 'RegExp': return keep(new RegExp(v.source, v.flags));
       // A transferred buffer moves: the sender's is detached (read a view's bounds first).
-      case 'ArrayBuffer': return keep(t.buffers.includes(v) ? detach(v) : v.slice(0));
+      case 'ArrayBuffer': {
+        if (t.buffers.includes(v)) return keep(detach(v));
+        if (!v.resizable) return keep(v.slice(0));
+        out = keep(new ArrayBuffer(v.byteLength, { maxByteLength: v.maxByteLength }));
+        new Uint8Array(out).set(new Uint8Array(v));
+        return out;
+      }
       case 'DataView': { const o = v.byteOffset, n = v.byteLength; return keep(new DataView(cl(v.buffer), o, n)); }
       case 'Map': out = keep(new Map()); for (const [a, b] of [...v]) out.set(cl(a), cl(b)); return out;
       case 'Set': out = keep(new Set()); for (const a of [...v]) out.add(cl(a)); return out;
       case 'Error': {
         const K = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError }[v.name] || Error;
-        out = keep(new K(v.message));
-        if (v.stack !== undefined) out.stack = String(v.stack);
-        if ('cause' in v) out.cause = cl(v.cause);
+        // Only own data: an Error without its own message gets none.
+        out = keep(new K(Object.prototype.hasOwnProperty.call(v, 'message') ? String(v.message) : undefined));
+        if (v.stack !== undefined) Object.defineProperty(out, 'stack', { value: String(v.stack), writable: true, configurable: true });
+        if (Object.prototype.hasOwnProperty.call(v, 'cause')) Object.defineProperty(out, 'cause', { value: cl(v.cause), writable: true, configurable: true });
         return out;
       }
       case 'Array': out = keep(new Array(v.length)); break;
@@ -190,7 +197,10 @@ function move(t, value) {
       default:
         if (ArrayBuffer.isView(v)) { const o = v.byteOffset, n = v.length; return keep(new v.constructor(cl(v.buffer), o, n)); }
         if (v instanceof DOMException) return keep(new DOMException(v.message, v.name));
-        if (globalThis.Blob && v instanceof globalThis.Blob) return keep(v);
+        // A new object over the same bytes (Blob data is immutable, slice copies it).
+        if (globalThis.File && v instanceof globalThis.File) return keep(new File([v], v.name, { type: v.type, lastModified: v.lastModified }));
+        if (globalThis.Blob && v instanceof globalThis.Blob) return keep(v.slice(0, v.size, v.type));
+        if (globalThis.FileList && v instanceof globalThis.FileList) return keep(new FileList(Array.from(v, cl)));
         if (kind === 'ImageData') return keep(new ImageData(cl(v.data), v.width, v.height));
         if (v.__sarko_id !== undefined || C.refused.has(kind)) fail(kind);
         out = keep({});

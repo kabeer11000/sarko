@@ -86,6 +86,14 @@
   }
   var t = window.test_driver_internal;
   t.in_automation = true;
+  // What the page itself can delete (no HttpOnly cookie, the default paths).
+  t.delete_all_cookies = async function () {
+    var paths = ['/', location.pathname.replace(/[^/]*$/, ''), location.pathname.replace(/\/[^/]*$/, '') || '/'];
+    document.cookie.split('; ').forEach(function (c) {
+      var eq = c.indexOf('='), name = eq < 0 ? '' : c.slice(0, eq);
+      paths.forEach(function (p) { document.cookie = name + '=; Max-Age=0; path=' + p; });
+    });
+  };
   t.click = function (element, coords) {
     return run([[1, coords.x, coords.y, 0, 0], [2, 0, 0, 0, 0], [3, 0, 0, 0, 0]]);
   };

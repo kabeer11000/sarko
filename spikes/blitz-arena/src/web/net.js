@@ -21,7 +21,8 @@ class Emitter {
   dispatchEvent(ev) {
     try { if (!ev.target) Object.defineProperty(ev, 'target', { value: this, configurable: true }); } catch (e) {}
     try { Object.defineProperty(ev, 'currentTarget', { value: this, configurable: true }); } catch (e) {}
-    const fire = (f) => { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { ENV.report(e); } };
+    let threw = false; // IndexedDB aborts the transaction of a listener that threw
+    const fire = (f) => { try { typeof f === 'function' ? f.call(this, ev) : f.handleEvent(ev); } catch (e) { threw = true; ENV.report(e); } };
     // DOM "inner invoke": the listeners as they were when dispatch began; one removed meanwhile
     // is skipped, one added meanwhile waits for the next event.
     const list = (this._l[ev.type] || []).slice();
@@ -32,6 +33,7 @@ class Emitter {
       if (x.once) this.removeEventListener(ev.type, x.f);
       fire(x.f);
     }
+    Object.defineProperty(this, '_threw', { value: threw, writable: true, configurable: true });
     return !ev.defaultPrevented;
   }
 }

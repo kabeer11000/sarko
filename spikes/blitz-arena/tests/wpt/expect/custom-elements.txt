@@ -314,14 +314,7 @@
 	PASS	Constructing directly uses the registry of the HTMLElement constructor's window
 /custom-elements/registries/constructor-reentry-createElement.window.html	OK	0/4	passes
 /custom-elements/registries/constructor-reentry-with-different-definition.html	OK	0/4	passes
-/custom-elements/registries/define-customized-builtins.html	OK	8/15
-	FAIL	If extends is bgsound, should throw a NotSupportedError
-	FAIL	If extends is blink, should throw a NotSupportedError
-	FAIL	If extends is elementnametobeunknownelement, should throw a NotSupportedError
-	FAIL	If extends is isindex, should throw a NotSupportedError
-	FAIL	If extends is multicol, should throw a NotSupportedError
-	FAIL	If extends is nextid, should throw a NotSupportedError
-	FAIL	If extends is spacer, should throw a NotSupportedError
+/custom-elements/registries/define-customized-builtins.html	OK	15/15
 /custom-elements/registries/define.html	OK	69/70
 	FAIL	If constructor.prototype throws, should rethrow
 /custom-elements/registries/element-mutation-null-registry-removal.html	OK	0/2	passes
@@ -342,7 +335,8 @@
 	PASS	Nested template serialization uses the template contents registry
 	PASS	Serialization does not repeat the attribute through a null registry subtree
 	PASS	Serialization preserves an existing non-empty attribute value
-/custom-elements/registries/scoped-custom-element-registry-xml-serialization.html	OK	5/26	passes
+/custom-elements/registries/scoped-custom-element-registry-xml-serialization.html	OK	6/26	passes
+	PASS	XML serialization does not generate registry attributes on foreign elements
 	PASS	XML serialization preserves an existing registry attribute without duplicating it
 	PASS	XMLSerializer handles a global registry child of a null registry parent
 	PASS	XMLSerializer handles a global registry child of a scoped registry parent
@@ -403,26 +397,23 @@
 	FAIL	document.open() must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
 	FAIL	document.write must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
 	FAIL	document.writeln must throw an InvalidStateError when processing custom element reactions for a synchronous constructed custom element
-/custom-elements/upgrading.html	TIMEOUT	18/28
+/custom-elements/upgrading.html	TIMEOUT	19/28
 	NOTRUN	"define" in the document of an iframe must enqueue a custom element upgrade reaction on a connected unresolved custom element
 	NOTRUN	"define" in the document of an iframe must not enqueue a custom element upgrade reaction on a disconnected unresolved custom element
 	NOTRUN	Adopting (and leaving disconnceted) an unresolved custom element into the document of an iframe must not enqueue a custom element upgrade reaction
 	NOTRUN	Adopting and inserting an unresolved custom element into the document of an iframe must enqueue a custom element upgrade reaction
 	FAIL	Creating an element in a cloned document and inserting into the document must not enqueue a custom element upgrade reaction
 	FAIL	Creating an element in a cloned document must not enqueue a custom element upgrade reaction because the document does not have a browsing context
-	FAIL	Creating an element in an HTML document fetched by XHR and inserting into the document must not enqueue a custom element upgrade reaction
 	NOTRUN	Creating an element in the document of an iframe must enqueue a custom element upgrade reaction if there is a matching definition
 	TIMEOUT	Creating an element in the document of an iframe must not enqueue a custom element upgrade reaction if there is no matching definition
 	NOTRUN	Inserting an unresolved custom element into the document of an iframe must enqueue a custom element upgrade reaction
 /custom-elements/upgrading/Document-importNode-customized-builtins.html	OK	0/2	passes
 /custom-elements/upgrading/Document-importNode.html	OK	0/2	passes
 /custom-elements/upgrading/Node-cloneNode-customized-builtins.html	OK	1/1
-/custom-elements/upgrading/Node-cloneNode.html	OK	7/13
+/custom-elements/upgrading/Node-cloneNode.html	OK	9/13
 	FAIL	HTMLElement constructor must throw an TypeError when the top of the construction stack is marked AlreadyConstructed due to a custom element constructor constructing itself after super() call
 	FAIL	HTMLElement constructor must throw an TypeError when the top of the construction stack is marked AlreadyConstructed due to a custom element constructor constructing itself before super() call
 	FAIL	Node.prototype.cloneNode must create an upgradable HTMLElement when cloning an element whose custom element constructor threw
-	FAIL	Node.prototype.cloneNode must keep HTMLUnknownElement when cloning an unknown element whose is value matches its local name
-	FAIL	Node.prototype.cloneNode must keep HTMLUnknownElement when cloning an unknown element with an is value
 	FAIL	Upgrading a custom element must throw TypeError when the custom element's constructor returns another element
 /custom-elements/upgrading/upgrade-custom-element-error-event.html	TIMEOUT	0/4	passes
 /custom-elements/upgrading/upgrading-enqueue-reactions.html	OK	3/5

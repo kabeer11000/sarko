@@ -222,8 +222,9 @@
 
   // https://html.spec.whatwg.org/#check-popover-validity
   function checkValidity(el, expectShowing, expectedDoc) {
-    if (popoverState(el) === 'none') throw err('NotSupportedError', 'Not supported on elements that do not have a valid value for the \'popover\' attribute.');
     const s = st(el);
+    // A showing popover whose attribute was removed can still be hidden.
+    if (popoverState(el) === 'none' && !(expectShowing && s.vis === 'showing')) throw err('NotSupportedError', 'Not supported on elements that do not have a valid value for the \'popover\' attribute.');
     if ((expectShowing && s.vis !== 'showing') || (!expectShowing && s.vis !== 'hidden')) return false;
     if ((!expectShowing && !connected(el)) || (!expectShowing && !fullyActive(el)) || (expectedDoc && el.ownerDocument !== expectedDoc) ||
         (el.localName === 'dialog' && s.modal)) {
@@ -280,11 +281,13 @@
     const s = st(el);
     D.showing = true;
     const cleanup = () => { D.showing = false; };
+    const originalType = popoverState(el);
     if (!fireToggle(el, 'beforetoggle', 'closed', 'open', source, true)) return cleanup();
     v = validity(el, false, doc);
     if (v !== true) { cleanup(); return fail(v, throwEx); }
+    // A handler that changed the popover type cancels the show.
+    if (popoverState(el) !== originalType) return cleanup();
     let shouldRestoreFocus = false;
-    const originalType = popoverState(el);
     let effectiveType = originalType;
     let ancestor = null;
     if (originalType === 'auto' || originalType === 'hint') {
@@ -371,7 +374,7 @@
   const method = (P, name, fn) => Object.defineProperty(P, name, { value: fn, writable: true, configurable: true, enumerable: true });
   def(HE.prototype, 'popover', {
     get() { const s = popoverState(this); return s === 'none' ? null : s; },
-    set(v) { if (v === null) delA(this, 'popover'); else setA(this, 'popover', String(v)); },
+    set(v) { if (v === null || v === undefined) delA(this, 'popover'); else setA(this, 'popover', String(v)); },
   });
   method(HE.prototype, 'showPopover', function showPopover_(options = undefined) {
     const source = options && options.source !== undefined ? options.source : null;

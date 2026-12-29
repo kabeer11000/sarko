@@ -53,6 +53,7 @@ function tree(v, bin = (u8) => u8.slice(), ports = undefined) {
     if (x instanceof Set) { const o = []; for (const y of x) o.push(enc(y)); return { t: 's', v: o }; }
     if (has('File') && x instanceof File) return { t: 'F', v: bin(x._b), type: x.type, name: x.name, lm: x.lastModified };
     if (has('Blob') && x instanceof Blob) return { t: 'b', v: bin(x._b), type: x.type };
+    if (has('FileList') && x instanceof FileList) return { t: 'FL', v: Array.from(x, enc) };
     if (has('DOMException') && x instanceof DOMException) return { t: 'X', name: x.name, v: x.message };
     if (tag === 'ImageData') return { t: 'i', w: x.width, h: x.height, v: enc(x.data) };
     if (x instanceof Error) {
@@ -134,6 +135,7 @@ function untree(root, bytes = undefined, ports = undefined) {
       case 's': { const m = keep(new Set()); for (const y of x.v) m.add(dec(y)); return m; }
       case 'F': return keep(has('File') ? new File([bytesOf(x.v)], x.name, { type: x.type, lastModified: x.lm }) : bytesOf(x.v));
       case 'b': return keep(has('Blob') ? new Blob([bytesOf(x.v)], { type: x.type }) : bytesOf(x.v));
+      case 'FL': { const a = x.v.map(dec); return keep(has('FileList') ? new FileList(a) : a); }
       case 'X': return keep(has('DOMException') ? new DOMException(x.v, x.name) : new Error(x.v));
       case 'e': {
         const C = globalThis[x.name] || Error;

@@ -635,7 +635,28 @@
   // Focusing an editing host puts the caret in it (at its start) unless the selection is
   // there (called by focus() in src/input/bridge.rs).
   globalThis.__sarko_focus_host = (el) => {
-    if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(el, 0);
+    if (el.nodeType === 1 && ceState(el) === true && hostOf(el) === el && hostOf(selection.anchorNode) !== el) selection.collapse(...firstPosition(el));
+  };
+  // Where browsers put that caret: before the first visible character or replaced element,
+  // else at the start of the host.
+  const firstPosition = (host) => {
+    const find = (node) => {
+      let i = 0;
+      for (let c = node.firstChild; c; c = c.nextSibling, i++) {
+        if (c.nodeType === 3) {
+          if (/^pre|^break-spaces/.test(getComputedStyle(node).whiteSpace)) { if (c.data) return [c, 0]; }
+          const at = c.data.search(/[^\t\n\f\r ]/);
+          if (at >= 0) return [c, at];
+        } else if (c.nodeType === 1) {
+          if (/^(br|img|input|textarea|select|video|canvas|iframe|hr)$/.test(c.localName)) return [node, i];
+          if (ceState(c) === false) return [host, 0];
+          const found = find(c);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    return find(host) || [host, 0];
   };
   // Wraps prelude's focus() (op 1170, synchronous).
   for (let p = Object.getPrototypeOf(document.documentElement || document); p; p = Object.getPrototypeOf(p)) {

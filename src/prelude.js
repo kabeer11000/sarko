@@ -521,6 +521,7 @@
     keys() { return this.list.keys(); }
     entries() { return this.list.entries(); }
   }
+  Object.defineProperty(ClassList.prototype, Symbol.toStringTag, { value: 'DOMTokenList', configurable: true });
   // The interface object: pages patch DOMTokenList.prototype (DevTools' dom_extension).
   Object.defineProperty(globalThis, 'DOMTokenList', { configurable: true, writable: true, value: ClassList });
 

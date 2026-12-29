@@ -17,7 +17,7 @@ use blitz_dom::{BaseDocument, CopyStyleGetters, Node, NodeData, NodeId};
 use style::computed_values::visibility::T as Visibility;
 use style::computed_values::white_space_collapse::T as WhiteSpaceCollapse;
 use style::values::computed::Display;
-use style::values::specified::box_::DisplayOutside;
+use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use style::values::specified::text::TextTransformCase;
 
 pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
@@ -40,6 +40,10 @@ enum Item {
     Text(String, Space),
     /// A replaced inline box (image, form control): white space around it stays.
     Atom,
+    /// The edges of an atomic inline box (inline-block, inline-flex, ...): its own line, with
+    /// the white space around it kept.
+    Open,
+    Close,
     /// A required line break count.
     Break(u8),
 }
@@ -131,8 +135,15 @@ fn collect(doc: &BaseDocument, id: NodeId, out: &mut Vec<Item>) {
             if !block && ["img", "input", "canvas", "video", "iframe"].iter().any(|t| is_element(n, t)) {
                 out.push(Item::Atom);
             }
+            let atomic = d.outside() == DisplayOutside::Inline && d.inside() != DisplayInside::Flow;
+            if atomic {
+                out.push(Item::Open);
+            }
             for &c in n.children.iter() {
                 collect(doc, c, out);
+            }
+            if atomic {
+                out.push(Item::Close);
             }
             if d == Display::TableCell && has_later(doc, n, Display::TableCell) {
                 out.push(Item::Text("\t".into(), Space::Preserve));
@@ -159,6 +170,7 @@ fn join(items: Vec<Item>) -> String {
     let mut pending: u8 = 0; // required line breaks waiting for following text
     let mut space = false; // a collapsible space waiting (dropped at a break or the end)
     let mut atom = false; // the last thing was a replaced box
+    let mut start = false; // at the start of an atomic inline box: spaces collapse away
     for it in items {
         match it {
             Item::Atom => {
@@ -170,6 +182,19 @@ fn join(items: Vec<Item>) -> String {
                 }
                 space = false;
                 atom = true;
+            }
+            Item::Open => {
+                if space && pending == 0 {
+                    out.push(' ');
+                }
+                space = false;
+                atom = false;
+                start = true;
+            }
+            Item::Close => {
+                space = false;
+                atom = true;
+                start = false;
             }
             Item::Break(k) => {
                 if !out.is_empty() {
@@ -183,7 +208,7 @@ fn join(items: Vec<Item>) -> String {
                     let ws = mode != Space::Preserve && is_space(c) && !(mode == Space::Breaks && c == '\n');
                     if ws {
                         // Leading space of a line (after a break or at the start) collapses away.
-                        if atom || (!out.is_empty() && pending == 0 && !out.ends_with('\n')) {
+                        if !start && (atom || !out.is_empty() && pending == 0 && !out.ends_with('\n')) {
                             space = true;
                         }
                         continue;
@@ -198,6 +223,7 @@ fn join(items: Vec<Item>) -> String {
                     }
                     space = false;
                     atom = false;
+                    start = false;
                     out.push(c);
                 }
             }
@@ -224,6 +250,10 @@ mod tests {
         assert_eq!(join(vec![Item::Atom, t(" a "), Item::Atom, t(" b")]), " a  b");
         // a <br> line feed
         assert_eq!(join(vec![t("a"), Item::Text("\n".into(), Space::Preserve), t(" b")]), "a\nb");
+        // an empty inline-block keeps both spaces; a filled one trims its own
+        assert_eq!(join(vec![t("abc "), Item::Open, Item::Close, t(" def")]), "abc  def");
+        assert_eq!(join(vec![t("abc "), Item::Open, t(" def "), Item::Close, t(" ghi")]), "abc def ghi");
+        assert_eq!(join(vec![t("123"), Item::Open, t(" abc "), Item::Close, t("def")]), "123abcdef");
         // white space before a <br> is invisible
         assert_eq!(join(vec![t("a \n"), Item::Text("\n".into(), Space::Preserve), t("b")]), "a\nb");
     }

@@ -503,6 +503,7 @@
     return c;
   };
   Object.defineProperty(globalThis, '__sarko_collection', { value: collection, configurable: true });
+  Object.defineProperty(globalThis, '__sarko_length', { value: (c) => { const s = LIVE.get(c); return s ? items(s).length : 0; }, configurable: true });
 
   // HTMLFormControlsCollection, RadioNodeList, HTMLOptionsCollection and the named / indexed
   // getters of <form> and <select> (HTML 4.10.3, 2.6.2).
@@ -773,7 +774,7 @@
     HTMLFormElement: ['form'], HTMLScriptElement: ['script'], HTMLStyleElement: ['style'], HTMLLinkElement: ['link'], HTMLIFrameElement: ['iframe'], HTMLCanvasElement: ['canvas'],
     HTMLSelectElement: ['select'], HTMLOptionElement: ['option'], HTMLTextAreaElement: ['textarea'], HTMLUListElement: ['ul'], HTMLOListElement: ['ol'], HTMLLIElement: ['li'],
     HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
-    HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre'],
+    HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre', 'listing', 'xmp'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
     HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'], HTMLMeterElement: ['meter'], HTMLLegendElement: ['legend'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
@@ -859,6 +860,8 @@
 
   let autoUpgrade = true;
   let creating = false; // document.createElement in progress: upgrade at creation
+  // HTML elements whose interface is HTMLElement itself (other unlisted names are unknown).
+  const PLAIN = new Set(('abbr acronym address article aside b basefont bdi bdo big center cite code dd dfn dt em figcaption figure footer header hgroup i kbd main mark nav nobr noembed noframes noscript plaintext rb rp rt rtc ruby s samp search section small strike strong sub summary sup tt u var wbr').split(' '));
   D.make = (id, t) => {
     let o;
     if (t === 1) {
@@ -867,7 +870,7 @@
       // their interface, unknown SVG ones SVGElement.
       // ponytail: MathML and other namespaces stay HTMLElement (style, dataset) until MathMLElement exists.
       let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
-      if (C === undefined || svgClass[tag] !== undefined) { const ns = N(63, id); C = ns === SVG_NS ? svgClass[tag] || SVGElement : C || (ns === 'http://www.w3.org/1999/xhtml' || ns === 'http://www.w3.org/1998/Math/MathML' ? HTMLElement : Element); }
+      if (C === undefined || svgClass[tag] !== undefined) { const ns = N(63, id); C = ns === SVG_NS ? svgClass[tag] || SVGElement : C || (ns === 'http://www.w3.org/1999/xhtml' ? (PLAIN.has(tag) || /^[a-z][^A-Z]*-[^A-Z]*$/.test(tag) ? HTMLElement : globalThis.HTMLUnknownElement) : ns === 'http://www.w3.org/1998/Math/MathML' ? HTMLElement : Element); }
       o = B.reflect(id, C.prototype);
       if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; noAttr(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
@@ -1749,7 +1752,14 @@
     let c = null;
     Object.defineProperty(document, k, { get: () => c || (c = collection(() => htmlOnly(document.querySelectorAll(sel)))), configurable: true });
   }
-  document.getElementsByName = (n) => document.querySelectorAll('[name="' + String(n).replace(/"/g, '\\"') + '"]');
+  // A live NodeList (HTML elements with that name), recomputed when the tree has changed.
+  document.getElementsByName = (n) => {
+    const sel = '[name="' + String(n).replace(/"/g, '\\"') + '"]';
+    const c = collection(() => htmlOnly(document.querySelectorAll(sel)), LiveNodeList.prototype);
+    return c;
+  };
+  class LiveNodeList extends globalThis.NodeList { get length() { return globalThis.__sarko_length(this); } }
+  delete LiveNodeList.prototype.constructor;
   Object.defineProperty(document, 'activeElement', { get: () => globalThis.__sarko_focus.activeIn(document) || document.body || document.documentElement, configurable: true });
   // The fallback base URL (popups.js; not location.href in about:blank and srcdoc).
   const docBase = () => (globalThis.__sarko_docbase ? globalThis.__sarko_docbase() : location.href);

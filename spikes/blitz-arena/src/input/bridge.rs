@@ -107,6 +107,8 @@ pub(super) const SHIM: &str = r#"(function () {
     const t = node(id);
     if (!t) return 0;
     const type = d.type, p = d.p, C = cls(type);
+    // HTML "disabled elements": a disabled form control takes pointer events, no button events.
+    const silent = (type === 'mousedown' || type === 'mouseup' || type === 'click' || type === 'dblclick') && t.matches && t.matches('button:disabled,input:disabled,select:disabled,textarea:disabled');
     // Mouse-family fields (Blitz sends one record for pointer and mouse events): pointer
     // events carry detail 0 (Pointer Events 3), mouse events have no pointer fields, and the
     // legacy which is button + 1 (UI Events, "which" for MouseEvent).
@@ -129,7 +131,7 @@ pub(super) const SHIM: &str = r#"(function () {
     const leaving = F && (type === 'blur' || type === 'focusout');
     if (leaving) F.blur(1);
     let ok;
-    try { ok = t.dispatchEvent(ev); } finally { if (leaving) F.blur(-1); }
+    try { ok = silent || t.dispatchEvent(ev); } finally { if (leaving) F.blur(-1); }
     // keypress for keys that produce a character (and Enter), keyCode = which = charCode.
     if (ok && type === 'keydown' && ([...p.key].length === 1 || p.key === 'Enter') && !p.ctrlKey) {
       const cc = p.key === 'Enter' ? 13 : p.key.codePointAt(0);

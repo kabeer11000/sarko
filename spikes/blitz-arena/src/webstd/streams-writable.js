@@ -17,7 +17,7 @@
       strategy = toStrategy(strategy);
       // 1-2. underlyingSinkDict: abort, close, start, type, write.
       const sink = underlyingSink === undefined ? null : underlyingSink;
-      const d = {};
+      const d = { __proto__: null };
       d.abort = callback(member(sink, 'abort'), 'abort');
       d.close = callback(member(sink, 'close'), 'close');
       d.start = callback(member(sink, 'start'), 'start');

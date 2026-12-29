@@ -182,14 +182,15 @@ if (!W.document) { // Exposed=(DedicatedWorker,SharedWorker)
 function entryValue(v, filename) {
   if (v instanceof Blob) {
     if (v instanceof File && filename === undefined) return v;
-    return new File([v], filename !== undefined ? String(filename) : v instanceof File ? v.name : 'blob', { type: v.type });
+    return new File([v], filename !== undefined ? String(filename) : v instanceof File ? v.name : 'blob', { type: v.type, lastModified: v instanceof File ? v.lastModified : undefined });
   }
+  if (filename !== undefined) throw new TypeError("FormData: parameter 2 is not of type 'Blob'.");
   return String(v);
 }
 class FormData {
   constructor(form, submitter) {
     this._e = [];
-    if (form === undefined || form === null) return;
+    if (form === undefined) return;
     // A worker has no forms: any argument is not an HTMLFormElement.
     if (!formEntries) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
     this._e = formEntries(this, form, submitter);
@@ -207,12 +208,12 @@ class FormData {
   getAll(k) { return this._e.filter((x) => x[0] === String(k)).map((x) => x[1]); }
   has(k) { return this._e.some((x) => x[0] === String(k)); }
   delete(k) { this._e = this._e.filter((x) => x[0] !== String(k)); }
-  forEach(fn, self) { this._e.forEach(([k, v]) => fn.call(self, v, k, this)); }
-  [Symbol.iterator]() { return this._e.map((x) => x.slice())[Symbol.iterator](); }
-  entries() { return this[Symbol.iterator](); }
-  keys() { return this._e.map((x) => x[0])[Symbol.iterator](); }
-  values() { return this._e.map((x) => x[1])[Symbol.iterator](); }
+  forEach(fn, self) { for (let i = 0; i < this._e.length; i++) fn.call(self, this._e[i][1], this._e[i][0], this); }
+  *entries() { for (let i = 0; i < this._e.length; i++) yield this._e[i].slice(); }
+  *keys() { for (let i = 0; i < this._e.length; i++) yield this._e[i][0]; }
+  *values() { for (let i = 0; i < this._e.length; i++) yield this._e[i][1]; }
 }
+Object.defineProperty(FormData.prototype, Symbol.iterator, { value: FormData.prototype.entries, writable: true, configurable: true });
 W.FormData = FormData;
 
 // A FormData's list as the engine reads it (forms/mod.rs `parts`).
