@@ -17,6 +17,7 @@
 mod cdp;
 mod domains;
 mod frontend;
+pub mod remote;
 pub mod selftest;
 pub mod server;
 
@@ -73,6 +74,16 @@ fn body(id: &str) -> Option<Vec<u8>> {
 /// The front end's own requests are not the page's traffic.
 fn own_request(url: &str) -> bool {
     url.starts_with("http://127.0.0.1:") && url.contains("/devtools/")
+}
+
+/// Messages from content processes: (tab id, connection, text), remote.rs.
+static PAGES: Mutex<Vec<(u64, u32, String)>> = Mutex::new(Vec::new());
+
+/// The browser loop got `CdpOut` from tab `tab`'s process.
+pub fn from_page(tab: u64, conn: u32, text: String) {
+    if enabled() {
+        mut_lock(&PAGES).push((tab, conn, text));
+    }
 }
 
 /// Network events: (tab id, CDP method, params).
@@ -308,6 +319,9 @@ pub fn headless(app: &mut crate::engine::App) {
     };
     app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(None)));
     app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Cpu, app.w as u32, app.h as u32));
+    if let Some(exe) = crate::remote::content_exe() {
+        crate::remote::install(app, exe, None); // SARKO_PROCESS=1
+    }
     prof_main();
     let mut dt = match Devtools::start(app, port, true, true, || {}) {
         Ok(d) => d,

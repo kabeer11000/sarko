@@ -52,13 +52,18 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
     let _ = std::fs::create_dir_all(&tabs_dir);
     // One exe base for every content process of this broker: no rebase per revive.
     static PINNED: std::sync::Once = std::sync::Once::new();
+    let t0 = std::time::Instant::now();
     PINNED.call_once(|| crate::ipc::os::pin_image(&exe));
+    let pinned = t0.elapsed();
     if sandbox == Sandbox::AppContainer {
         if let Some(Err(e)) = exe.parent().map(crate::ipc::os::grant_app_container) {
             log::info!(target: "process", "{e} (fine on exFAT: no ACLs)");
         }
     }
-    Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap())
+    let granted = t0.elapsed();
+    let tabs = Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap());
+    log::debug!(target: "startup", "process mode: pin {pinned:?}, sandbox grant {:?}, engine id and spare {:?}", granted - pinned, t0.elapsed() - granted);
+    tabs
 }
 
 /// Process mode for `app` from now on (before its first page loads).
@@ -71,7 +76,8 @@ pub fn install(app: &mut App, exe: PathBuf, tabs_dir: Option<&Path>) {
 
 /// Pages that run in a content process; the rest (internal pages) stay here.
 fn wants(url: &str) -> bool {
-    ["http://", "https://", "file:", "data:"].iter().any(|p| url.starts_with(p))
+    // The DevTools front end talks to this process's server, which a sandboxed one cannot.
+    ["http://", "https://", "file:", "data:"].iter().any(|p| url.starts_with(p)) && !crate::devtools::is_ui_url(url)
 }
 
 impl App {
@@ -109,6 +115,11 @@ impl App {
         self.remote_tab(i).is_some_and(|t| t.proc.is_some())
     }
 
+    /// Tab `i`'s process plays media: it stays in memory (as `Tabs::auto_sleep`).
+    pub(crate) fn remote_audible(&self, i: usize) -> bool {
+        self.remote_tab(i).and_then(|t| t.proc.as_ref()).is_some_and(|c| crate::media::audible(crate::media::owner(c.child.pid)))
+    }
+
     /// Forward an input message to the active tab's process. False: the tab is local.
     pub(crate) fn remote_input(&self, m: impl FnOnce() -> Msg) -> bool {
         match self.remote_at(self.active) {
@@ -139,6 +150,7 @@ impl App {
                         tabs.ensure_live(j);
                     }
                 });
+                self.tabs[i].doc_req = Some(0); // loading from now, not from the next tick
                 self.chrome_dirty = true;
                 return true;
             }
@@ -162,7 +174,7 @@ impl App {
         tab.history.truncate(tab.hist + 1);
         let base = tab.hist;
         let Some(tabs) = self.shell.remote.as_deref_mut() else { return false };
-        let j = tabs.open(url);
+        let j = tabs.open_for(url, self.tabs[i].id);
         let id = tabs.tabs[j].id;
         let tab = &mut self.tabs[i];
         tab.state = State::Remote(Remote { id, base });
@@ -287,6 +299,10 @@ impl App {
             }
         }
         let opened = std::mem::take(&mut tabs.opened);
+        let windows = std::mem::take(&mut tabs.windows);
+        for (tab, conn, text) in tabs.cdp.drain(..) {
+            crate::devtools::from_page(tab, conn, text);
+        }
         self.shell.remote = Some(tabs);
         // The documents view source and save page waited for.
         for (i, save) in sources {
@@ -294,6 +310,9 @@ impl App {
                 Some(dir) => self.save_tab(i, &dir),
                 None => self.open_source(i),
             }
+        }
+        for (opener, window, req) in windows {
+            crate::forms::open_tab(self, opener, req, window);
         }
         // New tabs the pages asked for.
         for (url, front) in opened {
@@ -303,6 +322,25 @@ impl App {
                 self.activate(cur);
             }
         }
+    }
+
+    /// postMessage to tab `i`, whose page is in a content process (popups `deliver`): revived
+    /// if asleep. False: not now (loading, or being written), try again.
+    pub(crate) fn post_remote(&mut self, i: usize, post: &crate::popups::Post) -> bool {
+        self.remote_with(i, |tabs, j| {
+            if tabs.tabs[j].hibernating.is_some() {
+                return false;
+            }
+            tabs.ensure_live(j);
+            let t = &tabs.tabs[j];
+            if t.loading {
+                return false;
+            }
+            let crate::popups::Post { frame, from, origin, target, data, bytes } = post.clone();
+            tabs.send(j, &Msg::Popup { frame, from, origin, target, data, bytes });
+            true
+        })
+        .unwrap_or(true)
     }
 
     /// Paint tab `i`'s last frame from its process into `region`. False: the tab is local.

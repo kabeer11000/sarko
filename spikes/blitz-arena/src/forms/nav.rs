@@ -183,7 +183,10 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
 }
 
 /// window.open / target=_blank: a new foreground tab, or the tab window `window` already has.
-fn open_tab(app: &mut App, opener: u64, req: NavRequest, window: u32) {
+pub(crate) fn open_tab(app: &mut App, opener: u64, req: NavRequest, window: u32) {
+    if crate::popups::forward_open(window, &req) {
+        return; // a content process: the broker opens it (ipc/content.rs)
+    }
     // Embedder policy (src/api): an embedder opens new windows itself. Pages never open
     // internal sarko:// pages (chrome/pages.rs).
     // A javascript: URL opens no tab (target=_blank href="javascript:void(0)" links).
@@ -287,7 +290,9 @@ fn apply_ops(app: &mut App, i: usize) {
             Op::Go(d) => app.go(i, d as isize),
             Op::Nav(req) => navigate(app, i, req),
             Op::Close => {
-                app.close_tab_remembered(i);
+                if !crate::popups::close_self() {
+                    app.close_tab_remembered(i);
+                }
                 return;
             }
             Op::Open(req, window) => open_tab(app, app.tabs[i].id, req, window),

@@ -78,10 +78,10 @@ fn esc(s: &str) -> String {
 }
 
 pub(crate) struct Req {
-    method: String,
+    pub(crate) method: String,
     pub(crate) path: String,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Req {

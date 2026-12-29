@@ -223,6 +223,11 @@ impl App {
                 let known = self.shell.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
                 (known && base <= hist).then_some(State::Remote(crate::remote::Remote { id, base }))
             });
+            if let (Some(State::Remote(r)), Some(tabs)) = (&remote, self.shell.remote.as_mut()) {
+                if let Some(t) = tabs.tabs.iter_mut().find(|t| t.id == r.id) {
+                    t.win = self.next_tab; // the id popups know it by
+                }
+            }
             let state = remote.unwrap_or(state);
             self.tabs.push(Tab {
                 id: self.next_tab,

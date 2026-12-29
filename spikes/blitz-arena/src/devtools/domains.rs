@@ -25,7 +25,7 @@ impl Devtools {
             // A context id picks the tab when the session does not (browser-level evaluate).
             let tab = p["executionContextId"].as_i64().or(p["contextId"].as_i64()).and_then(|c| self.ctxs.get(&c).copied()).or(tab);
             let mut p = p;
-            if let (Some(t), "Page.getResourceTree") = (tab, method.as_str()) {
+            if let (Some(t), "Page.getResourceTree", true) = (tab, method.as_str(), p["frame"].is_null()) {
                 p = json!({ "frame": self.frame(app, t) });
             }
             let res = match tab.and_then(|t| index(app, t)) {
@@ -43,6 +43,24 @@ impl Devtools {
                 self.reply(conn, &session, &id, Err(e));
             }
             return;
+        }
+        // What needs the document of a tab in a content process is run there (remote.rs).
+        if let Some(i) = tab.and_then(|t| index(app, t)).filter(|&i| matches!(app.tabs[i].state, State::Remote(_))) {
+            let there = matches!(method.as_str(), "Page.captureScreenshot" | "Page.getLayoutMetrics" | "Emulation.setDeviceMetricsOverride" | "Emulation.clearDeviceMetricsOverride" | "Network.getResponseBody");
+            let also = matches!(method.as_str(), "Runtime.enable" | "Network.enable");
+            if there || also {
+                let mut p = p.clone();
+                if let Some(raw) = p["requestId"].as_str().and_then(|id| self.doc_bodies.get(id)) {
+                    p["requestId"] = json!(raw);
+                }
+                if let Err(e) = self.live(app, i) {
+                    return self.reply(conn, &session, &id, Err(e));
+                }
+                self.forward(app, i, &method, &p, &Route { conn, session: session.clone(), id: id.clone() });
+                if there {
+                    return;
+                }
+            }
         }
         let replayed = self.conns.get(&conn).and_then(|c| c.sessions.get(&session)).is_some_and(|s| s.replayed);
         let res = self.handle(app, conn, &session, tab, &method, &p);
@@ -385,7 +403,12 @@ impl Devtools {
             }
             "Sarko.hibernate" => {
                 let i = target(p)?;
-                let (ms, bytes) = app.sleep(i)?;
+                // A content process writes its snapshot and exits: waited for here.
+                let remote = app.remote_with(i, |tabs, j| tabs.hibernate(j, false));
+                let (ms, bytes) = match remote {
+                    Some(r) => r.map(|(ms, b)| (ms, b as usize))?,
+                    None => app.sleep(i)?,
+                };
                 json!({ "ms": ms, "bytes": bytes })
             }
             "Sarko.revive" => {
@@ -409,7 +432,13 @@ impl Devtools {
             }
             "Sarko.getTargetState" => {
                 let i = target(p)?;
-                json!({ "state": match app.tabs[i].state { State::Live(_) => "live", State::Asleep(_) => "hibernated", State::Blank => "blank", State::Remote(_) => "remote" } })
+                json!({ "state": match app.tabs[i].state {
+                    State::Live(_) => "live",
+                    State::Asleep(_) => "hibernated",
+                    State::Blank => "blank",
+                    State::Remote(_) if app.remote_tab(i).is_some_and(|t| t.snapshot.is_some()) => "hibernated",
+                    State::Remote(_) => "live",
+                } })
             }
             _ => json!({}),
         })
@@ -436,6 +465,10 @@ impl Devtools {
     /// Call page.js in tab `i`; the reply comes through op 1120 (now or after a promise).
     fn page_call(&mut self, app: &mut App, i: usize, method: &str, p: &Value, route: Route) -> Result<(), String> {
         self.live(app, i)?;
+        if matches!(app.tabs[i].state, State::Remote(_)) {
+            self.forward(app, i, method, p, &route);
+            return Ok(());
+        }
         let tab = &app.tabs[i];
         let watch = (method == "DOM.getDocument").then(|| route.clone());
         let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return Err("page is loading".into()) };

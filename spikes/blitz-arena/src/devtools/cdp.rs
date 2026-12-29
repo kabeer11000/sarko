@@ -26,7 +26,8 @@ pub(super) struct Sess {
 }
 
 pub(super) struct Conn {
-    pub w: Writer,
+    /// None: a connection of the broker, seen from a content process (remote.rs).
+    pub w: Option<Writer>,
     /// sessionId -> session; "" is the implicit session of a /devtools/page/<id> socket.
     pub sessions: HashMap<String, Sess>,
     pub discover: bool,
@@ -82,6 +83,8 @@ pub struct Devtools {
     pub(super) gesture: Option<Gesture>,
     /// Browser.close was received.
     pub quit: bool,
+    /// Messages for connections without a socket (remote.rs).
+    pub(super) captured: std::cell::RefCell<Vec<(u32, String)>>,
 }
 
 /// A scripted wheel scroll (Input.synthesizeScrollGesture): `left` pixels (DOM sign) at
@@ -136,7 +139,21 @@ impl Devtools {
             // As Chrome: the bound port for launchers that asked for port 0.
             let _ = std::fs::write(app.dir.join("DevToolsActivePort"), format!("{port}\n/devtools/browser/{browser_id}"));
         }
-        Ok(Devtools {
+        Ok(Devtools::with(rx, port, browser_id, own_tabs, guard))
+    }
+
+    /// No server: the content process's side of a broker's DevTools (remote.rs).
+    pub(super) fn embedded(app: &mut App) -> Result<Devtools, String> {
+        let (tx, rx) = channel();
+        let guard = Arc::new(server::Guard::new(false)?);
+        *super::mut_lock(&super::TX) = Some((tx, || {}));
+        super::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+        super::tap(app);
+        Ok(Devtools::with(rx, 0, String::new(), false, guard))
+    }
+
+    fn with(rx: Receiver<Msg>, port: u16, browser_id: String, own_tabs: bool, guard: Arc<server::Guard>) -> Devtools {
+        Devtools {
             rx,
             port,
             browser_id,
@@ -156,7 +173,8 @@ impl Devtools {
             shot: None,
             gesture: None,
             quit: false,
-        })
+            captured: Default::default(),
+        }
     }
 
     /// A scripted scroll or a navigation in progress: the browser loop must keep turning at
@@ -188,6 +206,9 @@ impl Devtools {
                 || self.tracks.values().any(|t| t.navigating || t.loading);
             // next_js_due is a wall-clock time (jsdom::now_ms).
             let due = app.next_js_due().map(|at| Duration::from_secs_f64((at - crate::jsdom::now_ms()).clamp(0.0, 60_000.0) / 1000.0));
+            // ponytail: nothing wakes this loop for a content process's messages (there is no
+            // window to post to), so it polls; only headless runs with SARKO_PROCESS=1.
+            let due = if app.shell.remote.is_some() { Some(due.map_or(Duration::from_millis(10), |d| d.min(Duration::from_millis(10)))) } else { due };
             let wait = if working { Some(Duration::from_millis(5)) } else { due };
             let first = match wait {
                 Some(t) => self.rx.recv_timeout(t).ok(),
@@ -214,14 +235,14 @@ impl Devtools {
         match m {
             Msg::Http { method, path, stream } => self.http(app, &method, &path, stream),
             Msg::Open { conn, path, writer } => {
-                let mut c = Conn { w: writer, sessions: HashMap::new(), discover: false, auto_attach: false };
+                let mut c = Conn { w: Some(writer), sessions: HashMap::new(), discover: false, auto_attach: false };
                 if let Some(t) = path.strip_prefix("/devtools/page/") {
                     match tab_of(t).filter(|&tab| index(app, tab).is_some()) {
                         Some(tab) => {
                             c.sessions.insert(String::new(), Sess { tab, runtime: false, page: false, network: false, lifecycle: false, dom: false, overlay: false, replayed: false });
                         }
                         None => {
-                            let _ = server::send_frame(&c.w, 8, &1008u16.to_be_bytes());
+                            let _ = c.w.as_ref().map(|w| server::send_frame(w, 8, &1008u16.to_be_bytes()));
                             return;
                         }
                     }
@@ -333,8 +354,12 @@ impl Devtools {
     }
 
     pub(super) fn send(&self, conn: u32, v: &Value) {
-        if let Some(c) = self.conns.get(&conn) {
-            let _ = server::send_frame(&c.w, 1, v.to_string().as_bytes());
+        match self.conns.get(&conn).map(|c| &c.w) {
+            Some(Some(w)) => {
+                let _ = server::send_frame(w, 1, v.to_string().as_bytes());
+            }
+            Some(None) => self.captured.borrow_mut().push((conn, v.to_string())),
+            None => {}
         }
     }
 
@@ -469,7 +494,8 @@ impl Devtools {
                 for s in sids {
                     c.sessions.remove(&s);
                     if !s.is_empty() {
-                        let _ = server::send_frame(&c.w, 1, json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": s, "targetId": target_id(tab) } }).to_string().as_bytes());
+                        let ev = json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": s, "targetId": target_id(tab) } });
+                        let _ = c.w.as_ref().map(|w| server::send_frame(w, 1, ev.to_string().as_bytes()));
                     }
                 }
                 let _ = id;
@@ -481,6 +507,27 @@ impl Devtools {
         }
         for (slot, level, msg, console) in logs {
             let Some(tab) = slot.and_then(|s| app.tabs.iter().find(|t| t.arena().is_some_and(|a| a.slot() == s))).map(|t| t.id) else { continue };
+            self.log_event(tab, level, &msg, console);
+        }
+        for (tab, conn, text) in std::mem::take(&mut *super::mut_lock(&super::PAGES)) {
+            self.from_page(app, tab, conn, &text);
+        }
+        let nets = nets.into_iter().chain(std::mem::take(&mut *super::mut_lock(&super::NET)));
+        self.net_events(nets);
+        for i in 0..app.tabs.len() {
+            if matches!(app.tabs[i].state, State::Remote(_)) {
+                // A finished load changes the URL with no events of its own to notice it by.
+                let (tab, url) = (app.tabs[i].id, app.tabs[i].url().to_string());
+                if app.tabs[i].doc_req.is_none() && self.track(tab).url != url {
+                    self.track(tab).url = url;
+                    let info = self.target_info(app, tab);
+                    self.emit_browser("Target.targetInfoChanged", json!({ "targetInfo": info }));
+                }
+            }
+        }
+    }
+
+    pub(super) fn log_event(&mut self, tab: u64, level: i32, msg: &str, console: bool) {
             let ctx = self.track(tab).ctx;
             let ts = super::now_s() * 1000.0;
             if console || level < 2 {
@@ -493,7 +540,9 @@ impl Devtools {
                     "exception": { "type": "object", "subtype": "error", "className": "Error", "description": msg },
                 }}));
             }
-        }
+    }
+
+    fn net_events(&mut self, nets: impl Iterator<Item = (u64, &'static str, Value)>) {
         for (tab, method, mut params) in nets {
             let tr = self.track(tab);
             if method == "Network.requestWillBeSent" && params["type"] == "Document" {
@@ -513,7 +562,8 @@ impl Devtools {
 
     fn lifecycle(&mut self, app: &App, i: usize) {
         let t = &app.tabs[i];
-        let (tab, req, live) = (t.id, t.doc_req.is_some(), t.root().is_some());
+        // A tab in a content process has no document here: its load state is what there is.
+        let (tab, req, live) = (t.id, t.doc_req.is_some(), t.root().is_some() || matches!(t.state, State::Remote(_)));
         // As Chrome: the load event, not network idle (fetch/XHR after load does not delay it).
         // `busy` alone covers documents that never run scripts (JavaScript disabled).
         let loading = busy(app, i) && !(t.doc_req.is_none() && t.root().is_some_and(|r| r.js.load_fired()));
@@ -612,7 +662,11 @@ impl Devtools {
             }
             State::Live(_) if app.tabs[i].root().is_none() => Err("page is loading".into()),
             State::Live(_) => Ok(()),
-            State::Remote(_) => Err("the page runs in its own process (no DevTools yet)".into()),
+            // Its process is started or revived; the command then goes there.
+            State::Remote(_) => {
+                app.remote_with(i, |tabs, j| tabs.ensure_live(j));
+                Ok(())
+            }
         }
     }
 }

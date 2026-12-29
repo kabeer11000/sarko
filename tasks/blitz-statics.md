@@ -336,3 +336,8 @@ inside `arena::outside`, so it never captures arena memory. Cache reads and writ
 `dashed_cached` (vendor/vello/src/scene.rs) is a thread_local lazy static holding dashed paths.
 Safe only because GPU vello scenes are built by renderer code, outside tab arenas. Encoding a
 `vello::Scene` inside `Arena::enter` would break invariant 5.
+
+## popups and DevTools across processes (2026-12-29)
+`popups::REMOTE` (OnceLock hook, set at content start, outside arenas), `popups::WINDOWS` and
+`devtools::PAGES` (system-heap queues, const-initialised). Calls made from page code build their
+strings under `arena::outside`; nothing keeps arena memory.

@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 // Process per tab checks (--selftest --process; the mode itself: src/remote.rs).
 #[path = "browser_parts/proc_selftest.rs"]
 mod proc_selftest;
+#[path = "browser_parts/proc_parity.rs"]
+mod proc_parity;
 #[path = "browser_parts/proc_media.rs"]
 mod proc_media;
 #[path = "browser_parts/proc_compare.rs"]
@@ -176,6 +178,9 @@ fn selftest_run(app: &mut App, child: bool) {
         std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--popups") {
+        if let Some(exe) = blitz_arena::remote::content_exe() {
+            blitz_arena::remote::install(app, exe, None); // SARKO_PROCESS=1
+        }
         std::process::exit(if blitz_arena::popups::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--forms") {

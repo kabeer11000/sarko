@@ -352,3 +352,82 @@ ipc media` 14 passed. Not run: `--jsrevive`, `--process --compare`, bench, Linux
 Seen once under load, then passed: "stuck: hibernating the looping tab does not block the shell"
 (2.5 s).
 
+
+## 8. Parity pass, 2026-12-29 (not committed; default stays single-process)
+
+Paths under spikes/blitz-arena/src.
+
+### Closed
+- **window.open / window.opener across tab processes.** One popup table, in the broker
+  (popups/mod.rs). A content process turns every table operation into a broker call (ops
+  1040-1048, `popups::serve`, acting for the tab the process shows, never one it names); opening
+  is `Msg::OpenWindow` (tag 79, carries a POST body; the broker runs the same `forms::open_tab`);
+  postMessage reaches the receiver as `Msg::Popup` (tag 26), reviving it if asleep, and waits in
+  the process while the document loads. The session file keeps the windows.
+- **DevTools** (devtools/remote.rs). Server, sessions, targets and lifecycle stay in the broker;
+  Runtime, DOM, CSS, screenshot, emulation and response bodies are forwarded (`Msg::Cdp`, tag 27)
+  to a server-less `Devtools` in the content process; console and network events come back
+  (`Msg::CdpOut`, tag 80). F12 front end tabs stay in the broker. Input goes the normal way.
+- **Live-tab limit** counts process tabs (not one playing media). **Page-declared favicons**
+  (`PageData` ICON from the process). **Context menu paste** already worked; now checked.
+
+Limits: a revived process has no isolated worlds, bindings or object handles from before, and its
+console events resume at the next Runtime.enable. Headless (`--headless`) with SARKO_PROCESS=1
+polls every 10 ms (no window to wake). As with storage, the broker believes the origin a content
+process claims for a postMessage (no site isolation yet).
+
+### Proof (release, Windows)
+`--selftest --popups` 21/0 in both modes (includes a new POST-to-new-window check);
+`--selftest --cdp` 67/0 in both modes; `--selftest --process` PASS with new checks in
+bin/browser_parts/proc_parity.rs (icon, paste from the menu, limit of 2 of 4 tabs).
+Also: `--selftest`, `--jstest`, `--forms` 46/0, `--interaction` 0 failed, `--media` 22/0,
+`--jsrevive`, `--anim` 33/0, `sarko-host --selftest` (exit 0), `cargo test -p sarko` 54,
+`blitz-arena --lib ipc` 3. Not run: bench suites, Linux.
+
+### Measured: one process vs a process per tab (GTX 1070, shared desktop)
+
+| | one process | process per tab | how |
+|---|---|---|---|
+| processes, 5 local pages | 1 | 7 (broker, 5, spare) | scripts/perf/proc-measure.py, median of 3 |
+| private commit | 378 MB | 472 MB (+25%) | |
+| private working set | 171 MB | 308 MB (+80%) | |
+| working set, summed (counts shared pages again) | 259 MB | 602 MB | |
+| idle CPU, 5 tabs | 1.6 ms/s | 3.1 ms/s | runs 0.0-4.7, noise level |
+| new tab painted, local page (median / max) | 16-18 / 20-21 ms | 27-29 / 36-38 ms | `--selftest --process --compare`, 2 runs |
+| new tab call holds the window loop | 0.1 ms | 7.1 ms | |
+| scroll frame, Wikipedia (median / p90) | 2.6 / 3.3 ms | 2.6 / 3.1 ms | |
+| page busy 3 s: longest loop turn | 3001 ms | 3 ms | |
+| leave a tab stuck in a loop | 10.0 s | 0.58 s | |
+| start, warm: first frame shown / page | 73 / 194 ms | 396 / 680 ms | scripts/startup-measure.py, 3 runs, 5-tab session |
+| start, cold: shown / page | 318 / 1733 ms | 615 / 2380 ms | |
+| close and start again: shown / old gone | 640 / 660 ms | 2089 / 1787 ms | |
+| first run, empty profile: page | 250 ms | 2568 ms | |
+
+The +40% scroll time of section 2 does not reproduce. Start was measured on a copy of
+browser.exe in a folder of its own.
+
+Start-up: `remote::install` runs before the first frame. Warm, `SARKO_LOG=startup=debug` splits it
+as sandbox grant (icacls) 52-58 ms, engine id and spare process 264-272 ms (1.56 s on a new
+folder's first run).
+
+**Found on the way:** `ipc::os::grant_app_container` grants `(OI)(CI)RX` on the exe's folder, so
+Windows rewrites the ACL of everything in it: 5 s on every start from the build folder (15 GB),
+and a portable exe in Downloads would hand every file there to the container's read access.
+Fix before default: grant the exe and its linker map only, and only when missing.
+
+### Can it be the default?
+
+Not yet. Features are close enough and the hang behaviour is far better; scroll is equal. What
+stands against it, in order:
+1. Start-up shows the window about 0.3 s later warm (1.4 s on relaunch, 2.3 s on a first run).
+   Likely cheap to fix: show the first frame before `remote::install`, start the spare on a
+   thread.
+2. The folder ACL grant above.
+3. Memory: +94 MB private, +137 MB private working set for 5 tabs; against the project's second
+   goal, the owner's call.
+4. Exit takes 1.1 s longer (every process writes its snapshot).
+
+Still differs: a page cannot cancel `contextmenu`; no BroadcastChannel across tabs; page HUD and
+panel numbers; retained layers and GPU CSS filters for content frames; no video with the CPU
+renderer; revive waits on the window thread; sarko-host is not on process mode; Linux not run
+for this pass.

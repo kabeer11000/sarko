@@ -134,6 +134,10 @@ struct Proc {
     leaving: bool,
     /// The broker's device scale (page_op::SCALE); frames sent as pixels stay at 1.
     dpr: f64,
+    /// Started by the first DevTools command (devtools/remote.rs).
+    devtools: Option<crate::devtools::remote::Page>,
+    /// Messages from other tabs, until the document can take them (src/popups).
+    posts: Vec<crate::popups::Post>,
 }
 
 /// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes> <decoders>`
@@ -258,11 +262,11 @@ pub fn main(a: &[String]) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0 };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, devtools: None, posts: Vec::new() };
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
-        let busy = p.busy();
+        let busy = p.busy() || !p.posts.is_empty();
         // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
         let due = app.next_js_due().map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
         let m = match (busy, due) {
@@ -286,8 +290,12 @@ pub fn main(a: &[String]) {
         }
         p.app.tick_input();
         p.after_input(&reply);
-        for url in std::mem::take(&mut *super::services::NEW_WINDOWS.lock().unwrap()) {
-            reply(Msg::NewWindow { url });
+        for (window, req) in std::mem::take(&mut *crate::popups::WINDOWS.lock().unwrap()) {
+            reply(Msg::OpenWindow { window, url: req.url, method: req.method, content_type: req.content_type, body: req.body });
+        }
+        p.deliver_posts();
+        for (conn, text) in p.devtools.as_mut().map(|d| d.drain()).unwrap_or_default() {
+            reply(Msg::CdpOut { conn, text });
         }
         // Titles are otherwise refreshed by painting, and a background tab is not painted.
         p.app.refresh_title(0);
@@ -295,6 +303,14 @@ pub fn main(a: &[String]) {
         // State is the only `loading: false` the broker gets before the loop sleeps.
         let s = p.seen();
         if s != seen {
+            // Before the State that ends the load: the broker picks the tab's icon then.
+            if !s.loading && (s.url != seen.url || seen.loading) {
+                let t = &p.app.tabs[0];
+                if let (Some(a), Some(r)) = (t.arena(), t.root()) {
+                    let text = a.enter(|| crate::chrome::favicon::linked(&r.doc)).unwrap_or_default();
+                    reply(Msg::PageData { op: page_op::ICON, flag: false, text });
+                }
+            }
             seen = s;
             reply(Msg::State { url: seen.url.clone(), title: seen.title.clone(), loading: seen.loading, history: seen.history.clone(), hist: seen.hist as u32, hover: seen.hover.clone(), cursor: seen.cursor.clone() });
         }
@@ -307,6 +323,17 @@ pub fn main(a: &[String]) {
 }
 
 impl Proc {
+    fn deliver_posts(&mut self) {
+        let app = &mut self.app;
+        // In order: a later message waits behind one that cannot go yet.
+        while let Some(post) = self.posts.first() {
+            if app.tabs.is_empty() || !crate::popups::deliver_local(app, 0, post) {
+                break;
+            }
+            self.posts.remove(0);
+        }
+    }
+
     /// Network work in flight (documents, sub-resources, scripts, page fetches).
     fn busy(&self) -> bool {
         let app = &self.app;
@@ -497,12 +524,26 @@ impl Proc {
                     text.truncate(end);
                     reply(Msg::PageData { op, flag: false, text });
                 }
+                page_op::EVAL => {
+                    let text = crate::forms::selftest::eval(app, &text);
+                    reply(Msg::PageData { op, flag: false, text });
+                }
                 page_op::SCALE => {
                     self.dpr = (n as f64).clamp(0.5, 5.0);
                     self.rescale(self.dpr);
                 }
                 _ => {}
             },
+            // Also before the page (ipc/tabs.rs): its first requests are then seen.
+            Msg::Cdp { conn, session, text } => {
+                if self.devtools.is_none() {
+                    self.devtools = crate::devtools::remote::Page::new(app);
+                }
+                if let Some(d) = self.devtools.as_mut() {
+                    d.command(app, conn, &session, &text);
+                }
+            }
+            Msg::Popup { frame, from, origin, target, data, bytes } if live => self.posts.push(crate::popups::Post { frame, from, origin, target, data, bytes }),
             Msg::Render { scene } if live => {
                 let t0 = Instant::now();
                 let scene = scene && !self.scene_too_big;
@@ -587,7 +628,7 @@ impl Proc {
             // Safety: deliberate fault for the crash isolation test.
             Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
             // Input for a tab that is not there yet (or no longer): nothing to do.
-            Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } | Msg::Page { .. } => {}
+            Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } | Msg::Page { .. } | Msg::Popup { .. } => {}
             Msg::Unknown { .. } => {} // from a newer broker: it checks FEATURES before relying on one
             _ => err("unexpected message".into()),
         }

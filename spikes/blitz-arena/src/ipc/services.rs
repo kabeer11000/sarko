@@ -172,6 +172,8 @@ impl Calls {
         }));
         crate::api::policy::install(Some(Box::new(Picker(self.clone()))));
         let c = self.clone();
+        crate::popups::set_remote(Box::new(move |op, url, a, b, reply| c.call(op, url, a, b, reply).ok().flatten()));
+        let c = self.clone();
         crate::forms::set_picked_file_reader(Box::new(move |p| read_picked(&c, p)));
         let c = self.clone();
         crate::bfcache::set_file_source(Box::new(move || {
@@ -213,20 +215,9 @@ impl Calls {
 }
 
 /// `<input type=file>` in a content process: the broker shows the dialog.
-/// Windows the page asked for, until the content loop takes them.
-pub(super) static NEW_WINDOWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
 struct Picker(Calls);
 
 impl crate::api::policy::Policy for Picker {
-    // This process holds one tab: the broker opens the new one (the content loop sends it).
-    // ponytail: the new tab has no window.opener, and a POST form's body is not carried over.
-    fn new_window(&mut self, _opener: u64, url: &str) -> bool {
-        if !url.starts_with("sarko:") && crate::engine::javascript_url(url).is_none() {
-            NEW_WINDOWS.lock().unwrap().push(url.to_string());
-        }
-        false
-    }
     fn file_chooser(&mut self, _tab: u64, multiple: bool) -> Option<std::sync::mpsc::Receiver<Vec<PathBuf>>> {
         let (tx, rx) = channel();
         let c = self.0.clone();
@@ -266,6 +257,8 @@ pub struct Served {
     tx: Arc<Mutex<File>>,
     child: std::sync::Weak<super::os::Child>,
     snap_dir: PathBuf,
+    /// The id of the tab the process shows (popup calls act for it).
+    tab: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// Broker: pipes of processes caching document.cookie, and the jar generation they last heard.
@@ -298,8 +291,8 @@ static WATCHERS: Mutex<Vec<(String, u32, std::sync::Weak<Mutex<File>>)>> = Mutex
 
 impl Served {
     /// `tx`: the pipe to process `pid`.
-    pub fn new(pid: u32, tx: Arc<Mutex<File>>, child: std::sync::Weak<super::os::Child>, snap_dir: PathBuf) -> Served {
-        Served { picked: Arc::default(), pid, tx, child, snap_dir }
+    pub fn new(pid: u32, tx: Arc<Mutex<File>>, child: std::sync::Weak<super::os::Child>, snap_dir: PathBuf, tab: Arc<std::sync::atomic::AtomicU64>) -> Served {
+        Served { picked: Arc::default(), pid, tx, child, snap_dir, tab }
     }
 
     /// Answer `Call`s; `reply` sends a `CallDone` (from another thread for picks).
@@ -349,6 +342,7 @@ impl Served {
                 let f = super::os::open_scratch_snapshot(&self.snap_dir).map_err(|e| e.to_string())?;
                 Ok(Some(child.send_file(&f).map_err(|e| e.to_string())?.to_string().into_bytes()))
             })(),
+            1040..=1059 => Ok(crate::popups::serve(self.tab.load(Ordering::Relaxed), op, url, a, b).map(String::into_bytes)),
             _ => Err(format!("unknown broker call {op}")),
         };
         reply(Msg::CallDone { id, res });

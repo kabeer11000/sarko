@@ -94,6 +94,11 @@ pub enum Msg {
     CookiesChanged,
     /// A chrome command on the page (`page_op`).
     Page { op: u8, n: f32, text: String },
+    /// A postMessage from another tab's page (src/popups).
+    Popup { frame: u32, from: u32, origin: String, target: String, data: String, bytes: Vec<u8> },
+    /// A DevTools command for the page, from connection `conn`, session `session`
+    /// (devtools/remote.rs).
+    Cdp { conn: u32, session: String, text: String },
     // content -> broker
     /// Answer to `Page` find: matches, and the current one.
     Found { count: u32, index: u32 },
@@ -103,8 +108,12 @@ pub enum Msg {
     /// A media op of the tab's page, which the broker runs (media/proxy.rs): `op` and its
     /// arguments. `id` != 0: answered with `CallDone`.
     Media { id: u32, op: u16, h: f64, sb: u32, a: f64, b: f64, data: Vec<u8> },
-    /// window.open / target=_blank: a new foreground tab.
+    /// window.open / target=_blank: a new foreground tab (engines before `OpenWindow`).
     NewWindow { url: String },
+    /// window.open / target=_blank: window `window` of the popup table (0: noopener).
+    OpenWindow { window: u32, url: String, method: String, content_type: Option<String>, body: Option<Vec<u8>> },
+    /// A DevTools reply or event for connection `conn` of the broker.
+    CdpOut { conn: u32, text: String },
     /// First message of a content process: its dialect (`IPC_PROTO`), engine build id
     /// (`arena::build_id`) and `FEATURES`.
     Hello { proto: u32, engine: u64, features: Vec<String> },
@@ -153,6 +162,10 @@ pub mod page_op {
     pub const CONTEXT: u8 = 7;
     /// The current document as HTML (view source, save page); answered by `PageData`.
     pub const SOURCE: u8 = 8;
+    /// Selftests: `String(text)` of that expression in the page; answered by `PageData`.
+    pub const EVAL: u8 = 9;
+    /// From the content process: the icon the loaded document names (`text`), in `PageData`.
+    pub const ICON: u8 = 10;
 }
 
 /// `Call` ops besides page storage (300-319): what a sandboxed content process needs the
@@ -307,6 +320,13 @@ impl Msg {
             Msg::Found { count, index } => w.u8(75).u32(*count).u32(*index),
             Msg::PageData { op, flag, text } => w.u8(78).u8(*op).u8(*flag as u8).str(text),
             Msg::NewWindow { url } => w.u8(76).str(url),
+            Msg::Popup { frame, from, origin, target, data, bytes } => w.u8(26).u32(*frame).u32(*from).str(origin).str(target).str(data).bytes(bytes),
+            Msg::Cdp { conn, session, text } => w.u8(27).u32(*conn).str(session).str(text),
+            Msg::OpenWindow { window, url, method, content_type, body } => {
+                w.u8(79).u32(*window).str(url).str(method).u8(content_type.is_some() as u8).str(content_type.as_deref().unwrap_or(""));
+                w.u8(body.is_some() as u8).bytes(body.as_deref().unwrap_or_default())
+            }
+            Msg::CdpOut { conn, text } => w.u8(80).u32(*conn).str(text),
             Msg::Media { id, op, h, sb, a, b, data } => w.u8(77).u32(*id).u32(*op as u32).u64(h.to_bits()).u32(*sb).u64(a.to_bits()).u64(b.to_bits()).bytes(data),
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
@@ -380,6 +400,15 @@ impl Msg {
             75 => Msg::Found { count: r.u32()?, index: r.u32()? },
             78 => Msg::PageData { op: r.u8()?, flag: r.u8()? != 0, text: r.str()? },
             76 => Msg::NewWindow { url: r.str()? },
+            26 => Msg::Popup { frame: r.u32()?, from: r.u32()?, origin: r.str()?, target: r.str()?, data: r.str()?, bytes: r.bytes()? },
+            27 => Msg::Cdp { conn: r.u32()?, session: r.str()?, text: r.str()? },
+            79 => {
+                let (window, url, method) = (r.u32()?, r.str()?, r.str()?);
+                let (has_type, content_type) = (r.u8()? != 0, r.str()?);
+                let (has_body, body) = (r.u8()? != 0, r.bytes()?);
+                Msg::OpenWindow { window, url, method, content_type: has_type.then_some(content_type), body: has_body.then_some(body) }
+            }
+            80 => Msg::CdpOut { conn: r.u32()?, text: r.str()? },
             77 => Msg::Media { id: r.u32()?, op: r.u32()? as u16, h: f64::from_bits(r.u64()?), sb: r.u32()?, a: f64::from_bits(r.u64()?), b: f64::from_bits(r.u64()?), data: r.bytes()? },
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
@@ -467,6 +496,10 @@ mod tests {
             Msg::Render { scene: true },
             Msg::Page { op: page_op::FIND, n: -1.0, text: "q".into() },
             Msg::Found { count: 3, index: 2 },
+            Msg::Popup { frame: 1, from: 2, origin: "o".into(), target: "*".into(), data: "d".into(), bytes: vec![255] },
+            Msg::Cdp { conn: 1, session: "s".into(), text: "{}".into() },
+            Msg::CdpOut { conn: 1, text: "{}".into() },
+            Msg::OpenWindow { window: 5, url: "u".into(), method: "POST".into(), content_type: None, body: Some(vec![1]) },
             Msg::PageData { op: page_op::SOURCE, flag: true, text: "<p>".into() },
             Msg::Media { id: 9, op: 222, h: 5.0, sb: 1, a: -1.5, b: 0.0, data: vec![1, 2, 3] },
             Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },

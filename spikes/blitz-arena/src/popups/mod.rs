@@ -9,16 +9,22 @@
 //!   (web/messaging.rs).
 //!
 //! What cannot work: anything that needs the other page's objects (its document, functions,
-//! `opener.callback()`), and transferring ports. Process mode (SARKO_PROCESS=1) has one table
-//! per content process, so tabs there do not reach each other yet.
+//! `opener.callback()`), and transferring ports.
+//!
+//! Process mode (SARKO_PROCESS=1): the one table is the broker's. A content process installs
+//! `set_remote`, and every function a page reaches becomes a broker call (`serve`), which the
+//! broker answers for the tab the process shows (never a tab the process names). The broker's
+//! `tick` then navigates, closes and focuses as in-process, and posts a message to the
+//! receiver's process (`Msg::Popup`), which delivers it with `deliver_local`.
 
 pub mod selftest;
 
 use crate::arena;
 use crate::engine::{App, Root, State};
+use crate::forms::NavRequest;
 use crate::js::Arg;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Default)]
 struct Win {
@@ -34,11 +40,122 @@ struct Win {
     closed: bool,
 }
 
+/// A postMessage on its way to frame `frame` of the receiver.
+#[derive(Clone)]
+pub struct Post {
+    pub frame: u32,
+    pub from: u32,
+    pub origin: String,
+    pub target: String,
+    pub data: String,
+    pub bytes: Vec<u8>,
+}
+
 enum Act {
-    Post { to: u32, from: u32, origin: String, target: String, data: String, bytes: Vec<u8> },
+    Post { to: u32, post: Post },
     Nav { to: u32, url: String },
     Close(u32),
     Focus(u32),
+    /// window.close() by a content process's own page.
+    CloseTab(u64),
+}
+
+/// Broker calls of a content process (`Msg::Call` ops).
+mod call {
+    pub const ADDRESS: u16 = 1040;
+    pub const OPEN: u16 = 1041;
+    pub const OPENER: u16 = 1042;
+    pub const STATE: u16 = 1043;
+    pub const POST: u16 = 1044;
+    pub const NAVIGATE: u16 = 1045;
+    pub const CLOSE: u16 = 1046;
+    pub const FOCUS: u16 = 1047;
+    pub const CLOSE_SELF: u16 = 1048;
+}
+
+/// Content process: the broker call (op, url, a, b, wait for the answer).
+type Remote = Box<dyn Fn(u16, &str, &str, &str, bool) -> Option<Vec<u8>> + Send + Sync>;
+static REMOTE: OnceLock<Remote> = OnceLock::new();
+/// Content process: windows the page asked for (window id, request), until the loop sends them.
+pub(crate) static WINDOWS: Mutex<Vec<(u32, NavRequest)>> = Mutex::new(Vec::new());
+
+pub(crate) fn set_remote(r: Remote) {
+    let _ = REMOTE.set(r);
+}
+
+/// In a content process: make the call and give the answer (None: the table is here).
+fn remote(op: u16, url: &str, a: &str, b: &str, reply: bool) -> Option<String> {
+    let r = REMOTE.get()?;
+    Some(arena::outside(|| r(op, url, a, b, reply).and_then(|v| String::from_utf8(v).ok()).unwrap_or_default()))
+}
+
+fn number(s: String) -> u32 {
+    s.parse().unwrap_or(0)
+}
+
+/// A content process leaves opening the tab to the broker. False: open it here.
+pub(crate) fn forward_open(window: u32, req: &NavRequest) -> bool {
+    if REMOTE.get().is_none() {
+        return false;
+    }
+    arena::outside(|| WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push((window, req.clone())));
+    true
+}
+
+/// window.close() of the page's own window. False: not a content process.
+pub(crate) fn close_self() -> bool {
+    remote(call::CLOSE_SELF, "", "", "", false).is_some()
+}
+
+/// Bytes as text and back (the broker calls carry strings).
+fn latin1(b: &[u8]) -> String {
+    b.iter().map(|&b| b as char).collect()
+}
+
+/// Broker: a call of the content process showing tab `tab`.
+pub(crate) fn serve(tab: u64, op: u16, url: &str, a: &str, b: &str) -> Option<String> {
+    let id = || url.parse::<u32>().unwrap_or(0);
+    match op {
+        call::ADDRESS => Some(address(tab, a.parse().unwrap_or(0), b).to_string()),
+        call::OPEN => {
+            let (w, new) = open(url.parse().unwrap_or(0), a, b);
+            Some(format!("{w} {}", new as u8))
+        }
+        call::OPENER => Some(opener_of(tab).to_string()),
+        call::STATE => {
+            let (closed, u) = state(id(), a);
+            Some(serde_json::json!([closed, u]).to_string())
+        }
+        call::POST => {
+            let (to, from) = url.split_once(' ')?;
+            let (origin, target, data): (String, String, String) = serde_json::from_str(a).ok()?;
+            post(to.parse().ok()?, from.parse().ok()?, &origin, &target, &data, &b.chars().map(|c| c as u8).collect::<Vec<_>>());
+            None
+        }
+        call::NAVIGATE => {
+            // A content process gets no local files opened for it (ipc/tabs.rs `may_open`).
+            if !a.starts_with("file:") {
+                navigate(id(), a);
+            }
+            None
+        }
+        call::CLOSE => {
+            close(id());
+            None
+        }
+        call::FOCUS => {
+            focus(id());
+            None
+        }
+        call::CLOSE_SELF => {
+            // HTML "script-closable": only a window a page opened.
+            if opener_of(tab) != 0 {
+                queue(|| Act::CloseTab(tab));
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 // ponytail: closed entries stay until exit (a few dozen bytes each).
@@ -52,6 +169,7 @@ fn with<T>(f: impl FnOnce(&mut BTreeMap<u32, Win>) -> T) -> T {
 
 fn queue(a: impl FnOnce() -> Act) {
     arena::outside(|| ACTS.lock().unwrap_or_else(|e| e.into_inner()).push(a()));
+    crate::chrome::win::wake_window(); // a content process's call arrives while the loop sleeps
 }
 
 /// An unused id, random so that ids from an earlier run stay distinct.
@@ -67,6 +185,9 @@ fn new_id(w: &BTreeMap<u32, Win>) -> u32 {
 
 /// The id of frame `frame` of tab `tab`, made if it has none.
 pub(crate) fn address(tab: u64, frame: u32, origin: &str) -> u32 {
+    if let Some(r) = remote(call::ADDRESS, "", &frame.to_string(), origin, true) {
+        return number(r);
+    }
     with(|w| {
         if let Some((&id, _)) = w.iter().find(|(_, x)| x.tab == tab && x.frame == frame && !x.closed) {
             return id;
@@ -80,6 +201,10 @@ pub(crate) fn address(tab: u64, frame: u32, origin: &str) -> u32 {
 /// The window `opener` opened under `name` that is still open, else a new one (not yet a tab).
 /// The bool: it is new. Its initial about:blank has the opener's origin.
 pub(crate) fn open(opener: u32, name: &str, origin: &str) -> (u32, bool) {
+    if let Some(r) = remote(call::OPEN, &opener.to_string(), name, origin, true) {
+        let (id, new) = r.split_once(' ').unwrap_or(("0", "0"));
+        return (id.parse().unwrap_or(0), new == "1");
+    }
     with(|w| {
         let named = !name.is_empty() && !name.eq_ignore_ascii_case("_blank");
         if named {
@@ -110,11 +235,17 @@ pub(crate) fn refused(id: u32) {
 
 /// The opener of the window shown in tab `tab` (0: none).
 pub(crate) fn opener_of(tab: u64) -> u32 {
+    if let Some(r) = remote(call::OPENER, "", "", "", true) {
+        return number(r);
+    }
     with(|w| w.values().find(|x| x.tab == tab && x.frame == 0 && x.opener != 0).map_or(0, |x| x.opener))
 }
 
 /// (closed, URL if `origin` may read it).
 pub(crate) fn state(id: u32, origin: &str) -> (bool, Option<String>) {
+    if let Some(r) = remote(call::STATE, &id.to_string(), origin, "", true) {
+        return serde_json::from_str(&r).unwrap_or((true, None));
+    }
     let w = WINS.lock().unwrap_or_else(|e| e.into_inner());
     match w.get(&id) {
         Some(x) => (x.closed, (origin != "null" && x.origin == origin).then(|| x.url.clone())),
@@ -123,21 +254,37 @@ pub(crate) fn state(id: u32, origin: &str) -> (bool, Option<String>) {
 }
 
 pub(crate) fn post(to: u32, from: u32, origin: &str, target: &str, data: &str, bytes: &[u8]) {
-    queue(|| Act::Post { to, from, origin: origin.into(), target: target.into(), data: data.into(), bytes: bytes.to_vec() });
+    if REMOTE.get().is_some() {
+        arena::outside(|| {
+            let a = serde_json::json!([origin, target, data]).to_string();
+            remote(call::POST, &format!("{to} {from}"), &a, &latin1(bytes), false);
+        });
+        return;
+    }
+    queue(|| Act::Post { to, post: Post { frame: 0, from, origin: origin.into(), target: target.into(), data: data.into(), bytes: bytes.to_vec() } });
 }
 
 pub(crate) fn navigate(to: u32, url: &str) {
+    if remote(call::NAVIGATE, &to.to_string(), url, "", false).is_some() {
+        return;
+    }
     queue(|| Act::Nav { to, url: url.into() });
 }
 
 /// window.close() on a handle: only a window a page opened (HTML "script-closable").
 pub(crate) fn close(id: u32) {
+    if remote(call::CLOSE, &id.to_string(), "", "", false).is_some() {
+        return;
+    }
     if with(|w| w.get_mut(&id).filter(|x| x.opener != 0 && x.frame == 0 && !x.closed).map(|x| x.closed = true)).is_some() {
         queue(|| Act::Close(id));
     }
 }
 
 pub(crate) fn focus(id: u32) {
+    if remote(call::FOCUS, &id.to_string(), "", "", false).is_some() {
+        return;
+    }
     queue(|| Act::Focus(id));
 }
 
@@ -183,8 +330,19 @@ pub fn tick(app: &mut App) {
     let acts = std::mem::take(&mut *ACTS.lock().unwrap_or_else(|e| e.into_inner()));
     let mut later = Vec::new();
     for act in acts {
-        let (Act::Post { to, .. } | Act::Nav { to, .. } | Act::Close(to) | Act::Focus(to)) = act;
+        if let Act::CloseTab(tab) = act {
+            if let Some(i) = app.tabs.iter().position(|t| t.id == tab) {
+                app.close_tab_remembered(i);
+            }
+            continue;
+        }
+        let (Act::Post { to, .. } | Act::Nav { to, .. } | Act::Close(to) | Act::Focus(to)) = act else { continue };
         let Some((tab, frame, closed)) = with(|w| w.get(&to).map(|x| (x.tab, x.frame, x.closed))) else { continue };
+        if tab == 0 && !closed {
+            // Its tab is not made yet (a content process's window is on its way).
+            later.push(act);
+            continue;
+        }
         let Some(i) = app.tabs.iter().position(|t| t.id == tab) else { continue };
         match act {
             Act::Close(_) => app.close_tab_remembered(i),
@@ -195,11 +353,13 @@ pub fn tick(app: &mut App) {
                     app.load(i, url, true);
                 }
             }
-            Act::Post { .. } => {
-                if let Some(act) = deliver(app, i, frame, act) {
-                    later.push(act);
+            Act::Post { to, mut post } => {
+                post.frame = frame;
+                if !deliver(app, i, &post) {
+                    later.push(Act::Post { to, post });
                 }
             }
+            Act::CloseTab(_) => {}
         }
     }
     if !later.is_empty() {
@@ -209,33 +369,40 @@ pub fn tick(app: &mut App) {
     }
 }
 
-/// Hand a message to tab `i`; gives it back while the document there is still loading.
-fn deliver(app: &mut App, i: usize, frame: u32, act: Act) -> Option<Act> {
+/// Hand a message to tab `i`. False: the document there is still loading, try again.
+fn deliver(app: &mut App, i: usize, post: &Post) -> bool {
+    if matches!(app.tabs[i].state, State::Remote(_)) {
+        return app.post_remote(i, post);
+    }
     if matches!(app.tabs[i].state, State::Asleep(_)) {
         if let Err(e) = app.wake(i) {
             log::warn!(target: "popups", "message dropped, the tab did not revive: {e}");
             let url = app.tabs[i].url().to_string();
             app.load(i, url, false); // as App::ensure_live does
-            return None;
+            return true;
         }
     }
+    deliver_local(app, i, post)
+}
+
+/// `deliver` to a live document of this process (also a content process's own tab).
+pub(crate) fn deliver_local(app: &mut App, i: usize, post: &Post) -> bool {
     if app.tabs[i].doc_req.is_some() {
-        return Some(act);
+        return false;
     }
     let t = &app.tabs[i];
-    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return None };
+    let (Some(a), Some(r)) = (t.arena(), t.root()) else { return true };
     if !r.js.loaded() {
-        return Some(act);
+        return false;
     }
     let top = r as *mut Root;
-    let Act::Post { from, ref origin, ref target, ref data, ref bytes, .. } = act else { return None };
     a.enter(|| {
-        let Some(f) = crate::frames::find(top, frame) else { return };
-        if target != "*" && crate::frames::origin_str(f) != *target {
+        let Some(f) = crate::frames::find(top, post.frame) else { return };
+        if post.target != "*" && crate::frames::origin_str(f) != *post.target {
             return;
         }
-        let bytes = if bytes.is_empty() { Arg::None } else { Arg::Bytes(bytes.clone()) };
-        crate::web::send(top, Some(crate::web::Realm::Doc(f as usize)), "popup", from, origin.clone(), &Arg::Str(data.clone()), &Arg::None, &bytes);
+        let bytes = if post.bytes.is_empty() { Arg::None } else { Arg::Bytes(post.bytes.clone()) };
+        crate::web::send(top, Some(crate::web::Realm::Doc(f as usize)), "popup", post.from, post.origin.clone(), &Arg::Str(post.data.clone()), &Arg::None, &bytes);
     });
-    None
+    true
 }

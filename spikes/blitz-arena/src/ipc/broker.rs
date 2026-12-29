@@ -44,6 +44,8 @@ pub struct Content {
     pub dpr: f32,
     /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
     pub proto: u32,
+    /// The browser's id of the tab this process shows (0: none yet): popups::serve.
+    pub tab: Arc<std::sync::atomic::AtomicU64>,
 }
 
 struct MediaOwner(u32);
@@ -74,7 +76,8 @@ impl Content {
         let (net_tx, allow_file, pid) = (tx.clone(), o.allow_file, child.pid);
         // Weak: the reader thread must not keep the process (and its job) alive after the tab
         // drops it.
-        let served = services::Served::new(child.pid, tx.clone(), Arc::downgrade(&child), o.snap_dir.to_path_buf());
+        let tab: Arc<std::sync::atomic::AtomicU64> = Arc::default();
+        let served = services::Served::new(child.pid, tx.clone(), Arc::downgrade(&child), o.snap_dir.to_path_buf(), tab.clone());
         std::thread::spawn(move || {
             // The process's media players and audio go with it, however this thread ends.
             let _media = MediaOwner(pid);
@@ -150,7 +153,7 @@ impl Content {
             }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, proto: 0 })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, proto: 0, tab })
     }
 
     pub fn send(&self, m: &Msg) -> io::Result<()> {

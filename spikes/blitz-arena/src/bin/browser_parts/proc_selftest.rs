@@ -412,6 +412,8 @@ pub fn serve(mut s: TcpStream) {
         "/r" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}"))),
         "/r2" | "/r3" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}")).replace("['r',", &format!("['{}',", &path[1..]))),
         "/bf1" => ("200 OK", "text/html", "", "<!doctype html><title>bf1</title><script>addEventListener('pageshow', e => document.title = 'bf|' + e.persisted);</script>".to_string()),
+        "/fav" => ("200 OK", "text/html", "", "<!doctype html><title>fav</title><link rel=icon href=/named.svg>".to_string()),
+        "/named.svg" => ("200 OK", "image/svg+xml", "", "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/>".to_string()),
         "/bf2" => ("200 OK", "text/html", "", "<!doctype html><title>bf2</title>".to_string()),
         "/w2" => ("200 OK", "text/html", "", "<!doctype html><title>w2</title><script>localStorage.setItem('k', 'v2'); document.title = 'w2|' + localStorage.getItem('k');</script>".to_string()),
         "/bench" => ("200 OK", "text/html", "", std::fs::read_to_string(blitz_arena::tests_dir().join("storage-bench.html")).unwrap_or_default()),
@@ -705,6 +707,8 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     app.command(&format!("close-{i}"));
     app.activate(0);
     until(app, settled);
+
+    super::proc_parity::run(app, &base, &tall, &mut check);
 
     super::proc_media::run(app, &mut check);
     app.activate(0);

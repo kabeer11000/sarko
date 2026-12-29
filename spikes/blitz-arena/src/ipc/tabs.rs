@@ -19,6 +19,12 @@ use std::time::{Duration, Instant};
 pub struct RemoteTab {
     /// Folder id (stable across sessions).
     pub id: u64,
+    /// The browser's id for the tab (`App::tabs`), which popups and DevTools know it by.
+    pub win: u64,
+    /// The icon the page names (`<link rel=icon>`), for the tab strip.
+    pub icon: Option<String>,
+    /// The last `page_op::EVAL` answer (selftests).
+    pub evaled: Option<String>,
     pub url: String,
     pub title: String,
     pub history: Vec<String>,
@@ -76,6 +82,10 @@ pub struct Tabs {
     /// URLs the pages asked to open in new tabs; true: in front (window.open, target=_blank),
     /// else behind (Ctrl+click, middle click).
     pub opened: Vec<(String, bool)>,
+    /// window.open calls of the pages: (opener's `win`, window id, request).
+    pub windows: Vec<(u64, u32, crate::forms::NavRequest)>,
+    /// DevTools messages of the pages: (tab `win`, connection, text).
+    pub cdp: Vec<(u64, u32, String)>,
     spare: Option<Content>,
     exe: PathBuf,
     sandbox: Sandbox,
@@ -112,7 +122,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
         t.refill_spare();
         t
     }
@@ -207,10 +217,18 @@ impl Tabs {
 
     /// New tab loading `url`; returns its index.
     pub fn open(&mut self, url: &str) -> usize {
+        self.open_for(url, 0)
+    }
+
+    /// `open` for the browser's tab `win`.
+    pub fn open_for(&mut self, url: &str, win: u64) -> usize {
         let id = self.next_id;
         self.next_id += 1;
         self.tabs.push(RemoteTab {
             id,
+            win,
+            evaled: None,
+            icon: None,
             url: url.to_string(),
             title: url.to_string(),
             history: vec![url.to_string()],
@@ -241,6 +259,13 @@ impl Tabs {
         i
     }
 
+    /// While DevTools runs, a process about to take a page starts collecting first.
+    fn watch(c: &Content) {
+        if crate::devtools::enabled() {
+            let _ = c.send(&Msg::Cdp { conn: crate::devtools::remote::EVENTS, session: String::new(), text: String::new() });
+        }
+    }
+
     /// Load the tab's current URL in a fresh process (new tab, crashed tab, failed revive).
     fn start(&mut self, i: usize) {
         let dir = self.dir(self.tabs[i].id);
@@ -250,6 +275,8 @@ impl Tabs {
             return;
         }
         let res = self.take_process().and_then(|c| {
+            c.tab.store(self.tabs[i].win, std::sync::atomic::Ordering::Relaxed);
+            Self::watch(&c);
             let url = self.tabs[i].url.clone();
             c.send(&Msg::Open { url, dir: dir.display().to_string() }).map_err(|e| e.to_string())?;
             Ok(c)
@@ -345,6 +372,8 @@ impl Tabs {
         let t0 = Instant::now();
         let (c, old) = self.process_for(&path)?;
         let t = &self.tabs[i];
+        c.tab.store(t.win, std::sync::atomic::Ordering::Relaxed);
+        Self::watch(&c);
         let us = c.revive(&path, t.history.clone(), t.hist as u32)?;
         let total = t0.elapsed().as_secs_f64() * 1000.0;
         let t = &mut self.tabs[i];
@@ -477,6 +506,17 @@ impl Tabs {
                     }
                     Msg::OpenTab { url } if may_open(&t.url, &url) => self.opened.push((url, false)),
                     Msg::NewWindow { url } if may_open(&t.url, &url) => self.opened.push((url, true)),
+                    Msg::OpenWindow { window, url, method, content_type, body } => {
+                        if may_open(&t.url, &url) {
+                            let req = crate::forms::NavRequest { url, method, body, content_type, target: "_blank".into(), ..Default::default() };
+                            self.windows.push((t.win, window, req));
+                        } else {
+                            crate::popups::refused(window);
+                        }
+                    }
+                    Msg::PageData { op: page_op::EVAL, text, .. } => t.evaled = Some(text),
+                    Msg::PageData { op: page_op::ICON, text, .. } => t.icon = Some(text),
+                    Msg::CdpOut { conn, text } => self.cdp.push((t.win, conn, text)),
                     Msg::DragOp { op } => crate::dnd::OS_OP.store(op, std::sync::atomic::Ordering::Relaxed), // the OLE target reports it
                     Msg::Error { text } => {
                         // Anything but the broker's own download note refuses a pending
@@ -625,6 +665,9 @@ impl Tabs {
             self.next_id = self.next_id.max(id + 1);
             self.tabs.push(RemoteTab {
                 id,
+                win: 0,
+                evaled: None,
+                icon: None,
                 url: history[hist].clone(),
                 title: history[hist].clone(),
                 history,

@@ -164,11 +164,14 @@ impl App {
             return;
         }
         loop {
-            let live: Vec<usize> = (0..self.tabs.len()).filter(|&i| matches!(self.tabs[i].state, State::Live(_))).collect();
+            // A process tab counts until it is told to hibernate (it writes and exits later; one
+            // that refuses, still loading, counts again and is asked again).
+            let in_memory = |i: usize| matches!(self.tabs[i].state, State::Live(_)) || self.remote_tab(i).is_some_and(|t| t.proc.is_some() && t.hibernating.is_none());
+            let live: Vec<usize> = (0..self.tabs.len()).filter(|&i| in_memory(i)).collect();
             if live.len() <= max {
                 return;
             }
-            let victim = live.into_iter().filter(|&i| i != self.active && !super::is_loading(&self.tabs[i])).min_by_key(|&i| self.tabs[i].last_active);
+            let victim = live.into_iter().filter(|&i| i != self.active && !super::is_loading(&self.tabs[i]) && !self.remote_audible(i)).min_by_key(|&i| self.tabs[i].last_active);
             match victim.map(|i| self.sleep(i)) {
                 Some(Ok(_)) => {}
                 _ => return, // only loading or failing tabs left over the limit

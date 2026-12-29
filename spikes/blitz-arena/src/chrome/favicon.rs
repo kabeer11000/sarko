@@ -77,27 +77,30 @@ impl Icons {
     }
 }
 
+/// The icon the document names (`<link rel=icon>`), resolved. Call inside its arena.
+pub(crate) fn linked(doc: &blitz_dom::BaseDocument) -> Option<String> {
+    for sel in ["link[rel~=icon][type='image/svg+xml']", "link[rel~=icon]", "link[rel='shortcut icon']", "link[rel~=apple-touch-icon]"] {
+        let found = doc.query_selector(sel).ok().flatten().and_then(|n| doc.get_node(n));
+        if let Some(href) = found.and_then(|n| n.attr(local_name!("href"))) {
+            return doc.url().join(href).ok().map(|u| outside_copy(u.as_str()));
+        }
+    }
+    None
+}
+
 /// Start fetches for new hosts and take finished ones. True when an icon arrived.
 pub fn tick(app: &mut App) -> bool {
     let mut wanted = Vec::new();
-    for t in &app.tabs {
+    for (i, t) in app.tabs.iter().enumerate() {
         let Some((k, origin)) = key(t.url()) else { continue };
         if t.doc_req.is_some() || app.shell.icons.by_host.contains_key(&k) {
             continue;
         }
         // A live page may name its icon; hibernated ones fall back to /favicon.ico.
         let linked = match (&t.state, t.root()) {
-            (State::Live(a), Some(r)) => a.enter(|| {
-                let doc = &r.doc;
-                let mut found = None;
-                for sel in ["link[rel~=icon][type='image/svg+xml']", "link[rel~=icon]", "link[rel='shortcut icon']", "link[rel~=apple-touch-icon]"] {
-                    found = doc.query_selector(sel).ok().flatten().and_then(|n| doc.get_node(n)).and_then(|n| n.attr(local_name!("href")).map(|h| doc.url().join(h).ok().map(|u| outside_copy(u.as_str()))));
-                    if found.is_some() {
-                        break;
-                    }
-                }
-                found.flatten()
-            }),
+            (State::Live(a), Some(r)) => a.enter(|| linked(&r.doc)),
+            // Its process said (page_op::ICON), before it said the load was done.
+            (State::Remote(_), _) => app.remote_tab(i).and_then(|t| t.icon.clone()).filter(|u| ["http://", "https://", "data:"].iter().any(|p| u.starts_with(p))),
             _ => None,
         };
         wanted.push((k, origin, linked));
