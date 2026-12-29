@@ -40,7 +40,8 @@ Only 127.0.0.1 is bound; HTTP Host must be loopback (DNS-rebinding guard, as Chr
   getFrameTree, getResourceTree, getNavigationHistory, navigateToHistoryEntry,
   captureScreenshot (PNG at the tab's viewport, offscreen CPU renderer), getLayoutMetrics,
   createIsolatedWorld (an alias context of the page; recreated per document),
-  addScriptToEvaluateOnNewDocument (accepted, not run: see remaining), setLifecycleEventsEnabled,
+  addScriptToEvaluateOnNewDocument and
+  removeScriptToEvaluateOnNewDocument (see init scripts and bindings), setLifecycleEventsEnabled,
   bringToFront. Events: frameStartedLoading, frameNavigated, lifecycleEvent (init, commit,
   DOMContentLoaded, load, networkAlmostIdle, networkIdle), domContentEventFired,
   loadEventFired, frameStoppedLoading, derived from the tab's load state (doc_req -> commit ->
@@ -119,9 +120,21 @@ in any Chromium (or chrome://inspect -> Configure -> localhost:9222). Manual; no
   many optional methods.
 - Process-per-tab mode (SARKO_PROCESS=1) has no CDP yet (the content processes own the pages).
 
+## Init scripts and bindings (2026-12-29)
+
+Both were answered with success and dropped. `devtools/inject.rs` keeps them per CDP session on
+the system heap (never in a snapshot; gone with the session). `jsdom::collect_scripts` applies
+them to every new document and frame before its scripts; a binding also goes into the documents
+already shown. Calls come back through native op 1122 as `Runtime.bindingCalled`.
+
 ## Remaining
-- Page.addScriptToEvaluateOnNewDocument / Runtime.addBinding (Playwright's exposeFunction,
-  init scripts): store per tab and run in `capture` before page scripts.
+- Init scripts and bindings for tabs in content processes (SARKO_PROCESS=1): the two add
+  commands answer an error there. Needs the registry forwarded (remote.rs) with the broker's
+  context ids.
+- `worldName` / `executionContextName`: no isolated worlds, so they land in the page's world;
+  binding calls from frames report the main context.
+- `__sarko_cdp_n` (the native dispatcher, set by `capture`) is only deleted once page.js is
+  installed: without a DevTools server pages can reach it (read from the code, not tested).
 - Timer/listener exceptions reach the console as console.error (prelude `report`), so they are
   consoleAPICalled errors, not exceptionThrown.
 - Network.getResponseBody, request interception (Fetch domain), Network.setExtraHTTPHeaders
@@ -193,7 +206,7 @@ empty editing line; selection calls did nothing inside shadow trees.
 - Cosmetic: tab titles are truncated ("Eleme..."), the Network filter bar is spread vertically.
 
 ### Checks
-- `browser --selftest --cdp` (65 pass): guard refusals, new protocol methods, the front end
+- `browser --selftest --cdp` (87 pass): guard refusals, new protocol methods, the front end
   loaded in a sarko tab showing the DOM and styles (writes `devtools-selftest.png`).
 - `browser --selftest --chrome`: F12/Inspect raise the request; DevTools opens in a tab and F12
   closes it.

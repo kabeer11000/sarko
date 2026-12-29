@@ -588,6 +588,8 @@ body { font-family: sans-serif; margin: 20px }
     box.textContent = ''; a.remove(); box.remove(); el.remove(); r.push(document.baseURI === b0);
     return r.every(Boolean);
   })());
+  // The engine's native dispatcher and its boot handles are gone before any page script.
+  check('no native handle is left on the global', Object.getOwnPropertyNames(window).filter((n) => (n === '__n' || /^__sarko_.*(native|_n)$/.test(n)) && n !== '__sarko_is_native').join() === '');
   check('native mutations report to observers and definitions that care, and only those', (() => {
     const box = document.createElement('div'), kid = document.createElement('p'), other = document.createElement('p');
     box.appendChild(kid); document.body.append(box, other);
@@ -1320,6 +1322,12 @@ body { font-family: sans-serif; margin: 20px }
       const r = await Promise.all([no(c.put(new Request('https://a.test/', { method: 'POST' }), new Response(''))), no(c.put('data:,x', new Response(''))), no(c.put('https://a.test/', new Response('', { headers: { vary: '*' } })))]);
       await caches.delete('jstest-bad');
       return r.every(Boolean);
+    })()),
+    later('no native handle is left on a worker global', (async () => {
+      const w = new Worker(URL.createObjectURL(new Blob(["postMessage(Object.getOwnPropertyNames(self).filter((n) => (n === '__n' || /^__sarko_.*(native|_n)$/.test(n)) && n !== '__sarko_is_native').join())"])));
+      const got = await new Promise((r) => { w.onmessage = (e) => r(e.data); });
+      w.terminate();
+      return got === '';
     })()),
     later('caches in a worker share the origin', (async () => {
       const c = await caches.open('jstest-worker');

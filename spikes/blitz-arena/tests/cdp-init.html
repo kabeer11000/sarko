@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CDP init scripts</title>
+<script>
+  // What the page's first script sees of what the CDP client registered.
+  window.seen = [window.init || 0, typeof window.report];
+  if (window.report) report('page');
+</script>
+<iframe srcdoc="<script>window.seen = window.init || 0; if (window.report) report('frame');</script>"></iframe>

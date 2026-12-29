@@ -3,6 +3,8 @@
 //! page (page.js); unknown methods answer `{}` so front ends that probe optional domains go on.
 
 use super::cdp::{index, tab_of, target_id, Devtools, Route};
+use super::inject::{self, What};
+use super::mut_lock;
 use crate::engine::{App, Root, State};
 use crate::input::Mods;
 use serde_json::{json, Value};
@@ -43,6 +45,11 @@ impl Devtools {
                 self.reply(conn, &session, &id, Err(e));
             }
             return;
+        }
+        // Not forwarded to content processes: an error, never a silent success.
+        let injects = matches!(method.as_str(), "Page.addScriptToEvaluateOnNewDocument" | "Runtime.addBinding");
+        if injects && tab.and_then(|t| index(app, t)).is_some_and(|i| matches!(app.tabs[i].state, State::Remote(_))) {
+            return self.reply(conn, &session, &id, Err(format!("'{method}' is not supported for tabs in content processes (SARKO_PROCESS=1)")));
         }
         // What needs the document of a tab in a content process is run there (remote.rs).
         if let Some(i) = tab.and_then(|t| index(app, t)).filter(|&i| matches!(app.tabs[i].state, State::Remote(_))) {
@@ -222,6 +229,7 @@ impl Devtools {
                 let sid = p["sessionId"].as_str().unwrap_or(session).to_string();
                 if let Some(c) = self.conns.get_mut(&conn) {
                     if let Some(s) = c.sessions.remove(&sid) {
+                        inject::forget(|r| r.conn == conn && r.session == sid);
                         self.send(conn, &json!({ "method": "Target.detachedFromTarget", "params": { "sessionId": sid, "targetId": target_id(s.tab) } }));
                     }
                 }
@@ -256,6 +264,7 @@ impl Devtools {
                 json!({})
             }
             "Runtime.disable" => {
+                inject::forget(|r| r.conn == conn && r.session == session && matches!(r.what, What::Binding(_)));
                 self.sess(conn, session, s(false));
                 json!({})
             }
@@ -264,6 +273,7 @@ impl Devtools {
                 json!({})
             }
             "Page.disable" => {
+                inject::forget(|r| r.conn == conn && r.session == session && matches!(r.what, What::Script(..)));
                 self.sess(conn, session, |x| x.page = false);
                 json!({})
             }
@@ -343,7 +353,39 @@ impl Devtools {
                 self.emit(t, |s| s.runtime, "Runtime.executionContextCreated", ev);
                 json!({ "executionContextId": id })
             }
-            "Page.addScriptToEvaluateOnNewDocument" => json!({ "identifier": "1" }),
+            "Page.addScriptToEvaluateOnNewDocument" => {
+                let tab = app.tabs[need()?].id;
+                let source = p["source"].as_str().ok_or("source required")?.to_string();
+                let id = self.next_script;
+                self.next_script += 1;
+                if p["runImmediately"].as_bool() == Some(true) {
+                    self.inject_now(app, tab, None, Some(&source));
+                }
+                mut_lock(&inject::REGS).push(inject::Reg { conn, session: session.to_string(), tab, what: What::Script(id, source) });
+                json!({ "identifier": id.to_string() })
+            }
+            "Page.removeScriptToEvaluateOnNewDocument" => {
+                let id = p["identifier"].as_str().and_then(|s| s.parse::<u64>().ok());
+                let is = |r: &inject::Reg| r.conn == conn && r.session == session && matches!(r.what, What::Script(k, _) if Some(k) == id);
+                if !mut_lock(&inject::REGS).iter().any(is) {
+                    return Err("Script not found".into());
+                }
+                inject::forget(is);
+                json!({})
+            }
+            "Runtime.addBinding" => {
+                let tab = app.tabs[need()?].id;
+                let name = p["name"].as_str().ok_or("name required")?.to_string();
+                mut_lock(&inject::REGS).push(inject::Reg { conn, session: session.to_string(), tab, what: What::Binding(name.clone()) });
+                self.inject_now(app, tab, Some(&name), None);
+                json!({})
+            }
+            // As Chrome: the function stays, its calls go nowhere.
+            "Runtime.removeBinding" => {
+                let name = p["name"].as_str().ok_or("name required")?;
+                inject::forget(|r| r.conn == conn && r.session == session && matches!(&r.what, What::Binding(n) if n == name));
+                json!({})
+            }
             "Page.getLayoutMetrics" => {
                 let i = need()?;
                 let vp = app.page_viewport(i);
@@ -442,6 +484,23 @@ impl Devtools {
             }
             _ => json!({}),
         })
+    }
+
+    /// A binding or script for the documents tab `tab` shows now (top and started frames). With
+    /// no page yet (loading, blank) there is nothing to do: the new document gets it.
+    fn inject_now(&mut self, app: &mut App, tab: u64, binding: Option<&str>, script: Option<&str>) {
+        let Some(i) = index(app, tab) else { return };
+        if self.live(app, i).is_err() {
+            return;
+        }
+        let t = &app.tabs[i];
+        let (Some(a), Some(r)) = (t.arena(), t.root()) else { return };
+        let top = r as *mut Root;
+        a.enter(|| {
+            for f in crate::frames::documents(top) {
+                inject::run(f, binding.into_iter(), script.into_iter());
+            }
+        });
     }
 
     /// Target.createTarget: announce the new tab (and auto-attach) before the reply.

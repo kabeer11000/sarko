@@ -236,7 +236,7 @@ pub fn install(ctx: *mut js::Context) {
 // ---------------------------------------------------------------------------------------
 // The frame tree.
 
-fn top_of(mut p: *mut Root) -> *mut Root {
+pub(crate) fn top_of(mut p: *mut Root) -> *mut Root {
     while root(p).frame.parent != 0 {
         p = root(p).frame.parent as *mut Root;
     }
@@ -966,6 +966,15 @@ pub fn response(app: &mut App, tab: u64, req: u32, res: &Result<crate::net::Resp
     });
     app.content_dirty = true;
     true
+}
+
+/// The tab's documents that run scripts: the top one and every started frame.
+pub(crate) fn documents(top: *mut Root) -> Vec<*mut Root> {
+    let mut all = Vec::new();
+    descendants(top, &mut all);
+    all.retain(|&f| root(f).frame.started);
+    all.insert(0, top);
+    all
 }
 
 /// Number of frames of a tab (diagnostics, selftest).

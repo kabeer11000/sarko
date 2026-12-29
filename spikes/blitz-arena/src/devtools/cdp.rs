@@ -78,6 +78,8 @@ pub struct Devtools {
     next_ctx: i64,
     next_session: u64,
     next_loader: u64,
+    /// Identifiers of Page.addScriptToEvaluateOnNewDocument.
+    pub(super) next_script: u64,
     pub(super) shot: Option<crate::render::Renderer>,
     /// Input.synthesizeScrollGesture in progress: one wheel step per pump (frame).
     pub(super) gesture: Option<Gesture>,
@@ -170,6 +172,7 @@ impl Devtools {
             next_ctx: 1,
             next_session: 1,
             next_loader: 1,
+            next_script: 1,
             shot: None,
             gesture: None,
             quit: false,
@@ -252,6 +255,7 @@ impl Devtools {
             Msg::Text { conn, text } => self.command(app, conn, &text),
             Msg::Closed { conn } => {
                 self.conns.remove(&conn);
+                super::inject::forget(|r| r.conn == conn);
                 self.calls.retain(|_, r| r.conn != conn);
                 self.watch.retain(|_, r| r.conn != conn);
             }
@@ -469,6 +473,9 @@ impl Devtools {
         }
         let logs = std::mem::take(&mut *super::mut_lock(&super::LOGS));
         let nets = std::mem::take(&mut *super::mut_lock(&super::NET));
+        // Taken before the lifecycle events, sent after: the calling document's context must be
+        // announced first.
+        let calls = std::mem::take(&mut *super::mut_lock(&super::inject::CALLS));
         if self.conns.is_empty() {
             self.tracks.retain(|&t, _| index(app, t).is_some());
             return;
@@ -488,6 +495,7 @@ impl Devtools {
         let gone: Vec<u64> = self.tracks.keys().copied().filter(|t| !ids.contains(t)).collect();
         for tab in gone {
             self.tracks.remove(&tab);
+            super::inject::forget(|r| r.tab == tab);
             self.ctxs.retain(|_, t| *t != tab);
             for (&id, c) in self.conns.iter_mut() {
                 let sids: Vec<String> = c.sessions.iter().filter(|(_, s)| s.tab == tab).map(|(k, _)| k.clone()).collect();
@@ -509,6 +517,9 @@ impl Devtools {
             let Some(tab) = slot.and_then(|s| app.tabs.iter().find(|t| t.arena().is_some_and(|a| a.slot() == s))).map(|t| t.id) else { continue };
             self.log_event(tab, level, &msg, console);
         }
+        for (tab, name, payload) in calls {
+            self.binding_called(tab, &name, &payload);
+        }
         for (tab, conn, text) in std::mem::take(&mut *super::mut_lock(&super::PAGES)) {
             self.from_page(app, tab, conn, &text);
         }
@@ -524,6 +535,19 @@ impl Devtools {
                     self.emit_browser("Target.targetInfoChanged", json!({ "targetInfo": info }));
                 }
             }
+        }
+    }
+
+    /// Runtime.bindingCalled to the sessions that added `name`, Runtime.enable or not (Chrome).
+    fn binding_called(&mut self, tab: u64, name: &str, payload: &str) {
+        let ctx = self.track(tab).ctx;
+        let to: Vec<(u32, String)> = super::mut_lock(&super::inject::REGS).iter().filter(|r| r.tab == tab && matches!(&r.what, super::inject::What::Binding(n) if n == name)).map(|r| (r.conn, r.session.clone())).collect();
+        for (conn, session) in to {
+            let mut m = json!({ "method": "Runtime.bindingCalled", "params": { "name": name, "payload": payload, "executionContextId": ctx } });
+            if !session.is_empty() {
+                m["sessionId"] = json!(session);
+            }
+            self.send(conn, &m);
         }
     }
 

@@ -686,6 +686,8 @@ impl App {
         let p = arena.root() as *mut Root;
         // SAFETY: p is the new document's live root; a plain array, no allocation.
         unsafe { (*p).js.nav_timing = Some(nav_timing) };
+        // SAFETY: as above.
+        unsafe { (*p).js.tab = tab_id };
         // SAFETY: as above; a `&'static Encoding` points into the exe image.
         unsafe { (*p).js.text.doc = enc };
         // Embedding hook (src/embed/hooks.rs): register the document, run a view's preload. No-op outside sarko-host.
@@ -872,6 +874,8 @@ impl App {
         restore_counters(&a);
         let p = a.root() as *mut Root;
         let hidden = !self.shown(i);
+        // SAFETY: p is the revived arena's live root; a plain integer, no allocation.
+        unsafe { (*p).js.tab = self.tabs[i].id };
         a.enter(|| crate::jsdom::on_revive(p, hidden));
         a.enter(|| crate::frames::on_revive(p, hidden)); // iframes: every frame's realm
         a.enter(|| crate::web::on_revive(p)); // web stream: reopen streams, revive workers

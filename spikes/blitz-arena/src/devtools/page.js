@@ -367,6 +367,16 @@
       for (const a of from ? from.getAttributeNames() : []) n.setAttribute(a, from.getAttribute(a));
       return {};
     },
+    // Runtime.addBinding (inject.rs): a global taking one string, as Chrome's. A page can ask for
+    // one through here too; calls of names no client registered are dropped.
+    'Sarko.addBinding': (p) => {
+      const name = String(p.name);
+      globalThis[name] = function (payload) {
+        if (arguments.length !== 1 || typeof payload !== 'string') throw new TypeError('Invalid arguments: should be exactly one string.');
+        N(1122, name, payload);
+      };
+      return {};
+    },
     // "Inspect" from the page's context menu (sarko's own command).
     'Sarko.inspectAt': (p) => {
       const n = document.elementFromPoint(p.x, p.y) || document.body || document.documentElement;
@@ -443,5 +453,4 @@
       return 1;
     },
   });
-  delete globalThis.__sarko_cdp_n;
-})(globalThis.__sarko_cdp_n || globalThis.__n);
+})(globalThis.__sarko_cdp_n);

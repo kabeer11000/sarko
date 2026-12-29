@@ -10,13 +10,15 @@
 //!   selftest.rs `browser --selftest --cdp`
 //!
 //! Hooks the engine calls (each a one-line call site): `capture` (jsdom::ensure_ctx),
-//! `native` ops 1120..=1139 (jsdom dispatcher), `on_log` + `in_console` (jsdom::log and the
+//! `inject::new_document`
+//! (jsdom::collect_scripts), `native` ops 1120..=1139 (jsdom dispatcher), `on_log` + `in_console` (jsdom::log and the
 //! console op). All are no-ops costing one atomic load unless a server was started.
 //! Global state below is const-initialised system-heap queues (no lazy statics).
 
 mod cdp;
 mod domains;
 mod frontend;
+pub mod inject;
 pub mod remote;
 pub mod selftest;
 pub mod server;
@@ -127,23 +129,30 @@ fn mut_lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// jsdom::ensure_ctx, with the other captures: keep a native handle for page.js (installed
-/// now when a server runs, else on first use, e.g. a page revived from a non-CDP session).
+/// jsdom::ensure_ctx, with the other captures: page.js, when a server runs (else on first use,
+/// e.g. a page revived from a non-CDP session).
 pub fn capture(ctx: *mut js::Context) {
-    js::eval(ctx, "Object.defineProperty(globalThis, '__sarko_cdp_n', { value: globalThis.__n, configurable: true });", "sarko:cdp-boot");
     if enabled() {
         install(ctx);
     }
 }
 
+/// The native handle exists only while page.js takes it: nothing is left for a page to find.
 fn install(ctx: *mut js::Context) {
+    js::define_native(ctx, c"__sarko_cdp_n");
     js::eval(ctx, boot_js!("devtools/page.js"), "sarko:devtools");
+    js::eval(ctx, "delete globalThis.__sarko_cdp_n;", "sarko:devtools-done");
 }
 
 /// Native ops 1120..=1139 (CLAUDE.md registry). 1120 (call id, JSON): a page.js reply; 1121
-/// (mark name): the profiler gate.
-pub fn native(op: i32, a: &[Arg]) -> Ret {
+/// (mark name): the profiler gate; 1122 (name, payload): a CDP binding was called (inject.rs).
+pub fn native(p: *mut crate::engine::Root, op: i32, a: &[Arg]) -> Ret {
     match (op, a) {
+        (1122, [Arg::Str(name), Arg::Str(payload), ..]) if enabled() => {
+            inject::called(p, name, payload);
+            Ret::Undef
+        }
+        (1122, _) => Ret::Undef,
         (1120, [Arg::Num(id), Arg::Str(s), ..]) if enabled() => {
             let (id, s) = (*id as u64, s.as_str());
             crate::arena::outside(|| mut_lock(&OUT).push((id, s.to_string())));

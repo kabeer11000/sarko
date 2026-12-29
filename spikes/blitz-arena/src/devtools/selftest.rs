@@ -278,6 +278,86 @@ fn front_end(b: &mut Client, port: u16, entry: &Value, c: &mut Checks) -> Result
     Ok(())
 }
 
+fn init_fixture() -> String {
+    format!("file:///{}", crate::tests_dir().join("cdp-init.html").display().to_string().replace('\\', "/"))
+}
+
+/// Navigate (reload for "") and wait for the load event.
+fn navigate(b: &mut Client, s: &str, url: &str) -> Result<(), String> {
+    b.events.clear();
+    match url {
+        "" => b.call(Some(s), "Page.reload", json!({}))?,
+        _ => b.call(Some(s), "Page.navigate", json!({ "url": url }))?,
+    };
+    b.event("Page.loadEventFired", 30, |_| true).map(drop).ok_or_else(|| format!("no load event: {url}"))
+}
+
+/// The context id of a Runtime.bindingCalled with `payload`.
+fn called(b: &mut Client, payload: &str, secs: u64) -> Option<Value> {
+    b.event("Runtime.bindingCalled", secs, |p| p["name"] == "report" && p["payload"] == payload).map(|p| p["executionContextId"].clone())
+}
+
+/// The value of `expr` once it has one (frames start after the load event).
+fn wait_for(b: &mut Client, s: &str, expr: &str) -> Value {
+    let t0 = Instant::now();
+    loop {
+        let v = b.eval(s, expr);
+        if !(v.is_null() || v.as_str().is_some_and(|x| x.starts_with("exception"))) || t0.elapsed() > Duration::from_secs(10) {
+            return v;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Page.addScriptToEvaluateOnNewDocument and Runtime.addBinding.
+fn injection(b: &mut Client, s: &str, c: &mut Checks) -> Result<(), String> {
+    let add = |b: &mut Client, source: &str| b.call(Some(s), "Page.addScriptToEvaluateOnNewDocument", json!({ "source": source })).map(|r| r["identifier"].clone());
+    let first = add(b, "window.init = (window.init || 0) + 1")?;
+    let second = add(b, "window.init += 10")?;
+    c.check("addScriptToEvaluateOnNewDocument identifiers", first.is_string() && second.is_string() && first != second, format!("{first} {second}"));
+    b.call(Some(s), "Runtime.addBinding", json!({ "name": "report" }))?;
+    let v = b.eval(s, "typeof report + '/' + typeof window.init");
+    c.check("addBinding reaches the current document, the script waits", v == "function/undefined", &v);
+    b.eval(s, "report('now'); 1");
+    c.check("Runtime.bindingCalled", called(b, "now", 3).is_some(), "missing");
+    let v = b.eval(s, "report(1)");
+    c.check("binding takes exactly one string", v.as_str().is_some_and(|x| x.contains("exactly one string")), &v);
+
+    for (what, url) in [("navigation", init_fixture()), ("reload", String::new())] {
+        navigate(b, s, &url)?;
+        let ctx = b.event("Runtime.executionContextCreated", 2, |p| p["context"]["auxData"]["isDefault"] == true).map(|p| p["context"]["id"].clone());
+        let v = b.eval(s, "JSON.stringify(window.seen)");
+        c.check(&format!("init scripts run in order before page scripts ({what})"), v == r#"[11,"function"]"#, &v);
+        let from = called(b, "page", 3);
+        c.check(&format!("binding called by a page script, in its context ({what})"), from.is_some() && from == ctx, format!("{from:?} {ctx:?}"));
+        let v = wait_for(b, s, "frames[0].seen");
+        c.check(&format!("init scripts in a frame ({what})"), v == 11, &v);
+        c.check(&format!("binding called from a frame ({what})"), called(b, "frame", 3).is_some(), "missing");
+    }
+    navigate(b, s, "data:text/html,<p>no scripts</p>")?;
+    let v = b.eval(s, "window.init");
+    c.check("init scripts in a document with no scripts", v == 11, &v);
+    let v = b.eval(s, "typeof __sarko_cdp_n");
+    c.check("page cannot reach the native channel", v == "undefined", &v);
+
+    b.call(Some(s), "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": second }))?;
+    navigate(b, s, &init_fixture())?;
+    let v = b.eval(s, "window.seen[0]");
+    c.check("removeScriptToEvaluateOnNewDocument", v == 1, &v);
+    let r = b.call(Some(s), "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": second }));
+    c.check("removing an unknown script is an error", r.is_err(), format!("{r:?}"));
+    wait_for(b, s, "frames[0].seen"); // its binding call belongs to this load
+    b.call(Some(s), "Runtime.removeBinding", json!({ "name": "report" }))?;
+    b.events.clear();
+    b.eval(s, "report('gone'); 1");
+    c.check("removeBinding stops the events", called(b, "gone", 1).is_none(), "still sent");
+    b.call(Some(s), "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": first }))?;
+    navigate(b, s, &init_fixture())?;
+    let v = b.eval(s, "JSON.stringify(window.seen)");
+    c.check("nothing is injected once removed", v == r#"[0,"undefined"]"#, &v);
+    Ok(())
+}
+
 /// Second target id and the objectId of its <h1>, for process 2.
 fn process_one(dir: &Path, fixture: &str, c: &mut Checks) -> Result<(), String> {
     let (mut child, port) = spawn(dir, false)?;
@@ -404,6 +484,7 @@ fn process_one(dir: &Path, fixture: &str, c: &mut Checks) -> Result<(), String> 
         c.check("Page.getResourceContent", content["content"].as_str().is_some_and(|x| x.contains("CDP fixture")), &content);
 
         front_end(&mut b, port, &list[0], c)?;
+        injection(&mut b, s, c)?;
 
         // A second target, hibernated: still listed, revived by the next command.
         b.call(None, "Target.setDiscoverTargets", json!({ "discover": true }))?;
@@ -469,6 +550,16 @@ fn process_two(dir: &Path, c: &mut Checks) -> Result<(), String> {
         let none = p.event("Target.attachedToTarget", 1, |_| true).is_none();
         c.check("page socket auto-attach adds no tabs", none, "a tab was attached as a child target");
         drop(p);
+        // What process 1 registered ended with it; the revived document takes new ones.
+        let s2 = s2.as_str();
+        b.call(Some(s2), "Runtime.addBinding", json!({ "name": "report" }))?;
+        b.eval(s2, "report('revived'); 1");
+        c.check("binding on a page revived in another process", called(&mut b, "revived", 3).is_some(), "missing");
+        b.call(Some(s2), "Page.enable", json!({}))?;
+        b.call(Some(s2), "Page.addScriptToEvaluateOnNewDocument", json!({ "source": "window.init = 1" }))?;
+        navigate(&mut b, s2, &init_fixture())?;
+        let v = b.eval(s2, "JSON.stringify(window.seen)");
+        c.check("init script after cross-process revive", v == r#"[1,"function"]"#, &v);
         let _ = b.call(None, "Browser.close", json!({}));
         Ok(())
     })();

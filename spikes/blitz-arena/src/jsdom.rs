@@ -60,6 +60,8 @@ pub struct JsFetch {
 #[derive(Default)]
 pub struct JsState {
     pub ctx: usize, // *mut js::Context; usize keeps Root Send-agnostic
+    /// The tab of a top document (frames ask theirs); set again on revive, ids are per process.
+    pub tab: u64,
     /// Page Visibility state the page was told (set_hidden); hibernates with the page.
     pub hidden: bool,
     timers: Vec<Timer>,
@@ -513,6 +515,7 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
 /// Collect <script> elements after parsing. Classic scripts run in document order, then
 /// module scripts (deferred, as in browsers). Returns URLs to fetch (index, url).
 pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
+    crate::devtools::inject::new_document(p); // CDP init scripts and bindings, before any page script
     declarative_shadow(p);
     let r = root(p);
     r.js.css_wait = r.doc.sarko_pending_sheets.iter().map(|&(req, n)| (req, n.as_u64())).collect();
@@ -1951,7 +1954,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         900..=919 => crate::shadow::native(p, op, a), // shadow-dom: attachShadow, getHTML, DSD
         960..=1099 => crate::gpu::native(p, op, a), // gpu-apis: WebGPU, WebGL (src/gpu)
         1100..=1119 => crate::webstd::cssom::native(p, op, a), // cssom: declarations, CSS.supports, style sheets
-        1120..=1139 => crate::devtools::native(op, a), // devtools: page.js replies (src/devtools)
+        1120..=1139 => crate::devtools::native(p, op, a), // devtools: page.js replies, bindings (src/devtools)
         1140..=1149 => crate::webstd::fonts::native(p, op, a), // sitefix: CSS Font Loading (FontFace, document.fonts)
         1150..=1159 => crate::webstd::compress::native(p, op, a), // Compression Streams (webstd/compression.js)
         1160..=1169 => crate::anim::native(p, op, a), // animations: Web Animations keyframes and sampling

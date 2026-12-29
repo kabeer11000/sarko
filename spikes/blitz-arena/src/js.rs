@@ -228,6 +228,11 @@ pub fn eval(ctx: *mut Context, src: &str, file: &str) -> bool {
     Engine.eval(ctx, src, file)
 }
 
+/// The native dispatcher as the global `name` (devtools, installed after boot).
+pub fn define_native(ctx: *mut Context, name: &std::ffi::CStr) {
+    Engine.define_native(ctx, name)
+}
+
 /// Call global function `name(a, s)`; its numeric (or boolean) result, else 0.
 pub fn call(ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
     Engine.call(ctx, name, a, s)

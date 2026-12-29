@@ -941,6 +941,15 @@ impl SpiderMonkey {
         })
     }
 
+    /// Define the native dispatcher as the global `name`, for code installed after boot. The
+    /// caller deletes it again before any page script can run.
+    pub fn define_native(&self, ctx: *mut Context, name: &std::ffi::CStr) {
+        with_cx(ctx, |cx, c| unsafe {
+            rooted!(in(cx) let global = c.global.get());
+            mozjs::jsapi::JS_DefineFunction(cx, global.handle().into(), name.as_ptr(), Some(native), 1, 0);
+        })
+    }
+
     pub fn call(&self, ctx: *mut Context, name: &str, a: f64, s: Option<&str>) -> f64 {
         call_with(ctx, name, a, |cx| match s {
             // Safety: cx is the live context; the string is rooted by the caller right away.
