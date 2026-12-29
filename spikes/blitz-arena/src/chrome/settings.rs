@@ -266,22 +266,47 @@ impl App {
     }
 }
 
-/// Cookies, the HTTP cache and site storage on disk. Returns a status line.
-/// ponytail: localStorage areas a live page already opened stay in memory until it reloads.
-fn clear_browsing_data(app: &mut App) -> String {
-    let visits = app.shell.profile.clear_history();
-    let cookies = crate::net::remove_cookies(None, None);
-    crate::web::flush_profile(); // writes the now empty jar
+/// Delete everything inside `dir` (folders too; not `dir` itself) and return the bytes freed.
+/// Links are removed, never followed.
+fn remove_contents(dir: &std::path::Path) -> usize {
     let mut bytes = 0;
-    for sub in ["http-cache", "webstorage", "cachestorage", "serviceworkers"] {
-        let dir = app.dir.join(sub);
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            bytes += remove_contents(&e.path());
+            let _ = std::fs::remove_dir(e.path());
+        } else {
             let len = e.metadata().map_or(0, |m| m.len() as usize);
             if std::fs::remove_file(e.path()).is_ok() {
                 bytes += len;
             }
         }
     }
+    bytes
+}
+
+/// Cookies, the HTTP cache and site storage on disk. Returns a status line.
+/// ponytail: localStorage areas a live page already opened stay in memory until it reloads.
+fn clear_browsing_data(app: &mut App) -> String {
+    let visits = app.shell.profile.clear_history();
+    let cookies = crate::net::remove_cookies(None, None);
+    crate::web::flush_profile(); // writes the now empty jar
+    crate::web::forget_cache_files();
+    let mut bytes = 0;
+    for sub in ["http-cache", "webstorage", "cachestorage", "serviceworkers"] {
+        bytes += remove_contents(&app.dir.join(sub));
+    }
     format!("cleared {visits} history entries, {cookies} cookies and {} of cache and site storage", mb(bytes))
 }
 
+#[cfg(test)]
+#[test]
+fn clearing_removes_nested_folders() {
+    let root = std::env::temp_dir().join(format!("sarko-clear-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("origin/scripts")).unwrap();
+    std::fs::write(root.join("top"), b"12").unwrap();
+    std::fs::write(root.join("origin/scripts/sw.js"), b"345").unwrap();
+    assert_eq!(remove_contents(&root), 5);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    std::fs::remove_dir(&root).unwrap();
+}
