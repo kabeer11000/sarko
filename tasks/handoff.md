@@ -1,5 +1,14 @@
 # Lead handoff (resume point)
 
+## 2026-12-29 night (lead)
+- Released alpha-20261229-5 and -6: sarko: pages closed to web pages; native function table no
+  longer reachable from pages; CDP init scripts and bindings; embed stages 2 and 3 done; WPT
+  batch from the Linux VM (about 670 new passes; full suite not re-run, last full figure 93.0%).
+- tasks/blood-browser.md: candidates from Blood Browser (next: skip painting when windowless).
+- target-agents/wpt-vm-batch3.patch holds three untested changes on top of the applied batch 2.
+- C: hit 635 MB after a release; C:/sarko-build/release/release deleted (sccache rebuilds it).
+- VM stops itself when idle; `aws login` needed again when the session expires.
+
 ## 2026-12-29 evening (lead)
 - Released alpha-20261229-4: form submission fixes (form-submission-0 130 to 337 of 363) and the
   frame navigation/POST guards an advisor review asked for (frames/mod.rs may_navigate, may_post).
