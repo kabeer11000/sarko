@@ -1,5 +1,28 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Modal dialogs make the rest inert (2026-12-29, NOT BUILT OR RUN, not committed)
+
+The VM was unreachable (AWS session expired; `aws login` needed), so nothing was compiled or
+tested. Treat as a patch to verify.
+
+Cause: blitz-dom generates no `::backdrop` box and nothing made the page inert, so every click
+outside a modal dialog (HTML and SVG) reached the page.
+
+Change: `BaseDocument::sarko_blocked_by_modal` (document.rs); hit testing retargets to the
+topmost modal dialog, focus() and Tab skip blocked elements (input/focus.rs).
+
+Verify: `cargo check`, then `SARKO_WPT_MANIFEST=sarko-svg.txt browser --selftest --wpt`
+(sarko-selftest/modal-hit.html), `--jstest`, `--interaction`, `--forms`, and before/after on
+html/semantics/interactive-elements, popovers, dom/events, uievents, pointerevents, focus, inert.
+
+Left open:
+- `::backdrop` is not painted (the UA dimming and any page backdrop style are missing), and
+  `-moz-top-layer` does not lift the dialog: a z-indexed header paints over it. Highest
+  real-site value of what is left here.
+- `::backdrop { display: none }` should hit the root element (likely keeps the-dialog-element/
+  inert-svg-hittest failing).
+- The `inert` attribute on HTML elements does not affect hit testing or Tab order (SVG only).
+
 ## css-values: if(), frame viewports (2026-12-29, not committed)
 
 Linux VM, `--profile fast`, upstream 924ba05a, the 350 testharness URLs and 374 reftests of

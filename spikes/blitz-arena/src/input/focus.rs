@@ -23,7 +23,7 @@ fn valid_tabindex(v: &str) -> bool {
 fn focusable_area(doc: &BaseDocument, id: NodeId) -> bool {
     let Some(n) = doc.get_node(id) else { return false };
     let Some(e) = n.element_data() else { return false };
-    if e.has_attr(local_name!("disabled")) {
+    if e.has_attr(local_name!("disabled")) || doc.sarko_blocked_by_modal(id) {
         return false;
     }
     // wpt-html: an inert node (the `inert` attribute on it or an ancestor) is not focusable.
@@ -59,7 +59,7 @@ pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
         let Some(n) = doc.get_node(id) else { continue };
         if let Some(el) = n.element_data() {
             let tab_ok = el.attr(local_name!("tabindex")).and_then(|v| v.trim().parse::<i32>().ok()).is_none_or(|t| t >= 0);
-            if n.is_focussable() && tab_ok && el.attr(local_name!("disabled")).is_none() {
+            if n.is_focussable() && tab_ok && el.attr(local_name!("disabled")).is_none() && !doc.sarko_blocked_by_modal(id) {
                 out.push(id);
             }
         }

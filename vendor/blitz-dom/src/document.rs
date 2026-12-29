@@ -441,6 +441,8 @@ pub struct BaseDocument {
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
     /// sarko patch: sheets of `<style>`s in inert documents (cssom.rs `sarko_parse_inert_style`).
     pub(crate) sarko_inert_sheets: HashMap<NodeId, DocumentStyleSheet>,
+    /// sarko patch: modal dialogs in the order they were shown (`sarko_set_state`).
+    sarko_modals: Vec<NodeId>,
     /// Incremented whenever `nodes_to_stylesheet` changes (a stylesheet is
     /// added, replaced or removed), so that CSSOM wrappers can detect that
     /// their cached rule data is stale.
@@ -701,6 +703,7 @@ impl BaseDocument {
             sarko_about: 0,
             nodes_to_stylesheet: BTreeMap::new(),
             sarko_inert_sheets: HashMap::new(),
+            sarko_modals: Vec::new(),
             stylesheet_generation: 0,
             font_ctx,
             #[cfg(feature = "parallel-construct")]
@@ -2590,6 +2593,12 @@ impl BaseDocument {
             1 => ElementState::MODAL,
             _ => return,
         };
+        if which == 1 {
+            self.sarko_modals.retain(|&m| m != node_id);
+            if on {
+                self.sarko_modals.push(node_id);
+            }
+        }
         let Some(el) = self.nodes.get(node_id).and_then(|n| n.element_data()) else { return };
         if el.element_state.contains(state) == on {
             return;
@@ -2602,6 +2611,22 @@ impl BaseDocument {
         });
         self.has_changes = true;
         self.change_gen += 1;
+    }
+
+    /// sarko patch: the topmost modal dialog that is open and in the document.
+    fn sarko_modal(&self) -> Option<NodeId> {
+        let root = self.root_node().id;
+        self.sarko_modals.iter().rev().copied().find(|&m| {
+            self.get_node(m).is_some_and(|n| n.attr(local_name!("open")).is_some())
+                && std::iter::successors(Some(m), |&n| self.get_node(n)?.parent).any(|n| n == root)
+        })
+    }
+
+    /// sarko patch: HTML "blocked by a modal dialog": `node_id` is outside the topmost one.
+    /// Shadow trees are flattened, so the parent chain is the flat tree.
+    pub fn sarko_blocked_by_modal(&self, node_id: NodeId) -> bool {
+        self.sarko_modal()
+            .is_some_and(|m| !std::iter::successors(Some(node_id), |&n| self.get_node(n)?.parent).any(|n| n == m))
     }
 
     // Takes (x, y) co-ordinates (relative to the )
@@ -2991,6 +3016,17 @@ impl BaseDocument {
         let hit = self
             .root_element()
             .hit_inner(x, y, self.viewport().scale_f64(), &mut scrollbar);
+        // sarko patch: everything outside a modal dialog is inert. A point there is on the
+        // dialog's ::backdrop (not generated as a box), whose events target the dialog
+        // (popover.js light dismiss and pages' `target === dialog` rely on that).
+        // ponytail: `::backdrop { display: none }` should hit the root element instead, and
+        // there is no real top layer: content painted over the dialog also lands here.
+        if let Some(modal) = self.sarko_modal() {
+            scrollbar = scrollbar.filter(|s| !self.sarko_blocked_by_modal(s.node_id));
+            if hit.as_ref().is_none_or(|h| self.sarko_blocked_by_modal(h.node_id)) {
+                return (Some(HitResult { node_id: modal, x, y, is_text: false }), scrollbar);
+            }
+        }
         (hit, scrollbar)
     }
 

@@ -579,8 +579,8 @@
     setA(d, 'open', '');
     if (!s.dwatcher) dialogSetup(d); // the attribute change steps did it unless hooks are off
     setModal(d, true);
-    // ponytail: "blocked by a modal dialog" (inertness of the rest of the document) is not
-    // modelled; focus outside the dialog is reset below instead.
+    // The rest of the document is now inert (BaseDocument::sarko_blocked_by_modal: hit
+    // testing and focus); the focused element outside the dialog is blurred below.
     if (!D.top.includes(d)) addTop(d);
     s.prevFocus = active();
     hidePopoversUntil(topmostPopoverAncestor(d, null, false), false, true);

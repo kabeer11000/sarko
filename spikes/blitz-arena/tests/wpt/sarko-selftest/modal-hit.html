@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Nothing outside a modal dialog can be hit or focused, SVG included. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>body { margin: 0 }</style>
+<button id="out" style="display:block; width:100px; height:30px">out</button>
+<svg width="100" height="30" style="display:block"><rect id="rect" width="100" height="30"/></svg>
+<dialog id="d"><button id="in">in</button></dialog>
+<script>
+const at = (x, y) => document.elementFromPoint(x, y).id;
+test(() => {
+  assert_equals(at(10, 10), "out");
+  assert_equals(at(10, 40), "rect");
+}, "before showModal");
+test(() => {
+  d.showModal();
+  assert_equals(at(10, 10), "d");
+  assert_equals(at(10, 40), "d");
+  const r = document.getElementById("in").getBoundingClientRect();
+  assert_equals(at(r.x + 2, r.y + 2), "in");
+  out.focus();
+  assert_not_equals(document.activeElement, out);
+}, "a modal dialog makes the rest inert");
+test(() => {
+  d.close();
+  assert_equals(at(10, 40), "rect");
+  out.focus();
+  assert_equals(document.activeElement, out);
+}, "close() ends it");
+test(() => {
+  d.showModal();
+  d.removeAttribute("open");
+  assert_equals(at(10, 10), "out");
+}, "a dialog without open blocks nothing");
+</script>

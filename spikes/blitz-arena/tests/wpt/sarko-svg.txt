@@ -1,2 +1,3 @@
 /sarko-selftest/svg-hit.html
 sarko-selftest/svg-dom.html
+sarko-selftest/modal-hit.html
