@@ -1,5 +1,18 @@
 # Lead handoff (resume point)
 
+## 2026-12-29 afternoon (lead)
+- Released alpha-20261229-2 (memory retry, `<source media>`, modal blocking, process-mode popups and
+  sandbox grant fix) and -3 (WebM alpha, cache storage list cache, clear data removes folders).
+- otherdev.com: loads in 0.8-1.7 s on the desktop; a 0.7 s script frame seen once did not
+  reproduce. Needs measuring on the UHD laptop.
+- C: filled to 245 MB (page file 8 GB, commit limit low: likely source of "paging file is too
+  small" if the owner crashed on this PC). Unit-test builds of blitz-arena add about 3 GB to
+  C:/sarko-build/lead/debug; delete those files afterwards. E: has 13 GB, so scripts/gate.sh
+  refuses (run scripts/gate/run.mjs directly).
+- WPT dom/nodes/moveBefore/fullscreen-preserve fails only because fullscreen/ is not in the local
+  checkout.
+- VM work waits for the owner to run `aws login`.
+
 ## 2026-12-29 morning (lead)
 - Released through alpha-20261229-1: chrome restyle (-16), popup windows, DOM parsing, CSS anchor
   positioning, process-per-tab responsiveness and media. On master after it: CSS if(), attr() taint,
