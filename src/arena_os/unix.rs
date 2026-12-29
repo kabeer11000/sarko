@@ -272,6 +272,6 @@ pub(crate) fn uptime() -> std::time::Duration {
 }
 
 /// Windows retries refused memory requests; with overcommit a refusal here is final.
-pub(super) fn stall(mut attempt: impl FnMut() -> bool) -> bool {
+pub(in super::super) fn stall(mut attempt: impl FnMut() -> bool) -> bool {
     attempt()
 }
