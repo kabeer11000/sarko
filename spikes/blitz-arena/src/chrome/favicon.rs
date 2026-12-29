@@ -4,9 +4,9 @@
 //! Normalised icons are also kept in `<data>/favicons/<key>` so later runs and the internal
 //! pages (new tab tiles, bookmarks) have them without a fetch. ponytail: never refreshed.
 
-use crate::engine::{App, State, outside_copy};
+use crate::doc_query::icon_link;
+use crate::engine::{App, State};
 use crate::net::Fetcher;
-use blitz_dom::local_name;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -77,17 +77,6 @@ impl Icons {
     }
 }
 
-/// The icon the document names (`<link rel=icon>`), resolved. Call inside its arena.
-pub(crate) fn linked(doc: &blitz_dom::BaseDocument) -> Option<String> {
-    for sel in ["link[rel~=icon][type='image/svg+xml']", "link[rel~=icon]", "link[rel='shortcut icon']", "link[rel~=apple-touch-icon]"] {
-        let found = doc.query_selector(sel).ok().flatten().and_then(|n| doc.get_node(n));
-        if let Some(href) = found.and_then(|n| n.attr(local_name!("href"))) {
-            return doc.url().join(href).ok().map(|u| outside_copy(u.as_str()));
-        }
-    }
-    None
-}
-
 /// Start fetches for new hosts and take finished ones. True when an icon arrived.
 pub fn tick(app: &mut App) -> bool {
     let mut wanted = Vec::new();
@@ -98,7 +87,7 @@ pub fn tick(app: &mut App) -> bool {
         }
         // A live page may name its icon; hibernated ones fall back to /favicon.ico.
         let linked = match (&t.state, t.root()) {
-            (State::Live(a), Some(r)) => a.enter(|| linked(&r.doc)),
+            (State::Live(a), Some(r)) => a.enter(|| icon_link(&r.doc)),
             // Its process said (page_op::ICON), before it said the load was done.
             (State::Remote(_), _) => app.remote_tab(i).and_then(|t| t.icon.clone()).filter(|u| ["http://", "https://", "data:"].iter().any(|p| u.starts_with(p))),
             _ => None,

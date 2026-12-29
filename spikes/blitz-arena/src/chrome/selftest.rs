@@ -139,7 +139,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
 
     // Console capture.
     let slot = app.tabs[0].arena().map(|a| a.slot()).unwrap_or(0);
-    let lines = super::panel::console_of(slot);
+    let lines = crate::console::console_of(slot);
     c.check("console lines captured per page", lines.iter().any(|l| l == "hello console") && lines.iter().any(|l| l == "an error line"), format!("{lines:?}"));
 
     // Address bar: focus selects all, typing replaces, Escape reverts.
@@ -260,7 +260,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("Shift+F12 panel takes space; its Hibernate + revive works", shrunk == super::PANEL_H as u32 && hit && app.shell.hib.get(&id1).is_some_and(|h| h.wake_ms.is_some()), format!("content {vh} -> {}", app.view().1));
     // Console history: wheel over the panel scrolls it; "Copy all" puts every line on the clipboard.
     for k in 0..100 {
-        super::panel::log(None, 2, &format!("bulk error {k}"));
+        crate::console::log(None, 2, &format!("bulk error {k}"));
     }
     let panel_y = (CHROME_H as u32 + app.view().1 + 40) as f32;
     let took = app.chrome_wheel(400.0, panel_y, 1.0) && app.chrome_wheel(400.0, panel_y, 1.0);
@@ -612,7 +612,7 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
     app.load(i, "sarko://search?q=example.com".into(), true);
     let went = app.tabs[i].url().to_string();
     c.check("new tab search box: sarko://search goes where the address bar would", went == "https://example.com" && app.tabs[i].history.len() == before, &went);
-    app.stop(i);
+    app.stop_load(i);
 
     // History page: lists, searches and deletes; web pages cannot reach sarko:// URLs.
     app.open_page(HISTORY);

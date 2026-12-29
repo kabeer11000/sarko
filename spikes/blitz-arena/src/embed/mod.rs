@@ -195,7 +195,7 @@ fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
 
 /// Resident and private bytes of this process.
 fn process_memory() -> (usize, usize) {
-    let (private, resident) = crate::chrome::panel::process_memory();
+    let (private, resident) = crate::console::process_memory();
     (resident, private)
 }
 
@@ -374,9 +374,12 @@ impl Host {
     /// History step: -1 back, 1 forward, 0 reload.
     fn go(&mut self, view: &str, step: isize) -> Result<Value, String> {
         let (v, i) = self.find(view)?;
-        let url = self.eng.history_step(i, step)?;
+        // As `load`: the host asked, so its navigation policy lets it through.
+        self.policy.lock().unwrap().host_nav = true;
+        let moved = self.eng.history_step(i, step);
+        self.policy.lock().unwrap().host_nav = false;
+        moved?;
         self.views[v].crashed = false;
-        self.load(i, url, false);
         Ok(serde_json::json!({}))
     }
 

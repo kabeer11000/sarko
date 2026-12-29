@@ -473,7 +473,6 @@ impl App {
             } else {
                 self.fetcher.start_streaming(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
             }
-            self.start_load(i, id);
         }
         self.chrome_dirty = true;
     }

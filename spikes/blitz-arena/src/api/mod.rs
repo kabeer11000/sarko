@@ -21,6 +21,7 @@
 pub mod canvas;
 pub mod input;
 pub mod policy;
+pub mod tabs;
 pub mod view;
 
 pub use input::{Button, Ime, Input, Mods, Wheel};
@@ -193,28 +194,21 @@ impl Engine {
         out
     }
 
-    /// Move tab `i` `step` entries through its history (-1 back, 1 forward, 0 the current
-    /// entry: reload) and return the URL to load.
-    pub fn history_step(&mut self, i: usize, step: isize) -> Result<String, String> {
-        let tab = &mut self.app.tabs[i];
+    /// Move tab `i` `step` entries through its history (-1 back, 1 forward, 0 reload) and
+    /// load it (`App::go`: the back/forward cache, else the HTTP cache).
+    pub fn history_step(&mut self, i: usize, step: isize) -> Result<(), String> {
+        let tab = &self.app.tabs[i];
         let to = tab.hist as isize + step;
         if to < 0 || to as usize >= tab.history.len() {
             return Err(if step < 0 { "cannot go back" } else { "cannot go forward" }.into());
         }
-        tab.hist = to as usize;
-        Ok(tab.url().to_string())
+        self.app.go(i, step);
+        Ok(())
     }
 
     /// Stop tab `i`'s navigation and its pending sub-resources.
     pub fn stop(&mut self, i: usize) {
-        // ponytail: the pending URL stays in history (as Chromium shows it); restore the
-        // previous entry if embedders want the old URL back.
-        let app = &mut self.app;
-        if let Some(r) = app.tabs[i].doc_req.take() {
-            app.doc_reqs.remove(&r);
-        }
-        let id = app.tabs[i].id;
-        app.forget_handlers(id);
+        self.app.stop(i);
     }
 
     /// URL of the link under the pointer in tab `i` (after an input event moved it).

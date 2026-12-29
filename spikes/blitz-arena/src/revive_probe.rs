@@ -66,7 +66,7 @@ fn eval(app: &App, i: usize, src: &str) -> bool {
 fn state(app: &App, i: usize) -> Vec<(String, String)> {
     let Some(slot) = app.tabs[i].arena().map(|a| a.slot()) else { return Vec::new() };
     eval(app, i, STATE);
-    let line = crate::chrome::panel::console_of(slot).into_iter().rev().find_map(|l| l.strip_prefix("__RQ ").map(String::from)).unwrap_or_default();
+    let line = crate::console::console_of(slot).into_iter().rev().find_map(|l| l.strip_prefix("__RQ ").map(String::from)).unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
     v.as_object().map_or(Vec::new(), |o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), String::from))).collect())
 }

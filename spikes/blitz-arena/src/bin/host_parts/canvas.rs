@@ -27,6 +27,9 @@ const PAGE_B: &str = "<!doctype html><title>B</title><body style='margin:0'><div
 addEventListener('keydown', () => { n++; document.getElementById('t').style.background = n == 1 ? '#ff00ff' : '#00ffff'; });</script>";
 /// Page a: red 600 px, then green: scrolling 700 px puts green under the centre.
 const PAGE_A: &str = "<!doctype html><title>A</title><body style='margin:0'><div style='height:600px;background:#ff0000'></div><div style='height:3000px;background:#00ff00'></div>";
+/// Page d: a key press turns the red body magenta; a reload would be red again.
+const PAGE_D: &str = "<!doctype html><title>D</title><body style='margin:0;height:600px'>\
+<script>document.body.style.background = '#ff0000'; addEventListener('keydown', () => { document.body.style.background = '#ff00ff'; });</script>";
 
 struct T {
     fails: u32,
@@ -288,6 +291,22 @@ pub fn selftest(dir: PathBuf) -> bool {
     }
     let pb = pixels(g, &sb);
     t.check(!eng.is_hibernated(b) && revived.is_some() && at(&pb, 10, 10) == MAGENTA, &format!("a key revives it ({revived:?} ms) and its keydown listener runs (box {:06x})", at(&pb, 10, 10)));
+
+    // Back restores the page as it was left (back/forward cache): what its JS changed stays.
+    let d_path = dir.join("d.html");
+    let _ = std::fs::write(&d_path, PAGE_D);
+    let _ = eng.navigate(a, &file_url(&d_path));
+    settle(&mut eng, &wake, &mut [(a, &mut sa)], 10);
+    let _ = eng.input(a, &Input::KeyDown { key: "a", code: "KeyA", mods: Mods::default() });
+    settle(&mut eng, &wake, &mut [(a, &mut sa)], 5);
+    let changed = at(&pixels(g, &sa), 200, 150);
+    let _ = eng.navigate(a, &file_url(&a_path));
+    settle(&mut eng, &wake, &mut [(a, &mut sa)], 10);
+    let left = at(&pixels(g, &sa), 200, 150);
+    let back = eng.back(a);
+    settle(&mut eng, &wake, &mut [(a, &mut sa)], 10);
+    let now = at(&pixels(g, &sa), 200, 150);
+    t.check(changed == MAGENTA && left == RED && back.is_ok() && now == MAGENTA, &format!("back keeps the page's JS changes ({changed:06x} -> {left:06x} -> {now:06x})"));
 
     // Save b (restore key) and revive it in another process.
     let expected: Vec<u8> = pb.0.iter().flat_map(|p| p.to_le_bytes()).collect();

@@ -867,7 +867,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     let mut shell = blitz_arena::chrome::Shell::default();
     shell.profile = blitz_arena::chrome::profile::Profile::load(&dir);
     shell.icons.set_dir(&dir);
-    blitz_arena::chrome::downloads::load(&dir);
+    blitz_arena::downloads::load(&dir);
     App {
         tabs: Vec::new(),
         active: 0,
@@ -1367,6 +1367,8 @@ fn run() {
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // A finished request ends the loop's wait at once, not at the next 16 ms turn.
     app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
+    // The same for the engine's own threads (frames, content processes, popups, drags).
+    blitz_arena::wake::set(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab: web pages run in content processes, the rest of this loop is the same.

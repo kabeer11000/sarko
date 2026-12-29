@@ -35,7 +35,7 @@ impl Page {
             // The broker answered it: send what the page logged before.
             Some("Runtime.enable") => {
                 if let Some(slot) = app.tabs[0].arena().map(|a| a.slot()) {
-                    for (level, line) in crate::chrome::panel::console_lines(slot) {
+                    for (level, line) in crate::console::console_lines(slot) {
                         mut_lock(&LOGS).push((Some(slot), level, line, true));
                     }
                 }

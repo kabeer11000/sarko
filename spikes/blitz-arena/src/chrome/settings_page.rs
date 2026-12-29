@@ -65,7 +65,7 @@ fn update_row(back: &str) -> Row {
     let check = button(back, "s-update-check", "Check for updates", false);
     let (note, control) = match (update::disabled(), update::status()) {
         (_, Status::Ready(tag)) => {
-            let busy = if super::downloads::running() { " Downloads in progress will be stopped." } else { "" };
+            let busy = if crate::downloads::running() { " Downloads in progress will be stopped." } else { "" };
             (format!("sarko {tag} is ready. Restart to use it; your tabs are restored.{busy}"), button(back, "s-restart", "Restart to update", true))
         }
         (Some(why), Status::Idle) => (why.to_string(), String::new()),

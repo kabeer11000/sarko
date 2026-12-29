@@ -88,7 +88,7 @@ impl Devtools {
                 let slot = index(app, tab).and_then(|i| app.tabs[i].arena()).map(|a| a.slot());
                 if let Some(slot) = slot.filter(|_| !replayed) {
                     self.sess(conn, &session, |x| x.replayed = true);
-                    for (level, text) in crate::chrome::panel::console_lines(slot) {
+                    for (level, text) in crate::console::console_lines(slot) {
                         let kind = ["log", "warning", "error"][level.clamp(0, 2) as usize];
                         let ev = json!({ "type": kind, "args": [{ "type": "string", "value": text }], "executionContextId": ctx, "timestamp": super::now_s() * 1000.0 });
                         self.emit_one(conn, &session, "Runtime.consoleAPICalled", ev);

@@ -4,7 +4,7 @@
 //! extra frames (chrome_tick checks one bool).
 
 use super::html::base_css;
-use super::panel::process_memory;
+use crate::console::process_memory;
 use crate::engine::{App, State, esc, mb};
 
 /// HUD size (CSS px).

@@ -3,14 +3,9 @@
 //! ponytail: the original source needs the body kept per document or an HTTP cache lookup.
 //! A tab in its own process is asked for its document and both run when it answers.
 
-use crate::engine::{App, Tab, outside_copy};
+use crate::doc_query;
+use crate::engine::App;
 use std::path::Path;
-
-/// The document of a live tab as HTML, on the system heap.
-pub fn document_html(tab: &Tab) -> Option<String> {
-    let (a, r) = (tab.arena()?, tab.root()?);
-    a.enter(|| r.doc.try_root_element().map(|e| outside_copy(&format!("<!DOCTYPE html>\n{}\n", e.outer_html()))))
-}
 
 /// A file name for a saved page: the title without the characters file systems reject.
 fn file_name(title: &str) -> String {
@@ -22,7 +17,7 @@ fn file_name(title: &str) -> String {
 impl App {
     /// Tab `i`'s document: from its arena, or as its process last sent it.
     pub(super) fn html_of(&self, i: usize) -> Option<String> {
-        document_html(&self.tabs[i]).or_else(|| self.remote_tab(i)?.source.clone())
+        doc_query::html(&self.tabs[i]).or_else(|| self.remote_tab(i)?.source.clone())
     }
 
     pub(super) fn view_source(&mut self) {

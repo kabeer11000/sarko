@@ -1,5 +1,6 @@
 //! Downloads: what the shell's download handler (forms/nav.rs `save_download`, on a fetch
-//! thread) is saving and has saved, for the toolbar button and `sarko://downloads`. A
+//! thread) is saving and has saved, for the chrome's toolbar button and
+//! `sarko://downloads`. A
 //! process-global list on the system heap (never in an arena; nothing in an arena depends on
 //! it), kept in `downloads.tsv` in the profile. ponytail: no pause or resume.
 

@@ -141,6 +141,8 @@ struct Proc {
     leaving: bool,
     /// The broker's device scale (page_op::SCALE); frames sent as pixels stay at 1.
     dpr: f64,
+    /// Index of the current find-in-page match (doc_query.rs `find`).
+    found: usize,
     /// Started by the first DevTools command (devtools/remote.rs).
     devtools: Option<crate::devtools::remote::Page>,
     /// Messages from other tabs, until the document can take them (src/popups).
@@ -269,7 +271,7 @@ pub fn main(a: &[String]) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * CHROME_H];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, devtools: None, posts: Vec::new() };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
@@ -314,7 +316,7 @@ pub fn main(a: &[String]) {
             if !s.loading && (s.url != seen.url || seen.loading) {
                 let t = &p.app.tabs[0];
                 if let (Some(a), Some(r)) = (t.arena(), t.root()) {
-                    let text = a.enter(|| crate::chrome::favicon::linked(&r.doc)).unwrap_or_default();
+                    let text = a.enter(|| crate::doc_query::icon_link(&r.doc)).unwrap_or_default();
                     reply(Msg::PageData { op: page_op::ICON, flag: false, text });
                 }
             }
@@ -513,16 +515,20 @@ impl Proc {
                     app.content_dirty = true;
                 }
                 page_op::FIND => {
-                    let (count, index) = app.find_for_broker(text, n as isize);
+                    let (count, index) = app.find(0, &text, self.found, n as isize);
+                    self.found = index;
                     reply(Msg::Found { count: count as u32, index: index as u32 });
                 }
-                page_op::FIND_CLOSE => app.find_close(),
+                page_op::FIND_CLOSE => {
+                    self.found = 0;
+                    app.find_clear(0);
+                }
                 page_op::CONTEXT => {
-                    let (text, flag) = app.page_context();
+                    let (text, flag) = app.selection();
                     reply(Msg::PageData { op, flag, text });
                 }
                 page_op::SOURCE => {
-                    let mut text = crate::chrome::source::document_html(&app.tabs[0]).unwrap_or_default();
+                    let mut text = crate::doc_query::html(&app.tabs[0]).unwrap_or_default();
                     // ponytail: a longer document is cut to fit one message; chunk it if one matters.
                     let mut end = text.len().min(crate::ipc::MAX_FRAME / 2);
                     while !text.is_char_boundary(end) {

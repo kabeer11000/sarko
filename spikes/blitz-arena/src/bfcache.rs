@@ -257,6 +257,8 @@ pub fn restore(app: &mut App, i: usize, url: &str) -> bool {
                 s.cur = hist;
                 s.len = len;
             }
+            // An embedder's page channel follows the document on screen (no-op otherwise).
+            a.enter(|| crate::embed::hooks::document_created(tab, p));
             lifecycle(a, p, &["pageshow-persisted"]);
             app.tabs[i].note = format!("restored from the back/forward cache in {ms:.2} ms");
             log(&app.tabs[i], &app.tabs[i].note.clone());

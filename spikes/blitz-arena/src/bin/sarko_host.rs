@@ -416,6 +416,7 @@ fn selftest(dir: PathBuf) -> bool {
     t.check(ok, "wheel scrolled view b");
 
     // History.
+    t.js(&b, "window.kept = 7");
     t.call("navigate", json!({ "view": b, "url": "about:blitz" }));
     t.wait_loaded(&[&b]);
     let s = t.state(&b);
@@ -424,6 +425,11 @@ fn selftest(dir: PathBuf) -> bool {
     t.wait_loaded(&[&b]);
     let s = t.state(&b);
     t.check(s["title"] == "Selftest page" && s["can_go_forward"] == true, "go_back returns to the first page");
+    let kept = t.js(&b, "window.kept");
+    t.check(kept == json!(7), "go_back restores the kept page (JS state), and the page channel reaches it");
+    // The kept page also comes back scrolled as it was left; the checks below start at the top.
+    t.js(&b, "scrollTo(0, 0)");
+    t.tick();
 
     // Geometry.
     t.call("set_rect", json!({ "view": a, "rect": { "x": 0, "y": 0, "width": 400, "height": 300 } }));

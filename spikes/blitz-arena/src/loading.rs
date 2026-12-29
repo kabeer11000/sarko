@@ -18,10 +18,29 @@
 
 use crate::arena::Arena;
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 static LEGACY: AtomicBool = AtomicBool::new(false);
+
+/// Document requests whose response headers arrived (fetch threads; forms/nav.rs), for the
+/// embedder's load indicator.
+static HEADED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+
+/// Request `req`'s response headers are in (called on a fetch thread).
+pub fn headers_arrived(req: u32) {
+    HEADED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(req);
+}
+
+pub fn headed(req: u32) -> bool {
+    HEADED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|h| h.contains(&req))
+}
+
+/// No load is being shown: drop the set.
+pub fn forget_headed() {
+    *HEADED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 // ---- Input turns
 //

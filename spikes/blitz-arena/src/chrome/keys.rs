@@ -218,7 +218,7 @@ impl App {
                 true
             }
             "Escape" if self.shell.menu.is_none() && self.edit.is_none() && self.busy(i) && !self.shell.find.as_ref().is_some_and(|f| f.focused) => {
-                self.stop(i);
+                self.stop_load(i);
                 true
             }
             "H" if m.ctrl && m.shift => {

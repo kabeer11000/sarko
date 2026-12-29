@@ -42,7 +42,7 @@ impl App {
             "back" => self.go(i, -1),
             "fwd" => self.go(i, 1),
             "reload" => self.reload(i),
-            "stop" => self.stop(i),
+            "stop" => self.stop_load(i),
             "url" => self.focus_address(),
             "hib" | "m-roundtrip" | "p-roundtrip" => self.round_trip(),
             "m-sleep-bg" => self.sleep_background(),
@@ -110,10 +110,10 @@ impl App {
             "find-prev" => self.find_step(-1),
             "find-close" => self.find_close(),
             "p-clear" => {
-                super::panel::clear_console();
+                crate::console::clear_console();
                 self.shell.console_scroll = 0;
             }
-            "p-copy" => crate::input::clip_set(&super::panel::console_text()),
+            "p-copy" => crate::input::clip_set(&crate::console::console_text()),
             // Log summary of the last 3 days (src/logging/summary.rs) for bug reports.
             "m-diag" => {
                 log::logger().flush();
@@ -161,54 +161,14 @@ impl App {
         scroll_to_active(self, wc);
     }
 
-    /// Back/forward (history.go(delta) too; 0 reloads): the page kept in the back/forward
-    /// cache, else the document from the HTTP cache even if stale (Fetch "force-cache").
-    pub fn go(&mut self, i: usize, delta: isize) {
-        if delta == 0 {
-            return self.reload(i);
+    /// The stop button and Escape: `stop`, and the load bar ends at once. (A tab in its own
+    /// process reports its own end.)
+    pub(super) fn stop_load(&mut self, i: usize) {
+        let remote = matches!(self.tabs[i].state, State::Remote(_));
+        self.stop(i);
+        if !remote {
+            self.finish_load(i);
         }
-        if self.remote_go(i, delta) {
-            return;
-        }
-        let t = &mut self.tabs[i];
-        let to = t.hist as isize + delta;
-        if to < 0 || to as usize >= t.history.len() {
-            return;
-        }
-        t.hist = to as usize;
-        let url = t.url().to_string();
-        self.load_mode(i, url, false, None, crate::net::CacheMode::ForceCache);
-    }
-
-    /// F5 / Ctrl+R: the document is revalidated, its sub-resources come from the cache while
-    /// fresh (Fetch "no-cache" for the document only, as Chromium does).
-    pub fn reload(&mut self, i: usize) {
-        let url = self.tabs[i].url().to_string();
-        self.load_mode(i, url, false, None, crate::net::CacheMode::NoCache);
-    }
-
-    /// Ctrl+Shift+R / Shift+F5 / Ctrl+F5: everything from the network (Fetch "reload"; the
-    /// responses still refresh the cache).
-    pub fn reload_hard(&mut self, i: usize) {
-        let url = self.tabs[i].url().to_string();
-        self.load_mode(i, url, false, None, crate::net::CacheMode::Reload);
-    }
-
-    /// Stop loading: drop the document request (the old page stays) and every pending
-    /// sub-resource. ponytail: page fetch()/XHR and scripts already requested still arrive.
-    pub fn stop(&mut self, i: usize) {
-        let stop = crate::ipc::Msg::Page { op: crate::ipc::page_op::STOP, n: 0.0, text: String::new() };
-        if self.remote_with(i, |tabs, j| tabs.send(j, &stop)).is_some() {
-            return;
-        }
-        let id = self.tabs[i].id;
-        if let Some(req) = self.tabs[i].doc_req.take() {
-            self.doc_reqs.remove(&req);
-            self.refresh_title(i);
-        }
-        self.forget_handlers(id);
-        self.finish_load(i);
-        self.chrome_dirty = true;
     }
 
     pub fn close_tab_remembered(&mut self, i: usize) {
@@ -298,22 +258,11 @@ impl App {
     pub fn page_menu(&mut self, x: f32, y: f32) {
         self.shell.ctx_at = (x, y);
         self.shell.ctx_link = self.link_at(x, y - chrome_h() as f32).or_else(|| self.hover_link()).unwrap_or_default();
-        (self.shell.ctx_text, self.shell.ctx_editable) = self.page_context();
+        (self.shell.ctx_text, self.shell.ctx_editable) = self.selection();
         // A page in its own process answers later (remote.rs `remote_tick` fills the menu).
         self.remote_input(|| crate::ipc::Msg::Page { op: crate::ipc::page_op::CONTEXT, n: 0.0, text: String::new() });
         self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x / self.ui_scale(), y: y / self.ui_scale() });
         self.chrome_dirty = true;
-    }
-
-    /// The active page's selected text, and whether its focus takes text.
-    pub(crate) fn page_context(&self) -> (String, bool) {
-        let t = &self.tabs[self.active];
-        let text = match (t.arena(), t.root()) {
-            (Some(a), Some(r)) => a.enter(|| r.doc.get_selected_text().map(|s| crate::engine::outside_copy(&s))).unwrap_or_default(),
-            _ => String::new(),
-        };
-        let editable = self.editable_focus() || matches!((t.arena(), t.root()), (Some(a), Some(r)) if a.enter(|| r.doc.caret.is_some()));
-        (text, editable)
     }
 
     pub fn toggle_panel(&mut self) {

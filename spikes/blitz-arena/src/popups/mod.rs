@@ -169,7 +169,7 @@ fn with<T>(f: impl FnOnce(&mut BTreeMap<u32, Win>) -> T) -> T {
 
 fn queue(a: impl FnOnce() -> Act) {
     arena::outside(|| ACTS.lock().unwrap_or_else(|e| e.into_inner()).push(a()));
-    crate::chrome::win::wake_window(); // a content process's call arrives while the loop sleeps
+    crate::wake::wake(); // a content process's call arrives while the loop sleeps
 }
 
 /// An unused id, random so that ids from an earlier run stay distinct.

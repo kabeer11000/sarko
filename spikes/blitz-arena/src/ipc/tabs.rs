@@ -167,7 +167,7 @@ impl Tabs {
             let o = Spawn { exe: &exe, sandbox, w, h, cap, seed, memory_limit: MEMORY_LIMIT, allow_file: true, snap_dir: &data };
             // Ready too: the window thread must not sit through the process's init.
             let _ = tx.send(Content::spawn(&o).and_then(|c| wait_ready(c).map_err(std::io::Error::other)));
-            crate::chrome::win::wake_window(); // the loop pumps and serves the waiting tabs
+            crate::wake::wake(); // the loop pumps and serves the waiting tabs
         });
         match started {
             Ok(_) => self.starting = Some(rx),

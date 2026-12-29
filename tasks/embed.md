@@ -564,5 +564,32 @@ embed/ipc/cookies and the browser's unit tests pass. `--chrome` is 80/81 both be
 ("DevTools opens in a tab and F12 closes it"). No test drives the real window loop's input
 (no OS input allowed): that needs a hand check.
 
+### Progress (2026-12-29): embed stage plan, phase A (steps 1-5)
+Plan: tasks/embed-stage2-plan.md. Not committed.
+
+1. `wake.rs`: the engine's six `chrome::win::wake_window` calls go through `wake::wake()`; the
+   browser and `api::canvas::Engine::set_waker` set it.
+2. `console.rs`: console ring and `process_memory`, out of chrome/panel.rs.
+3. `downloads.rs` (was chrome/downloads.rs); the headers-arrived set is in loading.rs; the two
+   `start_load` calls are gone (`progress_tick` starts the bar), so a load that finishes between
+   two ticks shows no bar.
+4. `doc_query.rs`: `html`, `icon_link`, `App::{find, find_clear, selection}`. Unlike the plan's
+   signature, `find` takes the current match index (the caller keeps it: the find bar, or the
+   content process), so the engine holds no find state.
+5. `api/tabs.rs`: `App::{go, reload, reload_hard, stop}`; `Engine::history_step` (now returns
+   `Result<(), String>`) and `Engine::stop` forward to them; chrome's stop is `stop_load`.
+   Changes for embedders (plan default: yes): back/forward restores the kept page, with its JS
+   state and scroll position, and emits no loading transition; reload revalidates. A restored
+   page is re-registered with sarko-host's page channel (bfcache.rs).
+
+Gates (local release exes): selftest 2 PASS lines, jstest 153, chrome 80/0 (81 PASS lines),
+popups 21/0, dnd 38/0, process 67, forms 46/0, cache 22/0, cdp 67/0, interaction 46,
+sarko-host 108 ok, selftest-canvas 21; 0 failures. New checks: canvas "back keeps the page's JS
+changes", sarko-host "go_back restores the kept page"; sarko-host now scrolls to the top after
+go_back. Not run: the wake.rs unit test (type-checked only). `--revive-probe` with its default
+real sites hit the 9 min timeout without printing a result; on tests/js.html it ran and reported
+DIFFERS (a few pixels; page state identical), not compared with a build before this change. No
+`bench` run.
+
 **Next (stage 2).** The browser still reads and changes pages through `App` directly:
 `link_at` (middle click), `take_context_menu`, `scroll_by`, `take_navigation`, zoom.

@@ -18,7 +18,6 @@ mod mouse;
 pub mod progress;
 mod snapshot;
 pub(crate) mod source;
-pub mod downloads;
 pub mod favicon;
 pub mod find;
 #[cfg_attr(not(windows), path = "frame_none.rs")]
@@ -37,6 +36,7 @@ pub mod win;
 
 use crate::arena::Arena;
 use crate::common;
+use crate::downloads;
 use crate::engine::{App, chrome_h, outside_copy};
 use blitz_dom::{DocumentConfig, local_name};
 use blitz_html::HtmlDocument;
@@ -298,7 +298,7 @@ impl App {
         if favicon::tick(self) {
             self.chrome_dirty = true;
         }
-        if panel::console_changed() && self.shell.panel {
+        if crate::console::console_changed() && self.shell.panel {
             self.chrome_dirty = true;
         }
         if self.shell.settings.hud && self.shell.hud_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {

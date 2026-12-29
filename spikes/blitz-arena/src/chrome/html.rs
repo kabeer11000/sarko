@@ -372,7 +372,7 @@ pub fn bar(app: &App, wc: f32) -> String {
         String::new()
     };
     let progress = sh.loads.get(&tab.id).map_or(String::new(), |b| format!("<div class='load' style='width:{:.1}%;opacity:{:.2}'></div>", b.shown * 100.0, b.opacity()));
-    let dl = match super::downloads::summary() {
+    let dl = match crate::downloads::summary() {
         (false, ..) => String::new(),
         (true, running, frac) => {
             let ink = if running > 0 { colour(sh, "accent") } else { text };

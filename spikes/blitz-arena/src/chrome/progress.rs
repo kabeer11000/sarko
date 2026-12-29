@@ -5,8 +5,8 @@
 //! reload button is stop. System heap, keyed by tab id.
 
 use crate::engine::App;
+use crate::loading;
 use std::collections::HashSet;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How long the full bar stays before it fades, and the fade.
@@ -14,14 +14,6 @@ const HOLD: Duration = Duration::from_millis(150);
 const FADE: Duration = Duration::from_millis(250);
 /// Nothing outstanding for this long without a `load` event: done anyway (no script realm).
 const IDLE_DONE: Duration = Duration::from_millis(1500);
-
-/// Document requests whose response headers arrived (fetch threads; forms/nav.rs).
-static HEADED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
-
-/// Request `req`'s response headers are in (called on a fetch thread).
-pub fn headers_arrived(req: u32) {
-    HEADED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(req);
-}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Stage {
@@ -75,12 +67,6 @@ impl Bar {
 }
 
 impl App {
-    /// Document request `req` of tab `i` was sent: the bar starts now (engine `load_mode`), even
-    /// if the answer comes before the next tick.
-    pub fn start_load(&mut self, i: usize, req: u32) {
-        self.shell.loads.insert(self.tabs[i].id, Bar::new(req));
-    }
-
     /// The tab is loading a document (spinner, stop button).
     pub fn busy(&self, i: usize) -> bool {
         let t = &self.tabs[i];
@@ -107,7 +93,7 @@ impl App {
             }
             let t = &self.tabs[i];
             if t.doc_req.is_some() {
-                let headed = HEADED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|h| h.contains(&b.req));
+                let headed = loading::headed(b.req);
                 b.value = advance(b.value, if headed { Stage::Headers } else { Stage::Sent });
             } else {
                 let left = t.pending + self.script_reqs.values().filter(|s| s.0 == id).count();
@@ -130,7 +116,7 @@ impl App {
         self.shell.loads.retain(|id, b| ids.contains(id) && b.opacity() > 0.0);
         changed |= before != self.shell.loads.len();
         if self.shell.loads.is_empty() {
-            *HEADED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            loading::forget_headed();
         }
         changed
     }

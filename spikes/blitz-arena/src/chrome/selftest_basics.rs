@@ -31,7 +31,7 @@ fn basics(app: &mut App, c: &mut Checks) {
     let here = app.active;
     let opened = click(app, "m-link-tab", 0) && app.tabs.len() == n + 1 && app.active == here && app.tabs[n].url() == "https://example.net/x";
     c.check("page context menu: copy link, open link in a background tab", copied && opened, format!("copy {copied} open {opened}"));
-    app.stop(n);
+    app.stop_load(n);
     app.close_tab_remembered(n);
     app.shell_key("PageUp", CTRL);
     let prev = app.active;
@@ -215,7 +215,7 @@ fn source_and_save(app: &mut App, c: &mut Checks) {
     let dir = app.dir.join("saved");
     app.save_page(&dir);
     let saved = std::fs::read_to_string(dir.join("keep me.html")).is_ok_and(|s| s.contains("marker-text"));
-    c.check("Save page writes the document and lists it", saved && crate::chrome::downloads::list().iter().any(|d| d.name == "keep me.html"), app.status.clone());
+    c.check("Save page writes the document and lists it", saved && crate::downloads::list().iter().any(|d| d.name == "keep me.html"), app.status.clone());
     app.status.clear();
     app.close_tab_remembered(from);
     app.activate(0);

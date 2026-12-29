@@ -178,7 +178,6 @@ pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
     let tab_id = tab.id;
     app.doc_reqs.insert(id, tab_id);
     app.fetcher.start_kind_with(tab_id, id, req.url, req.method.to_ascii_uppercase(), req.body, headers, "document");
-    app.start_load(i, id);
     app.chrome_dirty = true;
 }
 
@@ -503,14 +502,14 @@ pub(crate) fn save_download(dir: &Path, head: &net::Head, body: &mut dyn std::io
         path = dir.join(format!("{stem} ({n}){ext}"));
         n += 1;
     }
-    // Progress for the toolbar button and sarko://downloads (chrome/downloads.rs).
-    let id = crate::chrome::downloads::begin(&head.url, &path, head.length);
-    let cancel = crate::chrome::downloads::get(id).map(|d| d.cancel).unwrap_or_default();
-    let res = netctl::save(body, &path.to_string_lossy(), &cancel, |n| crate::chrome::downloads::progress(id, n)).map(|()| path.clone());
+    // Progress for the toolbar button and sarko://downloads (downloads.rs).
+    let id = crate::downloads::begin(&head.url, &path, head.length);
+    let cancel = crate::downloads::get(id).map(|d| d.cancel).unwrap_or_default();
+    let res = netctl::save(body, &path.to_string_lossy(), &cancel, |n| crate::downloads::progress(id, n)).map(|()| path.clone());
     if res.is_err() {
         let _ = std::fs::remove_file(&path);
     }
-    crate::chrome::downloads::end(id, &res);
+    crate::downloads::end(id, &res);
     res
 }
 
@@ -554,7 +553,7 @@ impl net::Interceptor for Downloads {
     }
     fn is_download(&self, req: &net::RequestInfo, head: &net::Head) -> bool {
         if req.kind == "document" {
-            crate::chrome::progress::headers_arrived(req.req);
+            crate::loading::headers_arrived(req.req);
         }
         netctl::wants_download(req, head)
     }

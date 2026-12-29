@@ -149,7 +149,7 @@ impl App {
     pub fn chrome_wheel(&mut self, _x: f32, y: f32, dy: f32) -> bool {
         // Over the diagnostics panel: scroll the console history (3 lines per notch).
         if self.shell.panel && y >= (chrome_h() + self.view().1 as usize) as f32 {
-            let max = super::panel::console_len().saturating_sub(1);
+            let max = crate::console::console_len().saturating_sub(1);
             self.shell.console_scroll = if dy > 0.0 { (self.shell.console_scroll + 3).min(max) } else { self.shell.console_scroll.saturating_sub(3) };
             self.chrome_dirty = true;
             return true;

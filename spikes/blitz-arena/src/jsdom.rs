@@ -233,7 +233,7 @@ fn log(host: *mut c_void, level: i32, msg: &str) {
             let line = if area == "page-error" { msg.trim_end().replace('\n', " | ") } else { format!("{tag}: {msg}") };
             log::log!(target: area, lv, "{line}");
         }
-        crate::chrome::panel::log(slot, level, &msg); // browser console panel (src/chrome)
+        crate::console::log(slot, level, &msg); // shown by the browser console panel
         crate::devtools::on_log(slot, level, &msg); // CDP Runtime events (src/devtools)
     });
 }

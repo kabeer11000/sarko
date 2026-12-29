@@ -106,7 +106,7 @@ impl RenderThread {
                         Ok(Msg::Frame(mut f, handed)) => {
                             let _ = took.send(());
                             if sh.wanted.swap(false, Ordering::SeqCst) {
-                                crate::chrome::win::wake_window();
+                                crate::wake::wake();
                             }
                             if let Some(d) = delay {
                                 std::thread::sleep(d);
@@ -131,7 +131,7 @@ impl RenderThread {
                     sh.poisoned.store(r.guard.poisoned(), Ordering::Release);
                     if repaint {
                         sh.repaint.store(true, Ordering::Release);
-                        crate::chrome::win::wake_window(); // an idle main loop sleeps
+                        crate::wake::wake(); // an idle main loop sleeps
                     }
                     sh.gpu_ms.store(r.guard.gpu_ms.to_bits(), Ordering::Relaxed);
                     for (a, v) in sh.gpu_parts.iter().zip(r.guard.gpu_parts) {

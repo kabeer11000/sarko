@@ -200,11 +200,13 @@ impl Engine {
         self.gpu.as_ref()
     }
 
-    /// `f` is called from sarko's network threads whenever a result is ready: wake the host
-    /// loop so it calls `pump` (e.g. winit's `EventLoopProxy::send_event`). Without a waker,
-    /// `pump` asks to be called every 16 ms while something loads.
+    /// `f` is called from sarko's threads whenever something waits for `pump`: wake the host
+    /// loop (e.g. winit's `EventLoopProxy::send_event`). Without a waker, `pump` asks to be
+    /// called every 16 ms while something loads. Process-wide (wake.rs): the last one set wins.
     pub fn set_waker(&mut self, f: impl Fn() + Send + Sync + 'static) {
-        self.core.app.fetcher.set_waker(Some(Arc::new(f)));
+        let f: crate::wake::Waker = Arc::new(f);
+        crate::wake::set(Some(f.clone()));
+        self.core.app.fetcher.set_waker(Some(f));
         self.waker = true;
     }
 
@@ -285,9 +287,7 @@ impl Engine {
 
     fn go(&mut self, id: ViewId, step: isize) -> Result<(), String> {
         let i = self.tab(id)?;
-        let url = self.core.history_step(i, step)?;
-        self.core.app.load(i, url, false);
-        Ok(())
+        self.core.history_step(i, step)
     }
 
     /// The view's size, device scale, zoom and colour scheme (layout follows at its next frame).
