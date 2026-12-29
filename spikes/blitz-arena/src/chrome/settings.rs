@@ -125,7 +125,8 @@ pub fn save(dir: &Path, s: &Settings) {
 /// environment knobs they map to, unless the variable is already set.
 pub fn apply_env(s: &Settings) {
     SEARCH.store(s.search, Relaxed);
-    crate::engine::set_bookmarks_bar(s.bookmarks_bar);
+        crate::engine::set_search(ENGINES[s.search.min(ENGINES.len() - 1)].1);
+    super::set_bookmarks_bar(s.bookmarks_bar);
     let fill = |k: &str, v: &str| {
         if std::env::var_os(k).is_none() {
             // SAFETY: Windows' environment block is guarded by the OS and std's env lock; the
@@ -184,11 +185,11 @@ impl App {
         self.shell.menu = None;
         self.chrome_dirty = true;
         if let Some(k) = self.tabs.iter().position(|t| t.url().starts_with(SETTINGS)) {
-            self.activate(k);
+            self.switch_tab(k);
         } else if self.tabs[self.active].url() == NEWTAB {
             self.navigate_user(SETTINGS, false);
         } else {
-            self.new_tab(SETTINGS);
+            self.open_tab_url(SETTINGS);
         }
     }
 
@@ -242,8 +243,9 @@ impl App {
     pub fn apply_settings(&mut self, s: Settings) {
         save(&self.dir, &s);
         SEARCH.store(s.search, Relaxed);
+        crate::engine::set_search(ENGINES[s.search.min(ENGINES.len() - 1)].1);
         if s.bookmarks_bar != self.shell.settings.bookmarks_bar {
-            crate::engine::set_bookmarks_bar(s.bookmarks_bar);
+            super::set_bookmarks_bar(s.bookmarks_bar);
             self.content_dirty = true; // the page area moves and resizes
         }
         crate::update::set_auto(s.updates);
@@ -261,6 +263,8 @@ impl App {
             self.content_dirty = true; // tabs without their own zoom follow the default
         }
         self.shell.settings = s;
+        self.sync_insets();
+        self.sync_zoom();
         self.enforce_live_limit();
         self.chrome_dirty = true;
     }

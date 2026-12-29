@@ -221,6 +221,10 @@ pub fn main(a: &[String]) {
         exiting: false,
         shell: Default::default(),
         overrides: Default::default(),
+        remote: None,
+        insets: Default::default(),
+        events: None,
+        host_lines: Vec::new(),
     };
     // Storage, clipboard and file picks go to the broker (ipc/services.rs).
     let calls = super::services::Calls::new(tx.clone());

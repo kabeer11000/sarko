@@ -593,3 +593,40 @@ DIFFERS (a few pixels; page state identical), not compared with a build before t
 
 **Next (stage 2).** The browser still reads and changes pages through `App` directly:
 `link_at` (middle click), `take_context_menu`, `scroll_by`, `take_navigation`, zoom.
+
+### Progress (2026-12-29): embed stage plan, phase B (steps 6-11)
+Not committed.
+
+6. `App` has `remote`, `insets`, `events`, `host_lines`; tests/web/main.rs's literal is up to date.
+7. `Insets` + `App::set_insets`; chrome's `sync_insets` sets it (toolbar, bookmarks bar, panel);
+   `ui_scale` is gone. `screenY` reads a copy in input/mod.rs (the event builder has no `App`).
+8. Zoom reads only `Overrides` (`default_zoom`, `site_zoom`; chrome's `sync_zoom`); `set_search`
+   gives `normalize_url` the search template.
+9. api/events.rs: `TabEvent`, `App::{listen, take_tab_events}`; chrome/events.rs applies them
+   (`chrome_tick`, and selftest pumps that need it). `shell.asleep` is `App::remote_asleep`.
+10. `sarko:` pages: the engine only queues `HostPage` (from a tab already on one, and only when
+    somebody listens); chrome's `visit`/`open_tab_url` show them with `load_html`. `new_tab`
+    refuses `sarko:` URLs and page navigations may name them only from a `sarko:` document,
+    which closes a hole: ctrl+click or middle click on a web link to `sarko://settings/do?...`
+    ran it. The error page is `Policy::error_page` (default: a plain page, so canvas and
+    sarko-host embedders no longer get the browser's styled one).
+    A tab in a content process leaves it when the event is queued: its next tick would
+    otherwise overwrite the history position.
+11. Pages' close requests are `CloseRequested`; pins are a set of tab ids in `Shell`, saved as
+    the same `pinned\tN` line through `App::host_lines`; `restore_browser_session` reads it back.
+
+Differences from the plan: `App.status` stays the only status text (no `Shell.status`);
+`close_tab` still opens `HOME` if it would leave no tab (safety net; chrome opens its new tab
+first); DevTools closes call `close_tab` directly; the find bar stays open when a page or
+DevTools (not the user) switches tabs; `new_tabs`' first size still assumes `CHROME_H` (the
+first tick resizes). sarko-host's `window.close` on the only tab now opens `about:blitz`.
+
+Gates (local release exes): selftest 2 PASS, jstest 153, chrome 85/0 (5 new checks), popups
+21/0, process 67, iframes 43/0, forms 46/0, media 28/0, dnd 38/0, interaction 46, anim 33/0,
+cache 22/0, cdp 67/0, sleep, jsrevive, pagestate, sarko-host 108 ok, selftest-canvas 21; 0
+failures. A session.txt written by the previous build (pin included) restores. Not run: unit
+tests (type-checked only), `scripts/check.sh` (runs debug tests), `bench` (step 7 and 9 call
+for it: none measured).
+
+**Left in stage 3.** `App.shell` (moves at step 15); `remote_tick` still calls chrome's
+`save_tab`/`open_source` for view source and save page.

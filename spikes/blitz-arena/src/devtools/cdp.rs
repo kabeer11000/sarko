@@ -208,7 +208,7 @@ impl Devtools {
             let due = app.next_js_due().map(|at| Duration::from_secs_f64((at - crate::jsdom::now_ms()).clamp(0.0, 60_000.0) / 1000.0));
             // ponytail: nothing wakes this loop for a content process's messages (there is no
             // window to post to), so it polls; only headless runs with SARKO_PROCESS=1.
-            let due = if app.shell.remote.is_some() { Some(due.map_or(Duration::from_millis(10), |d| d.min(Duration::from_millis(10)))) } else { due };
+            let due = if app.remote.is_some() { Some(due.map_or(Duration::from_millis(10), |d| d.min(Duration::from_millis(10)))) } else { due };
             let wait = if working { Some(Duration::from_millis(5)) } else { due };
             let first = match wait {
                 Some(t) => self.rx.recv_timeout(t).ok(),

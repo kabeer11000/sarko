@@ -76,7 +76,11 @@ pub fn icon(name: &str, colour: &str, size: u32) -> String {
 
 /// The value of a theme colour for the current theme.
 pub fn colour(shell: &Shell, name: &str) -> &'static str {
-    THEME.iter().find(|t| t.0 == name).map_or("#ff00ff", |t| if shell.dark { t.2 } else { t.1 })
+    colour_in(shell.dark, name)
+}
+
+pub fn colour_in(dark: bool, name: &str) -> &'static str {
+    THEME.iter().find(|t| t.0 == name).map_or("#ff00ff", |t| if dark { t.2 } else { t.1 })
 }
 
 /// Shared CSS: theme variables, fonts, buttons.
@@ -139,7 +143,7 @@ const PIN_W: f32 = 40.0;
 /// Tab strip geometry (CSS px): (first x, tab width, first visible, visible count, overflow)
 /// of the unpinned tabs; pinned ones sit left of `first x` and never scroll.
 fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
-    let p = app.shell.pinned.min(app.tabs.len());
+    let p = app.pinned().min(app.tabs.len());
     let n = (app.tabs.len() - p).max(1);
     let x0 = 8.0 + p as f32 * PIN_W;
     let avail = (wc - x0 - 44.0 - reserved()).max(60.0);
@@ -185,7 +189,7 @@ fn window_buttons(sh: &Shell) -> String {
 /// Left edge and width of tab i in the strip (CSS px), for tooltips and drags.
 pub fn tab_x(app: &App, wc: f32, i: usize) -> (f32, f32) {
     let (x0, tw, first, ..) = strip(app, wc);
-    if i < app.shell.pinned {
+    if i < app.pinned() {
         return (8.0 + i as f32 * PIN_W, PIN_W);
     }
     (x0 + (i as f32 - first as f32) * tw, tw)
@@ -194,8 +198,8 @@ pub fn tab_x(app: &App, wc: f32, i: usize) -> (f32, f32) {
 /// Tab index under strip x (CSS px), clamped to the visible range (drag target).
 pub fn tab_at(app: &App, wc: f32, x: f32) -> usize {
     let (x0, tw, first, visible, _) = strip(app, wc);
-    if x < x0 && app.shell.pinned > 0 {
-        return (((x - 8.0) / PIN_W).max(0.0) as usize).min(app.shell.pinned - 1);
+    if x < x0 && app.pinned() > 0 {
+        return (((x - 8.0) / PIN_W).max(0.0) as usize).min(app.pinned() - 1);
     }
     let k = ((x - x0) / tw).floor().max(0.0) as usize;
     (first + k.min(visible - 1)).min(app.tabs.len() - 1)
@@ -206,7 +210,7 @@ pub fn scroll_to_active(app: &mut App, wc: f32) {
     let (_, _, first, visible, overflow) = strip(app, wc);
     if !overflow {
         app.shell.tab_scroll = 0;
-    } else if app.active < app.shell.pinned {
+    } else if app.active < app.pinned() {
         // pinned tabs are always visible
     } else if app.active < first {
         app.shell.tab_scroll = app.active;
@@ -270,7 +274,7 @@ pub fn bar(app: &App, wc: f32) -> String {
     let (_, tw, first, visible, overflow) = strip(app, wc);
     let mut tabs = String::new();
     let max_chars = ((tw - 66.0) / 6.4).max(1.0) as usize;
-    let pinned = sh.pinned.min(app.tabs.len());
+    let pinned = app.pinned().min(app.tabs.len());
     for i in (0..pinned).chain(first..(first + visible).min(app.tabs.len())) {
         let t = &app.tabs[i];
         let mut class = String::from("tab");
@@ -282,7 +286,7 @@ pub fn bar(app: &App, wc: f32) -> String {
         if i < pinned {
             class += " pin";
         }
-        let asleep = matches!(t.state, State::Asleep(_)) || sh.asleep.contains(&t.id);
+        let asleep = matches!(t.state, State::Asleep(_)) || app.remote_asleep(t.id);
         if asleep {
             class += " sleep";
         }

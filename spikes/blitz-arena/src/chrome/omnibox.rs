@@ -353,7 +353,7 @@ impl App {
         self.chrome_dirty = true;
         if it.kind == Kind::Tab {
             if let Some(j) = self.tabs.iter().position(|t| t.url() == it.url) {
-                return self.activate(j);
+                return self.switch_tab(j);
             }
         }
         if it.kind != Kind::Search {
@@ -364,14 +364,11 @@ impl App {
 
     /// A navigation the user asked for in the chrome (may go to sarko:// pages).
     pub fn navigate_user(&mut self, url: &str, new_tab: bool) {
-        self.shell.user_nav = true;
         if new_tab {
-            self.new_tab(url);
+            self.open_tab_url(url);
         } else {
-            let i = self.active;
-            self.load(i, url.to_string(), true);
+            self.visit(self.active, url.to_string(), true);
         }
-        self.shell.user_nav = false;
     }
 }
 

@@ -28,7 +28,7 @@
 pub mod os;
 pub mod selftest;
 
-use crate::engine::{App, chrome_h, Root, outside_copy};
+use crate::engine::{App, Root, outside_copy};
 use crate::input::{CursorIcon, Mods};
 use crate::js::{self, Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
@@ -430,13 +430,13 @@ fn snapshot(app: &mut App, node: u64, ox: f64, oy: f64) -> Option<Img> {
 /// engine.rs `render_content`, after the page: the drag image under the pointer.
 pub(crate) fn paint_overlay(app: &mut App) {
     let tab = tab_id(app);
+    let top = app.insets.top as f32; // the frame is the window's; the page starts below it
     DRAG.with(|d| {
         if let Phase::Active(Active { tab: t, at, img: Some(img), .. }) = &*d.borrow()
             && *t == tab
             && let Some(r) = app.renderer.as_mut()
         {
             let s = r.scale();
-            let top = chrome_h() as f32; // the frame is the window's; the page starts below it
             r.draw_image(&img.data, at.0 as f64 * s - img.off.0, (at.1 + top) as f64 * s - img.off.1);
         }
     });
@@ -587,7 +587,7 @@ pub(crate) fn os_tick(app: &mut App) {
     let events = os_take();
     for e in events {
         // OS events are window device px.
-        let (s, top) = (app.scale() as f32, chrome_h() as f32);
+        let (s, top) = (app.scale() as f32, app.insets.top as f32);
         let os_drag = DRAG.with(|d| matches!(&*d.borrow(), Phase::Active(a) if a.os.is_some()));
         match e {
             OsEvent::Enter { files, text, x, y, mods } => {

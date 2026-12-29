@@ -4,14 +4,15 @@
 //! regenerate: a reload). No script: searches are GET forms, deletions are links to action URLs
 //! (`sarko://history/delete?u=...`) that `intercept` runs before the page is regenerated.
 //!
-//! Web pages cannot reach these URLs: `App::load_mode` only lets a tab go to `sarko://` from
-//! the chrome (`Shell::user_nav`) or from another internal page; window.open is refused
-//! (forms/nav.rs).
+//! Web pages cannot reach these URLs: `App::load_mode` only hands them to the chrome
+//! (`TabEvent::HostPage`) from a tab already on one; the chrome's own navigations come here
+//! first (`App::visit`, `App::open_tab_url`). window.open is refused (forms/nav.rs).
 
-use super::html::colour;
+use super::html::colour_in;
 use super::profile::{self, Visit};
 use super::settings_page;
-use crate::engine::{App, esc, normalize_url};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use crate::engine::{App, esc, is_host_url, normalize_url};
 
 pub const NEWTAB: &str = "sarko://newtab";
 pub const HISTORY: &str = "sarko://history";
@@ -27,7 +28,7 @@ pub fn enc(s: &str) -> String {
 
 /// (path, query parameter lookup) of a `sarko://` URL.
 fn split(url: &str) -> (String, Vec<(String, String)>) {
-    let rest = url.strip_prefix("sarko://").unwrap_or(url);
+    let rest = url.get(6..).unwrap_or("").trim_start_matches('/');
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let params = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
     (path.trim_end_matches('/').to_string(), params)
@@ -103,14 +104,14 @@ pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
 
 /// The HTML of an internal page, None if `url` is not one.
 pub fn html(app: &App, url: &str) -> Option<String> {
-    if !url.starts_with("sarko://") {
+    if !is_host_url(url) {
         return None;
     }
     let (path, p) = split(url);
     let q = param(&p, "q");
     let library = |current: &str, title: &str, content: String| (title.to_string(), sidebar(current), content);
     let (title, side, content) = match path.as_str() {
-        "newtab" | "" => return Some(document(app, "New tab", "", &newtab(app))),
+        "newtab" | "" => return Some(document(app.shell.dark, "New tab", "", &newtab(app))),
         "source" => return Some(source(app, param(&p, "tab"))),
         "history" => library("history", "History", history(app, q)),
         "bookmarks" => library("bookmarks", "Bookmarks", bookmarks(app)),
@@ -118,10 +119,10 @@ pub fn html(app: &App, url: &str) -> Option<String> {
         s if s == "settings" || s.starts_with("settings/") => settings_page::parts(app, &path, q, !param(&p, "confirm").is_empty()),
         _ => {
             let body = format!("<div class='page'><h1>Not found</h1><p class='muted'>{} is not a sarko page.</p></div>", esc(url));
-            return Some(document(app, "Not found", "", &body));
+            return Some(document(app.shell.dark, "Not found", "", &body));
         }
     };
-    Some(document(app, &title, &side, &content))
+    Some(document(app.shell.dark, &title, &side, &content))
 }
 
 /// View source: the current document of the tab it was asked for.
@@ -135,7 +136,7 @@ fn source(app: &App, tab: &str) -> String {
         ),
         None => "<div class='page'><p class='muted'>That tab is closed or hibernated. Open it and press Ctrl+U again.</p></div>".to_string(),
     };
-    document(app, "Page source", "", &body)
+    document(app.shell.dark, "Page source", "", &body)
 }
 
 /// Section navigation of the history, bookmarks and downloads pages.
@@ -150,10 +151,9 @@ fn sidebar(current: &str) -> String {
 
 /// Shared shell of the internal pages: theme colours from the chrome (light or dark), and with
 /// a `side` the two-column layout (navigation left, `body` right).
-fn document(app: &App, title: &str, side: &str, body: &str) -> String {
-    let sh = &app.shell;
-    let bg = if sh.dark { "#202124" } else { "#f6f7f9" };
-    let card = if sh.dark { "#2b2e33" } else { "#ffffff" };
+fn document(dark: bool, title: &str, side: &str, body: &str) -> String {
+    let bg = if dark { "#202124" } else { "#f6f7f9" };
+    let card = if dark { "#2b2e33" } else { "#ffffff" };
     let body = if side.is_empty() {
         body.to_string()
     } else {
@@ -213,14 +213,14 @@ input:focus {{ border-color: {accent} }}
 .bar span {{ display: block; height: 6px; background: {accent} }}
 </style></head><body>{body}</body></html>"#,
         title = esc(title),
-        text = colour(sh, "text"),
-        muted = colour(sh, "muted"),
-        faint = colour(sh, "faint"),
-        accent = colour(sh, "accent"),
-        line = colour(sh, "line"),
-        hover = colour(sh, "btn-hover"),
-        sel = colour(sh, "sel"),
-        on_accent = if sh.dark { "#202124" } else { "#ffffff" },
+        text = colour_in(dark, "text"),
+        muted = colour_in(dark, "muted"),
+        faint = colour_in(dark, "faint"),
+        accent = colour_in(dark, "accent"),
+        line = colour_in(dark, "line"),
+        hover = colour_in(dark, "btn-hover"),
+        sel = colour_in(dark, "sel"),
+        on_accent = if dark { "#202124" } else { "#ffffff" },
     )
 }
 
@@ -262,7 +262,7 @@ fn newtab(app: &App) -> String {
     }
     let marks = if marks.is_empty() { String::new() } else { format!("<div class='bms'>{marks}</div>") };
     let tile_bg = if sh.dark { "#2b2e33" } else { "#ffffff" };
-    let tile_hover = colour(sh, "btn-hover");
+    let tile_hover = colour_in(sh.dark, "btn-hover");
     format!(
         r#"<style>
 .nt {{ max-width: 720px; margin: 0 auto; padding: 14vh 24px 40px; display: flex; flex-direction: column; align-items: center }}
@@ -290,10 +290,10 @@ form {{ width: 100%; max-width: 584px; margin: 0 }}
 <div class="tiles">{tiles}</div>{marks}
 <div class="links"><a href="sarko://history">History</a><a href="sarko://bookmarks">Bookmarks</a><a href="sarko://downloads">Downloads</a><a href="sarko://settings">Settings</a></div>
 </div>"#,
-        accent = colour(sh, "accent"),
-        line = colour(sh, "line"),
-        text = colour(sh, "text"),
-        muted = colour(sh, "muted"),
+        accent = colour_in(sh.dark, "accent"),
+        line = colour_in(sh.dark, "line"),
+        text = colour_in(sh.dark, "text"),
+        muted = colour_in(sh.dark, "muted"),
         logo = include_str!("../../assets/logo.svg"),
     )
 }
@@ -413,7 +413,7 @@ fn downloads() -> String {
 
 /// Page shown when a document request failed: what went wrong in words, the technical error,
 /// and a Retry link (the page's own URL, a plain navigation).
-pub fn error_page(app: &App, url: &str, err: &str) -> String {
+fn error_page(dark: bool, url: &str, err: &str) -> String {
     let e = err.to_ascii_lowercase();
     let host = profile::site(url);
     let (title, what, code) = if e.contains("dns error") || e.contains("no such host") || e.contains("failed to lookup") || e.contains("name or service not known") {
@@ -438,7 +438,54 @@ pub fn error_page(app: &App, url: &str, err: &str) -> String {
         esc(&what),
         esc(err),
         esc(url),
-        colour(&app.shell, "accent"),
+        colour_in(dark, "accent"),
     );
-    document(app, title, "", &body)
+    document(dark, title, "", &body)
+}
+
+/// The theme of the error page, which is asked for without the `App` (chrome_tick keeps it).
+pub(super) static DARK: AtomicBool = AtomicBool::new(false);
+
+struct Pages;
+
+impl crate::api::policy::Policy for Pages {
+    fn error_page(&mut self, _tab: u64, url: &str, error: &str) -> Option<String> {
+        Some(error_page(DARK.load(Relaxed), url, error))
+    }
+}
+
+/// Show failed loads as the browser's styled error page.
+pub fn install_error_page() {
+    crate::api::policy::install(Some(Box::new(Pages)));
+}
+
+impl App {
+    /// A navigation of tab `i` that the chrome or one of its pages asked for: `sarko:` URLs
+    /// run their action and show the page here; anything else is a load.
+    pub fn visit(&mut self, i: usize, url: String, push: bool) {
+        if !is_host_url(&url) {
+            return self.load(i, url, push);
+        }
+        let Some((url, replace)) = intercept(self, &url) else { return };
+        let push = push && !replace;
+        match html(self, &url) {
+            Some(page) => self.load_html(i, url, page, push),
+            None => self.load(i, url, push), // the action led to a web page
+        }
+    }
+
+    /// A new foreground tab for a URL the user chose in the chrome, `sarko:` pages included.
+    pub fn open_tab_url(&mut self, url: &str) {
+        if !is_host_url(url) {
+            return self.new_tab(url);
+        }
+        self.active = self.push_tab(vec![url.to_string()], 0);
+        self.visit(self.active, url.to_string(), false);
+    }
+
+    /// A new tab for a link of the active tab's page: `sarko:` only from one of our pages.
+    pub fn open_from_page(&mut self, url: &str) {
+        let ours = self.tabs.get(self.active).and_then(|t| t.root()).is_some_and(|r| is_host_url(r.doc.url().as_str()));
+        if ours { self.open_tab_url(url) } else { self.new_tab(url) }
+    }
 }

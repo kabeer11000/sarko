@@ -332,7 +332,7 @@ pub fn tick(app: &mut App) {
     for act in acts {
         if let Act::CloseTab(tab) = act {
             if let Some(i) = app.tabs.iter().position(|t| t.id == tab) {
-                app.close_tab_remembered(i);
+                app.request_close(i);
             }
             continue;
         }
@@ -345,11 +345,11 @@ pub fn tick(app: &mut App) {
         }
         let Some(i) = app.tabs.iter().position(|t| t.id == tab) else { continue };
         match act {
-            Act::Close(_) => app.close_tab_remembered(i),
+            Act::Close(_) => app.request_close(i),
             _ if closed => {}
             Act::Focus(_) => app.activate(i),
             Act::Nav { url, .. } => {
-                if !url.starts_with("sarko:") && crate::engine::javascript_url(&url).is_none() {
+                if !crate::engine::is_host_url(&url) && crate::engine::javascript_url(&url).is_none() {
                     app.load(i, url, true);
                 }
             }

@@ -4,7 +4,7 @@
 use super::bridge::ctx;
 use super::{BUTTONS, LAST_MOVE, LAST_PTR, MOVE_JS_INTERVAL, MOVE_TO_JS, Mods, rt};
 use crate::js;
-use crate::engine::{App, chrome_h, outside_copy};
+use crate::engine::{App, outside_copy};
 use crate::ipc::{mods_to_bits, Msg};
 use blitz_dom::{BaseDocument, NodeId, local_name};
 use blitz_traits::events::{
@@ -18,7 +18,7 @@ pub(super) fn pointer(x: f32, y: f32, scroll: f32, button: MouseEventButton, but
         id: BlitzPointerId::MOUSE,
         is_primary: true,
         // screen_y keeps the browser window's toolbar offset, which pages can read.
-        coords: PointerCoords { page_x: x, page_y: y + scroll, screen_x: x, screen_y: y + chrome_h() as f32, client_x: x, client_y: y },
+        coords: PointerCoords { page_x: x, page_y: y + scroll, screen_x: x, screen_y: y + super::SCREEN_TOP.load(std::sync::atomic::Ordering::Relaxed) as f32, client_x: x, client_y: y },
         button,
         buttons: MouseEventButtons::from_bits_truncate(buttons),
         mods: mods.kt(),

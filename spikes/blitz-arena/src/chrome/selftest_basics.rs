@@ -38,7 +38,7 @@ fn basics(app: &mut App, c: &mut Checks) {
     app.shell_key("PageDown", CTRL);
     c.check("Ctrl+PageUp / PageDown switch tabs", prev != here && app.active == here, format!("{here} -> {prev} -> {}", app.active));
     app.find_open();
-    app.activate(0);
+    app.switch_tab(0);
     c.check("switching tabs closes find", app.shell.find.is_none(), "");
     app.activate(here);
     app.close_tab_remembered(here);
@@ -186,8 +186,8 @@ pub(super) fn pinned(app: &mut App, c: &mut Checks) {
     app.command(&format!("m-pin-{}", app.active));
     frame(app);
     shot(app, "pinned");
-    let moved = app.shell.pinned == 1 && app.tabs[0].id == id && app.active == 0;
-    let narrow = find(app, "close-0").is_none() && find(app, "icon-0").is_some_and(|p| p.0 < 50.0 * app.ui_scale());
+    let moved = app.pinned() == 1 && app.tabs[0].id == id && app.active == 0;
+    let narrow = find(app, "close-0").is_none() && find(app, "icon-0").is_some_and(|p| p.0 < 50.0);
     app.save_session();
     let saved = std::fs::read_to_string(app.dir.join("session.txt")).is_ok_and(|s| s.contains("pinned\t1"));
     app.new_tab("about:blank");
@@ -195,7 +195,7 @@ pub(super) fn pinned(app: &mut App, c: &mut Checks) {
     app.command(&format!("m-others-{}", n - 1));
     let kept = app.tabs.len() == 2 && app.tabs[0].id == id;
     app.close_tab_remembered(0);
-    c.check("pinned tabs", moved && narrow && saved && kept && app.shell.pinned == 0, format!("moved {moved} narrow {narrow} saved {saved} kept {kept}"));
+    c.check("pinned tabs", moved && narrow && saved && kept && app.pinned() == 0, format!("moved {moved} narrow {narrow} saved {saved} kept {kept}"));
 }
 
 /// Ctrl+U and Ctrl+S.
@@ -319,4 +319,95 @@ fn loading(app: &mut App, c: &mut Checks) {
     c.check("stop ends the load indicator", stopped && !app.busy(i) && app.shell.loads.is_empty(), "");
     app.close_tab_remembered(i);
     app.activate(0);
+}
+
+/// `sarko:` pages change settings: no route from a web page may reach them, while the
+/// chrome's own ways back to them (history, a restored tab) still work.
+pub(super) fn host_pages(app: &mut App, c: &mut Checks) {
+    const GO: &str = "sarko://settings/do?c=s-bmbar";
+    let form = "<form id=f action='sarko://settings/do'><input name=c value=s-bmbar></form>";
+    let routes = [
+        ("link", format!("<a id=l href='{GO}'>x</a>")),
+        ("target=_blank link", format!("<a id=l target=_blank href='{GO}'>x</a>")),
+        ("location", format!("<script>location.href='{GO}'</script>")),
+        ("location.replace", format!("<script>location.replace('{GO}')</script>")),
+        ("meta refresh", format!("<meta http-equiv=refresh content=\"0;url={GO}\">")),
+        ("GET form", format!("{form}<script>f.submit()</script>")),
+        ("POST form", format!("{}<script>f.submit()</script>", form.replace("<form", "<form method=post"))),
+        ("iframe", format!("<iframe src='{GO}'></iframe>")),
+        ("window.open", format!("<script>window.open('{GO}')</script>")),
+    ];
+    let before = app.shell.settings.bookmarks_bar;
+    let mut reached = Vec::new();
+    for (name, body) in &routes {
+        let tabs = app.tabs.len();
+        app.new_tab(&format!("data:text/html,{body}"));
+        settle(app);
+        if body.contains("id=l") {
+            page_click(app, "#l");
+        }
+        settle(app);
+        if app.shell.settings.bookmarks_bar != before || app.tabs[tabs..].iter().any(|t| crate::engine::is_host_url(t.url())) {
+            reached.push(*name);
+        }
+        while app.tabs.len() > tabs {
+            app.close_tab_remembered(tabs);
+        }
+    }
+    app.new_tab("data:text/html,x");
+    settle(app);
+    let tabs = app.tabs.len();
+    app.open_from_page(GO); // ctrl+click and middle click
+    settle(app);
+    if app.shell.settings.bookmarks_bar != before || crate::engine::is_host_url(app.tabs[app.active].url()) {
+        reached.push("new background tab");
+    }
+    while app.tabs.len() >= tabs {
+        app.close_tab_remembered(app.tabs.len() - 1);
+    }
+    c.check("a web page reaches sarko: pages by no route", reached.is_empty(), format!("{reached:?}"));
+
+    app.open_tab_url(super::pages::NEWTAB);
+    settle(app);
+    let i = app.active;
+    app.load(i, "data:text/html,away".into(), true);
+    settle(app);
+    app.go(i, -1);
+    settle(app);
+    let back = app.tabs[i].url() == super::pages::NEWTAB && has_node(app, i, "input#q");
+    // As a restored tab without a snapshot: blank until shown.
+    let j = app.push_tab(vec![super::pages::NEWTAB.into()], 0);
+    app.switch_tab(j);
+    settle(app);
+    c.check("back and a restored tab bring a sarko: page back", back && has_node(app, j, "input#q"), format!("back {back}"));
+    app.close_tab_remembered(j);
+    app.close_tab_remembered(i);
+
+    app.command("m-theme");
+    app.new_tab("https://sarko-no-such-host.invalid/");
+    settle(app);
+    let e = app.active;
+    let dark = app.shell.dark;
+    let html = app.html_of(e).unwrap_or_default();
+    c.check("the error page follows the theme", html.contains(if dark { "#202124" } else { "#f6f7f9" }) && has_node(app, e, "#retry"), format!("dark {dark}"));
+    app.close_tab_remembered(e);
+    app.command("m-theme");
+
+    let url = "data:text/html,<script>document.write('<title>w' + innerWidth + '</title>')</script>";
+    app.shell.profile.set_site_zoom(url, Some(1.5));
+    app.sync_zoom();
+    app.new_tab(url);
+    settle(app);
+    let j = app.active;
+    let want = format!("w{}", (app.view().0 as f32 / 1.5).round());
+    let got = app.tabs[j].title.clone();
+    c.check("a site's zoom is there for a new document's first script", got == want, format!("{got} want {want}"));
+    app.shell.profile.set_site_zoom(url, None);
+    app.sync_zoom();
+    app.close_tab_remembered(j);
+}
+
+fn has_node(app: &App, i: usize, sel: &str) -> bool {
+    let t = &app.tabs[i];
+    t.arena().zip(t.root()).is_some_and(|(a, r)| a.enter(|| r.doc.query_selector(sel).ok().flatten().is_some()))
 }

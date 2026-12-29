@@ -85,7 +85,7 @@ fn parse_snap(field: &str) -> Option<(usize, usize)> {
 impl App {
     pub fn save_session(&mut self) {
         self.exiting = true;
-        if let Some(r) = self.shell.remote.as_mut() {
+        if let Some(r) = self.remote.as_mut() {
             r.save_session(); // hibernates every content process, writes session-proc.txt
         }
         crate::web::flush_profile(); // web stream: storage and cookies to disk
@@ -120,7 +120,6 @@ impl App {
         if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
             log::error!(target: "session", "cannot write session.txt: {e}");
         }
-        self.shell.profile.flush(); // history (chrome/profile.rs)
     }
 
     /// session.txt for the tabs as they are; `wait`: wait for snapshots still being written
@@ -146,9 +145,11 @@ impl App {
             out += &format!("{snap}\t{}\t{}{page}\n", t.hist, t.history.join("\u{1f}"));
         }
         out += &crate::popups::session_lines(&self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
-        // Older builds skip this line (it has no third field).
-        if self.shell.pinned > 0 {
-            out += &format!("pinned\t{}\n", self.shell.pinned);
+        // The host's lines (the browser's `pinned\tN`). Builds that do not know one skip it (it
+        // has no third field).
+        for line in &self.host_lines {
+            out += line;
+            out.push('\n');
         }
         out
     }
@@ -164,7 +165,7 @@ impl App {
         if last.0.is_some_and(|t| t.elapsed() < CHECKPOINT) || self.tabs.is_empty() {
             return;
         }
-        if let Some(r) = self.shell.remote.as_mut() {
+        if let Some(r) = self.remote.as_mut() {
             r.write_session();
         }
         let text = self.session_text(false);
@@ -184,23 +185,23 @@ impl App {
         use crate::crash_loop::{FLIP_AT, HOLD_ACTIVE_AT};
         let mut t0 = Instant::now();
         let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
-        if let Some(r) = self.shell.remote.as_mut() {
+        if let Some(r) = self.remote.as_mut() {
             r.restore_session(); // the "@id.base" entries below
         }
+        self.host_lines.clear();
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
         for line in lines {
-            if let Some(n) = line.strip_prefix("pinned\t") {
-                self.shell.pinned = n.parse().unwrap_or(0);
-                continue;
-            }
             if line.starts_with("window ") {
                 // Written after the tabs.
                 crate::popups::restore_line(line, &self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
                 continue;
             }
             let mut p = line.splitn(4, '\t');
-            let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else { continue };
+            let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else {
+                self.host_lines.push(line.to_string()); // not a tab's: the host's
+                continue;
+            };
             let page = p.next().filter(|s| !s.is_empty()).map(String::from);
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
@@ -220,10 +221,10 @@ impl App {
             let remote = snap.strip_prefix('@').filter(|_| !held).and_then(|s| {
                 let (id, base) = s.split_once('.')?;
                 let (id, base) = (id.parse().ok()?, base.parse().ok()?);
-                let known = self.shell.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
+                let known = self.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
                 (known && base <= hist).then_some(State::Remote(crate::remote::Remote { id, base }))
             });
-            if let (Some(State::Remote(r)), Some(tabs)) = (&remote, self.shell.remote.as_mut()) {
+            if let (Some(State::Remote(r)), Some(tabs)) = (&remote, self.remote.as_mut()) {
                 if let Some(t) = tabs.tabs.iter_mut().find(|t| t.id == r.id) {
                     t.win = self.next_tab; // the id popups know it by
                 }
@@ -248,7 +249,7 @@ impl App {
             self.next_tab += 1;
         }
         self.remove_orphan_snapshots();
-        if let Some(r) = self.shell.remote.as_mut() {
+        if let Some(r) = self.remote.as_mut() {
             // Content tabs no entry took (closed, or held after a crash).
             let used: Vec<u64> = self.tabs.iter().filter_map(|t| if let State::Remote(r) = t.state { Some(r.id) } else { None }).collect();
             for k in (0..r.tabs.len()).rev().filter(|&k| !used.contains(&r.tabs[k].id)).collect::<Vec<_>>() {
@@ -258,7 +259,6 @@ impl App {
         if self.tabs.is_empty() {
             return false;
         }
-        self.shell.pinned = self.shell.pinned.min(self.tabs.len());
         self.active = active.min(self.tabs.len() - 1);
         let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
         // The tabs are known and none is woken yet: the window shows them now (not counted in

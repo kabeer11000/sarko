@@ -136,7 +136,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     std::thread::spawn(move || serve(l));
     let (base, other) = (format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"));
     let _ = std::fs::remove_file(app.dir.join("session.txt"));
-    println!("popups selftest: {}", if app.shell.remote.is_some() { "process per tab" } else { "one process" });
+    println!("popups selftest: {}", if app.remote.is_some() { "process per tab" } else { "one process" });
     app.new_tab(&format!("{base}/app"));
     until(app, 30, |a| loaded(a, 0));
 

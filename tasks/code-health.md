@@ -28,8 +28,6 @@ probe/selftest/test code. Still over:
 - embed/page.rs has its own HTML getter, icon lookup and find in page next to
   spikes/blitz-arena/src/doc_query.rs. Not merged: its find behaves differently for clients
   (wraps matches in `<mark>`).
-- spikes/blitz-arena/tests/web/main.rs builds an `App` literal of its own that lacks newer fields
-  (does not compile under `cargo check --tests`); fix it with embed stage 2 step 6.
 - spikes/spidermonkey-arena/src/arena.rs (919 lines) is a copy of the V8 spike's modified arena
   (cross-thread allocation entry points + reservation holes). src/arena.rs v3 now handles holes;
   add the cross-thread entry points to src/arena.rs and switch the spike to a #[path] include.

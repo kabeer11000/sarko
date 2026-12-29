@@ -3,7 +3,8 @@
 
 use super::html::{scroll_to_active, tab_at};
 use super::{Drag, Menu, MenuKind, tab_of};
-use crate::engine::{App, chrome_h};
+use super::chrome_h;
+use crate::engine::App;
 use std::time::Instant;
 
 /// Id of the element whose hover style changes (tab parts share their tab's).
@@ -36,7 +37,7 @@ impl App {
         let tab = tab_of(&id).filter(|&k| k < self.tabs.len());
         match (button, tab) {
             (0, Some(k)) if !id.starts_with("close-") => {
-                self.activate(k);
+                self.switch_tab(k);
                 self.shell.drag = Some(Drag { tab: k, x0: x, moved: false });
             }
             (1, Some(k)) => self.close_tab_remembered(k),
@@ -44,11 +45,11 @@ impl App {
                 if let Some(url) = id[3..].parse::<usize>().ok().and_then(|k| self.shell.profile.bookmarks.get(k)).map(|b| b.url.clone()) {
                     let i = self.active;
                     self.navigate_user(&url, true);
-                    self.activate(i);
+                    self.switch_tab(i);
                 }
             }
-            (2, Some(k)) => self.shell.menu = Some(Menu { kind: MenuKind::Tab(k), x: x / self.ui_scale(), y: y / self.ui_scale() }),
-            (2, None) if matches!(id.as_str(), "strip" | "new") => self.shell.menu = Some(Menu { kind: MenuKind::Strip, x: x / self.ui_scale(), y: y / self.ui_scale() }),
+            (2, Some(k)) => self.shell.menu = Some(Menu { kind: MenuKind::Tab(k), x: x, y: y }),
+            (2, None) if matches!(id.as_str(), "strip" | "new") => self.shell.menu = Some(Menu { kind: MenuKind::Strip, x: x, y: y }),
             (0, None) if id == "url" && self.edit.is_some() => {
                 // The first click selected everything; later ones place the caret and drag.
                 let at = self.url_index(x);
@@ -64,7 +65,7 @@ impl App {
                 if self.edit.is_none() {
                     self.focus_address();
                 }
-                self.shell.menu = Some(Menu { kind: MenuKind::Address, x: x / self.ui_scale(), y: y / self.ui_scale() });
+                self.shell.menu = Some(Menu { kind: MenuKind::Address, x: x, y: y });
             }
             (0, _) if !id.starts_with("off-") => self.command(&id),
             _ => {}
@@ -98,9 +99,9 @@ impl App {
                 d.moved = true;
             }
             if d.moved {
-                let to = tab_at(self, self.wc(), x / self.ui_scale());
+                let to = tab_at(self, self.wc(), x);
                 // A drag stays among the pinned tabs or among the others.
-                let p = self.shell.pinned;
+                let p = self.pinned();
                 let to = if d.tab < p { to.min(p - 1) } else { to.max(p) };
                 if to != d.tab {
                     let t = self.tabs.remove(d.tab);
@@ -138,7 +139,7 @@ impl App {
         if y >= ty && y < ty + th {
             self.shell.sb_drag = Some((y, r.scroll));
         } else {
-            let page = self.view().1 as f64 / self.zoom() as f64 / self.ui_scale() as f64 * 0.9;
+            let page = self.view().1 as f64 / self.zoom() as f64 * 0.9;
             self.scroll_by(if y < ty { -page } else { page });
         }
         self.content_dirty = true;
@@ -154,10 +155,10 @@ impl App {
             self.chrome_dirty = true;
             return true;
         }
-        if y >= 38.0 * self.ui_scale() {
+        if y >= 38.0 {
             return false;
         }
-        self.shell.tab_scroll = self.shell.tab_scroll.max(self.shell.pinned);
+        self.shell.tab_scroll = self.shell.tab_scroll.max(self.pinned());
         if dy > 0.0 {
             self.shell.tab_scroll = self.shell.tab_scroll.saturating_sub(1);
         } else if dy < 0.0 {

@@ -14,6 +14,7 @@
 use blitz_arena::api::{self, Button, Input, Wheel};
 use blitz_arena::arena::{self, Arena};
 use blitz_arena::common;
+use blitz_arena::chrome::chrome_h;
 use blitz_arena::engine::*;
 use blitz_arena::input::{CursorIcon, Mods};
 use blitz_arena::logging::fault;
@@ -641,7 +642,7 @@ fn selftest_run(app: &mut App, child: bool) {
     }
     if child && std::env::var_os("SWAPPED").is_some() {
         // Session identity (src/session.rs): tabs 0 and 1 have each other's snapshot files.
-        assert!(app.restore_session(), "no session");
+        assert!(app.restore_browser_session(0, |_| {}), "no session");
         let asleep: Vec<bool> = app.tabs.iter().map(|t| matches!(t.state, State::Asleep(_))).collect();
         let revived = app.tabs[app.active].note.contains("revived");
         let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.dir.join(format!("slot-{s}.snap")).exists());
@@ -666,7 +667,7 @@ fn selftest_run(app: &mut App, child: bool) {
     }
     if child {
         println!("child: restoring session in a new process");
-        assert!(app.restore_session(), "no session");
+        assert!(app.restore_browser_session(0, |_| {}), "no session");
         let expect: Vec<u64> = std::env::var("EXPECT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
         for i in 0..app.tabs.len() {
             app.active = i;
@@ -868,7 +869,7 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     shell.profile = blitz_arena::chrome::profile::Profile::load(&dir);
     shell.icons.set_dir(&dir);
     blitz_arena::downloads::load(&dir);
-    App {
+    let mut app = App {
         tabs: Vec::new(),
         active: 0,
         next_tab: 1,
@@ -895,12 +896,21 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         exiting: false,
         shell,
         overrides: Default::default(),
+        remote: None,
+        insets: Default::default(),
+        events: None,
+        host_lines: Vec::new(),
         idle_after,
         visible: true,
         shown_views: Vec::new(),
         waking: None,
         dir,
-    }
+    };
+    app.sync_insets(); // the bookmarks bar (apply_env)
+    app.sync_zoom();
+    app.listen();
+    blitz_arena::chrome::pages::install_error_page();
+    app
 }
 
 /// The tab strip and toolbar over a blank page, on the CPU renderer: what the window shows while
@@ -1363,6 +1373,7 @@ fn run() {
     let home = blitz_arena::chrome::settings::home_url(&settings);
     let restore = settings.restore;
     app.shell.settings = settings;
+    app.sync_zoom(); // before the restored tabs lay out
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
     app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // A finished request ends the loop's wait at once, not at the next 16 ms turn.
@@ -1396,16 +1407,16 @@ fn run() {
     }
     log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     let hold = strikes >= blitz_arena::crash_loop::HOLD_ACTIVE_AT;
-    let restored_tabs = !std::env::args().any(|a| a == "--fresh") && (restore || restarted) && app.restore_session_after(strikes, |app| show_window(app, &mut window));
+    let restored_tabs = !std::env::args().any(|a| a == "--fresh") && (restore || restarted) && app.restore_browser_session(strikes, |app| show_window(app, &mut window));
     if !restored_tabs || hold {
         // After repeated crashes the home page may be what crashes.
-        app.new_tab(if hold { "about:blank" } else { &home });
+        app.open_tab_url(if hold { "about:blank" } else { &home });
     }
     if hold {
         app.status = format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try).");
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
-        app.new_tab(&normalize_url(&arg));
+        app.open_tab_url(&normalize_url(&arg));
     }
     log::debug!(target: "startup", "session at {:.0} ms", common::since_process_start_ms());
 
@@ -1675,8 +1686,8 @@ fn run() {
                 // Middle click on a link: open it in a background tab.
                 if let Some(url) = app.link_at(mouse.0, mouse.1 - chrome_h() as f32) {
                     let i = app.active;
-                    app.new_tab(&url);
-                    app.activate(i);
+                    app.open_from_page(&url);
+                    app.switch_tab(i);
                 }
             }
         }
@@ -1684,8 +1695,8 @@ fn run() {
         if let Some((i, url)) = app.take_navigation() {
             if ctrl {
                 let cur = app.active;
-                app.new_tab(&url);
-                app.activate(cur);
+                app.open_from_page(&url);
+                app.switch_tab(cur);
             } else {
                 app.load(i, url, true);
             }
@@ -2032,6 +2043,7 @@ fn run() {
     os_win::hide(hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
     app.save_session();
+    app.shell.profile.flush(); // history (chrome/profile.rs)
     if let Some(c) = crashes.as_mut() {
         c.healthy(); // after the save: a crash while saving counts
     }

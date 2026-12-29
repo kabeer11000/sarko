@@ -65,7 +65,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
         MenuKind::Tab(i) => {
             let t = &app.tabs[i];
             let asleep = matches!(t.state, State::Asleep(_));
-            let pin = if i < app.shell.pinned { "Unpin tab" } else { "Pin tab" };
+            let pin = if i < app.pinned() { "Unpin tab" } else { "Pin tab" };
             let mut v = vec![e(&format!("m-reload-{i}"), "Reload", if i == app.active { "Ctrl+R" } else { "" }, true), e(&format!("m-dup-{i}"), "Duplicate", "", true), e(&format!("m-pin-{i}"), pin, "", true)];
             v.push(sep());
             if asleep {

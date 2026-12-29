@@ -9,6 +9,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub use crate::api::view::site;
+
 /// History entries kept; the lowest-frecency ones go first.
 const HISTORY_MAX: usize = 5000;
 
@@ -70,16 +72,6 @@ fn key(url: &str) -> &str {
 /// Pages that go into history: web pages and files, not internal or blank pages.
 pub fn recordable(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file:")) && !crate::devtools::is_ui_url(url)
-}
-
-/// Site key for per-site zoom: the host; URLs without one (files) share their scheme's key,
-/// as in Chromium. A slice of `url`, no allocation: page_viewport asks for it every frame.
-pub fn site(url: &str) -> &str {
-    let Some((scheme, rest)) = url.split_once("://") else { return key(url) };
-    let auth = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
-    let host = if host.starts_with('[') { host.split_inclusive(']').next().unwrap_or(host) } else { host.split(':').next().unwrap_or(host) };
-    if host.is_empty() { scheme } else { host }
 }
 
 fn clean(s: &str) -> String {

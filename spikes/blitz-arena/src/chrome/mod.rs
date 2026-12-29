@@ -9,9 +9,10 @@
 //! a state change, a hover change, the spinner while a tab loads, the open panel twice a
 //! second. With nothing loading and the panel closed, the chrome costs nothing per frame.
 //!
-//! Sizes are CSS px; `App::ui_scale` converts to window pixels (DPI, owned by the text stream).
+//! Sizes are CSS px (the renderer applies DPI, `App::scale`).
 
 pub mod commands;
+mod events;
 mod keys;
 mod menus;
 mod mouse;
@@ -37,7 +38,7 @@ pub mod win;
 use crate::arena::Arena;
 use crate::common;
 use crate::downloads;
-use crate::engine::{App, chrome_h, outside_copy};
+use crate::engine::{App, CHROME_H, outside_copy};
 use blitz_dom::{DocumentConfig, local_name};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -47,6 +48,19 @@ use std::time::Instant;
 
 /// Diagnostics panel height (CSS px), taken from the bottom of the content area.
 pub const PANEL_H: f32 = 250.0;
+/// The bookmarks bar, a row under the toolbar when shown.
+pub const BOOKMARKS_H: usize = 28;
+static BOOKMARKS_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_bookmarks_bar(on: bool) {
+    BOOKMARKS_BAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Height of the browser chrome above the page as it is now (CSS px).
+pub fn chrome_h() -> usize {
+    CHROME_H + if BOOKMARKS_BAR.load(std::sync::atomic::Ordering::Relaxed) { BOOKMARKS_H } else { 0 }
+}
+
 /// Page scrollbar width (CSS px), drawn over the right edge of the content.
 pub const SCROLLBAR_W: f32 = 12.0;
 pub const ZOOMS: [f32; 13] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0];
@@ -89,8 +103,6 @@ pub struct HibStat {
 
 #[derive(Default)]
 pub struct Shell {
-    /// Content processes of `State::Remote` tabs (src/remote.rs); None: one process.
-    pub remote: Option<Box<crate::ipc::tabs::Tabs>>,
     /// Dark theme (follows the Windows app theme at startup; toggled from the menu).
     pub dark: bool,
     /// Id of the chrome element under the pointer (hover style, tooltips).
@@ -108,8 +120,6 @@ pub struct Shell {
     pub find: Option<find::Find>,
     /// Closed tabs (history, index) for Ctrl+Shift+T, newest last.
     pub closed: Vec<(Vec<String>, usize)>,
-    /// Process mode: ids of tabs that are hibernated (the mirrored tab list has no arenas).
-    pub asleep: std::collections::HashSet<u64>,
     /// First tab shown when the strip overflows.
     pub tab_scroll: usize,
     /// Console lines scrolled up from the newest (diagnostics panel; 0 = follow new output).
@@ -122,8 +132,8 @@ pub struct Shell {
     /// Address bar: caret (chars) and whether the whole text is selected.
     pub caret: usize,
     pub select_all: bool,
-    /// The first `pinned` tabs of the strip are pinned (icon only, no close button).
-    pub pinned: usize,
+    /// Ids of pinned tabs: they lead the strip (icon only, no close button). `App::pinned`.
+    pub pinned: std::collections::HashSet<u64>,
     /// Other end of a partial selection (chars); `caret` is the moving one.
     pub anchor: Option<usize>,
     /// The left button is down in the address bar (drag selects).
@@ -153,8 +163,6 @@ pub struct Shell {
     pub profile: profile::Profile,
     /// Address bar suggestions (omnibox.rs).
     pub omni: omnibox::Omni,
-    /// The next load comes from the chrome (may open sarko:// pages; pages.rs).
-    pub user_nav: bool,
     /// Load indicator per tab id (progress.rs).
     pub loads: HashMap<u64, progress::Bar>,
     /// The status bubble (hovered link, short messages) is over the page.
@@ -199,8 +207,8 @@ impl Shell {
     }
 
     /// Window pixels the diagnostics panel takes from the content area.
-    pub fn panel_px(&self, scale: f32) -> usize {
-        if self.panel { (PANEL_H * scale).round() as usize } else { 0 }
+    pub fn panel_px(&self) -> usize {
+        if self.panel { PANEL_H.round() as usize } else { 0 }
     }
 }
 
@@ -209,32 +217,17 @@ pub fn is_loading(t: &crate::engine::Tab) -> bool {
 }
 
 impl App {
-    /// Scale from the App's coordinates to chrome CSS px. App coordinates (`w`, `h`, pointer)
-    /// are already CSS px and the renderer applies DPI (`App::scale`), so this is 1.
-    pub fn ui_scale(&self) -> f32 {
-        1.0
+    /// Tell the engine how much of the window the toolbar and the panel take. Call after
+    /// either changes, before input or painting uses the page area.
+    pub fn sync_insets(&mut self) {
+        self.set_insets(crate::api::Insets { top: chrome_h(), bottom: self.shell.panel_px() });
     }
 
-    /// Zoom of the active tab's page.
-    pub fn zoom(&self) -> f32 {
-        self.tab_zoom(self.active)
-    }
-
-    /// Zoom of tab i: an embedder's for that tab, else its site's, else the default.
-    pub(crate) fn tab_zoom(&self, i: usize) -> f32 {
-        let Some(t) = self.tabs.get(i) else { return self.shell.settings.zoom };
-        self.overrides.zoom.get(&t.id).copied().or_else(|| self.shell.profile.site_zoom(t.url())).unwrap_or(self.shell.settings.zoom)
-    }
-
-    /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
-    pub fn page_viewport(&self, i: usize) -> Viewport {
-        if let Some(vp) = self.tabs.get(i).and_then(|t| self.overrides.viewports.get(&t.id)) {
-            return vp.clone(); // an embedder's view (src/api)
-        }
-        let (vw, vh) = self.view();
-        let mut vp = self.viewport(vw, vh);
-        vp.zoom = self.tab_zoom(i);
-        vp
+    /// Hand the engine the zoom settings; call when the default or a site's zoom changes,
+    /// and before the session restore.
+    pub fn sync_zoom(&mut self) {
+        self.overrides.default_zoom = self.shell.settings.zoom;
+        self.overrides.site_zoom.clone_from(&self.shell.profile.zoom);
     }
 
     /// Per-frame chrome upkeep: spinner, tooltip delay, favicons, panel refresh. Sets
@@ -244,6 +237,7 @@ impl App {
     /// Otherwise the loop sleeps until input or the next JS due time (browser.rs idle_update).
     pub fn polling(&self) -> bool {
         self.tabs.iter().any(|t| is_loading(t) || t.root().is_some_and(|r| r.js.busy()))
+            || self.events.as_ref().is_some_and(|q| !q.is_empty())
             || !self.handlers.is_empty()
             || !self.script_reqs.is_empty()
             || !self.js_fetch_reqs.is_empty()
@@ -251,7 +245,7 @@ impl App {
             || self.shell.panel
             || self.shell.settings.hud
             || self.shell.drag.is_some()
-            || self.shell.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.rendering || t.hibernating.is_some()))
+            || self.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.rendering || t.hibernating.is_some()))
             || self.shell.omni.pending()
             || !self.shell.loads.is_empty()
             || downloads::running()
@@ -259,6 +253,10 @@ impl App {
     }
 
     pub fn chrome_tick(&mut self) {
+        self.sync_insets();
+        self.sync_pins(); // tabs DevTools closed
+        pages::DARK.store(self.shell.dark, std::sync::atomic::Ordering::Relaxed);
+        self.apply_tab_events();
         let now = Instant::now();
         self.chrome_dirty |= self.progress_tick();
         // A status message is a passing note; a sign-in prompt stays until answered.
@@ -337,6 +335,7 @@ impl App {
                 }
             }
         }
+        self.apply_tab_events(); // pages of ours reloaded above
     }
 
     /// Rebuild the chrome documents in the chrome arena (call when `chrome_dirty`).
@@ -344,8 +343,7 @@ impl App {
         if self.edit.is_none() && !self.shell.omni.items.is_empty() {
             self.shell.omni.clear(); // the field lost focus
         }
-        let s = self.ui_scale();
-        let (wc, hc) = (self.w as f32 / s, self.h as f32 / s);
+        let (wc, hc) = (self.w as f32, self.h as f32);
         let bar_html = html::bar(self, wc);
         let mut layers: Vec<((f32, f32, f32, f32), String)> = Vec::new();
         if self.shell.panel {
@@ -474,8 +472,7 @@ impl App {
 
     /// Paint the (already built) chrome documents through the renderer, after the content.
     pub fn paint_chrome(&mut self) {
-        let s = self.ui_scale();
-        let px = |v: f32| (v * s).round() as u32;
+        let px = |v: f32| v.round() as u32;
         let Some(chrome) = self.chrome.as_ref() else { return };
         if chrome.root() == 0 || self.renderer.is_none() {
             return;
@@ -496,7 +493,6 @@ impl App {
 
     /// Caret position (chars) in the address bar text for window x.
     pub(crate) fn url_index(&self, x: f32) -> Option<usize> {
-        let x = x / self.ui_scale();
         let (chrome, docs) = self.docs()?;
         let doc = &docs.bar;
         let byte = chrome.enter(|| {
@@ -530,8 +526,6 @@ impl App {
 
     /// The id attribute of the chrome element at window pixel (x, y), popups first.
     pub fn chrome_hit(&self, x: f32, y: f32) -> Option<String> {
-        let s = self.ui_scale();
-        let (x, y) = (x / s, y / s);
         let (chrome, docs) = self.docs()?;
         let doc = docs
             .layers
@@ -555,8 +549,7 @@ impl App {
 
     /// True when window pixel (x, y) is chrome (bar, panel or a popup), not page.
     pub fn over_chrome(&self, x: f32, y: f32) -> bool {
-        let s = self.ui_scale();
-        let (xc, yc) = (x / s, y / s);
+        let (xc, yc) = (x, y);
         if yc < chrome_h() as f32 || y >= (chrome_h() + self.view().1 as usize) as f32 {
             return true;
         }
@@ -577,19 +570,18 @@ impl App {
         let (track_y, track_h) = (chrome_h() as f32, self.view().1 as f32);
         let thumb_h = (track_h * vh_css / height as f32).max(24.0).min(track_h);
         let thumb_y = track_y + (track_h - thumb_h) * (root.scroll / max).clamp(0.0, 1.0) as f32;
-        let w = SCROLLBAR_W * self.ui_scale();
+        let w = SCROLLBAR_W;
         Some((self.w as f32 - w, track_y, track_h, thumb_y, thumb_h, max))
     }
 
     /// Draw the page scrollbar over the content (after render_content).
     pub fn paint_scrollbar(&mut self) {
         let Some((x, _, _, ty, th, _)) = self.scrollbar() else { return };
-        let s = self.ui_scale();
         let hot = self.shell.sb_drag.is_some() || crate::offthread::dragging();
         let colour = if hot { 0x7d828a } else { 0xb4b8be };
         let Some(r) = self.renderer.as_mut() else { return };
-        let inset = (3.0 * s).round() as u32;
-        let w = (SCROLLBAR_W * s).round() as u32;
+        let inset = 3;
+        let w = SCROLLBAR_W.round() as u32;
         r.fill((x as u32 + inset, ty as u32 + 2, w - 2 * inset, (th as u32).saturating_sub(4)), colour);
     }
 }
@@ -602,7 +594,7 @@ pub fn tab_of(id: &str) -> Option<usize> {
 
 impl App {
     /// Page-area CSS px (0,0 = its top-left; what input.rs takes) to the document's CSS px:
-    /// divides by the active document's zoom (DPI is already out, see `ui_scale`).
+    /// divides by the active document's zoom (DPI is already out).
     pub fn page_xy(&self, x: f32, y: f32) -> (f32, f32) {
         let s = self.tabs.get(self.active).and_then(|t| t.root()).map_or(1.0, |r| r.doc.viewport().zoom);
         if s == 1.0 || x < 0.0 {

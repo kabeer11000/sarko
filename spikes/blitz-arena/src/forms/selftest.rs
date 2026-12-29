@@ -199,6 +199,7 @@ pub(crate) fn pump(app: &mut App, ms: u64) {
     while t0.elapsed() < Duration::from_millis(ms) {
         app.pump_network();
         app.tick_js();
+        app.apply_tab_events();
         app.tick_input();
         // What the browser shell does with document navigations (links, GET forms).
         if let Some((i, u)) = app.take_navigation() {

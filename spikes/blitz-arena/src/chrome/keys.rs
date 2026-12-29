@@ -98,14 +98,14 @@ impl App {
             }
             "Tab" if m.ctrl => {
                 let n = self.tabs.len();
-                self.activate(if m.shift { (i + n - 1) % n } else { (i + 1) % n });
+                self.switch_tab(if m.shift { (i + n - 1) % n } else { (i + 1) % n });
                 true
             }
             _ if m.ctrl && !m.shift && digit.is_some_and(|d| d >= 1) => {
                 let d = digit.unwrap();
                 let k = if d == 9 { self.tabs.len() - 1 } else { d - 1 };
                 if k < self.tabs.len() {
-                    self.activate(k);
+                    self.switch_tab(k);
                 }
                 true
             }
@@ -205,7 +205,7 @@ impl App {
             }
             "PageDown" | "PageUp" if m.ctrl => {
                 let n = self.tabs.len();
-                self.activate((i + if key == "PageDown" { 1 } else { n - 1 }) % n);
+                self.switch_tab((i + if key == "PageDown" { 1 } else { n - 1 }) % n);
                 true
             }
             "Delete" if m.ctrl && m.shift => {

@@ -39,6 +39,7 @@ pub(super) fn settle(app: &mut App) {
 
 /// One frame as the window loop paints it; returns the pixels.
 pub(super) fn frame(app: &mut App) -> Vec<u32> {
+    app.apply_tab_events();
     if app.chrome_dirty {
         app.render_chrome();
     }
@@ -101,7 +102,7 @@ fn press_outline(app: &mut App, c: &mut Checks) {
         let mut buf = vec![0u32; app.w * app.h];
         app.render_content(&mut buf);
         app.paint_chrome();
-        app.renderer.as_mut().and_then(|r| r.present().map(|p| p[..app.w * crate::engine::chrome_h()].to_vec())).unwrap_or_default()
+        app.renderer.as_mut().and_then(|r| r.present().map(|p| p[..app.w * super::chrome_h()].to_vec())).unwrap_or_default()
     };
     let before = shot(app);
     let at = find(app, "tab-0").unwrap_or_default();
@@ -118,6 +119,9 @@ pub fn run(app: &mut App, child: bool) -> bool {
     crate::input::use_fake_clipboard();
     app.renderer = Some(Renderer::offscreen(if std::env::var_os("SARKO_SHOT_GPU").is_some() { Want::Gpu } else { Want::Cpu }, app.w as u32, app.h as u32));
     if child {
+        if std::env::var_os("OLD_SESSION").is_some() {
+            return old_session_child(app);
+        }
         return revive_child(app);
     }
     let path = crate::tests_dir().join("chrome.html");
@@ -339,6 +343,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("Ctrl+Shift+F toggles the HUD; hidden it costs nothing", idle_off && shown && refreshes && !app.chrome_dirty && find(app, "hud").is_none(), format!("idle {idle_off} shown {shown} refresh {refreshes}"));
 
     ux(app, &mut c, &url);
+    super::selftest_basics::host_pages(app, &mut c);
     super::selftest_basics::pinned(app, &mut c); // last: it closes the other tabs
 
     println!("chrome selftest: {} passed, {} failed", c.0, c.1);
@@ -401,19 +406,19 @@ fn settings(app: &mut App, c: &mut Checks) {
     c.check("defaults restored", normalize_url("a b").starts_with("https://www.google.com/") && super::settings::load(&app.dir) == super::settings::Settings::default(), "");
 
     let i = app.active;
-    app.load(i, "sarko://settings?q=zoom".into(), true);
+    app.visit(i, "sarko://settings?q=zoom".into(), true);
     frame(app);
     let found = count(app, i, ".row");
     let hit = page_click(app, "#s-zoom-inc");
     c.check("settings search finds rows whose controls work", found == 1 && hit && (app.shell.settings.zoom - 1.1).abs() < 0.001 && app.tabs[i].url() == "sarko://settings?q=zoom", format!("{found} rows, {}", app.tabs[i].url()));
     shot(app, "settings-search");
     app.apply_settings(super::settings::Settings::default());
-    app.load(i, "sarko://settings/general".into(), true);
-    app.load(i, "sarko://settings/home?url=example.com".into(), true);
+    app.visit(i, "sarko://settings/general".into(), true);
+    app.visit(i, "sarko://settings/home?url=example.com".into(), true);
     c.check("home page can be typed", app.shell.settings.home == "https://example.com", &app.shell.settings.home);
-    app.load(i, "sarko://settings/home?url=".into(), true);
+    app.visit(i, "sarko://settings/home?url=".into(), true);
 
-    app.load(i, "sarko://settings/about".into(), true);
+    app.visit(i, "sarko://settings/about".into(), true);
     frame(app);
     let dev = app.tabs[i].arena().zip(app.tabs[i].root()).is_some_and(|(a, r)| {
         a.enter(|| r.doc.get_element_by_id("row-update").and_then(|n| r.doc.get_node(n)).is_some_and(|n| n.text_content().contains("development build")))
@@ -609,7 +614,7 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
 
     // The NTP search box submits to sarko://search (a GET form).
     let before = app.tabs[i].history.len();
-    app.load(i, "sarko://search?q=example.com".into(), true);
+    app.visit(i, "sarko://search?q=example.com".into(), true);
     let went = app.tabs[i].url().to_string();
     c.check("new tab search box: sarko://search goes where the address bar would", went == "https://example.com" && app.tabs[i].history.len() == before, &went);
     app.stop_load(i);
@@ -618,9 +623,9 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
     app.open_page(HISTORY);
     let h = app.active;
     let rows = count(app, h, ".row");
-    app.load(h, format!("{HISTORY}?q=Example+Domain"), true);
+    app.visit(h, format!("{HISTORY}?q=Example+Domain"), true);
     let found = count(app, h, ".row");
-    app.load(h, "sarko://history/delete?u=https%3A%2F%2Fexample.com%2F".into(), true);
+    app.visit(h, "sarko://history/delete?u=https%3A%2F%2Fexample.com%2F".into(), true);
     let gone = app.shell.profile.entry("https://example.com/").is_none() && app.tabs[h].url() == HISTORY;
     c.check("sarko://history lists, searches and deletes", rows > 10 && found == 1 && gone, format!("rows {rows} search {found} deleted {gone}"));
     shot(app, "history");
@@ -669,7 +674,7 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
 
     // Internal pages hibernate and revive in another process, pixel-identical.
     app.activate(0);
-    app.new_tab(NEWTAB);
+    app.open_tab_url(NEWTAB);
     frame(app);
     let hash = content_hash(app);
     shot(app, "revive-parent");
@@ -683,6 +688,14 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
     }
     c.check("sarko://newtab hibernates and revives (same and cross-process)", slept && ok, format!("same-process {slept}"));
 
+    let _ = std::fs::write(app.dir.join("session.txt"), "active\t2\n-\t0\tdata:text/html,a\n-\t1\tdata:text/html,b\u{1f}data:text/html,c\n-\t0\tsarko://history\npinned\t2\n");
+    let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--chrome"]).env("OLD_SESSION", "1").output();
+    let ok = out.as_ref().is_ok_and(|o| o.status.success());
+    if let Ok(o) = &out {
+        print!("{}", String::from_utf8_lossy(&o.stdout));
+    }
+    c.check("a session file of an earlier build restores, pinned tabs included", ok, "");
+
     // Clear browsing data asks first.
     app.shell.profile.visit("https://example.com/", "Example Domain");
     app.open_page("sarko://settings/privacy");
@@ -693,11 +706,20 @@ fn ux(app: &mut App, c: &mut Checks, fixture: &str) {
     shot(app, "privacy-cleared");
 }
 
+/// Child process: a session.txt as earlier builds wrote it restores, pins included.
+fn old_session_child(app: &mut App) -> bool {
+    let restored = app.restore_browser_session(0, |_| {});
+    let urls: Vec<&str> = app.tabs.iter().map(|t| t.url()).collect();
+    let ok = restored && urls == ["data:text/html,a", "data:text/html,c", "sarko://history"] && app.pinned() == 2 && app.active == 2 && app.tabs[1].hist == 1;
+    println!("  {} child: an old session file restores (pinned {}, {urls:?})", if ok { "PASS" } else { "FAIL" }, app.pinned());
+    ok
+}
+
 /// Child of the cross-process check: revive the parent's new tab page from its snapshot.
 fn revive_child(app: &mut App) -> bool {
     let want: u64 = std::env::var("EXPECT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let tab: usize = std::env::var("EXPECT_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-    if !app.restore_session() || tab >= app.tabs.len() {
+    if !app.restore_browser_session(0, |_| {}) || tab >= app.tabs.len() {
         println!("  FAIL child: no session");
         return false;
     }

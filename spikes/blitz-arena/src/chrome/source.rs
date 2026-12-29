@@ -32,7 +32,7 @@ impl App {
         let t = &self.tabs[i];
         if !t.url().starts_with("sarko:") {
             let url = format!("sarko://source?tab={}", t.id);
-            self.new_tab(&url);
+            self.open_tab_url(&url);
         }
     }
 

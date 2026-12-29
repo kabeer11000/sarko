@@ -19,11 +19,14 @@
 //! the renderer is rebuilt on demand, geometry is keyed by tab id).
 
 pub mod canvas;
+pub mod events;
 pub mod input;
 pub mod policy;
 pub mod tabs;
 pub mod view;
 
+pub use events::TabEvent;
+pub use view::Insets;
 pub use input::{Button, Ime, Input, Mods, Wheel};
 pub use view::{Geometry, InputEvent, Outcome, Overrides, send};
 
@@ -87,6 +90,10 @@ impl Engine {
             exiting: false,
             shell: Default::default(),
             overrides: Default::default(),
+            remote: None,
+            insets: Default::default(),
+            events: None,
+            host_lines: Vec::new(),
         };
         Ok(Engine { app, gpu, press: (0, Default::default(), false), _statics: statics })
     }

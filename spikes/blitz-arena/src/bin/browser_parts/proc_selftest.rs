@@ -632,6 +632,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
         app.wheel(100.0, y, 0.0, 40.0);
         while t0.elapsed() < Duration::from_secs(5) {
             app.tick_js();
+            app.apply_tab_events();
             if app.content_dirty {
                 turn(app);
                 times.push(t0.elapsed().as_secs_f64() * 1e3);
@@ -680,7 +681,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     app.activate(0);
     check(&format!("shell: woken ({woke:?} ms)"), woke.is_ok() && until(app, settled));
     app.command("close-1");
-    check("shell: the looping tab closes", app.tabs.len() == 1 && app.shell.remote.as_ref().is_some_and(|r| r.tabs.len() == 1));
+    check("shell: the looping tab closes", app.tabs.len() == 1 && app.remote.as_ref().is_some_and(|r| r.tabs.len() == 1));
 
     // View source, save page and the context menu ask the tab's process.
     app.save_page(&scratch);
@@ -721,7 +722,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     blitz_arena::remote::install(app, exe, None);
     let restored = app.restore_session();
     check("shell: session restored into a process", restored && app.tabs.len() == 1 && until(app, settled) && app.remote_live(0) && app.tabs[0].url() == tall);
-    app.shell.remote = None;
+    app.remote = None;
     app.tabs.clear();
     let _ = std::fs::remove_dir_all(&scratch);
     ok
@@ -731,6 +732,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
 pub fn turn(app: &mut App) {
     app.pump_network();
     app.tick_js();
+    app.apply_tab_events();
     app.render_chrome();
     let mut buf = vec![0u32; app.w * app.h];
     app.render_content(&mut buf);

@@ -44,7 +44,7 @@ pub fn compare(exe: PathBuf, app: &mut App) -> bool {
         blitz_arena::remote::install(app, exe, None);
         run("process per tab", app, &base, &mut shot)
     };
-    app.shell.remote = None;
+    app.remote = None;
     app.tabs.clear();
     let _ = std::fs::remove_dir_all(&scratch);
     ok
@@ -118,6 +118,7 @@ fn run(mode: &str, app: &mut App, base: &str, shot: &mut Option<Vec<u32>>) -> bo
         app.wheel(100.0, 300.0, 0.0, 40.0);
         while t0.elapsed() < Duration::from_secs(5) {
             app.tick_js();
+            app.apply_tab_events();
             if app.content_dirty {
                 turn(app);
                 frames.push(t0.elapsed().as_secs_f64() * 1e3);

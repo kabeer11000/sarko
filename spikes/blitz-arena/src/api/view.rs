@@ -10,18 +10,78 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// Page area a host's own UI takes from the window, above and below the page (CSS px). The
+/// default top is the browser toolbar's height (`CHROME_H`): selftests index frames with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Insets {
+    pub top: usize,
+    pub bottom: usize,
+}
+
+impl Default for Insets {
+    fn default() -> Self {
+        Insets { top: crate::engine::CHROME_H, bottom: 0 }
+    }
+}
+
 /// Per-tab layout an embedder (or DevTools emulation) set, by tab id; it may be set before the
 /// tab exists. Absent: the window's page area and the site's zoom.
-#[derive(Default)]
+/// The zoom fields are the host's settings, pushed in as data: zoom must be known when a
+/// document is created, or scripts see a wrong `innerWidth`.
 pub struct Overrides {
     pub viewports: HashMap<u64, Viewport>,
     pub zoom: HashMap<u64, f32>,
+    pub default_zoom: f32,
+    /// Zoom per site key (`site`).
+    pub site_zoom: HashMap<String, f32>,
+}
+
+impl Default for Overrides {
+    fn default() -> Self {
+        Overrides { viewports: HashMap::new(), zoom: HashMap::new(), default_zoom: 1.0, site_zoom: HashMap::new() }
+    }
 }
 
 impl Overrides {
     pub fn forget(&mut self, tab: u64) {
         self.viewports.remove(&tab);
         self.zoom.remove(&tab);
+    }
+}
+
+/// Site key for per-site zoom: the host; URLs without one (files) share their scheme's key,
+/// as in Chromium. A slice of `url`, no allocation: page_viewport asks for it every frame.
+pub fn site(url: &str) -> &str {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.split('#').next().unwrap_or(url) };
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+    let host = if host.starts_with('[') { host.split_inclusive(']').next().unwrap_or(host) } else { host.split(':').next().unwrap_or(host) };
+    if host.is_empty() { scheme } else { host }
+}
+
+impl App {
+    /// Zoom of the active tab's page.
+    pub fn zoom(&self) -> f32 {
+        self.tab_zoom(self.active)
+    }
+
+    /// Zoom of tab i: an embedder's for that tab, else its site's, else the default.
+    pub(crate) fn tab_zoom(&self, i: usize) -> f32 {
+        let o = &self.overrides;
+        let Some(t) = self.tabs.get(i) else { return o.default_zoom };
+        let by_site = || (!o.site_zoom.is_empty()).then(|| o.site_zoom.get(site(t.url())).copied()).flatten();
+        o.zoom.get(&t.id).copied().or_else(by_site).unwrap_or(o.default_zoom)
+    }
+
+    /// Viewport for tab `i`'s document: content size, DPI scale, the tab's zoom.
+    pub fn page_viewport(&self, i: usize) -> Viewport {
+        if let Some(vp) = self.tabs.get(i).and_then(|t| self.overrides.viewports.get(&t.id)) {
+            return vp.clone(); // an embedder's view (src/api)
+        }
+        let (vw, vh) = self.view();
+        let mut vp = self.viewport(vw, vh);
+        vp.zoom = self.tab_zoom(i);
+        vp
     }
 }
 

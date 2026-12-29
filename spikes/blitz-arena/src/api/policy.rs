@@ -48,6 +48,11 @@ pub trait Policy: Send {
     fn permission(&mut self, _tab: u64, _origin: &str, _name: &str) -> Option<bool> {
         None
     }
+    /// The HTML of a failed load's page. Must not call the engine; None: the engine's plain
+    /// page. Default: None.
+    fn error_page(&mut self, _tab: u64, _url: &str, _error: &str) -> Option<String> {
+        None
+    }
     /// May tab `tab` run scripts (content setting)? Asked when a document arrives. Default: true.
     fn javascript(&mut self, _tab: u64) -> bool {
         true
@@ -87,6 +92,10 @@ pub fn file_chooser(tab: u64, multiple: bool) -> Option<Receiver<Vec<PathBuf>>> 
 
 pub fn permission(tab: u64, origin: &str, name: &str) -> Option<bool> {
     ask(None, |p| p.permission(tab, origin, name))
+}
+
+pub fn error_page(tab: u64, url: &str, error: &str) -> Option<String> {
+    ask(None, |p| p.error_page(tab, url, error))
 }
 
 pub fn javascript(tab: u64) -> bool {

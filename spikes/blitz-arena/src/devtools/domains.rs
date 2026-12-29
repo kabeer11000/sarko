@@ -3,7 +3,7 @@
 //! page (page.js); unknown methods answer `{}` so front ends that probe optional domains go on.
 
 use super::cdp::{index, tab_of, target_id, Devtools, Route};
-use crate::engine::{App, Root, State, chrome_h};
+use crate::engine::{App, Root, State};
 use crate::input::Mods;
 use serde_json::{json, Value};
 
@@ -105,7 +105,7 @@ impl Devtools {
         self.inspect = None;
         let Some(i) = index(app, tab) else { return };
         let prev = std::mem::replace(&mut app.active, i);
-        let (x, y) = app.page_xy(x, y - chrome_h() as f32); // the menu's window coordinates
+        let (x, y) = app.page_xy(x, y - app.insets.top as f32); // the menu's window coordinates
         app.active = prev;
         let p = json!({ "x": x, "y": y });
         let _ = self.page_call(app, i, "Sarko.inspectAt", &p, Route { conn, session: session.to_string(), id: Value::Null });

@@ -4,8 +4,9 @@
 //! internal pages and network stay here; the engine's `App` methods forward to the process
 //! for remote tabs. Internal pages (new tab, settings, history...) stay in this process.
 //!
-//! The process table is `Shell::remote` (None: every tab in this process).
+//! The process table is `App::remote` (None: every tab in this process).
 
+use crate::api::{events, TabEvent};
 use crate::engine::{App, State, CHROME_H};
 use crate::ipc::os::Sandbox;
 use crate::ipc::tabs::{RemoteTab, Tabs};
@@ -66,7 +67,7 @@ pub fn install(app: &mut App, exe: PathBuf, tabs_dir: Option<&Path>) {
     // Scenes name the font pack's mapping by address: set before any process is made ready.
     tabs.pack = std::sync::Arc::new(app.files.iter().map(|f| f.1).collect());
     tabs.defer = true;
-    app.shell.remote = Some(Box::new(tabs));
+    app.remote = Some(Box::new(tabs));
 }
 
 /// Pages that run in a content process; the rest (internal pages) stay here.
@@ -84,14 +85,14 @@ impl App {
     /// The process table and tab `i`'s index in it, if the tab is remote.
     fn remote_at(&self, i: usize) -> Option<(&Tabs, usize)> {
         let State::Remote(r) = self.tabs.get(i)?.state else { return None };
-        let tabs = self.shell.remote.as_deref()?;
+        let tabs = self.remote.as_deref()?;
         Some((tabs, tabs.tabs.iter().position(|t| t.id == r.id)?))
     }
 
     /// Run `f` on the process table with tab `i`'s index in it.
     pub(crate) fn remote_with<T>(&mut self, i: usize, f: impl FnOnce(&mut Tabs, usize) -> T) -> Option<T> {
         let j = self.remote_at(i)?.1;
-        Some(f(self.shell.remote.as_deref_mut()?, j))
+        Some(f(self.remote.as_deref_mut()?, j))
     }
 
     /// The process's side of tab `i`.
@@ -102,7 +103,7 @@ impl App {
     /// View source / save page of the active tab: true if its document is in another process
     /// and was asked for (`save` = the folder to save into, None to view).
     pub(crate) fn ask_source(&mut self, save: Option<std::path::PathBuf>) -> bool {
-        let Some(tabs) = self.shell.remote.as_mut() else { return false };
+        let Some(tabs) = self.remote.as_mut() else { return false };
         let Some(State::Remote(r)) = self.tabs.get(self.active).map(|t| &t.state) else { return false };
         let Some(j) = tabs.tabs.iter().position(|t| t.id == r.id) else { return false };
         (tabs.tabs[j].source, tabs.tabs[j].want_source) = (None, Some(save));
@@ -134,7 +135,7 @@ impl App {
     /// A navigation of tab `i`: true if a content process takes it. Moves the tab between
     /// this process and a content process as the URL needs.
     pub(crate) fn remote_load(&mut self, i: usize, url: &str, push: bool, mode: CacheMode) -> bool {
-        if self.shell.remote.is_none() {
+        if self.remote.is_none() {
             return false;
         }
         if let State::Remote(_) = self.tabs[i].state {
@@ -173,7 +174,7 @@ impl App {
         }
         tab.history.truncate(tab.hist + 1);
         let base = tab.hist;
-        let Some(tabs) = self.shell.remote.as_deref_mut() else { return false };
+        let Some(tabs) = self.remote.as_deref_mut() else { return false };
         let j = tabs.open_for(url, self.tabs[i].id);
         let id = tabs.tabs[j].id;
         let tab = &mut self.tabs[i];
@@ -215,6 +216,12 @@ impl App {
         self.remote_with(i, |tabs, j| tabs.close(j));
     }
 
+    /// A remote tab whose content process wrote a snapshot and ended.
+    pub fn remote_asleep(&self, id: u64) -> bool {
+        let Some(State::Remote(r)) = self.tabs.iter().find(|t| t.id == id).map(|t| &t.state) else { return false };
+        self.remote.as_ref().is_some_and(|tabs| tabs.tabs.iter().any(|t| t.id == r.id && t.snapshot.is_some()))
+    }
+
     /// History step inside the process's own entries. False: not one of them.
     pub(crate) fn remote_go(&mut self, i: usize, delta: isize) -> bool {
         let State::Remote(r) = self.tabs[i].state else { return false };
@@ -228,13 +235,13 @@ impl App {
     /// Once per loop turn (`tick_js`): view size, messages from the processes, the active
     /// tab's frame request, and the tab strip's copy of each remote tab.
     pub(crate) fn remote_tick(&mut self) {
-        if self.shell.remote.is_none() {
+        if self.remote.is_none() {
             return;
         }
         let gpu = self.renderer.as_ref().is_some_and(|r| !r.retains_regions());
         let (vw, vh) = self.view();
         let active = self.remote_at(self.active).map(|a| a.1);
-        let Some(mut tabs) = self.shell.remote.take() else { return };
+        let Some(mut tabs) = self.remote.take() else { return };
         if gpu != tabs.gpu {
             tabs.gpu = gpu; // GPU: processes send scenes instead of pixels
             tabs.tabs.iter_mut().for_each(|t| t.dirty = true);
@@ -257,16 +264,17 @@ impl App {
             tabs.set_zoom(j, z);
             // The context menu opened before the selection arrived.
             if let Some((text, editable)) = tabs.tabs[j].context.take().filter(|_| i == self.active) {
-                (self.shell.ctx_text, self.shell.ctx_editable) = (text, editable);
-                self.chrome_dirty = true;
+                let tab = self.tabs[i].id;
+                events::push(&mut self.events, || TabEvent::Selection { tab, text: text.clone(), editable });
             }
             if tabs.tabs[j].source.is_some() {
                 sources.extend(tabs.tabs[j].want_source.take().map(|w| (i, w)));
             }
             // The process's answer to a find in the tab on screen.
             if let Some((count, index)) = tabs.tabs[j].found.take() {
-                if let Some(f) = self.shell.find.as_mut().filter(|_| i == self.active) {
-                    (f.count, f.index) = (count, index);
+                if i == self.active {
+                    let tab = self.tabs[i].id;
+                    events::push(&mut self.events, || TabEvent::Found { tab, count, index });
                 }
             }
         }
@@ -283,19 +291,14 @@ impl App {
             tab.doc_req = t.loading.then_some(0);
             if tab.title != t.title {
                 tab.title = t.title.clone();
-                self.shell.profile.title(tab.url(), &tab.title);
+                events::push(&mut self.events, || TabEvent::Title { tab: tab.id, url: tab.url().to_string(), title: tab.title.clone() });
             }
             if loaded {
-                self.shell.profile.visit(tab.url(), &tab.title); // history (chrome/profile.rs)
+                events::push(&mut self.events, || TabEvent::Visited { tab: tab.id, url: tab.url().to_string(), title: tab.title.clone() });
             }
             if tab.note != t.note {
                 tab.note = t.note.clone();
                 self.chrome_dirty = true;
-            }
-            if t.snapshot.is_some() {
-                self.shell.asleep.insert(tab.id);
-            } else {
-                self.shell.asleep.remove(&tab.id);
             }
         }
         let opened = std::mem::take(&mut tabs.opened);
@@ -303,7 +306,7 @@ impl App {
         for (tab, conn, text) in tabs.cdp.drain(..) {
             crate::devtools::from_page(tab, conn, text);
         }
-        self.shell.remote = Some(tabs);
+        self.remote = Some(tabs);
         // The documents view source and save page waited for.
         for (i, save) in sources {
             match save {

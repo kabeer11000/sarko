@@ -3,7 +3,8 @@
 
 use crate::arena;
 use crate::blocked::{Shell, Tab};
-use crate::engine::{App, chrome_h};
+use super::chrome_h;
+use crate::engine::App;
 use crate::press::Rect;
 use blitz_dom::BaseDocument;
 

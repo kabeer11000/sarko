@@ -103,6 +103,13 @@ thread_local! {
 
 pub(super) const MOVE_JS_INTERVAL: Duration = Duration::from_millis(16);
 
+/// The host toolbar's height, for `screenY` (`App::set_insets`).
+static SCREEN_TOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(crate::engine::CHROME_H);
+
+pub(crate) fn set_screen_top(top: usize) {
+    SCREEN_TOP.store(top, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(super) fn now() -> Timestamp {
     static T0: OnceLock<Instant> = OnceLock::new();
     Timestamp::from_duration(T0.get_or_init(Instant::now).elapsed())

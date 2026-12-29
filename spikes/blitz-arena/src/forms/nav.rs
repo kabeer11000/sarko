@@ -135,6 +135,11 @@ pub fn blitz_navigation(tab: u64, o: &blitz_traits::navigation::NavigationOption
 
 /// Perform a page's navigation request in tab `i`.
 pub(crate) fn navigate(app: &mut App, i: usize, req: NavRequest) {
+    // Page-initiated (script or form): only a `sarko:` document may name a `sarko:` URL.
+    if crate::engine::is_host_url(&req.url) && !app.tabs[i].root().is_some_and(|r| crate::engine::is_host_url(r.doc.url().as_str())) {
+        app.status = format!("blocked navigation to {}", req.url);
+        return;
+    }
     if req.new_tab() {
         return open_tab(app, app.tabs[i].id, req, 0);
     }
@@ -189,7 +194,7 @@ pub(crate) fn open_tab(app: &mut App, opener: u64, req: NavRequest, window: u32)
     // Embedder policy (src/api): an embedder opens new windows itself. Pages never open
     // internal sarko:// pages (chrome/pages.rs).
     // A javascript: URL opens no tab (target=_blank href="javascript:void(0)" links).
-    if !crate::api::policy::new_window(opener, &req.url) || req.url.starts_with("sarko:") || crate::engine::javascript_url(&req.url).is_some() {
+    if !crate::api::policy::new_window(opener, &req.url) || crate::engine::is_host_url(&req.url) || crate::engine::javascript_url(&req.url).is_some() {
         crate::popups::refused(window);
         return;
     }
@@ -290,7 +295,7 @@ fn apply_ops(app: &mut App, i: usize) {
             Op::Nav(req) => navigate(app, i, req),
             Op::Close => {
                 if !crate::popups::close_self() {
-                    app.close_tab_remembered(i);
+                    app.request_close(i);
                 }
                 return;
             }

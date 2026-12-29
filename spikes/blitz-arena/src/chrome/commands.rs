@@ -7,7 +7,8 @@
 use super::html::scroll_to_active;
 use super::pages::{BOOKMARKS, DOWNLOADS, HISTORY, NEWTAB};
 use super::{Menu, MenuKind, ZOOMS, is_loading, tab_of};
-use crate::engine::{App, chrome_h, HOME, State, mb};
+use super::chrome_h;
+use crate::engine::{App, HOME, State, mb};
 use std::time::Instant;
 use crate::input::Mods;
 
@@ -18,7 +19,7 @@ const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
 
 impl App {
     pub(super) fn wc(&self) -> f32 {
-        self.w as f32 / self.ui_scale()
+        self.w as f32
     }
 
     /// Run a chrome command (an element id of the chrome or a menu entry).
@@ -31,7 +32,7 @@ impl App {
         let n = |p: &str| id.strip_prefix(p).and_then(|v| v.parse::<usize>().ok()).filter(|&k| k < self.tabs.len());
         match id {
             "new" | "m-new" => {
-                self.new_tab(NEWTAB);
+                self.open_tab_url(NEWTAB);
                 self.focus_address();
             }
             "m-history" => self.open_page(HISTORY),
@@ -54,8 +55,8 @@ impl App {
             "m-page-reload" => self.reload(i),
             "m-link-tab" => {
                 let url = self.shell.ctx_link.clone();
-                self.new_tab(&url);
-                self.activate(i);
+                self.open_from_page(&url);
+                self.switch_tab(i);
             }
             "m-link-copy" => crate::input::clip_set(&self.shell.ctx_link),
             "m-copy" => crate::input::clip_set(&self.shell.ctx_text),
@@ -128,9 +129,9 @@ impl App {
                     self.reload(k);
                 } else if let Some(k) = n("m-dup-") {
                     let url = self.tabs[k].url().to_string();
-                    self.new_tab(&url);
+                    self.open_tab_url(&url);
                     let t = self.tabs.pop().unwrap();
-                    let to = (k + 1).max(self.shell.pinned);
+                    let to = (k + 1).max(self.pinned());
                     self.tabs.insert(to, t);
                     self.active = to;
                 } else if let Some(k) = n("m-pin-") {
@@ -149,11 +150,11 @@ impl App {
                     self.close_tab_remembered(k);
                 } else if let Some(k) = n("m-others-") {
                     let keep = self.tabs[k].id;
-                    while let Some(j) = self.tabs.iter().enumerate().position(|(j, t)| j >= self.shell.pinned && t.id != keep) {
+                    while let Some(j) = (self.pinned()..self.tabs.len()).find(|&j| self.tabs[j].id != keep) {
                         self.close_tab_remembered(j);
                     }
                 } else if let Some(k) = tab_of(id).filter(|&k| k < self.tabs.len()) {
-                    self.activate(k);
+                    self.switch_tab(k);
                 }
             }
         }
@@ -173,7 +174,7 @@ impl App {
 
     pub fn close_tab_remembered(&mut self, i: usize) {
         if self.tabs.len() == 1 {
-            self.new_tab(NEWTAB); // the window keeps a tab: a new tab page, not the engine's HOME
+            self.open_tab_url(NEWTAB); // the window keeps a tab: a new tab page, not the engine's HOME
         }
         let t = &self.tabs[i];
         if (t.url() != HOME && t.url() != NEWTAB) || t.history.len() > 1 {
@@ -183,18 +184,62 @@ impl App {
             self.shell.closed.push((t.history.clone(), t.hist));
         }
         self.overrides.zoom.remove(&t.id);
+        self.shell.pinned.remove(&t.id);
         self.close_tab(i);
+        self.edit = None;
+        self.sync_pins();
+    }
+
+    /// Activate tab `i` for the user: the find bar and the address being typed stay behind.
+    pub fn switch_tab(&mut self, i: usize) {
+        if i < self.tabs.len() {
+            if i != self.active {
+                self.find_close(); // its matches belong to the tab being left
+            }
+            self.edit = None;
+        }
+        self.activate(i);
+    }
+
+    /// How many tabs lead the strip pinned.
+    pub fn pinned(&self) -> usize {
+        self.tabs.iter().take_while(|t| self.shell.pinned.contains(&t.id)).count()
+    }
+
+    /// Keep the session's `pinned` line current.
+    pub(super) fn sync_pins(&mut self) {
+        let n = self.pinned();
+        let line = (n > 0).then(|| format!("pinned\t{n}"));
+        if self.host_lines.iter().find(|l| l.starts_with("pinned\t")) != line.as_ref() {
+            self.host_lines.retain(|l| !l.starts_with("pinned\t"));
+            self.host_lines.extend(line);
+        }
+    }
+
+    /// `restore_session_after` with the browser's own line of the session: the pinned tabs.
+    pub fn restore_browser_session(&mut self, strikes: u32, listed: impl FnOnce(&mut Self)) -> bool {
+        self.restore_session_after(strikes, |app| {
+            let n = app.host_lines.iter().find_map(|l| l.strip_prefix("pinned\t")?.parse().ok()).unwrap_or(0);
+            app.shell.pinned = app.tabs.iter().take(n).map(|t| t.id).collect();
+            listed(app);
+        })
     }
 
     /// Pin tab `k` (it moves to the end of the pinned ones) or unpin it (to their right).
     pub fn toggle_pin(&mut self, k: usize) {
         let active = self.tabs[self.active].id;
-        let pin = k >= self.shell.pinned;
+        let n = self.pinned();
+        let pin = k >= n;
         let t = self.tabs.remove(k);
-        self.shell.pinned = if pin { self.shell.pinned + 1 } else { self.shell.pinned - 1 };
-        let to = if pin { self.shell.pinned - 1 } else { self.shell.pinned };
+        if pin {
+            self.shell.pinned.insert(t.id);
+        } else {
+            self.shell.pinned.remove(&t.id);
+        }
+        let to = if pin { n } else { n - 1 };
         self.tabs.insert(to, t);
         self.active = self.tabs.iter().position(|t| t.id == active).unwrap_or(to);
+        self.sync_pins();
         self.chrome_dirty = true;
     }
 
@@ -202,10 +247,10 @@ impl App {
     pub fn open_page(&mut self, url: &str) {
         match self.tabs.iter().position(|t| t.url().split('?').next() == Some(url)) {
             Some(k) => {
-                self.activate(k);
+                self.switch_tab(k);
                 self.reload(k); // regenerate from the current profile
             }
-            None => self.new_tab(url),
+            None => self.open_tab_url(url),
         }
     }
 
@@ -222,10 +267,9 @@ impl App {
 
     pub fn reopen_tab(&mut self) {
         let Some((history, hist)) = self.shell.closed.pop() else { return };
-        self.new_tab(&history[hist]);
-        let t = self.tabs.last_mut().unwrap();
-        t.history = history;
-        t.hist = hist;
+        let url = history[hist].clone();
+        self.active = self.push_tab(history, hist);
+        self.visit(self.active, url, false);
     }
 
     pub fn sleep_background(&mut self) {
@@ -261,12 +305,13 @@ impl App {
         (self.shell.ctx_text, self.shell.ctx_editable) = self.selection();
         // A page in its own process answers later (remote.rs `remote_tick` fills the menu).
         self.remote_input(|| crate::ipc::Msg::Page { op: crate::ipc::page_op::CONTEXT, n: 0.0, text: String::new() });
-        self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x / self.ui_scale(), y: y / self.ui_scale() });
+        self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x, y: y });
         self.chrome_dirty = true;
     }
 
     pub fn toggle_panel(&mut self) {
         self.shell.panel = !self.shell.panel;
+        self.sync_insets();
         self.content_dirty = true;
         self.chrome_dirty = true;
     }
@@ -278,6 +323,7 @@ impl App {
         self.overrides.zoom.remove(&id); // an embedder's per-tab zoom gives way
         let default = (z - self.shell.settings.zoom).abs() < 0.001;
         self.shell.profile.set_site_zoom(&url, (!default).then_some(z));
+        self.sync_zoom();
         self.status = format!("zoom {:.0}%", z * 100.0);
         self.content_dirty = true;
         self.chrome_dirty = true;

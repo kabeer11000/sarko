@@ -6,6 +6,7 @@ use anyrender::render_to_buffer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use crate::arena::{self, Arena, Hibernated};
 use crate::{common, net};
+use crate::api::TabEvent;
 use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Body, Bytes, NetHandler, NetProvider, Request};
@@ -17,18 +18,6 @@ use std::time::{Duration, Instant};
 
 
 pub const CHROME_H: usize = 76;
-/// The bookmarks bar, a row under the toolbar when shown (browser only).
-pub const BOOKMARKS_H: usize = 28;
-static BOOKMARKS_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn set_bookmarks_bar(on: bool) {
-    BOOKMARKS_BAR.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Height of the browser chrome above the page as it is now (CSS px).
-pub fn chrome_h() -> usize {
-    CHROME_H + if BOOKMARKS_BAR.load(std::sync::atomic::Ordering::Relaxed) { BOOKMARKS_H } else { 0 }
-}
 pub const HOME: &str = "about:blitz";
 /// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
 /// that mark visible views once per turn.
@@ -223,8 +212,30 @@ fn shown_html(ct: &str, url: &str, body: String, len: usize) -> String {
     }
 }
 
+/// A URL of the host's own pages.
+pub fn is_host_url(url: &str) -> bool {
+    url.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("sarko:"))
+}
+
+/// The page of a failed load: the host's (`api::policy`), else a plain one.
+fn error_html(tab: u64, url: &str, error: &str) -> String {
+    crate::api::policy::error_page(tab, url, error)
+        .unwrap_or_else(|| format!("<!doctype html><title>Problem loading page</title><h1>Problem loading page</h1><p>{}</p><p>{}</p>", esc(url), esc(error)))
+}
+
 pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+static SEARCH: Mutex<&str> = Mutex::new("https://www.google.com/search?q=");
+
+/// The search URL typed text is appended to (the host's search engine setting).
+pub fn set_search(template: &'static str) {
+    *SEARCH.lock().unwrap_or_else(|e| e.into_inner()) = template;
+}
+
+fn search_url(query: &str) -> String {
+    format!("{}{query}", SEARCH.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// What the address bar does with typed text: a URL as typed, a host (+ path) over https,
@@ -241,7 +252,7 @@ pub fn normalize_url(input: &str) -> String {
     let scheme = s.split_once(':').is_some_and(|(sc, rest)| matches!(sc.to_ascii_lowercase().as_str(), "about" | "file" | "data" | "sarko") && !rest.is_empty());
     if s.starts_with('?') {
         let q: String = url::form_urlencoded::byte_serialize(s[1..].trim().as_bytes()).collect();
-        crate::chrome::settings::search_url(&q)
+        search_url(&q)
     } else if s.contains("://") || scheme {
         s.to_string()
     } else if (name == "localhost" || name.starts_with("127.") || host.starts_with('[')) && !s.contains(' ') {
@@ -250,7 +261,7 @@ pub fn normalize_url(input: &str) -> String {
         format!("https://{s}")
     } else {
         let q: String = url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
-        crate::chrome::settings::search_url(&q) // the search engine setting
+        search_url(&q) // the search engine setting
     }
 }
 
@@ -326,6 +337,14 @@ pub struct App {
     /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
     pub shell: crate::chrome::Shell,
     pub overrides: crate::api::Overrides,
+    /// Content processes of `State::Remote` tabs (src/remote.rs); None: one process.
+    pub remote: Option<Box<crate::ipc::tabs::Tabs>>,
+    /// Page area the host's own UI takes from the window (CSS px).
+    pub insets: crate::api::Insets,
+    /// Tab events for the host (src/api/events.rs); None: nobody listens, nothing is queued.
+    pub events: Option<Vec<crate::api::TabEvent>>,
+    /// Host lines of session.txt: written by save, returned by restore.
+    pub host_lines: Vec<String>,
 }
 
 impl Drop for App {
@@ -340,8 +359,16 @@ impl Drop for App {
 
 impl App {
     pub fn view(&self) -> (u32, u32) {
-        let panel = self.shell.panel_px(self.ui_scale());
-        (self.w as u32, (self.h.saturating_sub(chrome_h() + panel)).max(1) as u32)
+        (self.w as u32, (self.h.saturating_sub(self.insets.top + self.insets.bottom)).max(1) as u32)
+    }
+
+    /// The host's UI changed size: the page area and remote views (at their next tick) follow.
+    pub fn set_insets(&mut self, insets: crate::api::Insets) {
+        if self.insets != insets {
+            self.insets = insets;
+            crate::input::set_screen_top(insets.top);
+            (self.content_dirty, self.chrome_dirty) = (true, true);
+        }
     }
 
     /// Device pixels per CSS pixel: the renderer's (monitor DPI / 96), 1 without one.
@@ -361,12 +388,21 @@ impl App {
     }
 
     pub fn new_tab(&mut self, url: &str) {
+        // Pages reach here (ctrl+click, middle click): the host's own pages are opened with
+        // `push_tab` and `load_html`, never by URL.
+        let url = if is_host_url(url) { "about:blank" } else { url };
+        self.active = self.push_tab(vec![url.to_string()], 0);
+        self.load(self.active, url.to_string(), false);
+    }
+
+    /// A tab with this history, not loaded and not activated; returns its index.
+    pub fn push_tab(&mut self, history: Vec<String>, hist: usize) -> usize {
         self.tabs.push(Tab {
             id: self.next_tab,
             state: State::Blank,
-            history: vec![url.to_string()],
-            hist: 0,
-            title: url.to_string(),
+            title: history[hist].clone(),
+            history,
+            hist,
             doc_req: None,
             pending: 0,
             note: String::new(),
@@ -374,8 +410,7 @@ impl App {
             load: Default::default(),
         });
         self.next_tab += 1;
-        self.active = self.tabs.len() - 1;
-        self.load(self.active, url.to_string(), false);
+        self.tabs.len() - 1
     }
 
     /// Start loading `url` in tab `i`; the arena is replaced when the response arrives.
@@ -393,10 +428,9 @@ impl App {
     /// NoCache, hard reload = Reload (its sub-resources too), back/forward = ForceCache after
     /// the back/forward cache (bfcache.rs) had no page for the entry.
     pub fn load_mode(&mut self, i: usize, url: String, push: bool, referrer: Option<String>, mode: net::CacheMode) {
-        // Internal pages (chrome/pages.rs): only from the chrome or another internal page; their
-        // action URLs run here and name the page to show instead.
-        let (mut url, mut push) = (url, push);
-        let user = std::mem::take(&mut self.shell.user_nav);
+        // `sarko:` pages are the host's own (they change its settings): a web page must never
+        // reach them.
+        let host = is_host_url(&url);
         // HTML "navigate to a javascript: URL": the script runs in the current page and the
         // page stays (href="javascript:void(0)" links, bookmarklets typed in the address bar).
         // ponytail: a string result does not replace the document (rare; HTML says it should).
@@ -405,18 +439,28 @@ impl App {
             self.content_dirty = true;
             return;
         }
-        if url.starts_with("sarko:") {
-            if !user && !self.tabs[i].url().starts_with("sarko:") {
+        if host {
+            // Refused unless the tab is on such a page already (a new entry also needs the
+            // document on screen to be one), and when nobody listens to show it.
+            let shown = self.tabs[i].root().is_none_or(|r| is_host_url(r.doc.url().as_str()));
+            if !is_host_url(self.tabs[i].url()) || (push && !shown) || self.events.is_none() {
                 self.status = format!("blocked navigation to {url}");
                 return;
             }
-            match crate::chrome::pages::intercept(self, &url) {
-                Some((u, replace)) => {
-                    url = u;
-                    push &= !replace;
-                }
-                None => return,
+            if mode == net::CacheMode::ForceCache && crate::bfcache::restore(self, i, &url) {
+                (self.content_dirty, self.chrome_dirty) = (true, true);
+                return;
             }
+            // Leave a content process now: until the host answers, its next tick would copy its
+            // own history position back over the tab's.
+            if matches!(self.tabs[i].state, State::Remote(_)) {
+                self.remote_close(i);
+                self.tabs[i].state = State::Blank;
+                self.tabs[i].doc_req = None;
+            }
+            let tab = self.tabs[i].id;
+            crate::api::events::push(&mut self.events, || TabEvent::HostPage { tab, url: url.clone(), push });
+            return;
         }
         if matches!(self.tabs[i].state, State::Remote(_)) && self.remote_load(i, &url, push, mode) {
             return;
@@ -439,12 +483,27 @@ impl App {
         if self.remote_load(i, &url, push, mode) {
             return;
         }
+        let page = (url == HOME).then(|| START_PAGE.to_string());
+        self.open_document(i, url, push, referrer, mode, page);
+    }
+
+    /// Show the host's own page `html` in tab `i` as the document of `url`. Host only: the
+    /// answer to `TabEvent::HostPage` and to the host's own navigations.
+    pub fn load_html(&mut self, i: usize, url: String, html: String, push: bool) {
+        // A content process only shows web pages: this closes it.
+        if self.remote_load(i, &url, push, net::CacheMode::Default) || crate::forms::same_document(self, i, &url, push) {
+            return;
+        }
+        self.open_document(i, url, push, None, net::CacheMode::Default, Some(html));
+    }
+
+    /// Record the history entry and fetch `url`, or parse `page` as its response.
+    fn open_document(&mut self, i: usize, url: String, push: bool, referrer: Option<String>, mode: net::CacheMode, page: Option<String>) {
         if push {
             crate::bfcache::prune(self, self.tabs[i].id, self.tabs[i].hist);
         }
         crate::sw::install_router(self);
         net::set_tab_cache_mode(self.tabs[i].id, if mode == net::CacheMode::Reload { mode } else { net::CacheMode::Default });
-        let page = if url == HOME { Some(START_PAGE.to_string()) } else { crate::chrome::pages::html(self, &url) };
         let tab = &mut self.tabs[i];
         if push {
             tab.history.truncate(tab.hist + 1);
@@ -579,7 +638,7 @@ impl App {
                 let (body, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, None);
                 (shown_html(&ct, &r.url, body, r.body.len()), r.url.clone(), Some(enc))
             }
-            Err(e) => (crate::chrome::pages::error_page(self, self.tabs[i].url(), e), self.tabs[i].url().to_string(), None), // chrome/pages.rs
+            Err(e) => (error_html(tab_id, self.tabs[i].url(), e), self.tabs[i].url().to_string(), None),
         };
         if url.starts_with("http") && !crate::loading::legacy() {
             if !preview {
@@ -667,7 +726,7 @@ impl App {
             arena.enter(|| crate::jsdom::run_scripts(p));
         }
         if res.is_ok() {
-            crate::arena::outside(|| self.shell.profile.visit(&url, &self.tabs[i].title)); // history (chrome/profile.rs)
+            crate::api::events::push(&mut self.events, || TabEvent::Visited { tab: tab_id, url: url.clone(), title: self.tabs[i].title.clone() });
         }
         let tab = &mut self.tabs[i];
         tab.load.t.scripts_ms = t_scripts.elapsed().as_secs_f64() * 1000.0;
@@ -692,7 +751,8 @@ impl App {
             .map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" "));
         if let Some(t) = title.filter(|t| !t.is_empty()) {
             let t = outside_copy(&t);
-            crate::arena::outside(|| self.shell.profile.title(self.tabs[i].url(), &t)); // history (chrome/profile.rs)
+            let tab = &self.tabs[i];
+            crate::api::events::push(&mut self.events, || TabEvent::Title { tab: tab.id, url: tab.url().to_string(), title: t.clone() });
             self.tabs[i].title = t;
         }
     }
@@ -775,7 +835,8 @@ impl App {
             Ok((h, in_place)) => {
                 self.tabs[i].state = State::Asleep(h);
                 self.tabs[i].note = format!("hibernated {} in {ms:.1} ms", mb(bytes));
-                self.shell.note_sleep(self.tabs[i].id, ms, bytes); // diagnostics panel
+                let tab = self.tabs[i].id;
+                crate::api::events::push(&mut self.events, || TabEvent::Slept { tab, ms, bytes });
                 self.chrome_dirty = true;
                 Ok((ms, bytes, in_place))
             }
@@ -823,7 +884,8 @@ impl App {
         self.tabs[i].load.restore = None; // revived: the page has its own state
         crate::anim::pause(self.tabs[i].id); // continue from the hibernated frame
         self.tabs[i].note = format!("revived in {ms:.2} ms");
-        self.shell.note_wake(self.tabs[i].id, ms); // diagnostics panel
+        let tab = self.tabs[i].id;
+        crate::api::events::push(&mut self.events, || TabEvent::Woke { tab, ms });
         self.content_dirty = true;
         self.chrome_dirty = true;
         Ok(ms)
@@ -855,11 +917,7 @@ impl App {
 
     pub fn activate(&mut self, i: usize) {
         if i < self.tabs.len() {
-            if i != self.active {
-                self.find_close(); // its matches belong to the tab being left
-            }
             self.active = i;
-            self.edit = None;
             // A hibernated tab with a kept last frame shows it in the next frame and wakes on
             // the tick after that (render/last.rs, render_tab, tick_js).
             let (vw, vh) = self.view();
@@ -880,9 +938,6 @@ impl App {
         crate::bfcache::forget_tab(self, id);
         self.remote_close(i);
         let tab = self.tabs.remove(i);
-        if i < self.shell.pinned {
-            self.shell.pinned -= 1;
-        }
         if let Some(r) = self.renderer.as_mut() {
             r.drop_last(id);
         }
@@ -898,11 +953,21 @@ impl App {
         if i < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
+        // The browser opens its new tab page before it closes the last one (chrome).
         if self.tabs.is_empty() {
             self.new_tab(HOME);
         } else {
             self.activate(self.active.min(self.tabs.len() - 1));
         }
+    }
+
+    /// A page asked to close tab `i`: the host decides (`CloseRequested`), else it closes.
+    pub(crate) fn request_close(&mut self, i: usize) {
+        if self.events.is_none() {
+            return self.close_tab(i);
+        }
+        let tab = self.tabs[i].id;
+        crate::api::events::push(&mut self.events, || TabEvent::CloseRequested { tab });
     }
 
     pub fn round_trip(&mut self) {
@@ -1496,7 +1561,7 @@ impl App {
         let i = self.active;
         let vp = self.page_viewport(i);
         let w = self.w;
-        let animating = self.render_tab(i, vp, (0, chrome_h() as u32, vw, vh), &mut buf[chrome_h() * w..]);
+        let animating = self.render_tab(i, vp, (0, self.insets.top as u32, vw, vh), &mut buf[self.insets.top * w..]);
         crate::dnd::paint_overlay(self); // the drag image (src/dnd)
         // Frames only while a CSS animation or transition runs (anim.rs).
         let f = &mut self.anim_frames;
