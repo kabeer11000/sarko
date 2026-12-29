@@ -691,3 +691,19 @@ Not done, in the order the profiles suggest:
   promote_styles).
 - Repeated getComputedStyle revisiting damaged elements: unchanged, small on these replays.
 - GC throughput: 4 MiB nursery gives ~6 ms minor GCs often; try 16 MiB against per-tab memory.
+
+## 2026-12-29: Cache API `match` cost (load profiles of real sites)
+YouTube profile (`--probe`, fresh profile): `caches.match` was ~900 ms of page-thread samples in
+9 s, ~550 ms of it opening the entry list file (one open and two parses per match, 90 entries).
+- web/cache.rs keeps index and list files in memory (write-through, system heap;
+  `forget_cache_files` on clear browsing data). web/cache.js reuses the parsed list while its
+  text is unchanged.
+- YouTube, page-thread ms in the Cache API, base -> new: 929 -> 143, 866 -> 168 (list reads
+  549 -> 8). Local page (90 entries, medians of 5): 500 hits 933 -> 699 ms, 500 misses
+  883 -> 614 ms.
+- Left: ~1.2 ms per match (list copied across the boundary and compared, promise and Response
+  work); not profiled further.
+- Found, not fixed: `clear_browsing_data` (chrome/settings.rs) calls `remove_file` on each entry
+  of cachestorage/ and serviceworkers/, which are folders, so they are not cleared.
+- otherdev.com 0.7 s script stall: not reproduced (windowed, GTX 1070: worst script turn 146 ms,
+  second run none over 10 ms logged).

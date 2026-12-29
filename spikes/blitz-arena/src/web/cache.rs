@@ -7,6 +7,9 @@
 //! that hibernates keeps nothing but numbers. Content processes (SARKO_PROCESS=1) have no
 //! profile and no `caches`.
 //!
+//! The index and entry lists are also kept in memory: every `match` reads them, and on Windows
+//! opening a file (virus scan) costs about a millisecond. This process is the only writer.
+//!
 //! ponytail: synchronous file I/O on the tab's thread and a list rewritten per write; quota per
 //! origin, no eviction across origins. A thread and an index per entry if sites need it.
 
@@ -15,8 +18,9 @@ use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Bytes (entry metadata and bodies) one origin may store.
 const QUOTA: u64 = 100 << 20;
@@ -30,6 +34,19 @@ const FULL: &str = "QuotaExceededError: the origin's cache storage is full";
 
 /// One writer at a time over all tabs of this process.
 static LOCK: Mutex<()> = Mutex::new(());
+
+/// Index and list files as on disk (empty: no such file), on the system heap.
+/// ponytail: never trimmed (bodies are not kept); an LRU if a profile's lists grow large.
+static FILES: Mutex<BTreeMap<PathBuf, Arc<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+
+fn files() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, Arc<Vec<u8>>>> {
+    FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The files may have changed behind our back (clear browsing data).
+pub fn forget() {
+    files().clear();
+}
 
 #[derive(Default, Serialize, Deserialize)]
 struct Index {
@@ -65,13 +82,27 @@ fn folder(key: &str) -> String {
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let cached = files().get(path).cloned();
+    let bytes = cached.unwrap_or_else(|| match std::fs::read(path) {
+        Ok(b) => files().entry(path.to_path_buf()).or_insert(Arc::new(b)).clone(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => files().entry(path.to_path_buf()).or_default().clone(),
+        Err(_) => Arc::default(), // passing trouble: read again next time
+    });
+    serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
 /// Write-then-rename: a crash never leaves a truncated file.
 fn write<T: Serialize>(path: &Path, v: &T) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
-    serde_json::to_vec(v).map_err(std::io::Error::other).and_then(|b| std::fs::write(&tmp, b)).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("UnknownError: cache storage: {}", e.kind()))
+    files().remove(path);
+    let bytes = serde_json::to_vec(v).map_err(std::io::Error::other);
+    let done = bytes.and_then(|b| {
+        std::fs::write(&tmp, &b)?;
+        std::fs::rename(&tmp, path)?;
+        files().insert(path.to_path_buf(), Arc::new(b));
+        Ok(())
+    });
+    done.map_err(|e| format!("UnknownError: cache storage: {}", e.kind()))
 }
 
 struct Origin {
@@ -143,6 +174,7 @@ impl Origin {
             let _ = std::fs::remove_file(self.body_path(id, e.id));
         }
         let _ = std::fs::remove_file(self.list_path(id));
+        files().remove(&self.list_path(id));
     }
 
     /// Remove entries `gone` and add `new` (metadata, body), all or nothing.
@@ -245,6 +277,8 @@ fn isolation_quota_and_delete() {
     let mut a = Origin::open(&root, "https://a.test").unwrap();
     let id = a.create("\"v1\"").unwrap();
     a.change(id, &[], &[("{}", b"body")]).unwrap();
+    // What memory holds is what the disk holds.
+    assert_eq!(files()[&a.list_path(id)].as_slice(), std::fs::read(a.list_path(id)).unwrap());
     let e = a.entries(id)[0].id;
     assert_eq!(std::fs::read(a.body_path(id, e)).unwrap(), b"body");
     // Another key never sees it, not even one that would share a readable folder name.

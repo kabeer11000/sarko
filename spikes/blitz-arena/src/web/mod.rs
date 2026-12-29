@@ -14,6 +14,7 @@
 //!   tab (or another process) is ever delivered to it.
 
 mod cache;
+pub use cache::forget as forget_cache_files;
 mod canvas;
 mod canvas_blit;
 mod canvas_text;

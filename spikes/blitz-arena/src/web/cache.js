@@ -33,7 +33,14 @@ const matches = (q, item, o) => {
   const was = new Headers(item.reqHeaders);
   return fields.every((n) => n !== '*' && was.get(n) === q.headers.get(n));
 };
-const entries = (id) => JSON.parse(N(OP.cacheList, id)).map(([eid, meta]) => ({ eid, ...JSON.parse(meta) }));
+// The last list, parsed: every match reads it, and parsing costs more than matching. Entries are
+// never changed, only copied (stored, toRequest).
+let seenText, seenList;
+const entries = (id) => {
+  const text = N(OP.cacheList, id);
+  if (text !== seenText) { seenList = JSON.parse(text).map(([eid, meta]) => ({ eid, ...JSON.parse(meta) })); seenText = text; }
+  return seenList;
+};
 const find = (id, request, o) => {
   if (request === undefined) return entries(id);
   const q = query(request, o);
