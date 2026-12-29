@@ -230,7 +230,8 @@ impl<Component: Animate> Animate for Value<Component> {
         Ok(Value {
             v,
             url_data: self.url_data.clone(),
-            attr_tainted: self.attr_tainted,
+            // sarko patch: interpolation and composition mix both sides.
+            attr_tainted: self.attr_tainted || other.attr_tainted,
         })
     }
 }
@@ -694,6 +695,11 @@ impl CustomAnimatedValue {
                         /* attr_taint */ Default::default(),
                         Some(PropertyIdRef::from(&declaration.name)),
                     )
+                    // sarko patch: keep the taint through the typed value.
+                    .map(|mut v| {
+                        v.attr_tainted |= value.is_attr_tainted();
+                        v
+                    })
                     .unwrap_or_else(|_| ComputedValue::universal(Arc::clone(value)))
                 }
             }),

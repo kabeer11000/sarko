@@ -1989,7 +1989,9 @@ impl<'a> Cascade<'a> {
                 // Don't bother overwriting an existing value with the same
                 // specified value.
                 if let Some(existing_value) = existing_value.as_universal() {
-                    return existing_value != value;
+                    // sarko patch: the same text newly tainted by attr() is a change.
+                    return existing_value != value
+                        || existing_value.is_attr_tainted() != value.is_attr_tainted();
                 }
             },
             CustomDeclarationValue::Parsed(..) => {
@@ -2358,6 +2360,45 @@ fn substitute_all(
                             VarType::Attr(arg.name.name.clone()),
                             attr_fn.fallback.as_ref(),
                         )
+                    },
+                    // sarko patch: if(). Conditions are evaluated in order: each style()
+                    // query's properties become dependencies, and only the taken branch's
+                    // value is followed.
+                    SubstitutionFunction::If(ref if_fn) => {
+                        for branch in if_fn.branches.iter() {
+                            if let Some(ref condition) = branch.condition {
+                                if check_declaration_value_cycle!(condition) {
+                                    continue;
+                                }
+                                let names = if_fn.style_names(
+                                    condition,
+                                    source,
+                                    &mut context.replacement_context(property_id),
+                                );
+                                for name in names {
+                                    visit_link(
+                                        VarType::Custom(name),
+                                        index,
+                                        references_from_non_custom_properties,
+                                        context,
+                                        lowlink,
+                                        self_ref,
+                                    );
+                                }
+                                let holds = if_fn.holds(
+                                    condition,
+                                    source,
+                                    &mut context.replacement_context(property_id),
+                                    &mut false,
+                                );
+                                if !holds {
+                                    continue;
+                                }
+                            }
+                            refs_stack.push(&branch.value.references);
+                            break;
+                        }
+                        continue;
                     },
                     SubstitutionFunction::Var(ref var_fn) => {
                         let name = match &var_fn.name {

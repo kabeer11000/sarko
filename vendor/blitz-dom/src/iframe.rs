@@ -61,8 +61,9 @@ impl BaseDocument {
         // media queries agree across frames before the first layout syncs the size), at the
         // iframe's laid-out size or the default 300x150 CSS px.
         let s = self.viewport.scale();
-        let size = self.get_node(node_id).map(|n| n.final_layout().size).filter(|z| z.width > 0.0 && z.height > 0.0);
-        let (w, h) = size.map_or((300.0, 150.0), |z| (z.width, z.height));
+        // sarko patch: the frame's viewport is its content box (not border and padding).
+        let size = self.get_node(node_id).map(|n| (n.final_layout().content_box_width(), n.final_layout().content_box_height())).filter(|z| z.0 > 0.0 && z.1 > 0.0);
+        let (w, h) = size.unwrap_or((300.0, 150.0));
         let viewport = blitz_traits::shell::Viewport {
             color_scheme: self.viewport.color_scheme,
             window_size: ((w * s) as u32, (h * s) as u32),

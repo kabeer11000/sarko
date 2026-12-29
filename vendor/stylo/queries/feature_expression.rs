@@ -923,6 +923,16 @@ impl QueryStyleRange {
         context: &computed::Context,
         attribute_tracker: &mut AttributeTracker,
     ) -> KleeneValue {
+        self.evaluate_on(context, attribute_tracker, None)
+    }
+
+    // sarko patch: `own` is set for `if()`.
+    pub(crate) fn evaluate_on(
+        &self,
+        context: &computed::Context,
+        attribute_tracker: &mut AttributeTracker,
+        own: Option<&ComputedSubstitutionFunctions>,
+    ) -> KleeneValue {
         match self {
             QueryStyleRange::StyleRange2 {
                 value1,
@@ -934,6 +944,7 @@ impl QueryStyleRange {
                     context,
                     attribute_tracker,
                     &mut PrecomputedHashSet::default(),
+                    own,
                 )
                 .as_ref(),
                 Self::resolve_value(
@@ -941,6 +952,7 @@ impl QueryStyleRange {
                     context,
                     attribute_tracker,
                     &mut PrecomputedHashSet::default(),
+                    own,
                 )
                 .as_ref(),
             )
@@ -959,12 +971,14 @@ impl QueryStyleRange {
                     context,
                     attribute_tracker,
                     &mut PrecomputedHashSet::default(),
+                    own,
                 );
                 let v2 = Self::resolve_value(
                     value2,
                     context,
                     attribute_tracker,
                     &mut PrecomputedHashSet::default(),
+                    own,
                 );
                 Self::compare_values(v1.as_ref(), v2.as_ref())
                     .is_some_and(|c1| {
@@ -976,6 +990,7 @@ impl QueryStyleRange {
                                     context,
                                     attribute_tracker,
                                     &mut PrecomputedHashSet::default(),
+                    own,
                                 )
                                 .as_ref(),
                             )
@@ -992,6 +1007,7 @@ impl QueryStyleRange {
         context: &computed::Context,
         attribute_tracker: &mut AttributeTracker,
         visited_set: &mut PrecomputedHashSet<DashedIdent>,
+        own: Option<&ComputedSubstitutionFunctions>,
     ) -> Option<Component> {
         match value {
             QueryExpressionValue::Custom(ident) => {
@@ -1003,9 +1019,13 @@ impl QueryStyleRange {
                     .stylist
                     .expect("container queries should have a stylist around");
                 let registration = stylist.get_custom_property_registration(&name);
-                let current_value = context
-                    .inherited_custom_properties()
-                    .get(registration, &name)?;
+                // sarko patch: `if()` reads the element's own values, not a container's.
+                let current_value = match own {
+                    Some(own) => own.get_var(registration, &name)?,
+                    None => context
+                        .inherited_custom_properties()
+                        .get(registration, &name)?,
+                };
                 match &current_value.v {
                     ValueInner::Component(component) => Some(component.clone()),
                     ValueInner::Universal(v) => {
@@ -1019,6 +1039,7 @@ impl QueryStyleRange {
                                 context,
                                 attribute_tracker,
                                 visited_set,
+                                own,
                             )
                         } else {
                             None
@@ -1054,6 +1075,7 @@ impl QueryStyleRange {
                     context,
                     attribute_tracker,
                     visited_set,
+                                own,
                 )
             },
             QueryExpressionValue::Length(v) => {
@@ -1090,6 +1112,7 @@ impl QueryStyleRange {
         context: &computed::Context,
         attribute_tracker: &mut AttributeTracker,
         visited_set: &mut PrecomputedHashSet<DashedIdent>,
+        own: Option<&ComputedSubstitutionFunctions>,
     ) -> Option<Component> {
         let parser_context = ParserContext::new(
             Origin::Author,
@@ -1105,7 +1128,7 @@ impl QueryStyleRange {
         QueryExpressionValue::parse_for_style_range(&parser_context, &mut Parser::new(css_text))
             .ok()
             .and_then(|parsed| {
-                Self::resolve_value(&parsed, context, attribute_tracker, visited_set)
+                Self::resolve_value(&parsed, context, attribute_tracker, visited_set, own)
             })
     }
 
@@ -1141,6 +1164,21 @@ impl QueryStyleRange {
 
     /// Get all the attributes referenced inside of an attr() function within
     /// all our QueryExpressionValues.
+    /// sarko patch: the custom properties the range compares.
+    pub(crate) fn custom_names(&self) -> impl Iterator<Item = crate::custom_properties::Name> {
+        let values = match self {
+            QueryStyleRange::StyleRange2 { value1, value2, .. } => [Some(value1), Some(value2), None],
+            QueryStyleRange::StyleRange3 { value1, value2, value3, .. } => {
+                [Some(value1), Some(value2), Some(value3)]
+            },
+        };
+        values.into_iter().flatten().filter_map(|v| match v {
+            QueryExpressionValue::Custom(ident) => Some(ident.undashed()),
+            _ => None,
+        })
+    }
+
+    /// The attr() references of the compared values.
     pub fn collect_attribute_references(&self, references: &mut AttrReferenceSet) {
         match self {
             QueryStyleRange::StyleRange2 {

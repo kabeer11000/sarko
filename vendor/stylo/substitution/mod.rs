@@ -7,6 +7,8 @@
 
 pub mod attr;
 pub mod env;
+// sarko patch: if() (CSS Values 5)
+pub mod if_;
 pub mod var;
 
 use crate::custom_properties::{
@@ -35,6 +37,7 @@ use style_traits::{ParseError, ParsingMode, StyleParseErrorKind};
 
 pub use self::attr::AttrFunction;
 pub use self::env::EnvFunction;
+pub use self::if_::IfFunction;
 pub use self::var::VarFunction;
 
 /// Substitution function name.
@@ -47,6 +50,8 @@ pub enum SubstitutionFunctionKind {
     Env,
     /// DOM attribute
     Attr,
+    /// sarko patch: `if()`
+    If,
 }
 
 /// Context for parsing an arbitrary substitution function.
@@ -57,6 +62,8 @@ pub struct SubstitutionParserContext<'a> {
     pub input_start: SourcePosition,
     /// Closing characters implied by EOF, to be appended to the value's serialization.
     pub missing_closing_characters: String,
+    /// sarko patch: stop the value being parsed before a top-level `:` (an `if()` condition).
+    pub stop_at_colon: bool,
 }
 
 impl<'a> SubstitutionParserContext<'a> {
@@ -66,6 +73,7 @@ impl<'a> SubstitutionParserContext<'a> {
             parser_context,
             input_start,
             missing_closing_characters: String::new(),
+            stop_at_colon: false,
         }
     }
 }
@@ -96,8 +104,13 @@ impl ArbitraryDeclarationValue {
         let mut references = References::default();
         // NOTE(emilio): Intentionally using parse_declaration_value rather than
         // parse_declaration_value_block, since that's what parse_fallback used to do.
-        let (first_token_type, last_token_type) =
-            parse_declaration_value(input, context, &mut references, additional_delimiters)?;
+        // sarko patch: parse_until_before insists on consuming everything up to its
+        // delimiter, so a value that stops at a colon goes to the block parser directly.
+        let (first_token_type, last_token_type) = if context.stop_at_colon {
+            parse_declaration_value_block(input, context, &mut references)?
+        } else {
+            parse_declaration_value(input, context, &mut references, additional_delimiters)?
+        };
         let end = num::NonZeroUsize::new(
             input.position().byte_index() - context.input_start.byte_index()
                 + context.missing_closing_characters.len(),
@@ -204,11 +217,18 @@ fn parse_declaration_value_block(
     let mut first_token_type = TokenSerializationType::Nothing;
     let mut last_token_type = TokenSerializationType::Nothing;
     let mut prev_reference_index: Option<usize> = None;
+    // sarko patch: only this level stops at a colon, not nested blocks.
+    let stop_at_colon = std::mem::take(&mut context.stop_at_colon);
     loop {
         let token_start = input.position();
+        let state = input.state();
         let Ok(token) = input.next_including_whitespace_and_comments() else {
             break;
         };
+        if stop_at_colon && matches!(token, Token::Colon | Token::Semicolon) {
+            input.reset(&state);
+            break;
+        }
 
         let prev_token_type = last_token_type;
         let serialization_type = token.serialization_type();
@@ -445,6 +465,8 @@ pub enum SubstitutionFunction {
     Env(EnvFunction),
     /// An `attr()` reference.
     Attr(AttrFunction),
+    /// sarko patch: an `if()`.
+    If(IfFunction),
 }
 
 impl SubstitutionFunction {
@@ -459,6 +481,7 @@ impl SubstitutionFunction {
             SubstitutionFunctionKind::Var => Self::Var(VarFunction::parse(input, context)?),
             SubstitutionFunctionKind::Env => Self::Env(EnvFunction::parse(input, context)?),
             SubstitutionFunctionKind::Attr => Self::Attr(AttrFunction::parse(input, context)?),
+            SubstitutionFunctionKind::If => Self::If(IfFunction::parse(input, context)?),
         })
     }
 
@@ -469,6 +492,8 @@ impl SubstitutionFunction {
             Self::Var(..) => ReferenceFlags::VAR,
             Self::Env(..) => ReferenceFlags::ENV,
             Self::Attr(..) => ReferenceFlags::ATTR,
+            // All eight flag bits are taken; `if()` is handled like var().
+            Self::If(..) => ReferenceFlags::VAR,
         }
     }
 
@@ -481,6 +506,7 @@ impl SubstitutionFunction {
             Self::Var(function) => function.replace(source, context),
             Self::Env(function) => function.replace(source, context),
             Self::Attr(function) => function.replace(source, context),
+            Self::If(function) => function.replace(source, context),
         }
     }
 
@@ -494,6 +520,7 @@ impl SubstitutionFunction {
             Self::Var(function) => function.for_each_unparsed_value(f),
             Self::Env(function) => function.for_each_unparsed_value(f),
             Self::Attr(function) => function.for_each_unparsed_value(f),
+            Self::If(function) => function.for_each_unparsed_value(f),
         }
     }
 }
@@ -780,7 +807,15 @@ impl<'a, 'b, 'c, 't> SubstitutionReplacementContext<'a, 'b, 'c, 't> {
         variable_value: &'a VariableValue,
         attr_taint: Option<&mut AttrTaint>,
     ) -> Result<Substitution<'a>, ()> {
-        self.substitute_chunk(
+        // sarko patch: a value tainted by an earlier substitution stays tainted as a whole.
+        let explicit = variable_value.explicitly_attr_tainted;
+        let mut attr_taint = attr_taint;
+        if explicit {
+            if let Some(ref mut taint) = attr_taint {
+                taint.push(0, variable_value.css.len());
+            }
+        }
+        let mut result = self.substitute_chunk(
             variable_value,
             /* start = */ 0,
             /* end = */ variable_value.css.len(),
@@ -788,7 +823,9 @@ impl<'a, 'b, 'c, 't> SubstitutionReplacementContext<'a, 'b, 'c, 't> {
             variable_value.last_token_type,
             &variable_value.references.refs,
             attr_taint,
-        )
+        )?;
+        result.attr_tainted |= explicit;
+        Ok(result)
     }
 
     /// Substitutes one of a function's nested values, which is part of `source`.

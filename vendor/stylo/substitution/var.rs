@@ -69,7 +69,8 @@ impl VarFunction {
         Ok(substitution)
     }
 
-    fn resolve_custom_property<'a>(
+    // sarko patch: pub(crate) for if() style() queries.
+    pub(crate) fn resolve_custom_property<'a>(
         name: &Name,
         context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
     ) -> Option<Substitution<'a>> {

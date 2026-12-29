@@ -504,6 +504,10 @@ impl VariableValue {
         //
         // In that case, css_*_token_type is nonsensical.
         if css.is_empty() {
+            // sarko patch: an empty attr()-tainted substitution still chose something.
+            if let Some(taint) = attr_taint {
+                taint.push(self.css.len(), self.css.len());
+            }
             return Ok(());
         }
 
@@ -774,6 +778,15 @@ pub fn substitute_references_if_needed_and_apply(
         return;
     };
 
+    // sarko patch: what attr() data chose stays tainted, even a keyword's or initial value.
+    let tainted = substitution.attr_tainted;
+    let taint_result = |functions: &mut ComputedSubstitutionFunctions| {
+        if let Some(mut v) = functions.get_var(registration, name).cloned().filter(|_| tainted) {
+            v.attr_tainted = true;
+            functions.insert_var(registration, name, v);
+        }
+    };
+
     // If variable fallback results in a wide keyword, deal with it now.
     let inherited = context.builder.inherited_style.custom_properties();
     if is_var {
@@ -826,6 +839,7 @@ pub fn substitute_references_if_needed_and_apply(
                     };
                 },
             }
+            taint_result(&mut context.builder.substitution_functions);
             return;
         }
     }
@@ -841,6 +855,7 @@ pub fn substitute_references_if_needed_and_apply(
                 Ok(v) => v,
                 Err(()) => {
                     handle_invalid_at_computed_value_time(name, registration, context);
+                    taint_result(&mut context.builder.substitution_functions);
                     return;
                 },
             };
@@ -862,7 +877,10 @@ pub fn substitute_references_if_needed_and_apply(
                 .substitution_functions
                 .insert_attr(name, value);
         },
-        SubstitutionFunctionKind::Env => unreachable!("Kind cannot be env."),
+        // sarko patch: if() has no entry in the substitution maps.
+        SubstitutionFunctionKind::Env | SubstitutionFunctionKind::If => {
+            unreachable!("Only var and attr have names.")
+        },
     }
 }
 

@@ -170,7 +170,9 @@ pub(crate) fn handle_dom_event(
 
     let target_node_id = event.target;
     let node = &mut doc.nodes[target_node_id];
-    let pos = node.absolute_position(0.0, 0.0);
+    // sarko patch: a sub-document's origin is the frame's content box, not its border box.
+    let inset = node.final_layout();
+    let pos = node.absolute_position(inset.border.left + inset.padding.left, inset.border.top + inset.padding.top);
 
     // Whether this event can move the caret/selection (or change the text) of a text input,
     // in which case we need to update the input's scroll offset afterwards.

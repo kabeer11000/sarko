@@ -1597,8 +1597,53 @@ impl ElementAnimationSet {
             let value = transition.calculate_value(now);
             map.insert(value.id().to_owned(), value);
         }
+        self.sarko_propagate_attr_taint(&mut map);
 
         Some(map)
+    }
+
+    /// sarko patch: interpolation, composition, discrete flips and stacking pick or mix
+    /// values without carrying attr() taint along, so an animated custom property is tainted
+    /// if any keyframe or transition end of it on this element is.
+    fn sarko_propagate_attr_taint(&self, map: &mut AnimationValueMap) {
+        let tainted_name = |value: &AnimationValue| match value {
+            AnimationValue::Custom(custom) => custom
+                .value
+                .as_ref()
+                .filter(|v| v.attr_tainted)
+                .map(|_| custom.name.clone()),
+            _ => None,
+        };
+        let keyframes = self
+            .animations
+            .iter()
+            .filter(|a| a.state != AnimationState::Canceled)
+            .flat_map(|a| a.computed_steps.iter())
+            .flat_map(|step| step.values.iter())
+            .filter_map(|v| match v {
+                AnimationValueOrReference::AnimationValue(v) => Some(v),
+                AnimationValueOrReference::NotDefinedHere(..) => None,
+            });
+        let transitions = self
+            .transitions
+            .iter()
+            .filter(|t| t.state != AnimationState::Canceled)
+            .flat_map(|t| [&t.property_animation.from, &t.property_animation.to]);
+        let tainted: Vec<_> = keyframes
+            .chain(transitions)
+            .filter_map(tainted_name)
+            .collect();
+        if tainted.is_empty() {
+            return;
+        }
+        for value in map.values_mut() {
+            if let AnimationValue::Custom(custom) = value
+                && tainted.contains(&custom.name)
+                && let Some(v) = custom.value.as_mut()
+            {
+                v.attr_tainted = true;
+            }
+        }
     }
 
     /// Generate a `AnimationValueMap` for this `ElementAnimationSet`'s
@@ -1612,6 +1657,7 @@ impl ElementAnimationSet {
         for animation in &self.animations {
             animation.get_property_declaration_at_time(now, &mut map);
         }
+        self.sarko_propagate_attr_taint(&mut map);
 
         Some(map)
     }

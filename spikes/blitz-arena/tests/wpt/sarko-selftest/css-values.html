@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<title>sarko: if(), attr() taint and the viewport of a bordered iframe</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+  iframe { width: 200px; height: 100px; border: 3px solid; padding: 5px; }
+  #t { --x: 3; --self: if(style(--self): a; else: b);
+       color: if(style(--x: 4): red; style(--x > 2): green; else: blue);
+       width: if(media(screen): 10px; else: 20px);
+       height: if(supports(color: red) and (not style(--y)): 7px); }
+</style>
+<style>
+  @property --u { syntax: "<url> | none"; inherits: true; initial-value: none; }
+  @property --s { syntax: "<string>"; inherits: false; initial-value: "/safe.png"; }
+  @property --n { syntax: "<number>+"; inherits: false; initial-value: 0; }
+  @property --ns { syntax: "<number> | <string>"; inherits: true; initial-value: "initial"; }
+  @keyframes to-attr { from { --s: "/safe.png"; } to { --s: attr(data-v); } }
+  @keyframes add { from { --n: attr(data-n type(<number>)); } to { --n: attr(data-n type(<number>)); } }
+  @keyframes from-attr { from { --ns: attr(data-v); } to { --ns: "z"; } }
+  @keyframes top { to { --ns: 100; } }
+  @keyframes to-inherit { from { --ns: attr(data-v); } to { --ns: inherit; } }
+  #anim-s { animation: to-attr 1000s linear paused; background-image: image-set(var(--s)); }
+  #anim-add { --n: 1; animation: add 1000s linear paused; animation-composition: add;
+              background-image: if(style(--n: 43): url(/a.png)); }
+  #anim-stack > i { animation: none; background-image: if(style(--ns: "x"): none; else: url(/a.png)); }
+  #anim-stack { animation: from-attr 1000s linear paused, top 1000s linear paused; }
+  #anim-inherit { animation: to-inherit 1000s linear -999s paused; }
+  #anim-inherit > i { background-image: if(style(--ns: "x"): none; else: url(/a.png)); }
+</style>
+<div id="t"></div>
+<div id="a" data-v="/secret.png" data-r="1dppx" data-n="42" data-t="text/plain"></div>
+<div id="anim-s" data-v="/secret.png"></div>
+<div id="anim-add" data-n="42"></div>
+<div id="anim-stack" data-v="42"><i></i></div>
+<div id="anim-inherit" data-v="42"><i></i></div>
+<iframe id="f"></iframe>
+<script>
+test(() => {
+  const s = getComputedStyle(t);
+  assert_equals(s.color, 'rgb(0, 128, 0)');
+  assert_equals(s.width, '10px');
+  assert_equals(s.height, '7px');
+  assert_equals(s.getPropertyValue('--self'), '', 'a cycle through the condition');
+  assert_true(CSS.supports('color', 'if(else: red)'));
+}, 'if()');
+test(() => {
+  f.contentDocument.body.innerHTML = '<div style="width: 100vw; height: 100vh"></div>';
+  const s = f.contentWindow.getComputedStyle(f.contentDocument.querySelector('div'));
+  assert_equals(s.width + ' ' + s.height, '200px 100px');
+}, 'the viewport of a frame is its content box');
+// attr()-derived data must never reach or select a URL.
+function blocked(style, property = 'background-image') {
+  test(() => {
+    a.style.cssText = style;
+    assert_equals(getComputedStyle(a).getPropertyValue(property), 'none');
+  }, `blocked: ${style}`);
+}
+const two = (first) => `image-set(url(/a.png) ${first}, url(/b.png) 2x)`;
+for (const value of [
+  'image-set(attr(data-v))',
+  'url(attr(data-v))',
+  two('attr(data-r type(<resolution>))'),
+  two('calc(attr(data-n type(<number>)) * 1dppx)'),
+  two('1x type(attr(data-t))'),
+  two('if(style(--x: attr(data-n)): 1x; else: 3x)'),
+  two('if(style(--x: attr(data-n)): ; else: 3x)'),
+  'if(style(--x: attr(data-n)): url(/a.png); else: url(/b.png))',
+  'if(style(--x: attr(data-n)): none; else: url(/b.png))',
+]) blocked(`--x: 42; background-image: ${value}`);
+blocked(`--x: 42; --i: ${two('if(style(--x: attr(data-n)): 1x; else: 3x)')}; background-image: var(--i)`);
+blocked('--y: attr(data-v); --z: var(--y); background-image: image-set(var(--z))');
+blocked('--y: attr(data-v); background: red image-set(var(--y))');
+blocked('--y: attr(data-v); list-style: image-set(var(--y)) inside', 'list-style-image');
+blocked('--u: url(attr(data-v)); background-image: var(--u)');
+blocked('--s: attr(data-v); background-image: image-set(var(--s))');
+blocked('--u: if(style(--x: attr(data-n)): initial; else: url(/a.png)); --x: 42; background-image: var(--u)');
+for (const id of ['anim-s', 'anim-add']) {
+  test(() => assert_equals(getComputedStyle(document.getElementById(id)).backgroundImage, 'none'), `blocked: ${id}`);
+}
+for (const id of ['anim-stack', 'anim-inherit']) {
+  test(() => assert_equals(getComputedStyle(document.querySelector(`#${id} > i`)).backgroundImage, 'none'), `blocked: ${id}`);
+}
+test(() => {
+  a.style.cssText = '--y: attr(data-v); background-image: linear-gradient(red, red); transition: background-image 1000s allow-discrete';
+  getComputedStyle(a).backgroundImage;
+  a.style.cssText = '--y: attr(data-v); background-image: image-set(var(--y)); transition: background-image 1000s allow-discrete';
+  assert_false(getComputedStyle(a).backgroundImage.includes('secret'));
+  a.style.cssText = '--s: attr(data-v); transition: --s 1000s allow-discrete';
+  getComputedStyle(a).backgroundImage;
+  a.style.setProperty('--s', '"/safe.png"');
+  a.style.backgroundImage = 'image-set(var(--s))';
+  assert_false(getComputedStyle(a).backgroundImage.includes('secret'));
+}, 'blocked: transitions');
+// Untainted URLs still work, also next to attr() that cannot choose them.
+test(() => {
+  a.style.cssText = `background: ${two('1x')} attr(data-c type(<color>), red)`;
+  assert_true(getComputedStyle(a).backgroundImage.includes('b.png'));
+  a.style.cssText = '--y: "/a.png"; background-image: image-set(var(--y))';
+  assert_true(getComputedStyle(a).backgroundImage.includes('a.png'));
+  a.style.cssText = 'background-image: image-set(linear-gradient(attr(data-c type(<color>), red), black) 1x, url(/a.png) 2x)';
+  assert_true(getComputedStyle(a).backgroundImage.includes('a.png'));
+}, 'allowed: untainted URLs');
+</script>

@@ -177,7 +177,10 @@ impl BaseDocument {
         let mut subdoc_is_animating = false;
         for &node_id in &self.sub_document_nodes {
             let node = &mut self.nodes[node_id];
-            let size = node.final_layout().size;
+            // sarko patch: the frame's viewport is its content box, where it is painted; with
+            // the border box `100vw` in a bordered iframe was 4px too wide.
+            let layout = node.final_layout();
+            let size = taffy::Size { width: layout.content_box_width().max(0.0), height: layout.content_box_height().max(0.0) };
             if let Some(mut sub_doc) = node.subdoc_mut().map(|doc| doc.inner_mut()) {
                 // Set viewport
                 // viewport_mut handles change detection. So we just unconditionally set the values;

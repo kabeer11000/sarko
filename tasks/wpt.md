@@ -1,5 +1,63 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## css-values: if(), frame viewports (2026-12-29, not committed)
+
+Linux VM, `--profile fast`, upstream 924ba05a, the 350 testharness URLs and 374 reftests of
+css/css-values and css/css-variables (select.py narrowed to them; support files copied from an
+upstream checkout on the VM, they are not in tests/wpt).
+
+| suite | before | after |
+|---|---|---|
+| testharness | 6748 / 10979 | **7087** / 10979 |
+| reftests | 322 / 374 | 322 / 374 |
+
+Done:
+- `if()` (vendor/stylo/substitution/if_.rs): style() (with ranges), media(), supports(), else,
+  not/and/or; custom-property cycles through conditions (properties/cascade.rs); attr() taint of
+  the condition carries to the result.
+- A frame's viewport is its content box, not the border box (`100vw` in an iframe with the UA
+  2px border was 4px too wide, and pointer events were off by the border).
+- Check: `SARKO_WPT_MANIFEST=sarko-cssv.txt browser --selftest --wpt` (24/24).
+
+attr() taint (second round; attr data must never reach or choose a URL):
+- image-set(): a tainted resolution or type() (also an empty if() branch) rejects the function.
+- An empty tainted substitution is recorded; explicit taint survives re-substitution; a keyword
+  or initial value chosen by tainted data is tainted.
+- A newly tainted value with the same text is no longer dropped as "unchanged"
+  (custom_properties_map.rs, cascade.rs). Animations and transitions: interpolation and
+  composition OR the taint, and an animated custom property is tainted if any keyframe of it is
+  (servo/animation.rs).
+- attr-security-if 22/22, -image-set 16/16, -animation 13/14, testharness 7087 / 10979 with
+  nothing lost against the first round. flex-basis-on-row/-column differ between runs.
+- Full manifests after this round: testharness 334409 / 359719, reftests 14708 / 18969; the
+  losses against the first round are timing or port dependent files.
+- The two left show no attr data: stacked neutral keyframes use the base value, not the animation
+  below (-animation), and @starting-style does not transition custom properties (-discrete).
+- Not covered (the spec does not taint it): `@container style()` choosing a rule by a tainted
+  custom property.
+
+Not done, by size:
+- calc-size() and interpolate-size (about 2800 of the remaining failures): Stylo has neither; needs a
+  new size value through computed values, interpolation and Taffy. Not enabled partially.
+- calc-mix() (176), random-item() (about 50), object-position x-start (68), ident(), inherit():
+  tentative or without a second browser; random-in-custom-function 63.
+- viewport-units-scrollbars (34+): vw without the root scrollbar.
+- viewport-units-invalidation (24): a script read in a frame just after the parent resized it
+  does not flush the parent's layout first (webstd/mod.rs `forced` has no parent link).
+- if(): a media() query does not re-run on resize alone (if-media-invalidation), supports() in
+  quirks mode, two cycle cases.
+- css-variables animationend tests time out on both builds (animation starts late headless).
+
+Full repo manifests (9618 testharness files, 18969 reftests, 16 jobs): testharness 334404 /
+359715, reftests 14705 / 18969. Files not fully passing were rerun with the base build, losers
+again at 1 job: nothing lost (css-masking clip-path-animation-fragmented times out now and then
+on both builds).
+
+Gates (Linux, this tree): default `--selftest`, `--jstest` (150 PASS, the same 1 FAIL
+"navigator device APIs"), `--forms` 53, `--iframes` 47, `--interaction` 46, `--anim` 37,
+`--jsrevive`, `--popups` 24. Not run: `--media`, `--process`, `sarko-host`, `bench`,
+`cargo test`, Windows build.
+
 ## window.open across tabs, about:blank / srcdoc URLs (2026-12-29, not committed)
 
 Linux VM, `--profile fast`, upstream 924ba05a, the 1471 URLs of the section below, 8 jobs;

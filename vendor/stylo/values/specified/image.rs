@@ -415,11 +415,21 @@ impl ImageSet {
                 return Err(ParseError::custom(StyleParseErrorKind::UnexpectedFunction));
             }
         }
+        // sarko patch: attr() data in a resolution or type() picks which image is fetched, so
+        // it taints the whole function unless every option is a gradient.
+        let mut tainted_choice = false;
         let items = input.parse_nested_block(|input| {
             input.parse_comma_separated(|input| {
-                ImageSetItem::parse(context, input, cors_mode, flags)
+                ImageSetItem::parse(context, input, cors_mode, flags, &mut tainted_choice)
             })
         })?;
+        if tainted_choice
+            && !items
+                .iter()
+                .all(|item| matches!(item.image, generic::Image::Gradient(..)))
+        {
+            return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+        }
         Ok(Self {
             selected_index: usize::MAX,
             items: items.into(),
@@ -438,6 +448,7 @@ impl ImageSetItem {
         input: &mut Parser,
         cors_mode: CorsMode,
         flags: ParseImageFlags,
+        tainted_choice: &mut bool,
     ) -> Result<Self, ParseError> {
         let start = input.position().byte_index();
         let image = match input.try_parse(|i| i.expect_url_or_string()) {
@@ -459,6 +470,7 @@ impl ImageSetItem {
             )?,
         };
 
+        let after_image = input.position().byte_index();
         let mut resolution = input
             .try_parse(|input| Resolution::parse(context, input))
             .ok();
@@ -469,6 +481,15 @@ impl ImageSetItem {
             resolution = input
                 .try_parse(|input| Resolution::parse(context, input))
                 .ok();
+        }
+
+        // sarko patch: from just past the image to the next comma, also covering a tainted
+        // substitution that came out empty.
+        input.skip_whitespace();
+        let end = input.position().byte_index();
+        if end > after_image {
+            let modifiers = crate::substitution::AttrTaintedRange::new(after_image + 1, end);
+            *tainted_choice |= context.disallow_urls_in_range(&modifiers);
         }
 
         let resolution = resolution.unwrap_or_else(|| Resolution::from_x(1.0));

@@ -249,6 +249,32 @@ impl StyleQuery {
         Err(feature_error)
     }
 
+    // sarko patch: `if(style(...))` queries the element being resolved, not a container.
+    pub(crate) fn parse_for_if(
+        context: &ParserContext,
+        input: &mut Parser,
+    ) -> Result<Self, ParseError> {
+        Self::parse(context, input, FeatureType::Container)
+    }
+
+    pub(crate) fn evaluate_for_if(
+        &self,
+        feature: &mut dyn FnMut(&StyleFeature) -> KleeneValue,
+    ) -> KleeneValue {
+        match *self {
+            StyleQuery::Feature(ref f) => feature(f),
+            StyleQuery::GeneralEnclosed(_) => KleeneValue::Unknown,
+            StyleQuery::Not(ref c) => !c.evaluate_for_if(feature),
+            StyleQuery::InParens(ref c) => c.evaluate_for_if(feature),
+            StyleQuery::Operation(ref conditions, op) => match op {
+                Operator::And => {
+                    KleeneValue::any_false(conditions.iter(), |c| c.evaluate_for_if(feature))
+                },
+                Operator::Or => KleeneValue::any(conditions.iter(), |c| c.evaluate_for_if(feature)),
+            },
+        }
+    }
+
     fn matches(
         &self,
         ctx: &computed::Context,
@@ -396,6 +422,43 @@ impl ToCss for StyleFeaturePlain {
 }
 
 impl StyleFeaturePlain {
+    /// sarko patch: the queried custom property.
+    pub(crate) fn name(&self) -> &custom_properties::Name {
+        &self.name
+    }
+
+    /// sarko patch: compares against the element's own value `current` (for `if()`).
+    pub(crate) fn matches_element(
+        &self,
+        current: Option<&ComputedRegisteredValue>,
+        registration: &PropertyDescriptors,
+        ctx: &computed::Context,
+    ) -> bool {
+        let initial = || {
+            registration.initial_value.as_ref().and_then(|v| {
+                custom_properties::compute_variable_value(v, registration, ctx, None)
+            })
+        };
+        let inherited = || {
+            ctx.inherited_custom_properties()
+                .get(registration, &self.name)
+        };
+        match self.value {
+            StyleFeatureValue::Value(None) => current.is_some(),
+            StyleFeatureValue::Value(Some(ref v)) => {
+                custom_properties::compute_variable_value(v, registration, ctx, None)
+                    .is_some_and(|v| Some(&v) == current)
+            },
+            StyleFeatureValue::Keyword(kw) => match kw {
+                CSSWideKeyword::Initial => current == initial().as_ref(),
+                CSSWideKeyword::Inherit => current == inherited(),
+                CSSWideKeyword::Unset if registration.inherits() => current == inherited(),
+                CSSWideKeyword::Unset => current == initial().as_ref(),
+                _ => false,
+            },
+        }
+    }
+
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
         let ident = input.expect_ident()?;
         // TODO(emilio): Maybe support non-custom properties?
