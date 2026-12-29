@@ -1,5 +1,19 @@
 # Lead handoff (resume point)
 
+## 2026-12-29 morning (lead)
+- Released through alpha-20261229-1: chrome restyle (-16), popup windows, DOM parsing, CSS anchor
+  positioning, process-per-tab responsiveness and media. On master after it: CSS if(), attr() taint,
+  iframe viewport size.
+- Running: process-mode popups across tabs, DevTools and the remaining gaps (tasks/process2.md),
+  in the main tree.
+- Chrome is still not on the host API (tasks/embed.md stages 2 and 3, about 20 agent hours).
+- Speed gate: bing-images idle CPU reads 57-324 ms/s and panes/icon-kitchen load times swing on
+  their own; alternate old and new builds before treating any of them as a regression. The gate
+  baseline (2bc2c6c4) is stale.
+- Open: SVG behind a modal dialog with no backdrop is clickable; Gmail Compose button and some
+  toolbar icons; calc-size() (about 2800 css-values subtests); anchor scroll following.
+- Disk: C: has about 14 GB free; never give two worktrees one CARGO_TARGET_DIR.
+
 ## 2026-12-28 evening (lead)
 - Released alpha-20261228-12 to -14: engine thread no longer blocks on the render thread, one input
   path for browser and embedders (embed stages 0 and 1; real-window mouse/keyboard not hand-checked),
