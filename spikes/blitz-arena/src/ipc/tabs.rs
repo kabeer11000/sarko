@@ -76,6 +76,29 @@ fn may_open(from: &str, url: &str) -> bool {
     ["http://", "https://", "data:", "about:blank"].iter().any(|p| url.starts_with(p)) || (from.starts_with("file:") && url.starts_with("file:"))
 }
 
+/// Per content process (job object).
+const MEMORY_LIMIT: usize = 4 << 30;
+
+/// Wait for `c`'s Hello and Ready (before a revive, whose answer is waited for).
+fn wait_ready(mut c: Content) -> Result<Content, String> {
+    if c.proto != 0 {
+        return Ok(c); // the first spare: its thread waited
+    }
+    let mut hello = (0, 0);
+    let init_us = c.wait_for(30, |m| {
+        if let Msg::Hello { proto, engine, .. } = m {
+            hello = (*proto, *engine);
+        }
+        match m {
+            Msg::Ready { init_us, .. } => Some(*init_us),
+            _ => None,
+        }
+    })?;
+    c.proto = hello.0;
+    log::debug!(target: "process", "content process speaks dialect {}, engine {:016x}, init {} ms", hello.0, hello.1, init_us / 1000);
+    Ok(c)
+}
+
 pub struct Tabs {
     pub tabs: Vec<RemoteTab>,
     pub active: usize,
@@ -87,6 +110,12 @@ pub struct Tabs {
     /// DevTools messages of the pages: (tab `win`, connection, text).
     pub cdp: Vec<(u64, u32, String)>,
     spare: Option<Content>,
+    /// The first spare while a thread starts it, and the tabs (ids) that wait for it.
+    starting: Option<std::sync::mpsc::Receiver<std::io::Result<Content>>>,
+    waiting: Vec<u64>,
+    /// A window loop drives `pump`: tabs wait for that spare there instead of blocking the
+    /// caller (the shell; off for callers that need the process when `open` returns).
+    pub defer: bool,
     exe: PathBuf,
     sandbox: Sandbox,
     seed: u64,
@@ -122,9 +151,48 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
-        t.refill_spare();
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, starting: None, waiting: Vec::new(), defer: false, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
+        t.start_spare();
         t
+    }
+
+    /// The first spare, off this thread: the browser calls this with its window already up,
+    /// and starting a process (the sandbox grant, the first run's decoder probe, a virus
+    /// scan of a new exe) takes up to seconds.
+    fn start_spare(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (exe, data) = (self.exe.clone(), self.data.clone());
+        let (sandbox, w, h, cap, seed) = (self.sandbox, self.w, self.h, self.cap, self.seed);
+        let started = std::thread::Builder::new().name("content-spawn".into()).spawn(move || {
+            let o = Spawn { exe: &exe, sandbox, w, h, cap, seed, memory_limit: MEMORY_LIMIT, allow_file: true, snap_dir: &data };
+            // Ready too: the window thread must not sit through the process's init.
+            let _ = tx.send(Content::spawn(&o).and_then(|c| wait_ready(c).map_err(std::io::Error::other)));
+            crate::chrome::win::wake_window(); // the loop pumps and serves the waiting tabs
+        });
+        match started {
+            Ok(_) => self.starting = Some(rx),
+            Err(_) => self.refill_spare(),
+        }
+    }
+
+    /// The first spare is still starting (takes it over once it is there).
+    fn pending(&mut self) -> bool {
+        let Some(rx) = self.starting.as_ref().filter(|_| self.defer) else { return false };
+        let res = match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return true,
+            res => res.ok(),
+        };
+        self.starting = None;
+        self.take_started(res);
+        false
+    }
+
+    fn take_started(&mut self, res: Option<std::io::Result<Content>>) {
+        match res {
+            Some(Ok(c)) => self.spare = Some(c),
+            Some(Err(e)) => log::error!(target: "process", "cannot start a content process: {e}"),
+            None => {}
+        }
     }
 
     fn spawn(&self) -> std::io::Result<Content> {
@@ -132,7 +200,7 @@ impl Tabs {
     }
 
     fn spawn_exe(&self, exe: &Path) -> std::io::Result<Content> {
-        let o = Spawn { exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: 4 << 30, allow_file: true, snap_dir: &self.data };
+        let o = Spawn { exe, sandbox: self.sandbox, w: self.w, h: self.h, cap: self.cap, seed: self.seed, memory_limit: MEMORY_LIMIT, allow_file: true, snap_dir: &self.data };
         Content::spawn(&o)
     }
 
@@ -149,6 +217,11 @@ impl Tabs {
     /// one. It may still be starting: messages queue in its pipe, so a new tab never waits
     /// for it (`pump` takes its `Hello`).
     fn take_process(&mut self) -> Result<Content, String> {
+        // A caller that does not wait in `pump` (tests, bench, DevTools) waits here.
+        if let Some(rx) = self.starting.take() {
+            let res = rx.recv().ok();
+            self.take_started(res);
+        }
         let c = match self.spare.take() {
             Some(c) => c,
             None => self.spawn().map_err(|e| e.to_string())?,
@@ -167,20 +240,6 @@ impl Tabs {
         Ok(c)
     }
 
-    /// Wait for `c`'s Hello and Ready (before a revive, whose answer is waited for).
-    fn wait_ready(&self, mut c: Content) -> Result<Content, String> {
-        let mut hello = (0, 0);
-        c.wait_for(30, |m| {
-            if let Msg::Hello { proto, engine, .. } = m {
-                hello = (*proto, *engine);
-            }
-            matches!(m, Msg::Ready { .. }).then_some(())
-        })?;
-        c.proto = hello.0;
-        log::debug!(target: "process", "content process speaks dialect {}, engine {:016x}", hello.0, hello.1);
-        Ok(c)
-    }
-
     /// The process a snapshot must revive in: the kept engine that wrote it when that is not
     /// the current one (after an update), else the spare.
     fn process_for(&mut self, snapshot: &Path) -> Result<(Content, Option<u64>), String> {
@@ -190,10 +249,10 @@ impl Tabs {
                 None => self.spawn_old(old).map_err(|e| e.to_string())?,
             };
             let c = self.prepare(c)?;
-            return Ok((self.wait_ready(c)?, Some(old)));
+            return Ok((wait_ready(c)?, Some(old)));
         }
         let c = self.take_process()?;
-        Ok((self.wait_ready(c)?, None))
+        Ok((wait_ready(c)?, None))
     }
 
     /// The kept engine that wrote `snapshot`, when that is not the current one.
@@ -204,10 +263,6 @@ impl Tabs {
 
     fn spawn_old(&self, id: u64) -> std::io::Result<Content> {
         let exe = super::engines::find(&self.store, id).ok_or(std::io::ErrorKind::NotFound)?;
-        if self.sandbox == Sandbox::AppContainer {
-            // The container reads the binary it runs (remote.rs grants the current one).
-            let _ = exe.parent().map(super::os::grant_app_container);
-        }
         self.spawn_exe(&exe)
     }
 
@@ -268,6 +323,10 @@ impl Tabs {
 
     /// Load the tab's current URL in a fresh process (new tab, crashed tab, failed revive).
     fn start(&mut self, i: usize) {
+        if self.pending() {
+            self.waiting.push(self.tabs[i].id);
+            return;
+        }
         let dir = self.dir(self.tabs[i].id);
         let _ = std::fs::remove_dir_all(&dir);
         if let Err(e) = std::fs::create_dir_all(&dir) {
@@ -382,6 +441,7 @@ impl Tabs {
         t.dirty = true;
         let kept = old.map_or(String::new(), |e| format!(" in kept engine {e:016x}"));
         t.note = format!("revived{kept} in {:.2} ms (map + wake), {total:.1} ms with the process hand-over", us as f64 / 1000.0);
+        log::debug!(target: "process", "tab {}: {}", t.id, t.note);
         Ok(us as f64 / 1000.0)
     }
 
@@ -389,6 +449,10 @@ impl Tabs {
     pub fn ensure_live(&mut self, i: usize) {
         self.tabs[i].last_active = Instant::now();
         if self.tabs[i].proc.is_some() {
+            return;
+        }
+        if self.pending() {
+            self.waiting.push(self.tabs[i].id);
             return;
         }
         if self.tabs[i].snapshot.is_some() {
@@ -553,6 +617,14 @@ impl Tabs {
             }
             chrome = true;
         }
+        if !self.pending() {
+            for id in std::mem::take(&mut self.waiting) {
+                if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+                    self.ensure_live(i);
+                    chrome = true;
+                }
+            }
+        }
         (chrome, frame)
     }
 
@@ -611,6 +683,8 @@ impl Tabs {
     /// Hibernate every tab (durably, all at once) and write the session. A tab that does not
     /// answer (still loading, stuck in a script) is reloaded next time.
     pub fn save_session(&mut self) {
+        self.waiting.clear(); // nothing to wake on the way out
+        let t0 = Instant::now();
         let active = std::mem::replace(&mut self.active, usize::MAX);
         for i in 0..self.tabs.len() {
             self.begin_hibernate(i, true, false);
@@ -629,9 +703,11 @@ impl Tabs {
             }
         }
         self.active = active;
+        let written = t0.elapsed();
         for t in &mut self.tabs {
             (t.proc, t.hibernating) = (None, None);
         }
+        log::debug!(target: "startup", "process tabs: snapshots {written:?}, processes ended {:?}", t0.elapsed() - written);
         self.write_session();
         let needed: Vec<u64> = self.tabs.iter().filter_map(|t| crate::arena::peek_writer(t.snapshot.as_deref()?).ok().flatten()).map(|w| w.engine).collect();
         super::engines::gc(&self.store, &needed);

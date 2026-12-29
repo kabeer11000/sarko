@@ -11,6 +11,7 @@
 use blitz_arena::arena;
 use blitz_arena::engine::profile_seed;
 use blitz_arena::ipc::broker::{Content, Spawn};
+use blitz_arena::ipc::content::PROBE_SIBLING;
 use blitz_arena::ipc::os::{self as win, Sandbox};
 use blitz_arena::ipc::Msg;
 use blitz_arena::engine::HOME;
@@ -162,24 +163,57 @@ fn selftest(sandbox: Sandbox, data: Option<PathBuf>) -> bool {
     }
 }
 
+/// A copy of this exe in a folder of its own with a file of the user's beside it, and the
+/// folder-wide grant earlier builds left there: after sarko's grant the sandboxed process
+/// runs and cannot read that file.
+fn beside_exe(exe: &Path, sandbox: Sandbox, data: &Path, check: &mut dyn FnMut(&str, bool)) -> Result<(), String> {
+    let dir = data.join("portable");
+    let copy = dir.join(exe.file_name().ok_or("exe name")?);
+    let e = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    std::fs::copy(exe, &copy).map_err(e)?;
+    let beside_map = exe.parent().ok_or("exe dir")?.join("deps").join("sarko_content.map");
+    let map = [exe.with_extension("map"), beside_map].into_iter().find(|m| m.is_file());
+    if let Some(m) = map {
+        std::fs::copy(m, copy.with_extension("map")).map_err(e)?;
+    }
+    std::fs::write(dir.join(PROBE_SIBLING), "the user's file").map_err(e)?;
+    #[cfg(windows)]
+    {
+        let sid = win::app_container_sid_string().map_err(e)?;
+        let icacls = |args: &[&str]| std::process::Command::new("icacls").arg(&dir).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).map_err(e);
+        icacls(&["/grant", &format!("*{sid}:(OI)(CI)RX")])?;
+        let had = icacls(&[])?.contains(&sid);
+        win::grant_app_container(&copy).map_err(e)?;
+        check("the folder-wide grant of earlier builds is removed", had && !icacls(&[])?.contains(&sid));
+    }
+    // Safety: the harness reads the environment on this thread only.
+    unsafe { std::env::set_var("SARKO_PROBE", "1") };
+    let h = Harness { exe: copy, sandbox, seed: profile_seed(data) };
+    let (c, info) = h.spawn()?;
+    c.send(&Msg::Open { url: HOME.into(), dir: data.join("beside").display().to_string() }).map_err(|e| e.to_string())?;
+    loaded(&c, 30)?;
+    println!("  beside the exe: {info}");
+    check("a sandboxed process cannot read a file beside the exe", info.contains("read beside exe denied"));
+    check("a sandboxed process cannot list the exe's folder", info.contains("list exe folder denied"));
+    Ok(())
+}
+
 fn run_selftest(sandbox: Sandbox, data: Option<PathBuf>) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // The broker (this process) opens every snapshot file, so any folder works.
     let data = data.unwrap_or_else(|| std::env::temp_dir().join("sarko-content-selftest"));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    if sandbox == Sandbox::AppContainer {
-        let dir = exe.parent().ok_or("exe dir")?;
-        if let Err(e) = win::grant_app_container(dir) {
-            println!("note: {e} (fine on exFAT: no ACLs)");
-        }
-    }
-    let h = Harness { exe, sandbox, seed: profile_seed(&data) };
     let mut ok = true;
     let mut check = |name: &str, pass: bool| {
         println!("  [{}] {name}", if pass { "PASS" } else { "FAIL" });
         ok &= pass;
     };
+    if sandbox == Sandbox::AppContainer {
+        beside_exe(&exe, sandbox, &data, &mut check)?;
+    }
+    let h = Harness { exe, sandbox, seed: profile_seed(&data) };
     println!("sandbox: {sandbox:?}; exe {}; data {}", h.exe.display(), data.display());
 
     // 1. Fresh tab: spawn -> ready -> first frame of a page with no network work.

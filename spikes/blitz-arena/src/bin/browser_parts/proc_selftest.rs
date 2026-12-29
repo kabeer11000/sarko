@@ -600,7 +600,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     let settled = |app: &App| app.remote_tab(app.active).is_some_and(|t| !t.loading && !t.rendering && !t.dirty && (t.scene.is_some() || !t.frame.is_empty()));
 
     app.new_tab(&tall);
-    check("shell: a web page runs in its own process", app.remote_live(0) && until(app, settled));
+    check("shell: a web page runs in its own process", until(app, settled) && app.remote_live(0));
     app.new_tab(&spin);
     until(app, |a| a.tabs[1].title.starts_with("spin|"));
     for _ in 0..100 {
@@ -720,7 +720,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     app.tabs.clear();
     blitz_arena::remote::install(app, exe, None);
     let restored = app.restore_session();
-    check("shell: session restored into a process", restored && app.tabs.len() == 1 && app.remote_live(0) && until(app, settled) && app.tabs[0].url() == tall);
+    check("shell: session restored into a process", restored && app.tabs.len() == 1 && until(app, settled) && app.remote_live(0) && app.tabs[0].url() == tall);
     app.shell.remote = None;
     app.tabs.clear();
     let _ = std::fs::remove_dir_all(&scratch);

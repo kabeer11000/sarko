@@ -59,6 +59,12 @@ impl Drop for MediaOwner {
 impl Content {
     pub fn spawn(o: &Spawn) -> io::Result<Content> {
         let spawned = Instant::now();
+        // What the sandboxed process reads beside the exe (only when not granted yet).
+        if o.sandbox == os::Sandbox::AppContainer {
+            if let Err(e) = os::grant_app_container(o.exe) {
+                log::warn!(target: "process", "sandbox grant: {e}");
+            }
+        }
         let (to_r, to_w) = os::pipe(true)?;
         let (from_r, from_w) = os::pipe(false)?;
         let bytes = o.cap.max((o.w * o.h) as usize) * 4;

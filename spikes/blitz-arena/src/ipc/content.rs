@@ -69,6 +69,8 @@ impl Interceptor for BrokerNet {
     fn after(&self, _: &RequestInfo, _: &Result<Response, String>) {}
 }
 
+pub const PROBE_SIBLING: &str = "sarko-probe-sibling.txt";
+
 /// What a sandboxed process can still do (SARKO_PROBE=1): user files, registry (Windows),
 /// network, processes. `confined` = what `os::lockdown` applied (Linux). tasks/sandbox.md.
 fn probe(confined: &str) -> String {
@@ -93,6 +95,11 @@ fn probe(confined: &str) -> String {
         ("dns", dns),
         ("start process", spawn),
     ];
+    // The folder of the exe: a portable build sits among the user's own files. SIBLING is
+    // the file sarko_content --selftest puts there.
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
+    checks.push(("list exe folder", std::fs::read_dir(&beside).is_ok()));
+    checks.push(("read beside exe", std::fs::read(beside.join(PROBE_SIBLING)).is_ok()));
     checks.extend(os::probe_os());
     let list: Vec<String> = checks.iter().map(|(what, ok)| format!("{what} {}", if *ok { "ALLOWED" } else { "denied" })).collect();
     // Snapshots need the exe at its linked base and its metadata readable (arena build_id).

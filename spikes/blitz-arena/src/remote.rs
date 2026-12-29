@@ -55,14 +55,8 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
     let t0 = std::time::Instant::now();
     PINNED.call_once(|| crate::ipc::os::pin_image(&exe));
     let pinned = t0.elapsed();
-    if sandbox == Sandbox::AppContainer {
-        if let Some(Err(e)) = exe.parent().map(crate::ipc::os::grant_app_container) {
-            log::info!(target: "process", "{e} (fine on exFAT: no ACLs)");
-        }
-    }
-    let granted = t0.elapsed();
     let tabs = Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap());
-    log::debug!(target: "startup", "process mode: pin {pinned:?}, sandbox grant {:?}, engine id and spare {:?}", granted - pinned, t0.elapsed() - granted);
+    log::debug!(target: "startup", "process mode: pin {pinned:?}, engine id {:?}", t0.elapsed() - pinned);
     tabs
 }
 
@@ -71,6 +65,7 @@ pub fn install(app: &mut App, exe: PathBuf, tabs_dir: Option<&Path>) {
     let mut tabs = new_tabs(exe, &app.dir, tabs_dir, app.w, app.h);
     // Scenes name the font pack's mapping by address: set before any process is made ready.
     tabs.pack = std::sync::Arc::new(app.files.iter().map(|f| f.1).collect());
+    tabs.defer = true;
     app.shell.remote = Some(Box::new(tabs));
 }
 
@@ -81,6 +76,11 @@ fn wants(url: &str) -> bool {
 }
 
 impl App {
+    /// The active tab's page is in a content process that has not sent a frame yet.
+    pub fn remote_waiting(&self) -> bool {
+        self.remote_tab(self.active).is_some_and(|t| t.frame_w == 0)
+    }
+
     /// The process table and tab `i`'s index in it, if the tab is remote.
     fn remote_at(&self, i: usize) -> Option<(&Tabs, usize)> {
         let State::Remote(r) = self.tabs.get(i)?.state else { return None };

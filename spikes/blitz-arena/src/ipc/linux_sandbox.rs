@@ -6,7 +6,7 @@
 //!   refuses that, `apparmor_restrict_unprivileged_userns`), which also means the process
 //!   cannot create files at all (EOVERFLOW): snapshots go through broker-opened descriptors.
 //! - after init (`lockdown`, from the content process before it serves any page): Landlock
-//!   (read-only system folders and the exe's folder, no writes anywhere, no TCP, no signals
+//!   (read-only system folders and the exe file, no writes anywhere, no TCP, no signals
 //!   or abstract sockets outside the sandbox) and a seccomp-bpf allowlist, both for every
 //!   thread (TSYNC). Init runs before: it maps fonts and may write the exe's SpiderMonkey
 //!   layout cache (js_sm/statics.rs).
@@ -68,7 +68,9 @@ const LL_SCOPE_SIGNAL: u64 = 2;
 const LL_RULE_PATH_BENEATH: i32 = 1;
 const LL_RESTRICT_SELF_TSYNC: u32 = 1 << 3;
 
-/// Landlock: read-only access below the system folders and the exe's folder, nothing else.
+/// Landlock: read-only access below the system folders and to the exe file, nothing else
+/// (not the exe's folder: a portable exe sits among the user's files). The layout cache and
+/// linker map beside it are read at init, before this.
 /// Returns the ABI version applied (0 = Landlock unavailable).
 fn landlock() -> io::Result<i64> {
     // Safety: Landlock system calls with structs laid out as in linux/landlock.h; the
@@ -90,15 +92,17 @@ fn landlock() -> io::Result<i64> {
         if rs < 0 {
             return Err(io::Error::last_os_error());
         }
-        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let dirs = ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev"].map(std::path::PathBuf::from);
-        for d in dirs.iter().chain(exe_dir.as_ref()) {
+        // A rule on a file may carry file rights only (READ_DIR there is EINVAL).
+        let exe = std::env::current_exe().ok();
+        let beneath = dirs.iter().map(|d| (d, LL_EXECUTE | LL_READ_FILE | LL_READ_DIR));
+        for (d, allowed) in beneath.chain(exe.iter().map(|e| (e, LL_EXECUTE | LL_READ_FILE))) {
             let Ok(c) = std::ffi::CString::new(d.as_os_str().as_encoded_bytes()) else { continue };
             let fd = libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
             if fd < 0 {
                 continue; // e.g. no /lib64
             }
-            let rule = PathBeneath { allowed: LL_EXECUTE | LL_READ_FILE | LL_READ_DIR, fd };
+            let rule = PathBeneath { allowed, fd };
             let r = libc::syscall(libc::SYS_landlock_add_rule, rs, LL_RULE_PATH_BENEATH, &rule as *const PathBeneath, 0u32);
             libc::close(fd);
             if r != 0 {

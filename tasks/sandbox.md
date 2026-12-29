@@ -88,9 +88,18 @@ Level `appcontainer` (default for `sarko_content --selftest` and `SARKO_PROCESS=
    process-local clipboard (`input::use_fake_clipboard`): the OS clipboard is blocked by the job
    and a user32 load would fault under the lockdown. `SARKO_RENDER=gpu` (diagnostic GPU raster in
    the content process) turns the lockdown off for that spawn.
-6. The exe folder must be readable by the container: `os::grant_app_container` runs icacls
-   for the container SID on the exe's folder at process-mode start (no-op on exFAT; an
-   installer grant into Program Files makes it unnecessary).
+6. The container must read a few files beside the exe (ipc/win_grant.rs, called by
+   `Content::spawn`): the exe (RX), its `.smlayout` and linker map (R), granted per file and
+   only when missing (ACL read with GetNamedSecurityInfoW; no-op on exFAT, and where ALL
+   APPLICATION PACKAGES can already read, e.g. Program Files). Never the folder: until
+   2026-12-29 it was granted inheritably, which exposed every file beside a portable exe
+   (with SARKO_PORTABLE, the profile and its cookies) and rewrote 15 GB of ACLs in a build
+   folder. That ACE is removed from the exe's folder (and `deps/`) when process mode runs:
+   only an explicit, inheritable RX for sarko's own AppContainer SID, which nothing else
+   writes. Folders of copies that never run again keep it
+   (`icacls <dir> /remove:g *<sid of sarko.content>`).
+   `sarko_content --selftest` proves a sandboxed process can neither read a file beside the
+   exe nor list its folder, starting from a folder that carries the old grant.
 
 Probe (`SARKO_PROBE=1 sarko_content --selftest`, release, E: exFAT data and TEMP):
 
@@ -150,7 +159,8 @@ Code: `ipc/linux_sandbox.rs` (+ `unix.rs` spawn and descriptor passing). Every l
   If the kernel refuses user namespaces, the spawn continues without them (Landlock and seccomp
   still apply) and the probe says "no namespaces".
 - **Landlock** (ABI 8 on the VM's 7.0 kernel) once init is done: read/execute only below
-  /usr, /lib, /lib64, /etc, /proc, /sys, /dev and the exe's folder; no writes anywhere; TCP
+  /usr, /lib, /lib64, /etc, /proc, /sys, /dev and the exe file (not its folder, since
+  2026-12-29; not built or run on Linux since); no writes anywhere; TCP
   bind/connect denied (ABI 4+); signals and abstract unix sockets scoped to the sandbox (ABI 6+);
   `LANDLOCK_RESTRICT_SELF_TSYNC` (ABI 8) applies it to every thread. Init (fonts, statics,
   SpiderMonkey's layout cache beside the exe) runs before, which keeps the per-exe layout cache

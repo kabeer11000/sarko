@@ -431,3 +431,48 @@ Still differs: a page cannot cancel `contextmenu`; no BroadcastChannel across ta
 panel numbers; retained layers and GPU CSS filters for content frames; no video with the CPU
 renderer; revive waits on the window thread; sarko-host is not on process mode; Linux not run
 for this pass.
+
+## 9. Folder grant and start-up, 2026-12-29 (not committed; replaces 8's start numbers)
+
+### Sandbox grant (tasks/sandbox.md 2, item 6)
+Per file (exe, smlayout, map), only when missing, the old folder-wide ACE removed; Landlock
+narrowed to the exe file. Proof: `sarko_content --selftest` (17 PASS).
+
+### Start-up
+- The first content process starts and reaches `Ready` on its own thread (`Tabs::start_spare`);
+  with `Tabs::defer` (the shell) tabs that need it wait in `pump`, so the window frame comes
+  first and the window thread never sits through process init.
+- The decoder probe (`media::installed_mask`, ~300 ms of Media Foundation) is read from
+  `<profile>/codecs`, written by each run's probe; the first run still waits, off the window
+  thread.
+- The log line `first frame` (startup-measure's `page`) now waits for the page's pixels; before,
+  process mode could log a frame without them, so its old `page` numbers were too low.
+
+startup-measure.py, 3 runs, 5-tab session, release, copy of browser.exe in its own folder,
+GTX 1070, screen scale 150%, ms (shown / page):
+
+| | before, process | after, process | one process |
+|---|---|---|---|
+| warm | 396 / 680 | 78 / 309 | 75 / 129 |
+| cold | 615 / 2380 | 76 / 339 | 77 / 156 |
+| close and start again (shown / page) | 2089 / 2377 | 180 / 410 | 95 / 147 |
+| old process gone | 1787 | 197 | 107 |
+| first run, empty profile: page | 2568 | 254 | 101 |
+| warm at SARKO_SCALE=1 | - | 71 / 166 | 69 / 115 |
+
+The drop in the old process's exit time (1787 to 197) was not traced to a change.
+
+Left:
+- **Page at 150%: 180 ms behind.** A tab is hibernated at dpr 1.5 (GPU); until the GPU is up
+  the broker takes pixel frames, which the content process paints at dpr 1 (`ipc/content.rs`
+  Render), so the revived page is laid out again (~140 ms for a 1500-row table), then again
+  at 1.5. Fix: pixel frames at device size, `paint_remote` blitting them 1:1.
+- At scale 1 the ~50 ms left is the revive and first raster in another process.
+- Relaunch: the new process waits for the profile lock while the old one writes snapshots
+  (~100 ms durable write for the one live tab, the rest as single-process).
+- Kept older engines (after an update) still start on the window thread (`restore_session`).
+
+### Can it be the default?
+Window-up time, the ACL problem and most of the start cost are gone. Against it: the 150%
+first-page gap above, memory (section 8), and the "still differs" list. Owner's call.
+

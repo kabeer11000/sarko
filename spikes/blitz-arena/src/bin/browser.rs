@@ -1449,6 +1449,7 @@ fn run() {
     let mut throttle = blitz_arena::anim::throttle::Throttle::default();
     let mut covered = false;
     let mut first_frame = false; // startup timing logged
+    let mut first_page = false; // the same, once the page is in it
     let cold = first_run_of_build(&dir);
     while window.is_open() {
         let t_frame = Instant::now();
@@ -1915,13 +1916,14 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
-                if !first_frame {
-                    first_frame = true;
+                if !first_page && !app.remote_waiting() {
+                    first_page = true;
                     let ms = common::since_process_start_ms();
                     let kind = if cold { "cold" } else { "warm" };
                     log::info!(target: "startup", "first frame {ms:.0} ms ({kind})");
                     blitz_arena::telemetry::event("start", Some(ms), Some(app.tabs.len() as u64), Some(kind));
                 }
+                first_frame = true;
                 if let Some(t) = restored.take().filter(|_| restore_trace) {
                     log::info!(target: "session", "restore: first frame {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
                 }

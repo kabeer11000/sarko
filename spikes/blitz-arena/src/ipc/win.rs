@@ -591,10 +591,6 @@ fn app_container_sid() -> io::Result<*mut c_void> {
     Ok(sid)
 }
 
-/// Let the content AppContainer read and run the exe's folder (the exe, its linker map and
-/// SpiderMonkey layout cache). NTFS folders outside Program Files do not grant "ALL APPLICATION
-/// PACKAGES"; exFAT has no ACLs (icacls fails, nothing to grant). ponytail: icacls per start
-/// (tens of ms, process mode only); an installer grant makes this a no-op.
 /// Keep the content exe's image section alive for this broker's life: Windows relocates an
 /// exe once per image section (ASLR), and a section nothing maps can be dropped between two
 /// content processes, which then load at different bases, so every revive in a new process
@@ -614,14 +610,9 @@ pub fn pin_image(exe: &Path) {
     }
 }
 
-pub fn grant_app_container(dir: &Path) -> io::Result<()> {
-    let s = app_container_sid()?;
-    let sid = sid_string(s);
-    unsafe { LocalFree(s) };
-    // No console window flashing up from a GUI-subsystem parent.
-    let out = std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new("icacls"), CREATE_NO_WINDOW).arg(dir).arg("/grant").arg(format!("*{sid}:(OI)(CI)RX")).output()?;
-    if out.status.success() { Ok(()) } else { Err(io::Error::other(format!("icacls {}: {}", dir.display(), String::from_utf8_lossy(&out.stdout).trim()))) }
-}
+#[path = "win_grant.rs"]
+mod grant;
+pub use grant::{app_container_sid_string, grant_app_container};
 
 impl Child {
     /// Exit code if the process has ended.

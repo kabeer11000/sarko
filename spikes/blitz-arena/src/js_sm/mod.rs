@@ -14,6 +14,8 @@
 mod conform;
 mod hooks;
 mod statics;
+#[cfg(windows)]
+pub(crate) use statics::map_for;
 mod wasm_stream;
 pub(crate) mod stencil;
 mod watchdog;

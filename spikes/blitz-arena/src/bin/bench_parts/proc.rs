@@ -115,9 +115,6 @@ fn proc_frame(tabs: &mut Tabs, i: usize, r: &mut Renderer) -> bool {
 }
 
 fn process(app: &App, exe: &Path, cfg: &Cfg, url: &str) -> Value {
-    if let Some(dir) = exe.parent() {
-        let _ = blitz_arena::ipc::os::grant_app_container(dir); // as the browser does (no-op on exFAT)
-    }
     let data = cfg.profile.join("proc");
     let _ = std::fs::remove_dir_all(&data);
     let mut tabs = Tabs::new(exe.to_path_buf(), Sandbox::AppContainer, profile_seed(&cfg.profile), &data, W as u32, (H - CHROME_H) as u32, W * H);

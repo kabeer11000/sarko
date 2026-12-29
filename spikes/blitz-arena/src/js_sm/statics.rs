@@ -60,10 +60,14 @@ fn is_sm(owner: &str) -> bool {
     owner.starts_with("libmozjs_sys-") || owner.starts_with("jsglue") || owner.starts_with("jsapi")
 }
 
-/// The linker map of the running exe: `<exe>.map` next to it, else the newest
-/// `deps/<stem>-*.map` (cargo copies `deps/<stem>-<hash>.exe` up one level).
 fn map_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
+    map_for(&std::env::current_exe().ok()?)
+}
+
+/// The linker map of `exe`: `<exe>.map` next to it, else the newest `deps/<stem>-*.map`
+/// (cargo copies `deps/<stem>-<hash>.exe` up one level). Also what the sandbox grants a
+/// content process (ipc/win_grant.rs).
+pub fn map_for(exe: &std::path::Path) -> Option<PathBuf> {
     let direct = exe.with_extension("map");
     if direct.exists() {
         return Some(direct);

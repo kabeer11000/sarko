@@ -34,14 +34,26 @@ pub use proxy::{gone, owner, remote_out, serve, set_remote, Remote, Req, OP_FETC
 /// Probe the installed decoders off the page thread: the first canPlayType otherwise blocks it
 /// while Media Foundation starts (~90 ms measured on Wikipedia's load).
 pub fn warm() {
-    std::thread::spawn(|| {
-        mft::installed();
-    });
+    std::thread::spawn(probe_mask);
 }
 
 /// [`mft::installed`] as bits, for the content processes' command line (ipc/broker.rs).
+///
+/// The last run's answer, kept in the profile, while this run's probe ([`warm`]) is still
+/// going: the first content process would otherwise wait ~300 ms for Media Foundation. A
+/// decoder installed since shows one start later.
 pub fn installed_mask() -> u64 {
-    mft::installed().iter().enumerate().map(|(i, &b)| (b as u64) << i).sum()
+    std::fs::read_to_string(mask_file()).ok().and_then(|s| s.parse().ok()).unwrap_or_else(probe_mask)
+}
+
+fn mask_file() -> std::path::PathBuf {
+    crate::engine::data_dir().join("codecs")
+}
+
+fn probe_mask() -> u64 {
+    let mask = mft::installed().iter().enumerate().map(|(i, &b)| (b as u64) << i).sum::<u64>();
+    let _ = std::fs::write(mask_file(), mask.to_string());
+    mask
 }
 
 /// The shell's [`installed_mask`], in a content process.
