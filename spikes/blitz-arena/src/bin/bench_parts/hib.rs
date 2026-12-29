@@ -7,7 +7,8 @@ use super::*;
 pub fn child_revive(args: &[String], t_start: Instant) {
     let (profile, dir, slot): (PathBuf, PathBuf, usize) = (args[0].clone().into(), args[1].clone().into(), args[2].parse().unwrap());
     let want = read_pixels(&dir.join("expect.px"));
-    let (mut app, _statics) = boot(&profile);
+    let (br, _statics) = boot(&profile);
+    let mut app = br.app;
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     app.dir = dir;
     let boot_ms = ms(t_start);

@@ -312,7 +312,7 @@ pub fn counts() -> (u64, u64) {
 /// `acked`: see `Page`.
 // ponytail: walks every node per painted frame (a few hundred us on large pages); keep a count
 // of sticky and scrolling boxes in style resolution if it shows in a profile.
-pub fn page(app: &crate::engine::App, acked: f64) -> Result<Page, &'static str> {
+pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32, f64)>, acked: f64) -> Result<Page, &'static str> {
     use blitz_dom::local_name;
     use style::properties::longhands::position::computed_value::T as Position;
     use style::properties::longhands::background_attachment::single_value::computed_value::T as Attachment;
@@ -365,6 +365,6 @@ pub fn page(app: &crate::engine::App, acked: f64) -> Result<Page, &'static str> 
     // As the engine's PageDown (browser.rs).
     let step = app.view().1 as f64 / app.zoom() as f64 * 0.9;
     let s = app.scale() as f32;
-    let bar = app.scrollbar().map(|(x, top, track, _, thumb, _)| Bar { x: x * s, top: top * s, thumb: thumb * s, travel: (track - thumb) * s });
+    let bar = scrollbar.map(|(x, top, track, _, thumb, _)| Bar { x: x * s, top: top * s, thumb: thumb * s, travel: (track - thumb) * s });
     Ok(Page { scroll: root.scroll, max, k, acked, range, blocking, blockers: boxes[..n].to_vec(), step, bar })
 }

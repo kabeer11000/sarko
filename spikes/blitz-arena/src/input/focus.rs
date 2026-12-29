@@ -99,6 +99,11 @@ impl App {
         doc.get_focussed_node_id().filter(|&id| doc.try_root_element().is_none_or(|r| r.id != id))
     }
 
+    /// Something in the active page other than its body has the keyboard focus.
+    pub fn page_has_focus(&self) -> bool {
+        self.tabs[self.active].arena().is_some_and(|a| a.enter(|| self.focused().is_some_and(|id| !self.is_body(id))))
+    }
+
     /// Whether `id` is the active document's <body>.
     pub fn is_body(&self, id: NodeId) -> bool {
         let Some(r) = self.tabs[self.active].root() else { return false };

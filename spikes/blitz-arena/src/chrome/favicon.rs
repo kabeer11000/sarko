@@ -4,8 +4,7 @@
 //! Normalised icons are also kept in `<data>/favicons/<key>` so later runs and the internal
 //! pages (new tab tiles, bookmarks) have them without a fetch. ponytail: never refreshed.
 
-use crate::doc_query::icon_link;
-use crate::engine::{App, State};
+use super::Browser;
 use crate::net::Fetcher;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use std::cell::Cell;
@@ -78,20 +77,15 @@ impl Icons {
 }
 
 /// Start fetches for new hosts and take finished ones. True when an icon arrived.
-pub fn tick(app: &mut App) -> bool {
+pub fn tick(app: &mut Browser) -> bool {
     let mut wanted = Vec::new();
-    for (i, t) in app.tabs.iter().enumerate() {
-        let Some((k, origin)) = key(t.url()) else { continue };
-        if t.doc_req.is_some() || app.shell.icons.by_host.contains_key(&k) {
+    for (i, t) in app.app.tab_infos().enumerate() {
+        let Some((k, origin)) = key(t.url) else { continue };
+        if t.req.is_some() || app.shell.icons.by_host.contains_key(&k) {
             continue;
         }
         // A live page may name its icon; hibernated ones fall back to /favicon.ico.
-        let linked = match (&t.state, t.root()) {
-            (State::Live(a), Some(r)) => a.enter(|| icon_link(&r.doc)),
-            // Its process said (page_op::ICON), before it said the load was done.
-            (State::Remote(_), _) => app.remote_tab(i).and_then(|t| t.icon.clone()).filter(|u| ["http://", "https://", "data:"].iter().any(|p| u.starts_with(p))),
-            _ => None,
-        };
+        let linked = app.app.page_icon(i);
         wanted.push((k, origin, linked));
     }
     let icons = &mut app.shell.icons;

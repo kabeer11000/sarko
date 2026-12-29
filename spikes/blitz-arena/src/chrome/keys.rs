@@ -1,16 +1,17 @@
 //! Typed text and keyboard shortcuts (minifb key names, `format!("{key:?}")`), and the
 //! address bar and find field editors.
 
+use super::Browser;
 use super::html::scroll_to_active;
 use super::pages::{BOOKMARKS, DOWNLOADS, HISTORY};
-use crate::engine::{App, normalize_url};
+use crate::engine::{normalize_url};
 use crate::input::Mods;
 
 fn byte_at(s: &str, chars: usize) -> usize {
     s.char_indices().nth(chars).map_or(s.len(), |(b, _)| b)
 }
 
-impl App {
+impl Browser {
     /// Typed text for the address bar or the find field. True if taken.
     pub fn shell_text(&mut self, text: &str) -> bool {
         if text.is_empty() {
@@ -36,7 +37,7 @@ impl App {
         let at = byte_at(e, self.shell.caret);
         e.insert_str(at, &text);
         self.shell.caret += text.chars().count();
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         self.omni_changed(true);
     }
 
@@ -81,7 +82,7 @@ impl App {
         if self.menu_key(key) {
             return true;
         }
-        let i = self.active;
+        let i = self.app.active;
         let digit = key.strip_prefix("Key").and_then(|d| d.parse::<usize>().ok());
         let taken = match key {
             "T" if m.ctrl && m.shift => {
@@ -97,14 +98,14 @@ impl App {
                 true
             }
             "Tab" if m.ctrl => {
-                let n = self.tabs.len();
+                let n = self.app.tab_count();
                 self.switch_tab(if m.shift { (i + n - 1) % n } else { (i + 1) % n });
                 true
             }
             _ if m.ctrl && !m.shift && digit.is_some_and(|d| d >= 1) => {
                 let d = digit.unwrap();
-                let k = if d == 9 { self.tabs.len() - 1 } else { d - 1 };
-                if k < self.tabs.len() {
+                let k = if d == 9 { self.app.tab_count() - 1 } else { d - 1 };
+                if k < self.app.tab_count() {
                     self.switch_tab(k);
                 }
                 true
@@ -164,15 +165,15 @@ impl App {
                 true
             }
             "F5" | "R" if (key == "F5" && (m.shift || m.ctrl)) || (key == "R" && m.ctrl && m.shift) => {
-                self.reload_hard(i);
+                self.app.reload_hard(i);
                 true
             }
             "F5" => {
-                self.reload(i);
+                self.app.reload(i);
                 true
             }
             "R" if m.ctrl => {
-                self.reload(i);
+                self.app.reload(i);
                 true
             }
             "F12" if m.shift => {
@@ -204,7 +205,7 @@ impl App {
                 true
             }
             "PageDown" | "PageUp" if m.ctrl => {
-                let n = self.tabs.len();
+                let n = self.app.tab_count();
                 self.switch_tab((i + if key == "PageDown" { 1 } else { n - 1 }) % n);
                 true
             }
@@ -226,7 +227,7 @@ impl App {
                 true
             }
             "H" if m.ctrl && m.alt => {
-                self.round_trip();
+                self.app.round_trip();
                 true
             }
             "H" if m.ctrl => {
@@ -250,17 +251,17 @@ impl App {
                 true
             }
             "Left" if m.alt => {
-                self.go(i, -1);
+                self.app.go(i, -1);
                 true
             }
             "Right" if m.alt => {
-                self.go(i, 1);
+                self.app.go(i, 1);
                 true
             }
             _ => false,
         };
         if taken {
-            self.chrome_dirty = true;
+            self.app.chrome_dirty = true;
             let wc = self.wc();
             scroll_to_active(self, wc);
             return true;
@@ -278,12 +279,12 @@ impl App {
 
     pub(super) fn address_key(&mut self, key: &str, m: Mods) {
         if self.omni_key(key, m) {
-            self.chrome_dirty = true;
+            self.app.chrome_dirty = true;
             return;
         }
         let Some(e) = self.edit.clone() else { return };
         let len = e.chars().count();
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         match key {
             "Enter" | "NumPadEnter" => {
                 self.edit = None;
@@ -337,7 +338,7 @@ impl App {
 
     fn find_key(&mut self, key: &str, m: Mods) {
         let Some(f) = self.shell.find.as_mut() else { return };
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         match key {
             "Enter" | "NumPadEnter" => self.find_step(if m.shift { -1 } else { 1 }),
             "Escape" => self.find_close(),

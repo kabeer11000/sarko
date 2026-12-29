@@ -7,9 +7,10 @@
 //! filling the variable in when it is unset (`apply_env`, before the renderer exists), so every
 //! reader of the knob, including content processes, sees the same value.
 
+use super::Browser;
 use super::pages::{NEWTAB, SETTINGS};
 use super::{ZOOMS, win};
-use crate::engine::{App, State, mb};
+use crate::engine::{mb};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
@@ -157,7 +158,7 @@ pub fn home_url(s: &Settings) -> String {
     if s.home.is_empty() { NEWTAB.to_string() } else { s.home.clone() }
 }
 
-impl App {
+impl Browser {
     /// Hibernate the least recently shown background tabs above the live-tab limit.
     pub fn enforce_live_limit(&mut self) {
         let max = self.shell.settings.max_live as usize;
@@ -167,13 +168,17 @@ impl App {
         loop {
             // A process tab counts until it is told to hibernate (it writes and exits later; one
             // that refuses, still loading, counts again and is asked again).
-            let in_memory = |i: usize| matches!(self.tabs[i].state, State::Live(_)) || self.remote_tab(i).is_some_and(|t| t.proc.is_some() && t.hibernating.is_none());
-            let live: Vec<usize> = (0..self.tabs.len()).filter(|&i| in_memory(i)).collect();
+            let live: Vec<usize> = (0..self.app.tab_count()).filter(|&i| self.app.in_memory(i)).collect();
             if live.len() <= max {
                 return;
             }
-            let victim = live.into_iter().filter(|&i| i != self.active && !super::is_loading(&self.tabs[i]) && !self.remote_audible(i)).min_by_key(|&i| self.tabs[i].last_active);
-            match victim.map(|i| self.sleep(i)) {
+            let victim = live
+                .into_iter()
+                .filter_map(|i| Some((i, self.app.tab_info(i)?)))
+                .filter(|&(i, t)| i != self.app.active && !t.loading && !self.app.remote_audible(i))
+                .min_by_key(|(_, t)| t.last_active)
+                .map(|(i, _)| i);
+            match victim.map(|i| self.app.sleep(i)) {
                 Some(Ok(_)) => {}
                 _ => return, // only loading or failing tabs left over the limit
             }
@@ -183,10 +188,11 @@ impl App {
     /// Show `sarko://settings`: the tab already on it, the new tab page in place, else a new tab.
     pub fn open_settings(&mut self) {
         self.shell.menu = None;
-        self.chrome_dirty = true;
-        if let Some(k) = self.tabs.iter().position(|t| t.url().starts_with(SETTINGS)) {
+        self.app.chrome_dirty = true;
+        let shown = self.app.tab_infos().position(|t| t.url.starts_with(SETTINGS));
+        if let Some(k) = shown {
             self.switch_tab(k);
-        } else if self.tabs[self.active].url() == NEWTAB {
+        } else if self.app.active_tab().url == NEWTAB {
             self.navigate_user(SETTINGS, false);
         } else {
             self.open_tab_url(SETTINGS);
@@ -219,7 +225,7 @@ impl App {
                 s.zoom = ZOOMS[k.clamp(0, ZOOMS.len() as isize - 1) as usize];
             }
             "s-clear" => {
-                self.status = clear_browsing_data(self);
+                self.app.status = clear_browsing_data(self);
                 self.shell.closed.clear();
             }
             _ => {
@@ -241,16 +247,16 @@ impl App {
 
     /// Make `s` current: persist it and update everything that follows it at run time.
     pub fn apply_settings(&mut self, s: Settings) {
-        save(&self.dir, &s);
+        save(&self.app.dir, &s);
         SEARCH.store(s.search, Relaxed);
         crate::engine::set_search(ENGINES[s.search.min(ENGINES.len() - 1)].1);
         if s.bookmarks_bar != self.shell.settings.bookmarks_bar {
             super::set_bookmarks_bar(s.bookmarks_bar);
-            self.content_dirty = true; // the page area moves and resizes
+            self.app.content_dirty = true; // the page area moves and resizes
         }
         crate::update::set_auto(s.updates);
         self.shell.pages_stale = true;
-        self.idle_after = idle_after(&s);
+        self.app.idle_after = idle_after(&s);
         if s.theme != self.shell.settings.theme {
             self.shell.dark = match s.theme {
                 "dark" => true,
@@ -260,13 +266,13 @@ impl App {
             win::title_bar(super::frame::window(), self.shell.dark);
         }
         if s.zoom != self.shell.settings.zoom {
-            self.content_dirty = true; // tabs without their own zoom follow the default
+            self.app.content_dirty = true; // tabs without their own zoom follow the default
         }
         self.shell.settings = s;
         self.sync_insets();
         self.sync_zoom();
         self.enforce_live_limit();
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
     }
 }
 
@@ -291,14 +297,14 @@ fn remove_contents(dir: &std::path::Path) -> usize {
 
 /// Cookies, the HTTP cache and site storage on disk. Returns a status line.
 /// ponytail: localStorage areas a live page already opened stay in memory until it reloads.
-fn clear_browsing_data(app: &mut App) -> String {
+fn clear_browsing_data(app: &mut Browser) -> String {
     let visits = app.shell.profile.clear_history();
     let cookies = crate::net::remove_cookies(None, None);
     crate::web::flush_profile(); // writes the now empty jar
     crate::web::forget_cache_files();
     let mut bytes = 0;
     for sub in ["http-cache", "webstorage", "cachestorage", "serviceworkers"] {
-        bytes += remove_contents(&app.dir.join(sub));
+        bytes += remove_contents(&app.app.dir.join(sub));
     }
     format!("cleared {visits} history entries, {cookies} cookies and {} of cache and site storage", mb(bytes))
 }

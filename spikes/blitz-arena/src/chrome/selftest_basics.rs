@@ -1,12 +1,13 @@
 //! `--selftest --chrome`, continued: the page context menu and shortcuts, the chrome height and
 //! status bubble, and the load indicator against a slow local server.
 
+use super::Browser;
 use super::selftest::{CTRL, Checks, click, find, frame, page_click, page_click_start, settle, shot};
-use crate::engine::{App, CHROME_H};
+use crate::engine::{CHROME_H};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-pub(super) fn run(app: &mut App, c: &mut Checks) {
+pub(super) fn run(app: &mut Browser, c: &mut Checks) {
     basics(app, c);
     address(app, c);
     bubble(app, c);
@@ -17,48 +18,48 @@ pub(super) fn run(app: &mut App, c: &mut Checks) {
 }
 
 /// Page context menu, and the shortcuts a browser is expected to have.
-fn basics(app: &mut App, c: &mut Checks) {
-    app.new_tab("data:text/html,<body style='margin:0'><a href='https://example.net/x' style='display:block;font-size:40px'>a link</a>");
+fn basics(app: &mut Browser, c: &mut Checks) {
+    app.app.new_tab("data:text/html,<body style='margin:0'><a href='https://example.net/x' style='display:block;font-size:40px'>a link</a>");
     settle(app);
     frame(app);
-    let n = app.tabs.len();
+    let n = app.app.tabs.len();
     app.page_menu(20.0, CHROME_H as f32 + 20.0);
     frame(app);
     shot(app, "context-menu");
     let copied = click(app, "m-link-copy", 0) && crate::input::clip_get().as_deref() == Some("https://example.net/x");
     app.page_menu(20.0, CHROME_H as f32 + 20.0);
     frame(app);
-    let here = app.active;
-    let opened = click(app, "m-link-tab", 0) && app.tabs.len() == n + 1 && app.active == here && app.tabs[n].url() == "https://example.net/x";
+    let here = app.app.active;
+    let opened = click(app, "m-link-tab", 0) && app.app.tabs.len() == n + 1 && app.app.active == here && app.app.tabs[n].url() == "https://example.net/x";
     c.check("page context menu: copy link, open link in a background tab", copied && opened, format!("copy {copied} open {opened}"));
     app.stop_load(n);
     app.close_tab_remembered(n);
     app.shell_key("PageUp", CTRL);
-    let prev = app.active;
+    let prev = app.app.active;
     app.shell_key("PageDown", CTRL);
-    c.check("Ctrl+PageUp / PageDown switch tabs", prev != here && app.active == here, format!("{here} -> {prev} -> {}", app.active));
+    c.check("Ctrl+PageUp / PageDown switch tabs", prev != here && app.app.active == here, format!("{here} -> {prev} -> {}", app.app.active));
     app.find_open();
     app.switch_tab(0);
     c.check("switching tabs closes find", app.shell.find.is_none(), "");
-    app.activate(here);
+    app.app.activate(here);
     app.close_tab_remembered(here);
-    app.activate(0);
+    app.app.activate(0);
 }
 
 /// Mouse in the address bar and the edit menus.
-fn address(app: &mut App, c: &mut Checks) {
-    app.new_tab("data:text/html,<body style='margin:0'><input id=i value=word style='display:block;width:300px;height:40px'>");
+fn address(app: &mut Browser, c: &mut Checks) {
+    app.app.new_tab("data:text/html,<body style='margin:0'><input id=i value=word style='display:block;width:300px;height:40px'>");
     settle(app);
     app.edit = None;
     // An earlier tooltip would lie over the address bar.
     (app.shell.hover, app.shell.hover_since, app.shell.tip) = (None, None, None);
-    app.chrome_dirty = true;
+    app.app.chrome_dirty = true;
     frame(app);
-    let url = app.tabs[app.active].url().to_string();
+    let url = app.app.tabs[app.app.active].url().to_string();
     let first = click(app, "url", 0) && app.url_selection() == Some((0, url.chars().count()));
     // Press in the middle of the field's text, drag to its left end.
     let y = find(app, "url").map_or(0.0, |p| p.1);
-    let x = (0..app.w).step_by(2).map(|x| x as f32).filter(|&x| app.chrome_hit(x, y).as_deref() == Some("url")).collect::<Vec<_>>();
+    let x = (0..app.app.w).step_by(2).map(|x| x as f32).filter(|&x| app.chrome_hit(x, y).as_deref() == Some("url")).collect::<Vec<_>>();
     let (left, mid) = (x.first().copied().unwrap_or(0.0) + 40.0, x.first().copied().unwrap_or(0.0) + 150.0);
     app.chrome_down(mid, y, 0);
     let at = app.shell.caret;
@@ -84,8 +85,8 @@ fn address(app: &mut App, c: &mut Checks) {
     c.check("address bar menu: copy and paste act on the selection", copied && pasted, format!("copy {copied} paste {pasted} {:?}", app.edit));
     app.edit = None;
 
-    let value = |app: &App| {
-        let t = &app.tabs[app.active];
+    let value = |app: &Browser| {
+        let t = &app.app.tabs[app.app.active];
         let (Some(a), Some(r)) = (t.arena(), t.root()) else { return String::new() };
         a.enter(|| {
             let id = r.doc.query_selector("#i").ok().flatten();
@@ -93,38 +94,38 @@ fn address(app: &mut App, c: &mut Checks) {
         })
     };
     let (x, y) = (100.0, 20.0);
-    app.pointer_move(x, y, Default::default());
-    app.pointer_down(x, y, 2, Default::default());
-    app.pointer_up(x, y, 2, Default::default());
+    app.app.pointer_move(x, y, Default::default());
+    app.app.pointer_down(x, y, 2, Default::default());
+    app.app.pointer_up(x, y, 2, Default::default());
     app.page_menu(x, CHROME_H as f32 + y);
     frame(app);
     shot(app, "field-menu");
     let ok = click(app, "m-paste", 0) && value(app).contains("XY");
     c.check("page text field menu: paste", ok, value(app));
-    app.close_tab_remembered(app.active);
-    app.activate(0);
+    app.close_tab_remembered(app.app.active);
+    app.app.activate(0);
 }
 
 /// The page gets the height the status strip had; links and messages show in a bubble.
-fn bubble(app: &mut App, c: &mut Checks) {
-    let vh = app.view().1 as usize;
-    c.check("the page starts right under the toolbar", CHROME_H == 76 && vh == app.h - CHROME_H, format!("content height {vh} of {}", app.h));
+fn bubble(app: &mut Browser, c: &mut Checks) {
+    let vh = app.app.view().1 as usize;
+    c.check("the page starts right under the toolbar", CHROME_H == 76 && vh == app.app.h - CHROME_H, format!("content height {vh} of {}", app.app.h));
     app.hover = Some("https://example.com/a/link".into());
-    app.chrome_dirty = true;
+    app.app.chrome_dirty = true;
     frame(app);
-    let y = app.h as f32 - 8.0;
+    let y = app.app.h as f32 - 8.0;
     c.check("a hovered link's address shows over the page without taking the pointer", app.shell.bubble && !app.over_chrome(20.0, y), app.shell.bubble);
     shot(app, "bubble");
     app.hover = None;
-    app.status.clear();
-    app.chrome_dirty = true;
+    app.app.status.clear();
+    app.app.chrome_dirty = true;
     frame(app);
 }
 
 /// Menus by keyboard, and the toolbar tooltips.
-fn menus(app: &mut App, c: &mut Checks) {
+fn menus(app: &mut Browser, c: &mut Checks) {
     let none = Default::default();
-    let hov = |app: &App| app.shell.hover.clone().unwrap_or_default();
+    let hov = |app: &Browser| app.shell.hover.clone().unwrap_or_default();
     app.shell_key("F10", none);
     let first = app.shell.menu.is_some() && hov(app) == "m-new";
     app.shell_key("Up", none);
@@ -136,14 +137,14 @@ fn menus(app: &mut App, c: &mut Checks) {
     app.shell_key("End", none);
     app.shell_key("Escape", none);
     let closed = app.shell.menu.is_none();
-    let n = app.tabs.len();
+    let n = app.app.tabs.len();
     app.shell_key("F10", none);
     app.shell_key("Enter", none);
-    let ran = app.tabs.len() == n + 1 && app.shell.menu.is_none();
+    let ran = app.app.tabs.len() == n + 1 && app.shell.menu.is_none();
     c.check("menus work from the keyboard", first && last == "m-about" && wrapped && closed && ran, format!("{first} {last} {wrapped} {closed} {ran}"));
     app.edit = None;
-    app.close_tab_remembered(app.active);
-    app.activate(0);
+    app.close_tab_remembered(app.app.active);
+    app.app.activate(0);
     app.shell.hover = Some("back".into());
     app.shell.hover_since = Instant::now().checked_sub(Duration::from_millis(700));
     app.chrome_tick();
@@ -156,16 +157,16 @@ fn menus(app: &mut App, c: &mut Checks) {
 }
 
 /// The find bar's count follows the page.
-fn find_after_navigation(app: &mut App, c: &mut Checks) {
-    app.new_tab("data:text/html,<p>cat cat cat</p>");
+fn find_after_navigation(app: &mut Browser, c: &mut Checks) {
+    app.app.new_tab("data:text/html,<p>cat cat cat</p>");
     settle(app);
     frame(app);
     app.find_open();
     app.shell_text("cat");
     app.chrome_tick();
     let before = app.shell.find.as_ref().map_or(0, |f| f.count);
-    let i = app.active;
-    app.load(i, "data:text/html,<p>one cat</p>".into(), true);
+    let i = app.app.active;
+    app.app.load(i, "data:text/html,<p>one cat</p>".into(), true);
     settle(app);
     for _ in 0..3 {
         app.chrome_tick();
@@ -175,50 +176,50 @@ fn find_after_navigation(app: &mut App, c: &mut Checks) {
     c.check("find recounts after a navigation", before == 3 && after == 1, format!("{before} -> {after}"));
     app.find_close();
     app.close_tab_remembered(i);
-    app.activate(0);
+    app.app.activate(0);
 }
 
 /// Pinned tabs: icon only at the left, kept by "close other tabs" and saved with the session.
-pub(super) fn pinned(app: &mut App, c: &mut Checks) {
-    app.new_tab("data:text/html,<title>pin me</title>");
+pub(super) fn pinned(app: &mut Browser, c: &mut Checks) {
+    app.app.new_tab("data:text/html,<title>pin me</title>");
     settle(app);
-    let id = app.tabs[app.active].id;
-    app.command(&format!("m-pin-{}", app.active));
+    let id = app.app.tabs[app.app.active].id;
+    app.command(&format!("m-pin-{}", app.app.active));
     frame(app);
     shot(app, "pinned");
-    let moved = app.pinned() == 1 && app.tabs[0].id == id && app.active == 0;
+    let moved = app.pinned() == 1 && app.app.tabs[0].id == id && app.app.active == 0;
     let narrow = find(app, "close-0").is_none() && find(app, "icon-0").is_some_and(|p| p.0 < 50.0);
-    app.save_session();
-    let saved = std::fs::read_to_string(app.dir.join("session.txt")).is_ok_and(|s| s.contains("pinned\t1"));
-    app.new_tab("about:blank");
-    let n = app.tabs.len();
+    app.app.save_session();
+    let saved = std::fs::read_to_string(app.app.dir.join("session.txt")).is_ok_and(|s| s.contains("pinned\t1"));
+    app.app.new_tab("about:blank");
+    let n = app.app.tabs.len();
     app.command(&format!("m-others-{}", n - 1));
-    let kept = app.tabs.len() == 2 && app.tabs[0].id == id;
+    let kept = app.app.tabs.len() == 2 && app.app.tabs[0].id == id;
     app.close_tab_remembered(0);
     c.check("pinned tabs", moved && narrow && saved && kept && app.pinned() == 0, format!("moved {moved} narrow {narrow} saved {saved} kept {kept}"));
 }
 
 /// Ctrl+U and Ctrl+S.
-fn source_and_save(app: &mut App, c: &mut Checks) {
-    app.new_tab("data:text/html,<title>keep me</title><p id=m>marker-text</p>");
+fn source_and_save(app: &mut Browser, c: &mut Checks) {
+    app.app.new_tab("data:text/html,<title>keep me</title><p id=m>marker-text</p>");
     settle(app);
-    let from = app.active;
+    let from = app.app.active;
     app.shell_key("U", CTRL);
     settle(app);
     frame(app);
     shot(app, "view-source");
-    let src = crate::chrome::pages::html(app, app.tabs[app.active].url()).unwrap_or_default();
-    let shown = app.active != from && app.tabs[app.active].url().starts_with("sarko://source") && src.contains("&lt;p id=&quot;m&quot;&gt;marker-text");
-    c.check("Ctrl+U shows the page's source", shown, app.tabs[app.active].url().to_string());
-    app.close_tab_remembered(app.active);
-    app.activate(from);
-    let dir = app.dir.join("saved");
+    let src = crate::chrome::pages::html(app, app.app.tabs[app.app.active].url()).unwrap_or_default();
+    let shown = app.app.active != from && app.app.tabs[app.app.active].url().starts_with("sarko://source") && src.contains("&lt;p id=&quot;m&quot;&gt;marker-text");
+    c.check("Ctrl+U shows the page's source", shown, app.app.tabs[app.app.active].url().to_string());
+    app.close_tab_remembered(app.app.active);
+    app.app.activate(from);
+    let dir = app.app.dir.join("saved");
     app.save_page(&dir);
     let saved = std::fs::read_to_string(dir.join("keep me.html")).is_ok_and(|s| s.contains("marker-text"));
-    c.check("Save page writes the document and lists it", saved && crate::downloads::list().iter().any(|d| d.name == "keep me.html"), app.status.clone());
-    app.status.clear();
+    c.check("Save page writes the document and lists it", saved && crate::downloads::list().iter().any(|d| d.name == "keep me.html"), app.app.status.clone());
+    app.app.status.clear();
     app.close_tab_remembered(from);
-    app.activate(0);
+    app.app.activate(0);
 }
 
 /// A slow server: the document after 300 ms, its image after 500 ms more.
@@ -254,12 +255,12 @@ fn serve() -> String {
 }
 
 /// Run the loop until the load bar is gone; the values it went through.
-fn watch(app: &mut App, shot_name: &str) -> Vec<f32> {
-    let id = app.tabs[app.active].id;
+fn watch(app: &mut Browser, shot_name: &str) -> Vec<f32> {
+    let id = app.app.tabs[app.app.active].id;
     let (t0, mut seen, mut shot_taken) = (Instant::now(), Vec::new(), false);
     while t0.elapsed() < Duration::from_secs(10) {
-        app.pump_network();
-        app.tick_js();
+        app.app.pump_network();
+        app.app.tick_js();
         app.chrome_tick();
         frame(app);
         let Some(b) = app.shell.loads.get(&id) else { break };
@@ -273,14 +274,14 @@ fn watch(app: &mut App, shot_name: &str) -> Vec<f32> {
     seen
 }
 
-fn loading(app: &mut App, c: &mut Checks) {
-    let dir = app.dir.join("downloads");
-    app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(Some(dir))));
+fn loading(app: &mut Browser, c: &mut Checks) {
+    let dir = app.app.dir.join("downloads");
+    app.app.fetcher.set_interceptor(Some(crate::forms::download_interceptor(Some(dir))));
     let base = serve();
-    app.new_tab(&base);
+    app.app.new_tab(&base);
     app.chrome_tick();
     frame(app);
-    let i = app.active;
+    let i = app.app.active;
     let at_once = app.busy(i) && app.shell.loads.values().any(|b| b.value >= 0.1) && super::selftest::find(app, "stop").is_some();
     c.check("load indicator at once: spinner, stop button, progress bar", at_once, "");
     let v = watch(app, "loading");
@@ -290,40 +291,40 @@ fn loading(app: &mut App, c: &mut Checks) {
     frame(app);
     c.check("the bar is gone and reload is back after the load", app.shell.loads.is_empty() && super::selftest::find(app, "reload").is_some(), "");
 
-    app.reload(i);
+    app.app.reload(i);
     let reload = app.busy(i);
     watch(app, "");
-    let link = page_click_start(app, "a") && app.busy(i) && app.tabs[i].url().ends_with("/next");
+    let link = page_click_start(app, "a") && app.busy(i) && app.app.tabs[i].url().ends_with("/next");
     watch(app, "");
-    app.go(i, -1);
+    app.app.go(i, -1);
     // A back/forward cache hit is instant and shows no bar; a fetch shows one.
-    let back = app.busy(i) || !app.tabs[i].url().ends_with("/next");
+    let back = app.busy(i) || !app.app.tabs[i].url().ends_with("/next");
     watch(app, "");
     settle(app);
     app.chrome_tick();
     let posted = page_click(app, "button") || {
         let t0 = Instant::now();
         while !app.busy(i) && t0.elapsed() < Duration::from_secs(3) {
-            app.tick_js();
+            app.app.tick_js();
         }
         app.busy(i)
     };
     watch(app, "");
-    let form = posted && app.tabs[i].url().ends_with("/post");
+    let form = posted && app.app.tabs[i].url().ends_with("/post");
     c.check("load indicator for reload, link click, back and form submit", reload && link && back && form, format!("reload {reload} link {link} back {back} form {form}"));
 
-    app.reload(i);
+    app.app.reload(i);
     frame(app);
     let stopped = click(app, "stop", 0);
     watch(app, "");
     c.check("stop ends the load indicator", stopped && !app.busy(i) && app.shell.loads.is_empty(), "");
     app.close_tab_remembered(i);
-    app.activate(0);
+    app.app.activate(0);
 }
 
 /// `sarko:` pages change settings: no route from a web page may reach them, while the
 /// chrome's own ways back to them (history, a restored tab) still work.
-pub(super) fn host_pages(app: &mut App, c: &mut Checks) {
+pub(super) fn host_pages(app: &mut Browser, c: &mut Checks) {
     const GO: &str = "sarko://settings/do?c=s-bmbar";
     let form = "<form id=f action='sarko://settings/do'><input name=c value=s-bmbar></form>";
     let routes = [
@@ -340,43 +341,43 @@ pub(super) fn host_pages(app: &mut App, c: &mut Checks) {
     let before = app.shell.settings.bookmarks_bar;
     let mut reached = Vec::new();
     for (name, body) in &routes {
-        let tabs = app.tabs.len();
-        app.new_tab(&format!("data:text/html,{body}"));
+        let tabs = app.app.tabs.len();
+        app.app.new_tab(&format!("data:text/html,{body}"));
         settle(app);
         if body.contains("id=l") {
             page_click(app, "#l");
         }
         settle(app);
-        if app.shell.settings.bookmarks_bar != before || app.tabs[tabs..].iter().any(|t| crate::engine::is_host_url(t.url())) {
+        if app.shell.settings.bookmarks_bar != before || app.app.tabs[tabs..].iter().any(|t| crate::engine::is_host_url(t.url())) {
             reached.push(*name);
         }
-        while app.tabs.len() > tabs {
+        while app.app.tabs.len() > tabs {
             app.close_tab_remembered(tabs);
         }
     }
-    app.new_tab("data:text/html,x");
+    app.app.new_tab("data:text/html,x");
     settle(app);
-    let tabs = app.tabs.len();
+    let tabs = app.app.tabs.len();
     app.open_from_page(GO); // ctrl+click and middle click
     settle(app);
-    if app.shell.settings.bookmarks_bar != before || crate::engine::is_host_url(app.tabs[app.active].url()) {
+    if app.shell.settings.bookmarks_bar != before || crate::engine::is_host_url(app.app.tabs[app.app.active].url()) {
         reached.push("new background tab");
     }
-    while app.tabs.len() >= tabs {
-        app.close_tab_remembered(app.tabs.len() - 1);
+    while app.app.tabs.len() >= tabs {
+        app.close_tab_remembered(app.app.tabs.len() - 1);
     }
     c.check("a web page reaches sarko: pages by no route", reached.is_empty(), format!("{reached:?}"));
 
     app.open_tab_url(super::pages::NEWTAB);
     settle(app);
-    let i = app.active;
-    app.load(i, "data:text/html,away".into(), true);
+    let i = app.app.active;
+    app.app.load(i, "data:text/html,away".into(), true);
     settle(app);
-    app.go(i, -1);
+    app.app.go(i, -1);
     settle(app);
-    let back = app.tabs[i].url() == super::pages::NEWTAB && has_node(app, i, "input#q");
+    let back = app.app.tabs[i].url() == super::pages::NEWTAB && has_node(app, i, "input#q");
     // As a restored tab without a snapshot: blank until shown.
-    let j = app.push_tab(vec![super::pages::NEWTAB.into()], 0);
+    let j = app.app.push_tab(vec![super::pages::NEWTAB.into()], 0);
     app.switch_tab(j);
     settle(app);
     c.check("back and a restored tab bring a sarko: page back", back && has_node(app, j, "input#q"), format!("back {back}"));
@@ -384,11 +385,11 @@ pub(super) fn host_pages(app: &mut App, c: &mut Checks) {
     app.close_tab_remembered(i);
 
     app.command("m-theme");
-    app.new_tab("https://sarko-no-such-host.invalid/");
+    app.app.new_tab("https://sarko-no-such-host.invalid/");
     settle(app);
-    let e = app.active;
+    let e = app.app.active;
     let dark = app.shell.dark;
-    let html = app.html_of(e).unwrap_or_default();
+    let html = app.app.page_html(e).unwrap_or_default();
     c.check("the error page follows the theme", html.contains(if dark { "#202124" } else { "#f6f7f9" }) && has_node(app, e, "#retry"), format!("dark {dark}"));
     app.close_tab_remembered(e);
     app.command("m-theme");
@@ -396,18 +397,18 @@ pub(super) fn host_pages(app: &mut App, c: &mut Checks) {
     let url = "data:text/html,<script>document.write('<title>w' + innerWidth + '</title>')</script>";
     app.shell.profile.set_site_zoom(url, Some(1.5));
     app.sync_zoom();
-    app.new_tab(url);
+    app.app.new_tab(url);
     settle(app);
-    let j = app.active;
-    let want = format!("w{}", (app.view().0 as f32 / 1.5).round());
-    let got = app.tabs[j].title.clone();
+    let j = app.app.active;
+    let want = format!("w{}", (app.app.view().0 as f32 / 1.5).round());
+    let got = app.app.tabs[j].title.clone();
     c.check("a site's zoom is there for a new document's first script", got == want, format!("{got} want {want}"));
     app.shell.profile.set_site_zoom(url, None);
     app.sync_zoom();
     app.close_tab_remembered(j);
 }
 
-fn has_node(app: &App, i: usize, sel: &str) -> bool {
-    let t = &app.tabs[i];
+fn has_node(app: &Browser, i: usize, sel: &str) -> bool {
+    let t = &app.app.tabs[i];
     t.arena().zip(t.root()).is_some_and(|(a, r)| a.enter(|| r.doc.query_selector(sel).ok().flatten().is_some()))
 }

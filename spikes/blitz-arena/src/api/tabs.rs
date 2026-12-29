@@ -1,10 +1,236 @@
-//! Navigation verbs on `App`, one path for the chrome, devtools, content processes and
+//! What a host may read about a tab (`TabInfo`, borrowed, so it cannot outlive the tab) and
+//! the verbs that change tabs: one path for the chrome, devtools, content processes and
 //! embedders (`Engine::history_step` / `Engine::stop` forward here).
+//!
+//! Hibernation invariant: nothing read here points into a tab arena except `scroll_info` and
+//! `js_stats`, which return numbers.
 
-use crate::engine::App;
+use crate::engine::{App, State, Tab};
 use crate::net::CacheMode;
+use std::time::Instant;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Life {
+    Blank,
+    Live,
+    Asleep,
+    /// In a content process; `asleep`: it wrote a snapshot and ended.
+    Remote { asleep: bool },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoadStage {
+    Idle,
+    /// Document request sent.
+    Sent,
+    /// Its response headers arrived.
+    Headers,
+    /// Document committed: sub-resources and external scripts still out.
+    Resources { left: usize, load_fired: bool },
+}
+
+/// The page's vertical scroll, CSS px.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Scroll {
+    pub pos: f64,
+    pub max: f64,
+    pub view: f64,
+}
+
+/// A live page's JavaScript context.
+#[derive(Clone, Copy, Debug)]
+pub struct JsStats {
+    pub heap: usize,
+    pub scripts: usize,
+    pub errors: u32,
+}
+
+/// Read-only view of one tab. Cheap: borrows, allocates nothing, enters no arena.
+#[derive(Clone, Copy)]
+pub struct TabInfo<'a> {
+    pub id: u64,
+    pub url: &'a str,
+    pub title: &'a str,
+    pub note: &'a str,
+    /// History entries behind and ahead.
+    pub back: usize,
+    pub forward: usize,
+    pub life: Life,
+    /// The document request in flight.
+    pub req: Option<u32>,
+    /// Sub-resource requests in flight.
+    pub pending: usize,
+    /// A document or sub-resources are in flight.
+    pub loading: bool,
+    /// Memory slot of a live or hibernated tab.
+    pub slot: Option<usize>,
+    pub arena_bytes: usize,
+    pub last_active: Instant,
+    pub timeline: &'a crate::loading::Timeline,
+}
 
 impl App {
+    pub fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    pub fn tab_index(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    pub fn tab_info(&self, i: usize) -> Option<TabInfo<'_>> {
+        self.tabs.get(i).map(|t| self.info(i, t))
+    }
+
+    pub fn tab_infos(&self) -> impl Iterator<Item = TabInfo<'_>> {
+        self.tabs.iter().enumerate().map(|(i, t)| self.info(i, t))
+    }
+
+    /// The active tab (there is always one in a host with a tab strip).
+    pub fn active_tab(&self) -> TabInfo<'_> {
+        self.info(self.active, &self.tabs[self.active])
+    }
+
+    fn info<'a>(&'a self, i: usize, t: &'a Tab) -> TabInfo<'a> {
+        let (life, slot, arena_bytes) = match &t.state {
+            State::Blank => (Life::Blank, None, 0),
+            State::Live(a) => (Life::Live, Some(a.slot()), a.used()),
+            State::Asleep(h) => (Life::Asleep, Some(h.slot()), 0),
+            State::Remote(_) => (Life::Remote { asleep: self.remote_tab(i).is_some_and(|r| r.snapshot.is_some()) }, None, 0),
+        };
+        TabInfo {
+            id: t.id,
+            url: t.url(),
+            title: &t.title,
+            note: &t.note,
+            back: t.hist,
+            forward: t.history.len().saturating_sub(t.hist + 1),
+            life,
+            req: t.doc_req,
+            pending: t.pending,
+            loading: t.doc_req.is_some() || t.pending > 0,
+            slot,
+            arena_bytes,
+            last_active: t.last_active,
+            timeline: &t.load.t,
+        }
+    }
+
+    /// Tab `i`'s history and the current entry.
+    pub fn history(&self, i: usize) -> Option<(&[String], usize)> {
+        self.tabs.get(i).map(|t| (&t.history[..], t.hist))
+    }
+
+    /// How far tab `i`'s load is.
+    pub fn load_stage(&self, i: usize) -> LoadStage {
+        let Some(t) = self.tabs.get(i) else { return LoadStage::Idle };
+        match t.doc_req {
+            Some(req) if crate::loading::headed(req) => LoadStage::Headers,
+            Some(_) => LoadStage::Sent,
+            None => {
+                let left = t.pending + self.script_reqs.values().filter(|s| s.0 == t.id).count();
+                let load_fired = t.root().is_some_and(|r| r.js.load_fired());
+                LoadStage::Resources { left, load_fired }
+            }
+        }
+    }
+
+    /// Tab `i` is playing media.
+    pub fn audible(&self, i: usize) -> bool {
+        self.tabs.get(i).and_then(Tab::arena).is_some_and(|a| crate::media::audible(a.slot())) || self.remote_audible(i)
+    }
+
+    /// Tab `i` takes memory now: live here, or in a content process not told to hibernate.
+    pub fn in_memory(&self, i: usize) -> bool {
+        matches!(self.tabs[i].state, State::Live(_)) || self.remote_tab(i).is_some_and(|t| t.proc.is_some() && t.hibernating.is_none())
+    }
+
+    /// The page scroll of live tab `i`.
+    pub fn scroll_info(&self, i: usize) -> Option<Scroll> {
+        let root = self.tabs.get(i)?.root()?;
+        let height = root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64);
+        let view = root.doc.viewport().logical_size().1 as f64;
+        Some(Scroll { pos: root.scroll, max: (height - view).max(0.0), view })
+    }
+
+    /// The scroll position of tab `i` (0 without a live page).
+    pub fn scroll_pos(&self, i: usize) -> f64 {
+        self.tabs.get(i).and_then(Tab::root).map_or(0.0, |r| r.scroll)
+    }
+
+    /// Scroll the active page to `y` as the user (`scroll_by`: clamped, scroll events fire).
+    pub fn scroll_to(&mut self, y: f64) {
+        self.scroll_by(y - self.scroll_pos(self.active));
+    }
+
+    /// Put back a position read with `scroll_pos` after the engine moved it (find in page):
+    /// the page does not see it.
+    pub fn restore_scroll(&mut self, i: usize, y: f64) {
+        if let Some(r) = self.tabs.get(i).and_then(Tab::root) {
+            r.scroll = y;
+        }
+    }
+
+    /// The zoom of tab `i`'s document (1 without a live one).
+    pub fn doc_zoom(&self, i: usize) -> f32 {
+        self.tabs.get(i).and_then(Tab::root).map_or(1.0, |r| r.doc.viewport().zoom)
+    }
+
+    /// The document on screen in tab `i` is one of the host's own (`sarko:`).
+    pub fn on_host_page(&self, i: usize) -> bool {
+        self.tabs.get(i).and_then(Tab::root).is_some_and(|r| crate::engine::is_host_url(r.doc.url().as_str()))
+    }
+
+    /// The JS context of tab `i`'s live page, if it has one.
+    pub fn js_stats(&self, i: usize) -> Option<JsStats> {
+        let r = self.tabs.get(i).and_then(Tab::root).filter(|r| r.js.has_ctx())?;
+        Some(JsStats { heap: crate::js::heap_size(r.js.ctx as *mut _), scripts: r.js.scripts.len(), errors: r.js.errors })
+    }
+
+    /// The icon tab `i`'s page names: from its document, or as its process said.
+    pub fn page_icon(&self, i: usize) -> Option<String> {
+        let t = self.tabs.get(i)?;
+        if let (Some(a), Some(r)) = (t.arena(), t.root()) {
+            return a.enter(|| crate::doc_query::icon_link(&r.doc));
+        }
+        // Its process said (page_op::ICON), before it said the load was done.
+        self.remote_tab(i)?.icon.clone().filter(|u| ["http://", "https://", "data:"].iter().any(|p| u.starts_with(p)))
+    }
+
+    /// Page-area CSS px (0,0 = its top-left; what input.rs takes) to the document's CSS px:
+    /// divides by the active document's zoom (DPI is already out).
+    pub fn page_xy(&self, x: f32, y: f32) -> (f32, f32) {
+        let s = self.doc_zoom(self.active);
+        if s == 1.0 || x < 0.0 {
+            return (x, y);
+        }
+        (x / s, y / s)
+    }
+
+    /// Something is in flight that nothing wakes the host for: poll at frame rate. Otherwise
+    /// sleep until input, the waker or `next_js_due`.
+    pub fn waiting(&self) -> bool {
+        self.tabs.iter().any(|t| t.doc_req.is_some() || t.pending > 0 || t.root().is_some_and(|r| r.js.busy()))
+            || self.events.as_ref().is_some_and(|q| !q.is_empty())
+            || !self.handlers.is_empty()
+            || !self.script_reqs.is_empty()
+            || !self.js_fetch_reqs.is_empty()
+            || !crate::engine::QUEUE.lock().is_ok_and(|q| q.is_empty())
+            || self.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.rendering || t.hibernating.is_some()))
+    }
+
+    /// Move the tab at `from` to `to`; the active tab stays the same one.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if from >= self.tabs.len() {
+            return;
+        }
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let t = self.tabs.remove(from);
+        let to = to.min(self.tabs.len());
+        self.tabs.insert(to, t);
+        self.active = active.and_then(|id| self.tab_index(id)).unwrap_or(to);
+    }
+
     /// Back/forward (history.go(delta) too; 0 reloads): the page kept in the back/forward
     /// cache, else the document from the HTTP cache even if stale (Fetch "force-cache").
     pub fn go(&mut self, i: usize, delta: isize) {

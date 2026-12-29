@@ -4,25 +4,26 @@
 use crate::arena;
 use crate::blocked::{Shell, Tab};
 use super::chrome_h;
-use crate::engine::App;
+use super::Browser;
 use crate::press::Rect;
 use blitz_dom::BaseDocument;
 
-fn rgb(app: &App, name: &str) -> u32 {
+fn rgb(app: &Browser, name: &str) -> u32 {
     u32::from_str_radix(&super::html::colour(&app.shell, name)[1..], 16).unwrap_or(0)
 }
 
-impl App {
+impl Browser {
     /// What does not need the laid out documents (`boxes` adds the rest).
     pub(super) fn shell_snapshot(&self, wc: f32, dpi: f32) -> Shell {
-        crate::blocked::set_fonts(&self.files);
-        let tabs = self.tabs.iter().map(|t| Tab { id: t.id, rect: Rect::default(), url: t.url().to_string() }).collect();
+        crate::blocked::set_fonts(&self.app.files);
+        let tabs = self.app.tab_infos().map(|t| Tab { id: t.id, rect: Rect::default(), url: t.url.to_string() }).collect();
         let edit = self.edit.as_ref().map(|e| (e.clone(), self.shell.caret.min(e.chars().count()), self.shell.select_all));
-        let loading = self.tabs.get(self.active).and_then(|t| self.shell.loads.get(&t.id));
+        let active = self.app.tab_info(self.app.active).map(|t| t.id);
+        let loading = active.and_then(|id| self.shell.loads.get(&id));
         let row = (0, ((76.0 - 3.0) * dpi).round() as u32, (wc * dpi).round() as u32, (3.0 * dpi).round() as u32);
         Shell {
             tabs,
-            active: self.tabs.get(self.active).map_or(0, |t| t.id),
+            active: active.unwrap_or(0),
             page_top: (chrome_h() as f32 * dpi).round() as u32,
             font: 13.5 * dpi,
             ink: rgb(self, "text"),

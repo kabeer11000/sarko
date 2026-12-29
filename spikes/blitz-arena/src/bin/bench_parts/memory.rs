@@ -29,7 +29,8 @@ fn idle_loop(app: &mut App, buf: &mut Vec<u32>, secs: f64) -> (f64, u32) {
 /// tabs hibernated, all hibernated. Fresh process per n so numbers do not leak between runs.
 pub fn child_mem(args: &[String]) {
     let (profile, n, secs): (PathBuf, usize, f64) = (args[0].clone().into(), args[1].parse().unwrap(), args[2].parse().unwrap());
-    let (mut app, _statics) = boot(&profile);
+    let (br, _statics) = boot(&profile);
+    let mut app = br.app;
     // SARKO_BENCH_RENDER=cpu: the CPU renderer (memory without the GPU device's pools).
     let want = if std::env::var("SARKO_BENCH_RENDER").is_ok_and(|v| v == "cpu") { Want::Cpu } else { Want::Gpu };
     let breakdown = std::env::var_os("SARKO_MEM_BREAKDOWN").is_some();

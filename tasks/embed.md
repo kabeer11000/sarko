@@ -630,3 +630,44 @@ for it: none measured).
 
 **Left in stage 3.** `App.shell` (moves at step 15); `remote_tick` still calls chrome's
 `save_tab`/`open_source` for view source and save page.
+
+### Progress (2026-12-29): embed stage plan, phase C (steps 12-16)
+Not committed.
+
+12. `api/tabs.rs`: `TabInfo` (with `Life`), `LoadStage`, `Scroll`, `JsStats`; `App::{tab_info,
+    tab_infos, active_tab, tab_count, tab_index, history, load_stage, audible, in_memory,
+    scroll_info, scroll_pos, scroll_to, restore_scroll, move_tab, waiting, js_stats, page_icon,
+    page_xy, doc_zoom, on_host_page}`, plus `page_html` (doc_query.rs) and `page_has_focus`.
+    First users: sarko-host's view_state (`audible` is now real) and canvas `pump`.
+13. chrome/ reads tabs only through these. The scrollbar thumb drag goes through `scroll_by`, so
+    scroll events now fire.
+14. The browser loop likewise.
+15. `chrome::Browser { app, chrome, chrome_buf, edit, hover, shell }`; `App` has none of the
+    five. Session restore is `App::restore_session_into(host, ..)` for anything that holds an
+    `App`. View source and save page of a content-process tab arrive as `TabEvent::Source`, so
+    the engine no longer calls the chrome. `offthread::page` takes the scrollbar as an argument.
+    No `Deref` from `Browser` to `App`.
+16. scripts/check.sh fails on `crate::chrome` or `.shell` in engine code (selftests,
+    revive_probe.rs and blocked.rs's own struct exempt) and on `.tabs`, `.root()`, `.arena()` or
+    `State::` in chrome/ (selftests exempt).
+
+Differences from the plan: `stage` and `audible` are methods on `App`, not `TabInfo` fields
+(both cost a lock, and the chrome asks only while a tab loads). `next_wake` became
+`App::waiting() -> bool`: the browser loop keeps `next_js_due`, and nothing else needed the
+duration. `open_with_history` is the existing `push_tab`. The page-input block was not moved out
+of bin/browser.rs (still over the 800-line limit). The unit test for `TabInfo` is a check in
+`--selftest --chrome`. CLAUDE.md is not updated.
+
+Gates (release exes, fresh SARKO_DATA), PASS lines, 0 failures: chrome 86 passed, selftest 2,
+jstest 153, popups 25, process 67, iframes 51, forms 53, media 33, dnd 42, cdp 67, interaction
+46, anim 37, cache 22, sleep 10, jsrevive, pagestate, sarko-host 109 ok, selftest-canvas 21.
+`cargo check --all-targets` passes; unit tests and the rest of scripts/check.sh not run (they
+are debug builds); the new boundary check was run alone and fails on a planted line.
+
+Bench (`--quick --only mem,scroll`, then `--only scroll` twice; shared PC), against a bench.exe
+from before phase A (C:/sarko-build/lead/release/deps/bench-base.exe): idle CPU, per-tab arena
+and snapshot size show no difference. Scroll main p50 medians of 4 runs are mostly 5-30% higher
+(news 2.7 -> 3.6 ms, wikipedia 3.1 -> 3.9 ms, cards 2.3 -> 2.4 ms), but the same binary spreads
+30% between runs. Not attributed: it covers phases A to C, and phase C changes no engine code on
+the scroll path. Re-measure on an idle machine before release. The browser loop's own idle CPU
+and frame time were not measured.

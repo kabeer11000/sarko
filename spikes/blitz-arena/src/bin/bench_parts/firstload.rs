@@ -28,7 +28,8 @@ const FRAME: Duration = Duration::from_millis(16);
 pub fn child(args: &[String]) {
     let (profile, url, mode, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].clone(), args[3].parse::<u64>().unwrap_or(20));
     blitz_arena::loading::set_legacy(mode == "legacy");
-    let (mut app, _statics) = boot(&profile);
+    let (br, _statics) = boot(&profile);
+    let mut app = br.app;
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     let mut buf = vec![0u32; W * H];
     let t0 = Instant::now();

@@ -5,7 +5,7 @@ use super::hooks::{self, PageMsg};
 use super::netctl::NetEvent;
 use super::protocol::*;
 use super::{page, win, Host};
-use crate::api::InputEvent;
+use crate::api::{InputEvent, Life};
 use crate::engine::*;
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -218,9 +218,9 @@ impl Host {
     pub fn state(&self, v: usize) -> Option<ViewState> {
         let view = &self.views[v];
         let i = self.eng.tab_index(view.tab)?;
-        let t = &self.eng.app.tabs[i];
+        let t = self.eng.app.tab_info(i)?;
         let loading = self.eng.loading(i);
-        let progress = if t.doc_req.is_some() {
+        let progress = if t.req.is_some() {
             0.1
         } else if loading && view.max_pending > 0 {
             let p = 0.1 + 0.9 * (1.0 - t.pending as f32 / view.max_pending as f32);
@@ -232,20 +232,20 @@ impl Host {
         };
         Some(ViewState {
             view: view.id.clone(),
-            url: t.url().to_string(),
-            title: t.title.clone(),
+            url: t.url.to_string(),
+            title: t.title.to_string(),
             loading,
-            can_go_back: t.hist > 0,
-            can_go_forward: t.hist + 1 < t.history.len(),
-            hibernated: matches!(t.state, State::Asleep(_)),
+            can_go_back: t.back > 0,
+            can_go_forward: t.forward > 0,
+            hibernated: t.life == Life::Asleep,
             crashed: view.crashed,
             visible: view.visible,
-            arena_bytes: t.arena().map_or(0, |a| a.used()),
+            arena_bytes: t.arena_bytes,
             progress,
             zoom: view.zoom,
             favicon: view.favicon.clone(),
             theme_color: view.theme_color.clone(),
-            audible: false,
+            audible: self.eng.app.audible(i),
             muted: view.muted,
             hibernation: if view.pinned { "never" } else { "auto" }.into(),
         })

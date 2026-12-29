@@ -22,6 +22,9 @@ pub enum TabEvent {
     HostPage { tab: u64, url: String, push: bool },
     /// A page or DevTools asked to close the tab.
     CloseRequested { tab: u64 },
+    /// The document asked of a content process (view source, save page) has arrived;
+    /// `save`: the folder to save into, None to view.
+    Source { tab: u64, save: Option<std::path::PathBuf> },
 }
 
 /// Queue `f()` if somebody listens. `f` runs on the system heap: clone strings inside it.

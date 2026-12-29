@@ -2,6 +2,7 @@
 //! new process pixel-identical, session restore across brokers, and the brokered features
 //! (storage shared per origin across processes and persisted by the broker). tasks/process2.md.
 
+use blitz_arena::chrome::Browser;
 use blitz_arena::chrome::pages::NEWTAB;
 use blitz_arena::engine::{App, CHROME_H};
 use blitz_arena::input::Mods;
@@ -569,7 +570,7 @@ fn settle(tabs: &mut Tabs, i: usize) -> Option<u64> {
 
 /// The same through the normal shell (src/remote.rs): the window loop's own calls, offscreen.
 /// One tab loops for ever; the chrome and the other tabs must keep answering.
-pub fn shell(exe: PathBuf, app: &mut App) -> bool {
+pub fn shell(exe: PathBuf, app: &mut Browser) -> bool {
     let mut ok = true;
     let mut check = |name: &str, pass: bool| {
         println!("  [{}] {name}", if pass { "PASS" } else { "FAIL" });
@@ -585,24 +586,24 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     let scratch = std::env::temp_dir().join(format!("sarko-proc-shell-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let _ = std::fs::create_dir_all(&scratch);
-    app.dir = scratch.clone();
-    app.renderer = Some(Renderer::offscreen(Want::Gpu, app.w as u32, app.h as u32));
+    app.app.dir = scratch.clone();
+    app.app.renderer = Some(Renderer::offscreen(Want::Gpu, app.app.w as u32, app.app.h as u32));
     // MEDIA_BENCH: only the playback cost, with MEDIA_BENCH_LOCAL for the in-process baseline.
     if std::env::var_os("MEDIA_BENCH").is_some() {
         if std::env::var_os("MEDIA_BENCH_LOCAL").is_none() {
-            blitz_arena::remote::install(app, exe.clone(), None);
+            blitz_arena::remote::install(&mut app.app, exe.clone(), None);
         }
         super::proc_media::cost(app);
         return true;
     }
-    blitz_arena::remote::install(app, exe.clone(), None);
+    blitz_arena::remote::install(&mut app.app, exe.clone(), None);
     let (tall, spin) = (format!("{base}/tall"), format!("{base}/spin"));
-    let settled = |app: &App| app.remote_tab(app.active).is_some_and(|t| !t.loading && !t.rendering && !t.dirty && (t.scene.is_some() || !t.frame.is_empty()));
+    let settled = |app: &Browser| app.app.remote_tab(app.app.active).is_some_and(|t| !t.loading && !t.rendering && !t.dirty && (t.scene.is_some() || !t.frame.is_empty()));
 
-    app.new_tab(&tall);
-    check("shell: a web page runs in its own process", until(app, settled) && app.remote_live(0));
-    app.new_tab(&spin);
-    until(app, |a| a.tabs[1].title.starts_with("spin|"));
+    app.app.new_tab(&tall);
+    check("shell: a web page runs in its own process", until(app, settled) && app.app.remote_live(0));
+    app.app.new_tab(&spin);
+    until(app, |a| a.app.tabs[1].title.starts_with("spin|"));
     for _ in 0..100 {
         turn(app);
         std::thread::sleep(Duration::from_millis(10));
@@ -612,7 +613,7 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     for k in 0..100 {
         let t0 = Instant::now();
         app.command(if k % 2 == 0 { "menu" } else { "url" });
-        app.tick_input();
+        app.app.tick_input();
         turn(app);
         turns.push(t0.elapsed().as_secs_f64() * 1e3);
     }
@@ -622,18 +623,18 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     let t0 = Instant::now();
     app.command("tab-0");
     let back = until(app, settled);
-    check(&format!("shell: switched to the other tab in {:.1} ms", t0.elapsed().as_secs_f64() * 1e3), back && app.active == 0);
+    check(&format!("shell: switched to the other tab in {:.1} ms", t0.elapsed().as_secs_f64() * 1e3), back && app.app.active == 0);
     // Wheel notch -> a new frame from the other tab's process.
     let mut times = Vec::new();
     let y = 200.0;
     for _ in 0..30 {
-        app.content_dirty = false;
+        app.app.content_dirty = false;
         let t0 = Instant::now();
-        app.wheel(100.0, y, 0.0, 40.0);
+        app.app.wheel(100.0, y, 0.0, 40.0);
         while t0.elapsed() < Duration::from_secs(5) {
-            app.tick_js();
+            app.app.tick_js();
             app.apply_tab_events();
-            if app.content_dirty {
+            if app.app.content_dirty {
                 turn(app);
                 times.push(t0.elapsed().as_secs_f64() * 1e3);
                 break;
@@ -648,100 +649,100 @@ pub fn shell(exe: PathBuf, app: &mut App) -> bool {
     // Internal pages stay in this process; history crosses both ways.
     app.command("new");
     turn(app);
-    let i = app.active;
-    check("shell: new tab page is local", app.remote_tab(i).is_none() && app.tabs[i].arena().is_some());
+    let i = app.app.active;
+    check("shell: new tab page is local", app.app.remote_tab(i).is_none() && app.app.tabs[i].arena().is_some());
     app.edit = None;
-    app.load(i, tall.clone(), true);
-    check("shell: navigating it moves it to a process", app.remote_live(i) && until(app, settled));
-    app.go(i, -1);
+    app.app.load(i, tall.clone(), true);
+    check("shell: navigating it moves it to a process", app.app.remote_live(i) && until(app, settled));
+    app.app.go(i, -1);
     turn(app);
-    check("shell: back returns to the internal page", app.remote_tab(i).is_none() && app.tabs[i].url() == NEWTAB);
-    app.go(i, 1);
-    check("shell: forward loads the web page again", app.remote_live(i) && until(app, settled) && app.tabs[i].url() == tall);
+    check("shell: back returns to the internal page", app.app.remote_tab(i).is_none() && app.app.tabs[i].url() == NEWTAB);
+    app.app.go(i, 1);
+    check("shell: forward loads the web page again", app.app.remote_live(i) && until(app, settled) && app.app.tabs[i].url() == tall);
     app.command(&format!("close-{i}"));
-    app.activate(0);
+    app.app.activate(0);
     until(app, settled);
 
     // Hibernate and wake through the chrome's calls.
-    app.activate(1); // the looping one
+    app.app.activate(1); // the looping one
     let t0 = Instant::now();
-    let _ = app.sleep(1);
+    let _ = app.app.sleep(1);
     check(&format!("shell: hibernating the looping tab returns at once ({:.2} ms)", t0.elapsed().as_secs_f64() * 1e3), t0.elapsed() < Duration::from_millis(200));
     app.command("new"); // tab 0 goes to the background
-    let _ = app.sleep(0);
-    check("shell: a background tab hibernates (process gone)", until(app, |a| a.remote_tab(0).is_some_and(|t| t.proc.is_none() && t.snapshot.is_some())));
+    let _ = app.app.sleep(0);
+    check("shell: a background tab hibernates (process gone)", until(app, |a| a.app.remote_tab(0).is_some_and(|t| t.proc.is_none() && t.snapshot.is_some())));
     app.command("close-2");
-    app.activate(0);
+    app.app.activate(0);
     until(app, settled);
     app.command("new");
-    let _ = app.sleep(0);
-    until(app, |a| a.remote_tab(0).is_some_and(|t| t.proc.is_none()));
-    let woke = app.wake(0);
+    let _ = app.app.sleep(0);
+    until(app, |a| a.app.remote_tab(0).is_some_and(|t| t.proc.is_none()));
+    let woke = app.app.wake(0);
     app.command("close-2");
-    app.activate(0);
+    app.app.activate(0);
     check(&format!("shell: woken ({woke:?} ms)"), woke.is_ok() && until(app, settled));
     app.command("close-1");
-    check("shell: the looping tab closes", app.tabs.len() == 1 && app.remote.as_ref().is_some_and(|r| r.tabs.len() == 1));
+    check("shell: the looping tab closes", app.app.tabs.len() == 1 && app.app.remote.as_ref().is_some_and(|r| r.tabs.len() == 1));
 
     // View source, save page and the context menu ask the tab's process.
     app.save_page(&scratch);
     let saved = until(app, |_| std::fs::read_to_string(scratch.join("tall.html")).is_ok_and(|s| s.contains("line 399")));
     check("shell: save page writes the other process's document", saved);
     app.command("m-source");
-    let viewed = until(app, |a| a.tabs.len() == 2 && a.tabs[1].url().starts_with("sarko://source") && a.tabs[0].arena().is_none());
-    check("shell: view source opens the source page", viewed && app.remote_tab(0).is_some_and(|t| t.source.as_ref().is_some_and(|s| s.contains("line 399"))));
+    let viewed = until(app, |a| a.app.tabs.len() == 2 && a.app.tabs[1].url().starts_with("sarko://source") && a.app.tabs[0].arena().is_none());
+    check("shell: view source opens the source page", viewed && app.app.remote_tab(0).is_some_and(|t| t.source.as_ref().is_some_and(|s| s.contains("line 399"))));
     app.command("close-1");
     // A new, unscrolled tab: its first line is 16 px down.
-    app.new_tab(&tall);
-    let i = app.active;
-    until(app, |a| settled(a) && a.tabs[i].title == "tall");
+    app.app.new_tab(&tall);
+    let i = app.app.active;
+    until(app, |a| settled(a) && a.app.tabs[i].title == "tall");
     let y = CHROME_H as f32 + 25.0;
-    app.pointer_move(9.0, y, Mods::default());
-    app.pointer_down(9.0, y, 0, Mods::default());
-    app.pointer_move(30.0, y, Mods::default());
-    app.pointer_move(45.0, y, Mods::default());
-    app.pointer_up(45.0, y, 0, Mods::default());
+    app.app.pointer_move(9.0, y, Mods::default());
+    app.app.pointer_down(9.0, y, 0, Mods::default());
+    app.app.pointer_move(30.0, y, Mods::default());
+    app.app.pointer_move(45.0, y, Mods::default());
+    app.app.pointer_up(45.0, y, 0, Mods::default());
     app.page_menu(20.0, y);
     let got = until(app, |a| a.shell.ctx_text.contains("li"));
     check(&format!("shell: the context menu gets the page's selection ({:?})", app.shell.ctx_text), got);
     app.page_pressed();
     app.command(&format!("close-{i}"));
-    app.activate(0);
+    app.app.activate(0);
     until(app, settled);
 
     super::proc_parity::run(app, &base, &tall, &mut check);
 
     super::proc_media::run(app, &mut check);
-    app.activate(0);
+    app.app.activate(0);
     until(app, settled);
 
     // Exit and start again: the session brings the tab back into a process.
-    app.save_session();
-    app.exiting = false;
-    app.tabs.clear();
-    blitz_arena::remote::install(app, exe, None);
-    let restored = app.restore_session();
-    check("shell: session restored into a process", restored && app.tabs.len() == 1 && until(app, settled) && app.remote_live(0) && app.tabs[0].url() == tall);
-    app.remote = None;
-    app.tabs.clear();
+    app.app.save_session();
+    app.app.exiting = false;
+    app.app.tabs.clear();
+    blitz_arena::remote::install(&mut app.app, exe, None);
+    let restored = app.app.restore_session();
+    check("shell: session restored into a process", restored && app.app.tabs.len() == 1 && until(app, settled) && app.app.remote_live(0) && app.app.tabs[0].url() == tall);
+    app.app.remote = None;
+    app.app.tabs.clear();
     let _ = std::fs::remove_dir_all(&scratch);
     ok
 }
 
 /// One turn of the window loop, as far as it goes without a window.
-pub fn turn(app: &mut App) {
-    app.pump_network();
-    app.tick_js();
+pub fn turn(app: &mut Browser) {
+    app.app.pump_network();
+    app.app.tick_js();
     app.apply_tab_events();
     app.render_chrome();
-    let mut buf = vec![0u32; app.w * app.h];
-    app.render_content(&mut buf);
-    app.content_dirty = false;
+    let mut buf = vec![0u32; app.app.w * app.app.h];
+    app.app.render_content(&mut buf);
+    app.app.content_dirty = false;
     app.paint_chrome();
-    let _ = app.renderer.as_mut().map(|r| r.present());
+    let _ = app.app.renderer.as_mut().map(|r| r.present());
 }
 
-pub fn until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
+pub fn until(app: &mut Browser, done: impl Fn(&Browser) -> bool) -> bool {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(15) {
         turn(app);

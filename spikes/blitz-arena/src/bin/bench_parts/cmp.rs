@@ -7,6 +7,7 @@
 //! the frame it causes, main thread), idle CPU ms/s (3 s after load, loop at 60 Hz),
 //! private MB of the process after load and arena MB. Results: tasks/perf2.md.
 
+use blitz_arena::chrome::Browser;
 use super::render::scroll_frame;
 use super::*;
 use blitz_arena::input::Mods;
@@ -29,35 +30,35 @@ pub(super) fn sites() -> Vec<(String, String)> {
 /// One browser-shaped loop turn; paints when dirty. Returns what made it paint: 0 nothing,
 /// 1 network, 2 input, 3 JS (timers, animation frames), 4 the previous frame asked for
 /// another one (CSS animations / transitions).
-pub fn turn(app: &mut App, buf: &mut Vec<u32>) -> usize {
-    let mut why = if app.content_dirty { 4 } else { 0 };
-    app.pump_network();
-    if why == 0 && app.content_dirty {
+pub fn turn(app: &mut Browser, buf: &mut Vec<u32>) -> usize {
+    let mut why = if app.app.content_dirty { 4 } else { 0 };
+    app.app.pump_network();
+    if why == 0 && app.app.content_dirty {
         why = 1;
     }
-    app.tick_input();
-    if why == 0 && app.content_dirty {
+    app.app.tick_input();
+    if why == 0 && app.app.content_dirty {
         why = 2;
     }
-    app.tick_js();
-    if why == 0 && app.content_dirty {
+    app.app.tick_js();
+    if why == 0 && app.app.content_dirty {
         why = 3;
     }
     if why == 0 {
         return 0;
     }
-    app.content_dirty = false;
-    app.render_content(buf);
-    let _ = app.renderer.as_mut().expect("renderer").present();
+    app.app.content_dirty = false;
+    app.app.render_content(buf);
+    let _ = app.app.renderer.as_mut().expect("renderer").present();
     why
 }
 
 /// Animations and transitions that keep tab 0 painting: "tag#id.class name [hidden]" (hidden =
 /// the element or an ancestor has no style or `display: none`). Read without entering the
 /// arena: only reads arena memory, the strings are system heap.
-fn running_animations(app: &App) -> Vec<String> {
+fn running_animations(app: &Browser) -> Vec<String> {
     use style::animation::AnimationState;
-    let Some(root) = app.tabs[0].root() else { return Vec::new() };
+    let Some(root) = app.app.tabs[0].root() else { return Vec::new() };
     let doc = &root.doc;
     let sets = doc.sarko_animations().sets.read();
     let mut out = Vec::new();
@@ -103,18 +104,18 @@ pub fn child(args: &[String]) {
         arena::stats::enable();
     }
     let (mut app, _statics) = boot(&profile);
-    app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
+    app.app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
     let mut buf = vec![0u32; W * H];
     let mem0 = self_mem().0;
     let t0 = Instant::now();
-    app.new_tab(&url);
-    app.active = 0;
+    app.app.new_tab(&url);
+    app.app.active = 0;
     let pr = prof("load");
-    let d = firstload::drive(&mut app, 0, &mut buf, t0, Duration::from_secs(cap));
+    let d = firstload::drive(&mut app.app, 0, &mut buf, t0, Duration::from_secs(cap));
     done(pr);
-    let t = &app.tabs[0].load.t;
+    let t = &app.app.tabs[0].load.t;
     let (fcp, settled) = (t.first_paint_ms, t.last_resolve_ms);
-    let mut v = json!({ "url": url, "loaded": d.loaded, "fcp_ms": fcp.map_or(Value::Null, r2), "settled_ms": r2(settled), "title": app.tabs[0].title.clone() });
+    let mut v = json!({ "url": url, "loaded": d.loaded, "fcp_ms": fcp.map_or(Value::Null, r2), "settled_ms": r2(settled), "title": app.app.tabs[0].title.clone() });
 
     // Idle: the loop at 60 Hz with nothing happening but the page's own timers.
     let secs = 3.0;
@@ -136,14 +137,14 @@ pub fn child(args: &[String]) {
     let (private, _) = self_mem();
     v["private_mb"] = r2(private as f64 / MIB);
     v["private_delta_mb"] = r2((private as f64 - mem0 as f64) / MIB);
-    v["arena_mb"] = r2(app.tabs[0].arena().map_or(0, |a| a.used()) as f64 / MIB);
+    v["arena_mb"] = r2(app.app.tabs[0].arena().map_or(0, |a| a.used()) as f64 / MIB);
     if std::env::var_os("SARKO_ARENA_STATS").is_some() {
         v["arena_stats"] = arena_stats(&app);
         v["heaps"] = heaps();
     }
 
     // Hover: the pointer jumps across a grid of spots; each move plus the frame it causes.
-    let (vw, vh) = app.view();
+    let (vw, vh) = app.app.view();
     let (mut hov, mut ev, mut res, mut scene, mut pre) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let pr = prof("hover");
     for k in 0..40u32 {
@@ -151,15 +152,15 @@ pub fn child(args: &[String]) {
         let t = Instant::now();
         // The animation clock step pointer_move starts with (restyle/relayout at frame time),
         // timed on its own.
-        if let (Some(a), Some(r)) = (app.tabs[0].arena(), app.tabs[0].root()) {
-            let id = app.tabs[0].id;
+        if let (Some(a), Some(r)) = (app.app.tabs[0].arena(), app.app.tabs[0].root()) {
+            let id = app.app.tabs[0].id;
             a.enter(|| blitz_arena::anim::resolve(id, &mut r.doc));
         }
         pre.push(ms(t));
-        app.pointer_move(x, y, Mods::default());
+        app.app.pointer_move(x, y, Mods::default());
         ev.push(ms(t));
         if turn(&mut app, &mut buf) != 0 {
-            let s = app.renderer.as_ref().expect("renderer").last;
+            let s = app.app.renderer.as_ref().expect("renderer").last;
             res.push(s.resolve);
             scene.push(s.scene);
         }
@@ -173,7 +174,7 @@ pub fn child(args: &[String]) {
     v["hover_split"] = json!({ "anim_resolve": r2(median(&pre)), "event": r2(median(&ev)), "resolve": r2(median(&res)), "scene": r2(median(&scene)), "painted": res.len() });
 
     // Scroll: 120 frames of 40 px (a fast wheel as browser.rs spreads it), bouncing at the ends.
-    if let Some(root) = app.tabs[0].root() {
+    if let Some(root) = app.app.tabs[0].root() {
         root.scroll = 0.0;
     }
     scroll_frame(&mut app, &mut buf, 0.0);
@@ -181,9 +182,9 @@ pub fn child(args: &[String]) {
     let mut ts = Vec::new();
     let pr = prof("scroll");
     for _ in 0..120 {
-        let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
+        let before = app.app.tabs[0].root().map_or(0.0, |r| r.scroll);
         ts.push(scroll_frame(&mut app, &mut buf, dy).3);
-        if app.tabs[0].root().is_some_and(|r| r.scroll == before) {
+        if app.app.tabs[0].root().is_some_and(|r| r.scroll == before) {
             dy = -dy;
         }
     }
@@ -306,9 +307,9 @@ fn heaps() -> Value {
     Value::Null
 }
 
-fn arena_stats(app: &App) -> Value {
+fn arena_stats(app: &Browser) -> Value {
     use blitz_dom::node::NodeData;
-    let tab = &app.tabs[0];
+    let tab = &app.app.tabs[0];
     let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return Value::Null };
     let [js_heap, chunks, unused_chunks, nursery] = if r.js.has_ctx() { a.enter(|| blitz_arena::js::gc_stats(r.js.ctx as *mut blitz_arena::js::Context)) } else { [0; 4] };
     let (live, free_small, free_large) = a.alloc_stats();

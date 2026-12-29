@@ -1,8 +1,10 @@
 //! HTML of the chrome bar and its popups (menus, find bar, tooltip), with the theme CSS and
 //! the icons (inline SVG paths drawn for sarko; no third-party artwork).
 
+use super::Browser;
+use crate::api::Life;
 use super::{MenuKind, Shell};
-use crate::engine::{App, State, esc, mb};
+use crate::engine::{esc};
 
 /// Theme colours: (name, light, dark). Emitted as CSS custom properties.
 const THEME: [(&str, &str, &str); 18] = [
@@ -142,9 +144,9 @@ const PIN_W: f32 = 40.0;
 
 /// Tab strip geometry (CSS px): (first x, tab width, first visible, visible count, overflow)
 /// of the unpinned tabs; pinned ones sit left of `first x` and never scroll.
-fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
-    let p = app.pinned().min(app.tabs.len());
-    let n = (app.tabs.len() - p).max(1);
+fn strip(app: &Browser, wc: f32) -> (f32, f32, usize, usize, bool) {
+    let p = app.pinned().min(app.app.tab_count());
+    let n = (app.app.tab_count() - p).max(1);
     let x0 = 8.0 + p as f32 * PIN_W;
     let avail = (wc - x0 - 44.0 - reserved()).max(60.0);
     let tw = (avail / n as f32).clamp(64.0, 232.0);
@@ -159,9 +161,9 @@ fn strip(app: &App, wc: f32) -> (f32, f32, usize, usize, bool) {
 }
 
 /// Right edge of the strip's last control (the new-tab button), CSS px: the caption starts there.
-pub fn strip_end(app: &App, wc: f32) -> f32 {
+pub fn strip_end(app: &Browser, wc: f32) -> f32 {
     let (x0, tw, first, visible, overflow) = strip(app, wc);
-    let shown = visible.min(app.tabs.len().saturating_sub(first));
+    let shown = visible.min(app.app.tab_count().saturating_sub(first));
     x0 + tw * shown as f32 + if overflow { 56.0 } else { 0.0 } + 6.0 + 28.0 + 4.0
 }
 
@@ -187,7 +189,7 @@ fn window_buttons(sh: &Shell) -> String {
 }
 
 /// Left edge and width of tab i in the strip (CSS px), for tooltips and drags.
-pub fn tab_x(app: &App, wc: f32, i: usize) -> (f32, f32) {
+pub fn tab_x(app: &Browser, wc: f32, i: usize) -> (f32, f32) {
     let (x0, tw, first, ..) = strip(app, wc);
     if i < app.pinned() {
         return (8.0 + i as f32 * PIN_W, PIN_W);
@@ -196,26 +198,26 @@ pub fn tab_x(app: &App, wc: f32, i: usize) -> (f32, f32) {
 }
 
 /// Tab index under strip x (CSS px), clamped to the visible range (drag target).
-pub fn tab_at(app: &App, wc: f32, x: f32) -> usize {
+pub fn tab_at(app: &Browser, wc: f32, x: f32) -> usize {
     let (x0, tw, first, visible, _) = strip(app, wc);
     if x < x0 && app.pinned() > 0 {
         return (((x - 8.0) / PIN_W).max(0.0) as usize).min(app.pinned() - 1);
     }
     let k = ((x - x0) / tw).floor().max(0.0) as usize;
-    (first + k.min(visible - 1)).min(app.tabs.len() - 1)
+    (first + k.min(visible - 1)).min(app.app.tab_count() - 1)
 }
 
 /// Keep the active tab inside the visible part of an overflowing strip.
-pub fn scroll_to_active(app: &mut App, wc: f32) {
+pub fn scroll_to_active(app: &mut Browser, wc: f32) {
     let (_, _, first, visible, overflow) = strip(app, wc);
     if !overflow {
         app.shell.tab_scroll = 0;
-    } else if app.active < app.pinned() {
+    } else if app.app.active < app.pinned() {
         // pinned tabs are always visible
-    } else if app.active < first {
-        app.shell.tab_scroll = app.active;
-    } else if app.active >= first + visible {
-        app.shell.tab_scroll = app.active + 1 - visible;
+    } else if app.app.active < first {
+        app.shell.tab_scroll = app.app.active;
+    } else if app.app.active >= first + visible {
+        app.shell.tab_scroll = app.app.active + 1 - visible;
     } else {
         app.shell.tab_scroll = first;
     }
@@ -231,18 +233,18 @@ pub(super) fn ellipsize(s: &str, max: usize) -> String {
 }
 
 /// Favicon of tab i: spinner, fetched icon, or a letter tile.
-fn tab_icon(app: &App, i: usize) -> String {
-    let t = &app.tabs[i];
+fn tab_icon(app: &Browser, i: usize) -> String {
+    let t = app.app.tab_info(i).expect("strip index");
     if app.busy(i) {
         return spinner(&app.shell);
     }
-    if t.url().starts_with("sarko:") {
+    if t.url.starts_with("sarko:") {
         return icon("spark", colour(&app.shell, "accent"), 16);
     }
-    if let Some(src) = super::favicon::src(&app.shell.icons, t.url()) {
+    if let Some(src) = super::favicon::src(&app.shell.icons, t.url) {
         return format!("<img src='{}' width='16' height='16'>", esc(&src));
     }
-    let host = url::Url::parse(t.url()).ok().and_then(|u| u.host_str().map(str::to_owned));
+    let host = url::Url::parse(t.url).ok().and_then(|u| u.host_str().map(str::to_owned));
     match host {
         Some(h) => {
             let h = h.trim_start_matches("www.");
@@ -250,7 +252,7 @@ fn tab_icon(app: &App, i: usize) -> String {
             let hue = h.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)) % 360;
             format!("<span class='tile' style='background: hsl({hue}, 55%, 46%)'>{}</span>", esc(&letter.to_string()))
         }
-        None if t.url().starts_with("about:") => icon("spark", colour(&app.shell, "accent"), 16),
+        None if t.url.starts_with("about:") => icon("spark", colour(&app.shell, "accent"), 16),
         None => icon("file", colour(&app.shell, "muted"), 16),
     }
 }
@@ -268,17 +270,17 @@ fn scheme(url: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-pub fn bar(app: &App, wc: f32) -> String {
+pub fn bar(app: &Browser, wc: f32) -> String {
     let sh = &app.shell;
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
     let (_, tw, first, visible, overflow) = strip(app, wc);
     let mut tabs = String::new();
     let max_chars = ((tw - 66.0) / 6.4).max(1.0) as usize;
-    let pinned = app.pinned().min(app.tabs.len());
-    for i in (0..pinned).chain(first..(first + visible).min(app.tabs.len())) {
-        let t = &app.tabs[i];
+    let pinned = app.pinned().min(app.app.tab_count());
+    for i in (0..pinned).chain(first..(first + visible).min(app.app.tab_count())) {
+        let t = app.app.tab_info(i).expect("strip index");
         let mut class = String::from("tab");
-        if i == app.active {
+        if i == app.app.active {
             class += " active";
         } else if sh.hover.as_deref().and_then(super::tab_of) == Some(i) {
             class += " hov";
@@ -286,7 +288,7 @@ pub fn bar(app: &App, wc: f32) -> String {
         if i < pinned {
             class += " pin";
         }
-        let asleep = matches!(t.state, State::Asleep(_)) || app.remote_asleep(t.id);
+        let asleep = matches!(t.life, Life::Asleep | Life::Remote { asleep: true });
         if asleep {
             class += " sleep";
         }
@@ -294,7 +296,7 @@ pub fn bar(app: &App, wc: f32) -> String {
             class += " drag";
         }
         let zz = if asleep { format!("<span class='zz'>{}</span>", icon("moon", colour(sh, "muted"), 12)) } else { String::new() };
-        let show_x = i >= pinned && (i == app.active || tw >= 100.0);
+        let show_x = i >= pinned && (i == app.app.active || tw >= 100.0);
         let x = if show_x {
             format!("<span class='x{}' id='close-{i}'>{}</span>", hov(&format!("close-{i}")), icon("close", colour(sh, "muted"), 14))
         } else {
@@ -307,11 +309,11 @@ pub fn bar(app: &App, wc: f32) -> String {
         tabs += &format!(
             "<div class='{class}' id='tab-{i}'><span class='ic' id='icon-{i}'>{}</span>{zz}<span class='t' id='tab-{i}-t'>{}</span>{x}</div>",
             tab_icon(app, i),
-            esc(&ellipsize(&t.title, max_chars))
+            esc(&ellipsize(t.title, max_chars))
         );
     }
     let arrows = if overflow {
-        let n = app.tabs.len();
+        let n = app.app.tab_count();
         format!(
             "<span class='btn sm{}{}' id='tabs-left'>{}</span><span class='btn sm{}{}' id='tabs-right'>{}</span>",
             hov("tabs-left"),
@@ -325,8 +327,8 @@ pub fn bar(app: &App, wc: f32) -> String {
         String::new()
     };
 
-    let tab = &app.tabs[app.active];
-    let loading = app.busy(app.active);
+    let tab = app.app.active_tab();
+    let loading = app.busy(app.app.active);
     let text = colour(sh, "text");
     let off = |on: bool| if on { "" } else { " off" };
     let (url_html, url_class) = match &app.edit {
@@ -344,10 +346,10 @@ pub fn bar(app: &App, wc: f32) -> String {
             let (a, b): (String, String) = (e.chars().take(c).collect(), e.chars().skip(c).collect());
             (format!("{}<span class='caret'></span>{}", esc(&a), esc(&b)), "edit")
         }
-        None if tab.url() == super::pages::NEWTAB => (format!("<span class='ph'>{}</span>", esc(&placeholder(app))), if sh.hover.as_deref() == Some("url") { "hov" } else { "" }),
+        None if tab.url == super::pages::NEWTAB => (format!("<span class='ph'>{}</span>", esc(&placeholder(app))), if sh.hover.as_deref() == Some("url") { "hov" } else { "" }),
         None => {
             // Host in full colour, the rest muted (like other browsers do).
-            let u = tab.url();
+            let u = tab.url;
             let shown = match url::Url::parse(u) {
                 Ok(p) if p.host_str().is_some() => {
                     let host = p.host_str().unwrap_or_default().to_string();
@@ -359,17 +361,17 @@ pub fn bar(app: &App, wc: f32) -> String {
             (shown, if sh.hover.as_deref() == Some("url") { "hov" } else { "" })
         }
     };
-    let (sicon, slabel, scol) = scheme(tab.url());
+    let (sicon, slabel, scol) = scheme(tab.url);
     let slabel = if slabel.is_empty() { String::new() } else { format!("<span class='slabel' style='color:{}'>{slabel}</span>", colour(sh, scol)) };
-    let zoom = app.zoom();
+    let zoom = app.app.zoom();
     let zoom_badge = if (zoom - sh.settings.zoom).abs() > 0.001 {
         format!("<span class='badge{}' id='zoom-reset'>{:.0}%</span>", hov("zoom-reset"), zoom * 100.0)
     } else {
         String::new()
     };
     let reload = if loading { ("stop", "stop") } else { ("reload", "reload") };
-    let star = if app.edit.is_none() && super::profile::recordable(tab.url()) {
-        let on = sh.profile.bookmarked(tab.url());
+    let star = if app.edit.is_none() && super::profile::recordable(tab.url) {
+        let on = sh.profile.bookmarked(tab.url);
         let ink = if on { colour(sh, "accent") } else { colour(sh, "muted") };
         format!("<span class='star{}' id='star'>{}</span>", hov("star"), icon(if on { "star-on" } else { "star" }, ink, 16))
     } else {
@@ -462,10 +464,10 @@ body {{ background: var(--strip); }}
         winb = window_buttons(sh),
         new_hov = hov("new"),
         plus = icon("plus", text, 16),
-        back_off = off(tab.hist > 0),
+        back_off = off(tab.back > 0),
         back_hov = hov("back"),
         back = icon("back", text, 16),
-        fwd_off = off(tab.hist + 1 < tab.history.len()),
+        fwd_off = off(tab.forward > 0),
         fwd_hov = hov("fwd"),
         fwd = icon("fwd", text, 16),
         rl_hov = hov(reload.0),
@@ -478,7 +480,7 @@ body {{ background: var(--strip); }}
     )
 }
 
-pub fn find_bar(app: &App, f: &super::find::Find) -> String {
+pub fn find_bar(app: &Browser, f: &super::find::Find) -> String {
     let sh = &app.shell;
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
     let text = colour(sh, "text");
@@ -516,27 +518,26 @@ pub fn find_bar(app: &App, f: &super::find::Find) -> String {
     card(sh, css, &body)
 }
 
-pub fn tooltip(app: &App, i: usize) -> String {
-    let t = &app.tabs[i];
-    let state = match &t.state {
-        State::Live(_) => String::new(),
-        State::Asleep(_) => "Inactive tab".into(),
-        State::Blank => "Not loaded".into(),
-        State::Remote(_) => String::new(),
+pub fn tooltip(app: &Browser, i: usize) -> String {
+    let t = app.app.tab_info(i).expect("strip index");
+    let state = match t.life {
+        Life::Asleep => "Inactive tab",
+        Life::Blank => "Not loaded",
+        Life::Live | Life::Remote { .. } => "",
     };
     let css = ".card { padding: 7px 12px } .card div { white-space: nowrap; overflow: hidden } .u, .s { color: var(--muted); font-size: 11px; margin-top: 2px }";
-    let body = format!(r#"<div class="card"><div><b>{}</b></div><div class="u">{}</div><div class="s">{}</div></div>"#, esc(&t.title), esc(t.url()), esc(&state));
+    let body = format!(r#"<div class="card"><div><b>{}</b></div><div class="u">{}</div><div class="s">{}</div></div>"#, esc(t.title), esc(t.url), esc(state));
     card(&app.shell, css, &body)
 }
 
 /// Address bar hint while it is empty.
-fn placeholder(app: &App) -> String {
+fn placeholder(app: &Browser) -> String {
     let engine = super::settings::ENGINES[app.shell.settings.search.min(super::settings::ENGINES.len() - 1)].0;
     format!("Search {engine} or type a URL")
 }
 
 /// The status bubble: a hovered link's address, or a short message.
-pub fn bubble(app: &App, text: &str) -> String {
+pub fn bubble(app: &Browser, text: &str) -> String {
     format!(
         r#"<html><head><style>{base}
 html, body {{ background: var(--info); height: 100% }}
@@ -549,7 +550,7 @@ body {{ border-top: 1px solid var(--line); border-right: 1px solid var(--line); 
 }
 
 /// The bookmarks bar, a row under the toolbar: one chip per bookmark.
-fn bookmarks_bar(app: &App) -> String {
+fn bookmarks_bar(app: &Browser) -> String {
     let sh = &app.shell;
     let mut out = String::from("<div class='bmbar'>");
     for (k, b) in sh.profile.bookmarks.iter().enumerate().take(30) {

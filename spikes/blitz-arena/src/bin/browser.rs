@@ -11,6 +11,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 
+use blitz_arena::chrome::Browser;
 use blitz_arena::api::{self, Button, Input, Wheel};
 use blitz_arena::arena::{self, Arena};
 use blitz_arena::common;
@@ -142,13 +143,13 @@ fn present_cpu(window: &mut Window, px: &[u32], w: usize, h: usize, t_frame: Ins
     ok
 }
 
-fn wait_loaded(app: &mut App, secs: u64) {
+fn wait_loaded(app: &mut Browser, secs: u64) {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(secs) {
-        app.pump_network();
-        app.tick_js();
+        app.app.pump_network();
+        app.app.tick_js();
         // Also wait for page scripts (fetched outside `pending`) so a tab can hibernate.
-        if app.tabs.iter().all(|t| t.doc_req.is_none() && t.pending == 0 && !t.root().is_some_and(|r| r.js.busy())) && QUEUE.lock().unwrap().is_empty() {
+        if app.app.tabs.iter().all(|t| t.doc_req.is_none() && t.pending == 0 && !t.root().is_some_and(|r| r.js.busy())) && QUEUE.lock().unwrap().is_empty() {
             return;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -156,54 +157,54 @@ fn wait_loaded(app: &mut App, secs: u64) {
     println!("  (timed out waiting for loads)");
 }
 
-fn render_hash(app: &mut App, i: usize) -> u64 {
+fn render_hash(app: &mut Browser, i: usize) -> u64 {
     use std::hash::{Hash, Hasher};
-    app.active = i;
-    let mut buf = vec![0u32; app.w * app.h];
+    app.app.active = i;
+    let mut buf = vec![0u32; app.app.w * app.app.h];
     let t0 = Instant::now();
-    app.render_content(&mut buf);
+    app.app.render_content(&mut buf);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    buf[chrome_h() * app.w..].hash(&mut h);
-    let non_white = buf[chrome_h() * app.w..].iter().filter(|&&p| p != 0xffffff).count();
-    let arena = app.tabs[i].arena().map_or(0, |a| a.used());
-    println!("  tab {i} {:<45} arena {:>8}  render {ms:>5.0} ms  ink {non_white}", app.tabs[i].title.chars().take(45).collect::<String>(), mb(arena));
+    buf[chrome_h() * app.app.w..].hash(&mut h);
+    let non_white = buf[chrome_h() * app.app.w..].iter().filter(|&&p| p != 0xffffff).count();
+    let arena = app.app.tabs[i].arena().map_or(0, |a| a.used());
+    println!("  tab {i} {:<45} arena {:>8}  render {ms:>5.0} ms  ink {non_white}", app.app.tabs[i].title.chars().take(45).collect::<String>(), mb(arena));
     h.finish()
 }
 
 /// Headless check of the multi-tab hazards (shared statics, per-arena atoms, in-process
 /// and cross-process revive). Run with SARKO_DATA pointing at a scratch folder.
-fn selftest_run(app: &mut App, child: bool) {
+fn selftest_run(app: &mut Browser, child: bool) {
     if std::env::args().any(|a| a == "--interaction") {
-        let ok = blitz_arena::input::selftest(app);
+        let ok = blitz_arena::input::selftest(&mut app.app);
         std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--popups") {
         if let Some(exe) = blitz_arena::remote::content_exe() {
-            blitz_arena::remote::install(app, exe, None); // SARKO_PROCESS=1
+            blitz_arena::remote::install(&mut app.app, exe, None); // SARKO_PROCESS=1
         }
-        std::process::exit(if blitz_arena::popups::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::popups::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--forms") {
-        std::process::exit(if blitz_arena::forms::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::forms::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--cache") {
         // reload-cache stream: HTTP cache modes and the back/forward cache (src/cache_selftest.rs).
-        std::process::exit(if blitz_arena::cache_selftest::run(app) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::cache_selftest::run(&mut app.app) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--sleep") {
         // A tab with requests still open hibernates when idle (src/sleep_selftest.rs).
-        std::process::exit(if blitz_arena::sleep_selftest::run(app) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::sleep_selftest::run(&mut app.app) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--stencil") {
         // caches stream: the on-disk script cache across processes (src/stencil_selftest.rs).
-        std::process::exit(if blitz_arena::stencil_selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::stencil_selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--iframes") {
-        std::process::exit(if blitz_arena::frames::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::frames::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--wpt-child") {
-        blitz_arena::webstd::wpt::child_main(app);
+        blitz_arena::webstd::wpt::child_main(&mut app.app);
         std::process::exit(0);
     }
     if let Some(i) = std::env::args().position(|a| a == "--wpt") {
@@ -213,19 +214,19 @@ fn selftest_run(app: &mut App, child: bool) {
         std::process::exit(if total > 0 && pass > 0 { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--dnd") {
-        std::process::exit(if blitz_arena::dnd::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::dnd::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--chrome") {
         std::process::exit(if blitz_arena::chrome::selftest::run(app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--anim") {
-        std::process::exit(if blitz_arena::anim::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::anim::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--gpu-apis") {
-        std::process::exit(if blitz_arena::gpu::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::gpu::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--media") {
-        std::process::exit(if blitz_arena::media::selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::media::selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--cdp") {
         // devtools stream: CDP over WebSocket against headless children (src/devtools).
@@ -239,7 +240,7 @@ fn selftest_run(app: &mut App, child: bool) {
         // what the GPU path draws (filters on the GPU, render_fx.rs).
         let gpu = std::env::var_os("PROBE_GPU").is_some();
         if gpu {
-            app.renderer = Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.w as u32, app.h as u32));
+            app.app.renderer = Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.app.w as u32, app.app.h as u32));
         }
         let t0 = Instant::now();
         let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
@@ -252,38 +253,38 @@ fn selftest_run(app: &mut App, child: bool) {
                 log::info!(target: "probe", "probe prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
             });
         }
-        app.new_tab(&url);
-        let mut buf = vec![0u32; app.w * app.h];
+        app.app.new_tab(&url);
+        let mut buf = vec![0u32; app.app.w * app.app.h];
         while t0.elapsed() < Duration::from_secs(secs) {
-            app.pump_network();
-            app.tick_js();
+            app.app.pump_network();
+            app.app.tick_js();
             // Form submissions and link activations go to the shell, as in the browser loop
             // (bot checks such as Reddit's submit a form on load).
-            if let Some((i, url)) = app.take_navigation() {
-                app.load(i, url, true);
+            if let Some((i, url)) = app.app.take_navigation() {
+                app.app.load(i, url, true);
             }
             // Paint like the browser loop does (first-paint gate, animations advance per frame).
-            if app.content_dirty {
-                app.content_dirty = false;
-                app.render_content(&mut buf);
+            if app.app.content_dirty {
+                app.app.content_dirty = false;
+                app.app.render_content(&mut buf);
                 // Like the browser: every painted frame is presented (on the GPU a paint adds to
                 // the frame's scene until present() submits it).
-                let _ = app.renderer.as_mut().map(|r| r.present());
+                let _ = app.app.renderer.as_mut().map(|r| r.present());
             }
             std::thread::sleep(Duration::from_millis(5));
         }
         // PROBE_RESIZE=WxH: resize the window after loading (resize events, canvas sizes).
         if let Some((w, h)) = std::env::var("PROBE_RESIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
-            (app.w, app.h) = (w, h);
-            buf = vec![0; app.w * app.h];
-            if let Some(r) = app.renderer.as_mut() {
-                r.resize(app.w as u32, app.h as u32);
+            (app.app.w, app.app.h) = (w, h);
+            buf = vec![0; app.app.w * app.app.h];
+            if let Some(r) = app.app.renderer.as_mut() {
+                r.resize(app.app.w as u32, app.app.h as u32);
             }
             for _ in 0..100 {
-                app.content_dirty = true;
-                app.render_content(&mut buf);
-                app.pump_network();
-                app.tick_js();
+                app.app.content_dirty = true;
+                app.app.render_content(&mut buf);
+                app.app.pump_network();
+                app.app.tick_js();
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
@@ -293,7 +294,7 @@ fn selftest_run(app: &mut App, child: bool) {
         }
         if let Ok(code) = std::env::var("PROBE_EVAL") {
             // Debug hook: run JS in the page after loading (console output goes to stderr).
-            let tab = &app.tabs[0];
+            let tab = &app.app.tabs[0];
             if let (Some(a), Some(r)) = (tab.arena(), tab.root()) {
                 if r.js.has_ctx() {
                     let ctx = r.js.ctx as *mut blitz_arena::js::Context;
@@ -301,32 +302,32 @@ fn selftest_run(app: &mut App, child: bool) {
                 }
             }
             // Let what the code started settle (timers, GC-freed canvases, raster).
-            app.pump_network();
-            app.tick_js();
+            app.app.pump_network();
+            app.app.tick_js();
         }
         // PROBE_CLICK=<css selector> PROBE_TYPE=<text> PROBE_EVAL2=<js>: click the element's
         // centre, type the text through the real key path (keydown/keypress/beforeinput/input/
         // keyup per character), then run JS again (tasks/typing.md: site key handling).
         if let Ok(sel) = std::env::var("PROBE_CLICK") {
-            let rect = app.tabs[0].root().and_then(|r| r.doc.query_selector(&sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
+            let rect = app.app.tabs[0].root().and_then(|r| r.doc.query_selector(&sel).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
             match rect {
                 Some(r) => {
                     let (x, y) = ((r.x + r.width / 2.0) as f32, (r.y + r.height / 2.0) as f32);
                     let m = blitz_arena::input::Mods::default();
-                    app.pointer_move(x, y, m);
-                    app.pointer_down(x, y, 0, m);
-                    app.pointer_up(x, y, 0, m);
-                    app.tick_js();
+                    app.app.pointer_move(x, y, m);
+                    app.app.pointer_down(x, y, 0, m);
+                    app.app.pointer_up(x, y, 0, m);
+                    app.app.tick_js();
                 }
                 None => log::warn!(target: "probe", "probe: PROBE_CLICK {sel:?} matched nothing"),
             }
         }
         if let Ok(text) = std::env::var("PROBE_TYPE") {
-            app.text_input(&text);
-            app.tick_js();
+            app.app.text_input(&text);
+            app.app.tick_js();
         }
         if let Ok(code) = std::env::var("PROBE_EVAL2") {
-            let tab = &app.tabs[0];
+            let tab = &app.app.tabs[0];
             if let (Some(a), Some(r)) = (tab.arena(), tab.root()) {
                 if r.js.has_ctx() {
                     let ctx = r.js.ctx as *mut blitz_arena::js::Context;
@@ -334,9 +335,9 @@ fn selftest_run(app: &mut App, child: bool) {
                 }
             }
         }
-        app.content_dirty = true;
-        app.render_content(&mut buf);
-        let tab = &app.tabs[0];
+        app.app.content_dirty = true;
+        app.app.render_content(&mut buf);
+        let tab = &app.app.tabs[0];
         let root = tab.root().expect("tab live");
         // Visible-ish text: skip script/style/noscript/template contents.
         fn vis(doc: &blitz_dom::BaseDocument, n: blitz_dom::NodeId, out: &mut String) {
@@ -382,7 +383,7 @@ fn selftest_run(app: &mut App, child: bool) {
         );
         let words = text.split_whitespace().count();
         let scripts = root.js.scripts.len();
-        let ink = buf[chrome_h() * app.w..].iter().filter(|&&p| p != 0xffffff).count();
+        let ink = buf[chrome_h() * app.app.w..].iter().filter(|&&p| p != 0xffffff).count();
         let (canvases, canvas_bytes) = tab.arena().unwrap().enter(|| blitz_arena::web::canvas_stats(&mut *root as *mut _));
         println!(
             "probe {url}: title {:?}, {scripts} scripts {:?}, js errors {}, text words {words}, ink {ink}, arena {}, js heap {}, canvases {canvases} ({})",
@@ -405,18 +406,18 @@ fn selftest_run(app: &mut App, child: bool) {
             }
             for (i, dy) in std::iter::once(0.0).chain(steps.iter().copied()).enumerate() {
                 if dy != 0.0 {
-                    app.scroll_by(dy);
+                    app.app.scroll_by(dy);
                 }
                 // A frame that overflowed vello's (small, growing) buffers is not shown: paint again.
                 for attempt in 0..6 {
-                    app.content_dirty = true;
-                    app.render_content(&mut buf);
+                    app.app.content_dirty = true;
+                    app.app.render_content(&mut buf);
                     if chrome {
                         app.paint_scrollbar();
                         app.paint_chrome();
                     }
-                    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
-                        buf[..app.w * app.h].copy_from_slice(&px[..app.w * app.h]);
+                    if let Some(px) = app.app.renderer.as_mut().and_then(|r| r.present()) {
+                        buf[..app.app.w * app.app.h].copy_from_slice(&px[..app.app.w * app.app.h]);
                         if i == steps.len() {
                             println!("probe gpu frame after {} held-back frame(s)", attempt);
                         }
@@ -427,8 +428,8 @@ fn selftest_run(app: &mut App, child: bool) {
         }
         if let Ok(path) = std::env::var("PROBE_PNG") {
             let top = if std::env::var_os("PROBE_CHROME").is_some() { 0 } else { chrome_h() };
-            let (w, h) = (app.w, app.h - top);
-            let px: Vec<u8> = buf[top * app.w..].iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+            let (w, h) = (app.app.w, app.app.h - top);
+            let px: Vec<u8> = buf[top * app.app.w..].iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
             let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w as u32, h as u32);
             enc.set_color(png::ColorType::Rgb);
             enc.write_header().unwrap().write_image_data(&px).unwrap();
@@ -448,83 +449,83 @@ fn selftest_run(app: &mut App, child: bool) {
     if std::env::args().any(|a| a == "--jsrevive") {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
-        let ok = blitz_arena::jsrevive::run(app, child, &url);
+        let ok = blitz_arena::jsrevive::run(&mut app.app, child, &url);
         std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--faults") {
-        std::process::exit(if blitz_arena::fault_selftest::run(app, child) { 0 } else { 1 });
+        std::process::exit(if blitz_arena::fault_selftest::run(&mut app.app, child) { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--pagestate") {
         let path = blitz_arena::tests_dir().join("pagestate.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
-        let ok = blitz_arena::pagestate_selftest::run(app, child, &url);
+        let ok = blitz_arena::pagestate_selftest::run(&mut app.app, child, &url);
         std::process::exit(if ok { 0 } else { 1 });
     }
     if std::env::args().any(|a| a == "--jstest") {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
-        app.new_tab(&url);
+        app.app.new_tab(&url);
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(10) {
-            app.pump_network();
-            app.tick_js();
-            if app.tabs[0].title.starts_with("JS DONE") {
+            app.app.pump_network();
+            app.app.tick_js();
+            if app.app.tabs[0].title.starts_with("JS DONE") {
                 break;
             }
-            app.content_dirty = true;
-            let mut buf = vec![0u32; app.w * app.h];
-            app.render_content(&mut buf);
+            app.app.content_dirty = true;
+            let mut buf = vec![0u32; app.app.w * app.app.h];
+            app.app.render_content(&mut buf);
             std::thread::sleep(Duration::from_millis(10));
         }
-        let root = app.tabs[0].root().expect("tab live");
+        let root = app.app.tabs[0].root().expect("tab live");
         let doc = &root.doc;
         let results = doc.get_element_by_id("results").and_then(|n| doc.get_node(n)).map(|n| n.text_content()).unwrap_or_default();
-        println!("title: {}", app.tabs[0].title);
+        println!("title: {}", app.app.tabs[0].title);
         for line in results.split("PASS").flat_map(|s| s.split("FAIL ")) {
             let _ = line;
         }
         println!("results: {}", results.replace("PASS", "\n  PASS").replace("FAIL", "\n  FAIL"));
         println!("js errors: {}", root.js.errors);
-        let (ms, bytes) = app.sleep(0).expect("hibernate with JS state");
+        let (ms, bytes) = app.app.sleep(0).expect("hibernate with JS state");
         println!("hibernated {} in {ms:.1} ms", mb(bytes));
-        let ms = app.wake(0).expect("revive");
-        println!("revived in {ms:.2} ms; title still: {}", app.tabs[0].title);
+        let ms = app.app.wake(0).expect("revive");
+        println!("revived in {ms:.2} ms; title still: {}", app.app.tabs[0].title);
         // CSSOM View: the viewport's size in whole CSS px at a fractional scale (1008 x 637
         // device px at 125% are 806.4 x 509.6).
-        if let (Some(a), Some(root)) = (app.tabs[0].arena(), app.tabs[0].root()) {
+        if let (Some(a), Some(root)) = (app.app.tabs[0].arena(), app.app.tabs[0].root()) {
             a.enter(|| root.doc.set_viewport(blitz_traits::shell::Viewport::new(1008, 637, 1.25, blitz_traits::shell::ColorScheme::Light)));
         }
-        let _ = blitz_arena::embed::page::eval(&app.tabs[0], "{ const d = document.documentElement; document.title = [innerWidth, outerWidth, d.clientWidth, screen.width, innerHeight, outerHeight, d.clientHeight, screen.height].join() }");
-        app.refresh_title(0);
-        let sizes = &app.tabs[0].title;
+        let _ = blitz_arena::embed::page::eval(&app.app.tabs[0], "{ const d = document.documentElement; document.title = [innerWidth, outerWidth, d.clientWidth, screen.width, innerHeight, outerHeight, d.clientHeight, screen.height].join() }");
+        app.app.refresh_title(0);
+        let sizes = &app.app.tabs[0].title;
         println!("  {} whole viewport sizes at 125%: {sizes}", if sizes == "806,806,806,806,510,510,510,510" { "PASS" } else { "FAIL" });
         // Hidden-tab throttling (tasks/tab-economy.md): a 10 ms interval in a background tab
         // runs at most once a second; the same tab shown again runs at full rate.
         // The page also logs its visibility: the state it booted with, then each visibilitychange.
-        app.new_tab("data:text/html,<script>let n=0,v=[document.visibilityState];document.onvisibilitychange=()=>v.push(document.visibilityState+document.hidden);setInterval(()=>{document.title='n'+(++n)+' '+v},10)</script>");
-        let k = app.tabs.len() - 1;
-        app.active = 0;
-        let ticks = |app: &mut App, secs: f64| {
-            let count = |app: &mut App| {
-                app.refresh_title(k);
-                app.tabs[k].title.trim_start_matches('n').split(' ').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)
+        app.app.new_tab("data:text/html,<script>let n=0,v=[document.visibilityState];document.onvisibilitychange=()=>v.push(document.visibilityState+document.hidden);setInterval(()=>{document.title='n'+(++n)+' '+v},10)</script>");
+        let k = app.app.tabs.len() - 1;
+        app.app.active = 0;
+        let ticks = |app: &mut Browser, secs: f64| {
+            let count = |app: &mut Browser| {
+                app.app.refresh_title(k);
+                app.app.tabs[k].title.trim_start_matches('n').split(' ').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)
             };
             let (n0, t0) = (count(app), Instant::now());
             while t0.elapsed().as_secs_f64() < secs {
-                app.pump_network();
-                app.tick_js();
+                app.app.pump_network();
+                app.app.tick_js();
                 std::thread::sleep(Duration::from_millis(5));
             }
             count(app) - n0
         };
         ticks(app, 1.5); // load, then HIDDEN_AFTER
         let hidden = ticks(app, 2.0);
-        app.active = k;
+        app.app.active = k;
         let shown = ticks(app, 1.0);
         let ok = hidden <= 3 && shown >= 30;
         println!("  {} hidden tab timers throttled to 1/s: {hidden} ticks in 2 s hidden, {shown} in 1 s shown", if ok { "PASS" } else { "FAIL" });
         // Page Visibility: booted hidden (no event), then one visibilitychange when shown.
-        let vis = app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
+        let vis = app.app.tabs[k].title.split(' ').nth(1).unwrap_or("").to_string();
         println!("  {} visibilityState hidden in a background tab, visibilitychange on show: {vis}", if vis == "hidden,visiblefalse" { "PASS" } else { "FAIL" });
         // As in the windowed browser: decodes in paint calls within a frame budget, the rest on
         // workers (imagecodec); this small PNG must still be there in the frame that shows it.
@@ -533,31 +534,31 @@ fn selftest_run(app: &mut App, child: bool) {
         // decoded in the very frame that first shows it (no pop-in), its pixels are dropped
         // once it has been off screen for a while, and it is decoded again on the next scroll.
         let url = format!("file:///{}", blitz_arena::tests_dir().join("lazy-image.html").display().to_string().replace('\\', "/"));
-        app.new_tab(&url);
+        app.app.new_tab(&url);
         wait_loaded(app, 10);
-        let mut buf = vec![0u32; app.w * app.h];
+        let mut buf = vec![0u32; app.app.w * app.app.h];
         // Non-white pixels where the image lands after scrolling it to y = 100 (CSS px).
-        let ink = |app: &mut App, buf: &mut Vec<u32>| {
-            app.content_dirty = true;
-            app.render_content(buf);
-            let w = app.w;
+        let ink = |app: &mut Browser, buf: &mut Vec<u32>| {
+            app.app.content_dirty = true;
+            app.app.render_content(buf);
+            let w = app.app.w;
             (100..220).flat_map(|y| (0..160).map(move |x| (chrome_h() + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
         };
         let stats = blitz_arena::imagecodec::pixel_stats;
         ink(app, &mut buf);
         let d0 = stats().0;
-        app.scroll_by(2900.0);
+        app.app.scroll_by(2900.0);
         let shown1 = ink(app, &mut buf);
         let d1 = stats().0;
-        app.scroll_by(-2900.0);
+        app.app.scroll_by(-2900.0);
         ink(app, &mut buf);
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_millis(5600) {
-            app.tick_js(); // sweeps pixels not drawn lately
+            app.app.tick_js(); // sweeps pixels not drawn lately
             std::thread::sleep(Duration::from_millis(50));
         }
         let live = stats().2;
-        app.scroll_by(2900.0);
+        app.app.scroll_by(2900.0);
         let shown2 = ink(app, &mut buf);
         let d2 = stats().0;
         let ok = shown1 > 10_000 && d1 == d0 + 1 && live == 0 && shown2 > 10_000 && d2 == d1 + 1;
@@ -566,75 +567,75 @@ fn selftest_run(app: &mut App, child: bool) {
         // workers: the miss paints nothing, the decode lands and marks the page dirty, and the
         // next frame shows the image.
         let url = format!("file:///{}", blitz_arena::tests_dir().join("async-image.html").display().to_string().replace('\\', "/"));
-        app.new_tab(&url);
+        app.app.new_tab(&url);
         wait_loaded(app, 10);
         let t0 = Instant::now(); // the page draws the image to a canvas once it has arrived
-        while !["drawn", "blank"].contains(&app.tabs[app.active].title.as_str()) && t0.elapsed() < Duration::from_secs(5) {
-            app.pump_network();
-            app.tick_js();
-            app.render_content(&mut buf); // images settle with a frame
+        while !["drawn", "blank"].contains(&app.app.tabs[app.app.active].title.as_str()) && t0.elapsed() < Duration::from_secs(5) {
+            app.app.pump_network();
+            app.app.tick_js();
+            app.app.render_content(&mut buf); // images settle with a frame
             std::thread::sleep(Duration::from_millis(5));
         }
-        let drawn = app.tabs[app.active].title.clone();
+        let drawn = app.app.tabs[app.app.active].title.clone();
         println!("  {} drawImage of an undecoded image draws it: {drawn}", if drawn == "drawn" { "PASS" } else { "FAIL" });
         blitz_arena::imagecodec::clear_pixels();
-        let img_ink = |app: &mut App, buf: &mut Vec<u32>| {
-            app.content_dirty = true;
-            app.render_content(buf);
-            let w = app.w;
+        let img_ink = |app: &mut Browser, buf: &mut Vec<u32>| {
+            app.app.content_dirty = true;
+            app.app.render_content(buf);
+            let w = app.app.w;
             (0..240).flat_map(|y| (0..320).map(move |x| (chrome_h() + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
         };
         let placeholder = img_ink(app, &mut buf);
         let queued = blitz_arena::imagecodec::pending();
         let t0 = Instant::now();
-        app.content_dirty = false;
-        while !app.content_dirty && t0.elapsed() < Duration::from_secs(5) {
-            app.tick_js();
+        app.app.content_dirty = false;
+        while !app.app.content_dirty && t0.elapsed() < Duration::from_secs(5) {
+            app.app.tick_js();
             std::thread::sleep(Duration::from_millis(2));
         }
         let landed_ms = t0.elapsed().as_secs_f64() * 1e3;
-        let landed = app.content_dirty;
+        let landed = app.app.content_dirty;
         let shown3 = img_ink(app, &mut buf);
         blitz_arena::imagecodec::set_sync(true);
         let ok = placeholder == 0 && landed && shown3 > 10_000;
         println!("  {} async decode: miss paints nothing ({placeholder} ink, {queued} pending), lands (repaint asked: {landed}) in {landed_ms:.1} ms and repaints the image (ink {shown3})", if ok { "PASS" } else { "FAIL" });
         // Last frame on wake (render/last.rs, GPU only): a hibernated tab clicked shows the frame
         // it had, in the next frame and before its revive; the tick after wakes it.
-        let gpu = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.w as u32, app.h as u32);
+        let gpu = blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.app.w as u32, app.app.h as u32);
         if !gpu.backend().starts_with("cpu") {
-            let old = app.renderer.replace(gpu);
-            app.new_tab("data:text/html,<body style='background:linear-gradient(90deg,red,blue)'><h1>last frame</h1>");
-            let k = app.tabs.len() - 1;
-            app.active = k;
+            let old = app.app.renderer.replace(gpu);
+            app.app.new_tab("data:text/html,<body style='background:linear-gradient(90deg,red,blue)'><h1>last frame</h1>");
+            let k = app.app.tabs.len() - 1;
+            app.app.active = k;
             wait_loaded(app, 10);
-            let px = |app: &mut App| {
-                let mut buf = vec![0u32; app.w * app.h];
-                app.content_dirty = true;
-                app.render_content(&mut buf);
-                app.renderer.as_mut().and_then(|r| r.present().map(|p| p[chrome_h() * app.w..app.w * app.h].to_vec())).unwrap_or_default()
+            let px = |app: &mut Browser| {
+                let mut buf = vec![0u32; app.app.w * app.app.h];
+                app.app.content_dirty = true;
+                app.app.render_content(&mut buf);
+                app.app.renderer.as_mut().and_then(|r| r.present().map(|p| p[chrome_h() * app.app.w..app.app.w * app.app.h].to_vec())).unwrap_or_default()
             };
             let before = px(app);
-            app.active = 0;
-            app.sleep(k).expect("sleep");
-            app.activate(k);
-            app.tick_js();
+            app.app.active = 0;
+            app.app.sleep(k).expect("sleep");
+            app.app.activate(k);
+            app.app.tick_js();
             let shown = px(app);
-            let asleep = app.tabs[k].arena().is_none();
-            app.tick_js();
-            let live = app.tabs[k].arena().is_some() && px(app) == before;
+            let asleep = app.app.tabs[k].arena().is_none();
+            app.app.tick_js();
+            let live = app.app.tabs[k].arena().is_some() && px(app) == before;
             let ok = !before.is_empty() && shown == before && asleep && live;
             println!("  {} last frame on wake: shown before the revive {}, tab asleep then {asleep}, live and identical after the next tick {live}", if ok { "PASS" } else { "FAIL" }, shown == before);
             // The kept frame gone before it was drawn (four other tabs hibernated in that turn).
-            app.active = 0;
-            app.sleep(k).expect("sleep");
-            app.activate(k);
-            let waits = app.tabs[k].arena().is_none();
-            let id = app.tabs[k].id;
-            app.renderer.as_mut().unwrap().drop_last(id);
-            app.tick_js();
-            let live = app.tabs[k].arena().is_some();
+            app.app.active = 0;
+            app.app.sleep(k).expect("sleep");
+            app.app.activate(k);
+            let waits = app.app.tabs[k].arena().is_none();
+            let id = app.app.tabs[k].id;
+            app.app.renderer.as_mut().unwrap().drop_last(id);
+            app.app.tick_js();
+            let live = app.app.tabs[k].arena().is_some();
             println!("  {} a tab whose last frame was dropped before it was shown wakes too (asleep at first {waits}, live after a tick {live})", if waits && live { "PASS" } else { "FAIL" });
-            app.renderer = old;
+            app.app.renderer = old;
         } else {
             println!("  (last frame on wake: no GPU adapter, skipped)");
         }
@@ -643,25 +644,25 @@ fn selftest_run(app: &mut App, child: bool) {
     if child && std::env::var_os("SWAPPED").is_some() {
         // Session identity (src/session.rs): tabs 0 and 1 have each other's snapshot files.
         assert!(app.restore_browser_session(0, |_| {}), "no session");
-        let asleep: Vec<bool> = app.tabs.iter().map(|t| matches!(t.state, State::Asleep(_))).collect();
-        let revived = app.tabs[app.active].note.contains("revived");
-        let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.dir.join(format!("slot-{s}.snap")).exists());
+        let asleep: Vec<bool> = app.app.tabs.iter().map(|t| matches!(t.state, State::Asleep(_))).collect();
+        let revived = app.app.tabs[app.app.active].note.contains("revived");
+        let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.app.dir.join(format!("slot-{s}.snap")).exists());
         let h2 = std::env::var("EXPECT").unwrap().parse::<u64>().unwrap();
-        app.active = 2;
-        app.ensure_live();
-        let tab2 = asleep[2] && app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
+        app.app.active = 2;
+        app.app.ensure_live();
+        let tab2 = asleep[2] && app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
         let ok = !asleep[0] && !asleep[1] && !revived && gone && tab2;
         println!("  {} swapped snapshots load from their URLs (asleep {asleep:?}, active revived {revived}, swapped files removed {gone}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
         // Crash checkpoint (session.rs): without hibernating anything, a hibernated tab is
         // listed by its snapshot, live tabs by URL.
-        let _ = app.sleep(2);
-        if let State::Asleep(h) = &app.tabs[2].state {
+        let _ = app.app.sleep(2);
+        if let State::Asleep(h) = &app.app.tabs[2].state {
             let _ = h.wait_written();
         }
-        app.checkpoint_session();
-        let text = std::fs::read_to_string(app.dir.join("session.txt")).unwrap_or_default();
+        app.app.checkpoint_session();
+        let text = std::fs::read_to_string(app.app.dir.join("session.txt")).unwrap_or_default();
         let snaps: Vec<bool> = text.lines().skip(1).map(|l| !l.starts_with('-')).collect();
-        let ok = snaps == [false, false, true] && matches!(app.tabs[0].state, State::Live(_) | State::Blank);
+        let ok = snaps == [false, false, true] && matches!(app.app.tabs[0].state, State::Live(_) | State::Blank);
         println!("  {} session checkpoint lists the hibernated tab by snapshot and live tabs by URL: {snaps:?}", if ok { "PASS" } else { "FAIL" });
         return;
     }
@@ -669,36 +670,36 @@ fn selftest_run(app: &mut App, child: bool) {
         println!("child: restoring session in a new process");
         assert!(app.restore_browser_session(0, |_| {}), "no session");
         let expect: Vec<u64> = std::env::var("EXPECT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
-        for i in 0..app.tabs.len() {
-            app.active = i;
-            app.ensure_live();
-            println!("  tab {i}: {}", app.tabs[i].note);
+        for i in 0..app.app.tabs.len() {
+            app.app.active = i;
+            app.app.ensure_live();
+            println!("  tab {i}: {}", app.app.tabs[i].note);
             let h = render_hash(app, i);
             println!("  tab {i} pixels identical to parent: {}", h == expect[i]);
         }
         println!("SELFTEST CHILD DONE");
         return;
     }
-    let _ = std::fs::remove_file(app.dir.join("session.txt"));
+    let _ = std::fs::remove_file(app.app.dir.join("session.txt"));
     println!("loading {} and {}", sites[0], sites[1]);
-    app.new_tab(sites[0]);
-    app.new_tab(sites[1]);
+    app.app.new_tab(sites[0]);
+    app.app.new_tab(sites[1]);
     wait_loaded(app, 40);
     let h0 = render_hash(app, 0);
     let h1 = render_hash(app, 1);
     println!("hibernating tab 0, then loading a third site (new atoms, new styles)");
-    let (ms, bytes) = app.sleep(0).expect("sleep");
+    let (ms, bytes) = app.app.sleep(0).expect("sleep");
     println!("  tab 0 hibernated {} in {ms:.1} ms", mb(bytes));
-    app.new_tab(sites[2]);
+    app.app.new_tab(sites[2]);
     wait_loaded(app, 40);
     let h2 = render_hash(app, 2);
     println!("reviving tab 0 in this process");
-    let ms = app.wake(0).expect("wake");
+    let ms = app.app.wake(0).expect("wake");
     println!("  revived in {ms:.2} ms");
     println!("  tab 0 pixels identical after revive: {}", render_hash(app, 0) == h0);
     println!("  tab 1 still identical: {}", render_hash(app, 1) == h1);
     println!("saving session (hibernates every tab) and restoring it in a new process");
-    app.save_session();
+    app.app.save_session();
     let out = std::process::Command::new(blitz_arena::common::child_exe())
         .arg("--selftest-child")
         .env("EXPECT", format!("{h0},{h1},{h2}"))
@@ -712,13 +713,13 @@ fn selftest_run(app: &mut App, child: bool) {
     println!("child exit: {:?}", out.status.code());
     // A session must never revive another tab's snapshot (slots are reused; after a crash
     // session.txt is older than the snapshot files): swap tabs 0 and 1's files and restore.
-    let text = std::fs::read_to_string(app.dir.join("session.txt")).unwrap_or_default();
+    let text = std::fs::read_to_string(app.app.dir.join("session.txt")).unwrap_or_default();
     let slots: Vec<String> = text.lines().skip(1).filter_map(|l| l.split(':').next().filter(|s| s.parse::<usize>().is_ok()).map(String::from)).collect();
     if slots.len() >= 3 {
-        let p = |s: &str| app.dir.join(format!("slot-{s}.snap"));
-        let tmp = app.dir.join("swap.tmp");
+        let p = |s: &str| app.app.dir.join(format!("slot-{s}.snap"));
+        let tmp = app.app.dir.join("swap.tmp");
         // The child deletes these files; exFAT keeps a deleted file listed while we hold it open.
-        for t in &mut app.tabs {
+        for t in &mut app.app.tabs {
             if let State::Asleep(h) = &mut t.state {
                 h.close_file();
             }
@@ -863,13 +864,13 @@ fn cursor_style(c: CursorIcon) -> CursorStyle {
 const BUTTONS: [Button; 3] = [Button::Main, Button::Middle, Button::Right];
 
 /// The App every mode starts from (window size in pixels, idle time before auto-hibernate).
-fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, (w, h): (usize, usize), idle_after: Duration) -> App {
+fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, (w, h): (usize, usize), idle_after: Duration) -> Browser {
     // Browsing data and the favicon cache of the profile (src/chrome/profile.rs, favicon.rs).
     let mut shell = blitz_arena::chrome::Shell::default();
     shell.profile = blitz_arena::chrome::profile::Profile::load(&dir);
     shell.icons.set_dir(&dir);
     blitz_arena::downloads::load(&dir);
-    let mut app = App {
+    let app = App {
         tabs: Vec::new(),
         active: 0,
         next_tab: 1,
@@ -883,18 +884,13 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         renderer: None,
         files,
         statics_fp,
-        chrome: Some(chrome),
-        chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
         anim_frames: Default::default(),
-        edit: None,
         w,
         h,
-        hover: None,
         status: String::new(),
         exiting: false,
-        shell,
         overrides: Default::default(),
         remote: None,
         insets: Default::default(),
@@ -906,62 +902,64 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
         waking: None,
         dir,
     };
+    let mut app = Browser::new(app, Some(chrome));
+    app.shell = shell;
     app.sync_insets(); // the bookmarks bar (apply_env)
     app.sync_zoom();
-    app.listen();
+    app.app.listen();
     blitz_arena::chrome::pages::install_error_page();
     app
 }
 
 /// The tab strip and toolbar over a blank page, on the CPU renderer: what the window shows while
 /// the active tab is woken from disk and painted (0.6-1 s on a slow laptop).
-fn show_window(app: &mut App, window: &mut Window) {
-    if app.renderer.is_none() {
+fn show_window(app: &mut Browser, window: &mut Window) {
+    if app.app.renderer.is_none() {
         return; // SARKO_RENDER=legacy
     }
-    let mut buf = vec![0; app.w * app.h];
+    let mut buf = vec![0; app.app.w * app.app.h];
     app.render_chrome();
-    app.render_content(&mut buf);
+    app.app.render_content(&mut buf);
     app.paint_chrome();
     let (w, h) = window.get_size();
-    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+    if let Some(px) = app.app.renderer.as_mut().and_then(|r| r.present()) {
         if window.update_with_buffer(px, w, h).is_ok() {
             let ms = common::since_process_start_ms();
             log::debug!(target: "startup", "window frame {ms:.0} ms");
             blitz_arena::telemetry::stage("window frame", Duration::from_secs_f64(ms / 1e3));
         }
     }
-    (app.chrome_dirty, app.content_dirty) = (true, true);
+    (app.app.chrome_dirty, app.app.content_dirty) = (true, true);
 }
 
 /// Drag from the middle of the page for `frames` frames, a circle so the map keeps loading new
 /// tiles, and print what each frame cost. PROBE_DRAG_PROF=<file> samples the drag only.
-fn probe_drag(app: &mut App, buf: &mut [u32], frames: u32) {
+fn probe_drag(app: &mut Browser, buf: &mut [u32], frames: u32) {
     let m = blitz_arena::input::Mods::default();
-    let (cx, cy) = (app.w as f32 * 0.6, app.h as f32 * 0.5 - chrome_h() as f32);
+    let (cx, cy) = (app.app.w as f32 * 0.6, app.app.h as f32 * 0.5 - chrome_h() as f32);
     let prof = std::env::var("PROBE_DRAG_PROF").ok().and_then(|path| Some((path, blitz_arena::prof::Prof::start()?)));
-    app.pointer_move(cx, cy, m);
-    app.pointer_down(cx, cy, 0, m);
+    app.app.pointer_move(cx, cy, m);
+    app.app.pointer_down(cx, cy, 0, m);
     let mut costs = Vec::with_capacity(frames as usize);
     let (mut script, mut paint) = (0.0, 0.0);
     for i in 0..frames {
         let t0 = Instant::now();
         let a = i as f32 / 60.0;
-        app.pointer_move(cx + 250.0 * (a.cos() - 1.0), cy + 250.0 * a.sin(), m);
-        app.pump_network();
-        app.tick_js();
+        app.app.pointer_move(cx + 250.0 * (a.cos() - 1.0), cy + 250.0 * a.sin(), m);
+        app.app.pump_network();
+        app.app.tick_js();
         let t1 = Instant::now();
-        if app.content_dirty {
-            app.content_dirty = false;
-            app.render_content(buf);
-            let _ = app.renderer.as_mut().map(|r| r.present());
+        if app.app.content_dirty {
+            app.app.content_dirty = false;
+            app.app.render_content(buf);
+            let _ = app.app.renderer.as_mut().map(|r| r.present());
         }
         script += (t1 - t0).as_secs_f64() * 1e3;
         paint += t1.elapsed().as_secs_f64() * 1e3;
         costs.push(t0.elapsed().as_secs_f64() * 1e3);
         std::thread::sleep(Duration::from_micros(16_667).saturating_sub(t0.elapsed()));
     }
-    app.pointer_up(cx, cy, 0, m);
+    app.app.pointer_up(cx, cy, 0, m);
     if let Some((path, p)) = prof {
         println!("probe drag prof: {:?} samples -> {path}", p.finish(std::path::Path::new(&path)));
     }
@@ -1176,7 +1174,7 @@ Details were saved to:
 /// `--headless`: no window, driven over CDP (src/devtools `headless`).
 fn headless(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, dir: std::path::PathBuf, idle: Duration, statics: Arena) {
     let mut app = new_app(files, statics_fp, chrome, dir, (1280, 720 + chrome_h()), idle);
-    blitz_arena::devtools::headless(&mut app);
+    blitz_arena::devtools::headless(&mut app.app);
     drop(app);
     drop(statics);
 }
@@ -1368,25 +1366,25 @@ fn run() {
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(chrome_h() + 1)), idle);
-    app.anim_frames.split = true; // frames due only to CSS animations: none while out of view
+    app.app.anim_frames.split = true; // frames due only to CSS animations: none while out of view
     app.shell.dark = dark;
     let home = blitz_arena::chrome::settings::home_url(&settings);
     let restore = settings.restore;
     app.shell.settings = settings;
     app.sync_zoom(); // before the restored tabs lay out
     // Downloads (Content-Disposition, <a download>) go to the Downloads folder (forms stream).
-    app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
+    app.app.fetcher.set_interceptor(Some(blitz_arena::forms::download_interceptor(None)));
     // A finished request ends the loop's wait at once, not at the next 16 ms turn.
-    app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
+    app.app.fetcher.set_waker(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
     // The same for the engine's own threads (frames, content processes, popups, drags).
     blitz_arena::wake::set(Some(std::sync::Arc::new(blitz_arena::chrome::win::wake_window)));
     // HTTP auth prompt in the address bar: (tab, challenge, typed "user:password").
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab: web pages run in content processes, the rest of this loop is the same.
     if let Some(exe) = blitz_arena::remote::content_exe() {
-        blitz_arena::remote::install(&mut app, exe, None);
+        blitz_arena::remote::install(&mut app.app, exe, None);
     }
-    let mut gpu_guard = GpuGuard::start(&app.dir);
+    let mut gpu_guard = GpuGuard::start(&app.app.dir);
     log::debug!(target: "startup", "app at {:.0} ms", common::since_process_start_ms());
     // Renderer outside every arena; GPU when available (SARKO_RENDER=cpu forces CPU,
     // SARKO_RENDER=legacy keeps the old in-arena raster).
@@ -1403,7 +1401,7 @@ fn run() {
         }
         scale = os_win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
-        app.renderer = Some(r);
+        app.app.renderer = Some(r);
     }
     log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     let hold = strikes >= blitz_arena::crash_loop::HOLD_ACTIVE_AT;
@@ -1413,7 +1411,7 @@ fn run() {
         app.open_tab_url(if hold { "about:blank" } else { &home });
     }
     if hold {
-        app.status = format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try).");
+        app.app.status = format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try).");
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.open_tab_url(&normalize_url(&arg));
@@ -1422,7 +1420,7 @@ fn run() {
 
     // Chrome DevTools Protocol server (--remote-debugging-port / SARKO_CDP_PORT, src/devtools).
     blitz_arena::devtools::prof_main();
-    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app, port, true, true, blitz_arena::chrome::win::wake_window).map_err(|e| log::error!(target: "devtools", "{e}")).ok());
+    let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| blitz_arena::devtools::Devtools::start(&mut app.app, port, true, true, blitz_arena::chrome::win::wake_window).map_err(|e| log::error!(target: "devtools", "{e}")).ok());
     let mut buf: Vec<u32> = Vec::new();
     // Mouse buttons (left, middle, right): down last frame, and whether the press began on
     // the page (its release then goes to the page too, wherever the pointer is).
@@ -1472,16 +1470,16 @@ fn run() {
             match res {
                 Ok(r) => {
                     window.sarko_forget_buffer(); // the CPU frame it points into is freed next
-                    app.renderer = Some(r);
+                    app.app.renderer = Some(r);
                     device = (0, 0); // scale and size applied below; everything repaints
-                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms ({})", common::since_process_start_ms(), app.renderer.as_ref().map_or("", |r| r.backend()));
+                    log::info!(target: "startup", "GPU renderer ready at {:.0} ms ({})", common::since_process_start_ms(), app.app.renderer.as_ref().map_or("", |r| r.backend()));
                     // Which GPU, how many threads, what screen: what a slow report needs.
-                    let gpu = app.renderer.as_ref().map_or("", |r| r.backend());
+                    let gpu = app.app.renderer.as_ref().map_or("", |r| r.backend());
                     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
                     let ready = common::since_process_start_ms();
                     blitz_arena::telemetry::stages_done();
                     blitz_arena::telemetry::event("session", Some(ready), None, Some(&format!("{gpu} {threads}t")));
-                    blitz_arena::telemetry::event("session", Some(ready), None, Some(&format!("window {}x{} s{:.2}", window.get_size().0, window.get_size().1, app.scale())));
+                    blitz_arena::telemetry::event("session", Some(ready), None, Some(&format!("window {}x{} s{:.2}", window.get_size().0, window.get_size().1, app.app.scale())));
                 }
                 Err(e) => {
                     // ponytail: no offscreen-GPU-with-readback fallback here (Renderer::new has
@@ -1500,27 +1498,27 @@ fn run() {
         // WM_DPICHANGED (moved to a monitor with another scale): GetDpiForWindow follows it.
         // ponytail: the window keeps its device size (Windows' suggested rect is not applied),
         // so the CSS size changes instead; apply the suggested rect if that bothers anyone.
-        let s = if app.renderer.is_some() { os_win::dpi_scale(hwnd as isize) } else { 1.0 };
+        let s = if app.app.renderer.is_some() { os_win::dpi_scale(hwnd as isize) } else { 1.0 };
         let (pw, ph) = window.get_size();
         if (pw, ph) != device || s != scale || buf.is_empty() {
             (device, scale) = ((pw.max(1), ph.max(1)), s);
-            app.w = (device.0 as f64 / scale).ceil() as usize;
-            app.h = ((device.1 as f64 / scale).ceil() as usize).max(chrome_h() + 1);
-            buf = vec![0; app.w * app.h];
-            if let Some(r) = app.renderer.as_mut() {
+            app.app.w = (device.0 as f64 / scale).ceil() as usize;
+            app.app.h = ((device.1 as f64 / scale).ceil() as usize).max(chrome_h() + 1);
+            buf = vec![0; app.app.w * app.app.h];
+            if let Some(r) = app.app.renderer.as_mut() {
                 r.set_scale(scale);
                 r.resize(device.0 as u32, device.1 as u32);
             }
-            app.chrome_dirty = true;
-            app.content_dirty = true;
+            app.app.chrome_dirty = true;
+            app.app.content_dirty = true;
         }
         // Caret blink (src/caret.rs): repaint only on a phase flip while a text control has focus.
-        if blitz_arena::caret::tick(&app, window.is_active()) {
-            app.content_dirty = true;
+        if blitz_arena::caret::tick(&app.app, window.is_active()) {
+            app.app.content_dirty = true;
         }
         // False while a frame still waits for the render thread: nothing is painted this turn
         // (dirty state stays), and input, JS and network carry on.
-        let ready = app.renderer.as_ref().is_none_or(|r| r.frame_ready());
+        let ready = app.app.renderer.as_ref().is_none_or(|r| r.frame_ready());
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let alt = window.is_key_down(Key::LeftAlt) || window.is_key_down(Key::RightAlt);
@@ -1530,7 +1528,7 @@ fn run() {
         let mut page_took_text = false;
         if auth.is_none() {
             if let Some((tab, ch)) = blitz_arena::forms::take_auth_prompt() {
-                app.status = format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm);
+                app.app.status = format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm);
                 app.edit = Some(String::new());
                 auth = Some((tab, ch, String::new()));
             }
@@ -1554,18 +1552,18 @@ fn run() {
                         app.shell.select_all = false;
                         app.shell.anchor = None;
                         app.edit = Some(shown);
-                        app.chrome_dirty = true;
+                        app.app.chrome_dirty = true;
                     } else if ctrl == alt && !app.shell_text(&typed) {
                         // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many
                         // layouts) are text.
-                        page_took_text = api::send(&mut app, scale as f32, &Input::Text(&typed));
+                        page_took_text = api::send(&mut app.app, scale as f32, &Input::Text(&typed));
                     }
                     continue;
                 }
                 Seg::Up(key) => {
                     if app.edit.is_none() && !app.shell.find.as_ref().is_some_and(|f| f.focused) {
                         if let Some((k, code)) = dom_key(key) {
-                            api::send(&mut app, scale as f32, &Input::KeyUp { key: k, code, mods });
+                            api::send(&mut app.app, scale as f32, &Input::KeyUp { key: k, code, mods });
                         }
                     }
                     continue;
@@ -1582,7 +1580,7 @@ fn run() {
                         let (user, pass) = secret.split_once(':').unwrap_or((secret.as_str(), ""));
                         let (user, pass) = (user.to_string(), pass.to_string());
                         let (tab, ch) = (*tab, ch.clone());
-                        blitz_arena::forms::answer_auth(&mut app, tab, &ch, &user, &pass);
+                        blitz_arena::forms::answer_auth(&mut app.app, tab, &ch, &user, &pass);
                     }
                     Key::Escape => {}
                     Key::Backspace => {
@@ -1593,13 +1591,13 @@ fn run() {
                 }
                 auth = None;
                 app.edit = None;
-                app.status.clear();
-                app.chrome_dirty = true;
+                app.app.status.clear();
+                app.app.chrome_dirty = true;
                 continue;
             }
-            if !app.status.is_empty() {
-                app.status.clear();
-                app.chrome_dirty = true;
+            if !app.app.status.is_empty() {
+                app.app.status.clear();
+                app.app.chrome_dirty = true;
             }
             // Browser shortcuts, the address bar and the find field (src/chrome/commands.rs).
             if app.shell_key(&format!("{key:?}"), mods) {
@@ -1608,22 +1606,22 @@ fn run() {
             // The page first (focused input, JS listeners, Tab focus), then the shell's
             // scrolling keys if the page did not take the key.
             let took = match dom_key(key) {
-                Some((key, code)) => api::send(&mut app, scale as f32, &Input::KeyDown { key, code, mods }),
+                Some((key, code)) => api::send(&mut app.app, scale as f32, &Input::KeyDown { key, code, mods }),
                 None => match letter(key) {
-                    Some((k, code)) if ctrl => api::send(&mut app, scale as f32, &Input::KeyDown { key: &k, code: &code, mods }),
+                    Some((k, code)) if ctrl => api::send(&mut app.app, scale as f32, &Input::KeyDown { key: &k, code: &code, mods }),
                     _ => false,
                 },
             };
             if !took && !scrolled {
-                let page = app.view().1 as f64 / app.zoom() as f64 * 0.9;
+                let page = app.app.view().1 as f64 / app.app.zoom() as f64 * 0.9;
                 match key {
-                    Key::Down => app.scroll_by(40.0),
-                    Key::Up => app.scroll_by(-40.0),
-                    Key::PageDown => app.scroll_by(page),
-                    Key::Space if !page_took_text => app.scroll_by(if shift { -page } else { page }),
-                    Key::PageUp => app.scroll_by(-page),
-                    Key::Home => app.scroll_by(-1e9),
-                    Key::End => app.scroll_by(1e9),
+                    Key::Down => app.app.scroll_by(40.0),
+                    Key::Up => app.app.scroll_by(-40.0),
+                    Key::PageDown => app.app.scroll_by(page),
+                    Key::Space if !page_took_text => app.app.scroll_by(if shift { -page } else { page }),
+                    Key::PageUp => app.app.scroll_by(-page),
+                    Key::Home => app.app.scroll_by(-1e9),
+                    Key::End => app.app.scroll_by(1e9),
                     _ => {}
                 }
             }
@@ -1638,9 +1636,9 @@ fn run() {
         if mouse != last_mouse {
             app.chrome_move(mouse.0, mouse.1, was_down[0]);
             if in_page && app.shell.sb_drag.is_none() {
-                api::send(&mut app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
+                api::send(&mut app.app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
             } else if was_in_page {
-                api::send(&mut app, dpr, &Input::PointerLeave);
+                api::send(&mut app.app, dpr, &Input::PointerLeave);
             }
             was_in_page = in_page;
             last_mouse = mouse;
@@ -1654,23 +1652,23 @@ fn run() {
             if b >= 3 {
                 // The mouse's thumb buttons: history, wherever the pointer is.
                 if down {
-                    app.go(app.active, if b == 3 { -1 } else { 1 });
+                    app.app.go(app.app.active, if b == 3 { -1 } else { 1 });
                 }
                 continue;
             }
             if !down {
                 app.chrome_up();
                 if std::mem::take(&mut page_press[b]) {
-                    api::send(&mut app, dpr, &Input::PointerUp { x: at.0, y: at.1, button: BUTTONS[b], mods });
-                    if b == 2 && app.take_context_menu() {
+                    api::send(&mut app.app, dpr, &Input::PointerUp { x: at.0, y: at.1, button: BUTTONS[b], mods });
+                    if b == 2 && app.app.take_context_menu() {
                         app.page_menu(mouse.0, mouse.1);
                     }
                 }
                 continue;
             }
-            if !app.status.is_empty() {
-                app.status.clear();
-                app.chrome_dirty = true;
+            if !app.app.status.is_empty() {
+                app.app.status.clear();
+                app.app.chrome_dirty = true;
             }
             if !in_page {
                 app.chrome_down(mouse.0, mouse.1, b as u8);
@@ -1681,24 +1679,24 @@ fn run() {
             }
             app.page_pressed();
             page_press[b] = true;
-            api::send(&mut app, dpr, &Input::PointerDown { x: at.0, y: at.1, button: BUTTONS[b], mods });
+            api::send(&mut app.app, dpr, &Input::PointerDown { x: at.0, y: at.1, button: BUTTONS[b], mods });
             if b == 1 {
                 // Middle click on a link: open it in a background tab.
-                if let Some(url) = app.link_at(mouse.0, mouse.1 - chrome_h() as f32) {
-                    let i = app.active;
+                if let Some(url) = app.app.link_at(mouse.0, mouse.1 - chrome_h() as f32) {
+                    let i = app.app.active;
                     app.open_from_page(&url);
                     app.switch_tab(i);
                 }
             }
         }
         // Links and form submissions; Ctrl+click opens a background tab.
-        if let Some((i, url)) = app.take_navigation() {
+        if let Some((i, url)) = app.app.take_navigation() {
             if ctrl {
-                let cur = app.active;
+                let cur = app.app.active;
                 app.open_from_page(&url);
                 app.switch_tab(cur);
             } else {
-                app.load(i, url, true);
+                app.app.load(i, url, true);
             }
         }
         if let Some((_, dy)) = window.get_scroll_wheel() {
@@ -1715,7 +1713,7 @@ fn run() {
             // Smooth-ish scrolling: a third of the remaining distance per frame.
             let step = if wheel_left.abs() < 4.0 { wheel_left } else { (wheel_left / 3.0).round() };
             wheel_left -= step;
-            api::send(&mut app, dpr, &Input::Wheel { x: at.0, y: at.1, delta: wheel(step) });
+            api::send(&mut app.app, dpr, &Input::Wheel { x: at.0, y: at.1, delta: wheel(step) });
         } else if !in_page {
             wheel_left = 0.0;
         }
@@ -1724,41 +1722,41 @@ fn run() {
         if alone != scrolled_alone {
             let (dview, dwheel) = (view - viewed_alone, (alone - scrolled_alone) - (view - viewed_alone));
             if dview != 0.0 {
-                app.scroll_by(dview);
+                app.app.scroll_by(dview);
             }
             if dwheel != 0.0 {
                 let (x, y) = blitz_arena::offthread::point();
-                let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
+                let before = app.app.scroll_pos(app.app.active);
                 let y = y as f32 - chrome_h() as f32 * dpr;
-                api::send(&mut app, dpr, &Input::Wheel { x: x as f32, y, delta: wheel(dwheel) });
+                api::send(&mut app.app, dpr, &Input::Wheel { x: x as f32, y, delta: wheel(dwheel) });
                 // Shown before the page could cancel it (it was busy): it scrolls all the same.
-                if blitz_arena::offthread::take_forced() && app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
-                    app.scroll_by(dwheel);
+                if blitz_arena::offthread::take_forced() && app.app.scroll_pos(app.app.active) == before {
+                    app.app.scroll_by(dwheel);
                 }
             }
             (scrolled_alone, viewed_alone) = (alone, view);
-            app.content_dirty = true; // a frame must say it is applied, whether or not it moved
+            app.app.content_dirty = true; // a frame must say it is applied, whether or not it moved
         }
-        app.tick_input();
+        app.app.tick_input();
         // Scrolling keys may bypass a busy page only while nothing else wants them.
         let field = app.edit.is_some() || auth.is_some() || app.shell.find.as_ref().is_some_and(|f| f.focused);
-        let focus = app.tabs[app.active].arena().is_some_and(|a| a.enter(|| app.focused().is_some_and(|id| !app.is_body(id))));
+        let focus = app.app.page_has_focus();
         blitz_arena::offthread::set_keys(!field && !focus);
         // Keep hover and the status-bar link current when the page scrolled under the pointer.
-        let scroll = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
+        let scroll = app.app.scroll_pos(app.app.active);
         if scroll != last_scroll {
             last_scroll = scroll;
             if in_page {
-                api::send(&mut app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
+                api::send(&mut app.app, dpr, &Input::PointerMove { x: at.0, y: at.1, mods });
             }
         }
-        let link = if in_page { app.hover_link() } else { None };
+        let link = if in_page { app.app.hover_link() } else { None };
         if link != app.hover {
             app.hover = link;
-            app.chrome_dirty = true;
+            app.app.chrome_dirty = true;
         }
         let c = if in_page {
-            app.cursor()
+            app.app.cursor()
         } else if matches!(app.shell.hover.as_deref(), Some("url" | "find-q")) {
             CursorIcon::Text
         } else {
@@ -1770,10 +1768,10 @@ fn run() {
         }
 
         if autoscroll != 0.0 && ready {
-            let before = app.tabs[app.active].root().map_or(0.0, |r| r.scroll);
-            let (vw, vh) = app.view();
-            api::send(&mut app, dpr, &Input::Wheel { x: vw as f32 / 2.0 * dpr, y: (vh / 2) as f32 * dpr, delta: wheel(autoscroll) });
-            if app.tabs[app.active].root().is_some_and(|r| r.scroll == before) {
+            let before = app.app.scroll_pos(app.app.active);
+            let (vw, vh) = app.app.view();
+            api::send(&mut app.app, dpr, &Input::Wheel { x: vw as f32 / 2.0 * dpr, y: (vh / 2) as f32 * dpr, delta: wheel(autoscroll) });
+            if app.app.scroll_pos(app.app.active) == before {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }
@@ -1781,14 +1779,14 @@ fn run() {
         // F12 / Inspect: the server starts on first use, for the embedded front end only.
         if let Some(req) = app.shell.inspect.take() {
             if devtools.is_none() {
-                devtools = blitz_arena::devtools::Devtools::start(&mut app, 0, true, false, blitz_arena::chrome::win::wake_window).map_err(|e| app.status = e).ok();
+                devtools = blitz_arena::devtools::Devtools::start(&mut app.app, 0, true, false, blitz_arena::chrome::win::wake_window).map_err(|e| app.app.status = e).ok();
             }
             if let Some(d) = devtools.as_mut() {
-                d.open_ui(&mut app, req);
+                d.open_ui(&mut app.app, req);
             }
         }
         if let Some(d) = devtools.as_mut() {
-            d.pump(&mut app);
+            d.pump(&mut app.app);
             if d.quit {
                 break;
             }
@@ -1801,15 +1799,15 @@ fn run() {
         let was_covered = covered;
         covered = !minimized && devtools.is_none() && throttle.covered(|| blitz_arena::anim::presence::hidden(hwnd as usize));
         if was_covered && !covered {
-            (app.content_dirty, app.chrome_dirty) = (true, true);
+            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
         }
-        app.visible = !minimized && !covered;
+        app.app.visible = !minimized && !covered;
         let saver = throttle.saver(blitz_arena::anim::presence::energy_saver);
         blitz_arena::vsync::ENERGY_SAVER.store(saver, std::sync::atomic::Ordering::Relaxed);
         match (minimized, minimized_at) {
             (true, None) => minimized_at = Some(Instant::now()),
             (true, Some(t)) if !trimmed && t.elapsed() >= blitz_arena::engine::HIDDEN_AFTER => {
-                if let Some(r) = app.renderer.as_mut() {
+                if let Some(r) = app.app.renderer.as_mut() {
                     r.trim();
                 }
                 trimmed = true;
@@ -1817,20 +1815,20 @@ fn run() {
             (false, Some(_)) => {
                 restored = Some(Instant::now());
                 (minimized_at, trimmed) = (None, false);
-                (app.content_dirty, app.chrome_dirty) = (true, true);
+                (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
             }
             _ => {}
         }
-        app.pump_network();
-        app.tick_js();
-        app.auto_sleep();
+        app.app.pump_network();
+        app.app.tick_js();
+        app.app.auto_sleep();
         {
             let _part = blitz_arena::framelog::scope(blitz_arena::framelog::Part::Sleep);
             app.enforce_live_limit(); // settings: live tabs at most
         }
         {
             let _part = blitz_arena::framelog::scope(blitz_arena::framelog::Part::Checkpoint);
-            app.checkpoint_session(); // crash safety: session.txt every 30 s when it changed
+            app.app.checkpoint_session(); // crash safety: session.txt every 30 s when it changed
         }
         app.chrome_tick();
         if app.shell.restart {
@@ -1840,69 +1838,69 @@ fn run() {
         let parts = blitz_arena::framelog::take_parts();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
-        if app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
-            (app.content_dirty, app.chrome_dirty) = (true, true);
+        if app.app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
+            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
         }
         // Whatever made another tab active: the window must not keep the last one's page (a
         // renderer that retains regions repaints only what is dirty).
-        let tab = app.tabs[app.active].id;
+        let tab = app.app.active_tab().id;
         if std::mem::replace(&mut painted_tab, tab) != tab {
-            (app.content_dirty, app.chrome_dirty) = (true, true);
+            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
         }
         // A frame due only to running CSS animations: nothing to paint while they are out of
         // view (they still run and fire events; blitz_arena::anim::damage).
         // They wait while a lower rate would look the same (anim/throttle.rs).
         let mut anim_only = false;
-        if ready && app.anim_frames.due && !app.content_dirty && throttle.wait().is_none() {
+        if ready && app.app.anim_frames.due && !app.app.content_dirty && throttle.wait().is_none() {
             anim_only = true;
-            app.anim_frames.due = false;
-            app.content_dirty = app.animation_frame_visible();
+            app.app.anim_frames.due = false;
+            app.app.content_dirty = app.app.animation_frame_visible();
         }
-        if anim_only && !app.content_dirty {
+        if anim_only && !app.app.content_dirty {
             throttle.idle(); // outside the viewport: no frame, events at the usual rate
         }
         // Until then the loop sleeps (idle_update), as for a timer.
-        let wait = if covered { Some(Duration::from_millis(250)) } else { app.anim_frames.due.then(|| throttle.wait()).flatten() };
+        let wait = if covered { Some(Duration::from_millis(250)) } else { app.app.anim_frames.due.then(|| throttle.wait()).flatten() };
         let anim_due = wait.map(|d| blitz_arena::jsdom::now_ms() + d.as_secs_f64() * 1e3);
-        let painted = (app.content_dirty || app.chrome_dirty) && !minimized && !covered && ready;
+        let painted = (app.app.content_dirty || app.app.chrome_dirty) && !minimized && !covered && ready;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
-            let title = format!("{} - sarko{}{stats_text}", app.tabs[app.active].title, if stats_text.is_empty() { "" } else { " " });
+            let title = format!("{} - sarko{}{stats_text}", app.app.active_tab().title, if stats_text.is_empty() { "" } else { " " });
             if title != app.shell.title {
                 window.set_title(&title);
                 app.shell.title = title;
             }
         }
-        if app.renderer.is_some() {
+        if app.app.renderer.is_some() {
             // GPU: every region is repainted on each presented frame. CPU: regions keep their
             // pixels, so only the dirty ones are repainted.
             if painted {
                 // Chrome popups (menu, find bar, tooltip, panel) draw over the content region:
                 // while one shows or just closed, retained content pixels are stale.
                 let overlays = app.shell.has_overlay();
-                let all = !app.renderer.as_ref().unwrap().retains_regions() || (app.chrome_dirty && (overlays || had_overlays));
+                let all = !app.app.renderer.as_ref().unwrap().retains_regions() || (app.app.chrome_dirty && (overlays || had_overlays));
                 had_overlays = overlays;
-                let chrome_changed = app.chrome_dirty;
+                let chrome_changed = app.app.chrome_dirty;
                 if chrome_changed {
                     app.render_chrome(); // rebuilds the chrome documents only
                 }
-                if app.content_dirty || all {
-                    app.content_dirty = false;
-                    app.render_content(&mut buf);
+                if app.app.content_dirty || all {
+                    app.app.content_dirty = false;
+                    app.app.render_content(&mut buf);
                     app.paint_scrollbar(); // drawn over the content region
                     // Windows: the window thread takes wheel turns for the render thread.
-                    if cfg!(windows) && app.renderer.as_ref().is_some_and(|r| r.scrolls_alone()) {
-                        let page = blitz_arena::offthread::page(&app, scrolled_alone);
-                        if let Some(r) = app.renderer.as_mut() {
+                    if cfg!(windows) && app.app.renderer.as_ref().is_some_and(|r| r.scrolls_alone()) {
+                        let page = blitz_arena::offthread::page(&app.app, app.scrollbar(), scrolled_alone);
+                        if let Some(r) = app.app.renderer.as_mut() {
                             r.set_scroll_page(page);
                         }
                     }
-                    let motion = app.renderer.as_mut().and_then(|r| r.motion.take());
+                    let motion = app.app.renderer.as_mut().and_then(|r| r.motion.take());
                     if anim_only {
                         let now = blitz_arena::jsdom::now_ms();
                         let (period, blank) = blitz_arena::vsync::timing(now);
                         let since_blank = blank.map_or(0.0, |v| now - v) - t_frame.elapsed().as_secs_f64() * 1e3;
-                        throttle.frame(t_frame, motion, app.anim_frames.endless, saver, period, since_blank.rem_euclid(period));
+                        throttle.frame(t_frame, motion, app.app.anim_frames.endless, saver, period, since_blank.rem_euclid(period));
                     } else {
                         throttle.reset(); // input, scroll, a DOM change: full rate
                     }
@@ -1912,7 +1910,7 @@ fn run() {
                     app.paint_chrome(); // popups lie over the content just repainted
                 }
                 let (w, h) = device;
-                let r = app.renderer.as_mut().unwrap();
+                let r = app.app.renderer.as_mut().unwrap();
                 blitz_arena::framelog::turn(t_frame.elapsed());
                 let t_present = Instant::now();
                 let ok = match r.present() {
@@ -1929,12 +1927,12 @@ fn run() {
                     }
                 };
                 app.shell.stats.present_ms = t_present.elapsed().as_secs_f64() * 1000.0;
-                if !first_page && !app.remote_waiting() {
+                if !first_page && !app.app.remote_waiting() {
                     first_page = true;
                     let ms = common::since_process_start_ms();
                     let kind = if cold { "cold" } else { "warm" };
                     log::info!(target: "startup", "first frame {ms:.0} ms ({kind})");
-                    blitz_arena::telemetry::event("start", Some(ms), Some(app.tabs.len() as u64), Some(kind));
+                    blitz_arena::telemetry::event("start", Some(ms), Some(app.app.tab_count() as u64), Some(kind));
                 }
                 first_frame = true;
                 if let Some(t) = restored.take().filter(|_| restore_trace) {
@@ -1949,7 +1947,7 @@ fn run() {
                     let slow = slow_turn(ms(t_frame, now), &mut slow_logged);
                     if slow || frame_trace.is_some_and(|min| interval > min) {
                         let level = if slow { log::Level::Warn } else { log::Level::Info };
-                        let r = app.renderer.as_ref().unwrap();
+                        let r = app.app.renderer.as_ref().unwrap();
                         let (l, rt) = (r.last, r.render_last);
                         if slow {
                             // Sent as the slowest phase and the frame's work time.
@@ -1997,7 +1995,7 @@ fn run() {
                     }
                 }
                 if frame_stats {
-                    stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.renderer.as_ref().unwrap().last));
+                    stats_log.push((last_present.elapsed().as_secs_f64() * 1e3, app.app.renderer.as_ref().unwrap().last));
                     last_present = Instant::now();
                     if stats_log.len() == 30 {
                         stats_text = blitz_arena::render::stats_line(&stats_log);
@@ -2016,33 +2014,33 @@ fn run() {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
                     report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))]);
                 }
-                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some() || !ready);
+                idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some() || !ready);
             }
             continue;
         }
-        if app.content_dirty {
-            app.content_dirty = false;
-            app.render_content(&mut buf);
+        if app.app.content_dirty {
+            app.app.content_dirty = false;
+            app.app.render_content(&mut buf);
         }
-        if app.chrome_dirty {
+        if app.app.chrome_dirty {
             app.render_chrome();
-            let n = app.w * chrome_h();
+            let n = app.app.w * chrome_h();
             buf[..n].copy_from_slice(&app.chrome_buf[..n]);
         }
         if painted {
-            if !present_cpu(&mut window, &buf, app.w, app.h, t_frame) {
+            if !present_cpu(&mut window, &buf, app.app.w, app.app.h, t_frame) {
                 break;
             }
             app.shell.stats.frame(t_frame.elapsed().as_secs_f64() * 1000.0);
         } else {
-            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some());
+            idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some());
         }
     }
     os_win::save_placement(&dir, hwnd);
     let _ = std::fs::write(dir.join("closing"), b""); // see lock_profile
     os_win::hide(hwnd);
     gpu_guard.done(); // a clean exit is no GPU crash, however short the run
-    app.save_session();
+    app.app.save_session();
     app.shell.profile.flush(); // history (chrome/profile.rs)
     if let Some(c) = crashes.as_mut() {
         c.healthy(); // after the save: a crash while saving counts

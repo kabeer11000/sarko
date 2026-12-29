@@ -13,6 +13,7 @@
 //! SARKO_SPEEDOMETER_WARM=1 lets each child finish its script cache writes (js_sm/stencil.rs)
 //! before exiting, so later runs load the suites with a warm stencil cache (a repeat visit).
 
+use blitz_arena::chrome::Browser;
 use super::cmp::turn;
 use super::*;
 
@@ -45,8 +46,8 @@ const POLL: &str = r#"(() => {
   el.textContent = 'DONE ' + JSON.stringify({ score: s ? s.mean : null, score_delta: s ? s.delta : null, metrics: m });
 })()"#;
 
-fn poll(app: &App) -> String {
-    let tab = &app.tabs[0];
+fn poll(app: &Browser) -> String {
+    let tab = &app.app.tabs[0];
     let (Some(a), Some(r)) = (tab.arena(), tab.root()) else { return String::new() };
     if !r.js.has_ctx() {
         return String::new();
@@ -65,15 +66,15 @@ pub fn child(args: &[String]) {
     let (profile, url, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].parse::<u64>().unwrap_or(600));
     let name = args.get(3).cloned().unwrap_or_else(|| "speedometer".into());
     let (mut app, _statics) = boot(&profile);
-    app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
+    app.app.renderer = Some(Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32));
     // After the GPU open: a sample taken while the driver DLLs load deadlocked the sampler
     // (RtlLookupFunctionEntry vs. the loader's function-table lock, prof.rs), and start-up is
     // outside Speedometer's measured time anyway.
     let prof = std::env::var_os("SARKO_PROF").map(PathBuf::from).and_then(|d| blitz_arena::prof::Prof::start().map(|p| (p, d.join(format!("{name}.txt")))));
     let mut buf = vec![0u32; W * H];
     let t0 = Instant::now();
-    app.new_tab(&url);
-    app.active = 0;
+    app.app.new_tab(&url);
+    app.app.active = 0;
     let (mut last_poll, mut state, mut changed) = (Instant::now(), String::new(), Instant::now());
     while t0.elapsed() < Duration::from_secs(cap) && changed.elapsed() < STALL {
         let tick = Instant::now();
@@ -97,7 +98,7 @@ pub fn child(args: &[String]) {
     if let Some((p, path)) = prof {
         let _ = p.finish(&path);
     }
-    let errors = app.tabs[0].root().map_or(0, |r| r.js.errors);
+    let errors = app.app.tabs[0].root().map_or(0, |r| r.js.errors);
     let mut v = match state.strip_prefix("DONE ").and_then(|s| serde_json::from_str::<Value>(s).ok()) {
         Some(v) => v,
         None => json!({ "error": format!("{} after {} s: {}", if changed.elapsed() >= STALL { "stalled" } else { "not finished" }, t0.elapsed().as_secs(), if state.is_empty() { "no benchmark client" } else { &state }) }),

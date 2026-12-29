@@ -5,10 +5,11 @@
 //! frame tick (input, JS) and the paint (render_content + chrome + present). Phases come from
 //! `render::FrameStats`. Methodology and results: tasks/typing.md.
 
+use blitz_arena::chrome::Browser;
 use super::*;
 use blitz_arena::input::Mods;
 
-pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
+pub fn suite(app: &mut Browser, cfg: &Cfg) -> Value {
     let keys = if cfg.quick { 40 } else { 120 };
     let cpu = Renderer::offscreen(Want::Cpu, W as u32, H as u32);
     let gpu = Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32);
@@ -17,9 +18,9 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
     let mut rens = [Some(cpu), Some(gpu)];
     let mut buf = vec![0u32; W * H];
     for r in &mut rens {
-        app.renderer = r.take();
-        warm_up(app, &mut buf);
-        *r = app.renderer.take();
+        app.app.renderer = r.take();
+        warm_up(&mut app.app, &mut buf);
+        *r = app.app.renderer.take();
     }
     let mut rows = Vec::new();
     // BENCH_TYPING_PAGE="<url> <css selector>": type into a real page's field instead (diagnosis).
@@ -32,24 +33,24 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
     for field in &fields {
         for &(k, label) in labels {
             eprintln!("bench: typing {field} {label}");
-            app.renderer = rens[k].take();
-            app.new_tab(&url);
-            app.active = 0;
-            wait_idle(app, Duration::from_secs(if page.is_some() { 25 } else { 10 }));
+            app.app.renderer = rens[k].take();
+            app.app.new_tab(&url);
+            app.app.active = 0;
+            wait_idle(&mut app.app, Duration::from_secs(if page.is_some() { 25 } else { 10 }));
             app.render_chrome();
             frame(app, &mut buf);
             // Focus the field with a click, as a user does.
-            let rect = app.tabs[0].root().and_then(|r| r.doc.query_selector(field).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
+            let rect = app.app.tabs[0].root().and_then(|r| r.doc.query_selector(field).ok().flatten().and_then(|id| r.doc.get_client_bounding_rect(id)));
             let Some(rc) = rect else {
                 eprintln!("bench: typing: {field} not found");
-                rens[k] = app.renderer.take();
-                close_all(app);
+                rens[k] = app.app.renderer.take();
+                close_all(&mut app.app);
                 continue;
             };
             let (x, y) = ((rc.x + 10.0) as f32, (rc.y + rc.height / 2.0) as f32);
-            app.pointer_move(x, y, Mods::default());
-            app.pointer_down(x, y, 0, Mods::default());
-            app.pointer_up(x, y, 0, Mods::default());
+            app.app.pointer_move(x, y, Mods::default());
+            app.app.pointer_down(x, y, 0, Mods::default());
+            app.app.pointer_up(x, y, 0, Mods::default());
             frame(app, &mut buf);
             const COLS: [&str; 7] = ["key", "tick", "resolve", "scene", "raster", "gpu", "total"];
             let mut cols: [Vec<f64>; 7] = Default::default();
@@ -59,10 +60,10 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
             for i in 0..keys {
                 let c = (text[i % text.len()] as char).to_string();
                 let t = Instant::now();
-                app.text_input(&c);
+                app.app.text_input(&c);
                 let t1 = Instant::now();
-                app.tick_input();
-                app.tick_js();
+                app.app.tick_input();
+                app.app.tick_js();
                 let t2 = Instant::now();
                 let (s, g) = frame(app, &mut buf);
                 for (col, v) in cols.iter_mut().zip([ms(t) - ms(t1), ms(t1) - ms(t2), s.resolve, s.scene, s.raster, g, ms(t)]) {
@@ -80,21 +81,21 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
             row["total_p90_ms"] = r2(p90(&cols[6]));
             row["total_max_ms"] = r2(cols[6].iter().cloned().fold(0.0, f64::max));
             rows.push(row);
-            rens[k] = app.renderer.take();
-            close_all(app);
+            rens[k] = app.app.renderer.take();
+            close_all(&mut app.app);
         }
     }
     json!({ "keys": keys, "viewport": [W, H - CHROME_H], "renderers": backends, "cases": rows })
 }
 
 /// Paint like browser.rs when content is dirty: (phase stats, GPU ms of a recent frame).
-fn frame(app: &mut App, buf: &mut Vec<u32>) -> (blitz_arena::render::FrameStats, f64) {
-    if app.content_dirty {
-        app.content_dirty = false;
-        app.render_content(buf);
+fn frame(app: &mut Browser, buf: &mut Vec<u32>) -> (blitz_arena::render::FrameStats, f64) {
+    if app.app.content_dirty {
+        app.app.content_dirty = false;
+        app.app.render_content(buf);
     }
     app.paint_chrome();
-    let r = app.renderer.as_mut().expect("renderer");
+    let r = app.app.renderer.as_mut().expect("renderer");
     let _ = r.present();
     (r.last, r.gpu_ms())
 }

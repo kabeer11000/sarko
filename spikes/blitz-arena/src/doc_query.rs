@@ -72,6 +72,11 @@ pub(crate) fn find_in(doc: &mut BaseDocument, scroll: &mut f64, query: &str, ind
 
 impl App {
     /// Run `f` on tab `i`'s document and scroll position inside its arena.
+    /// Tab `i`'s document as HTML: from its arena, or as its process last sent it.
+    pub fn page_html(&self, i: usize) -> Option<String> {
+        html(&self.tabs[i]).or_else(|| self.remote_tab(i)?.source.clone())
+    }
+
     pub(crate) fn with_doc<R>(&mut self, i: usize, f: impl FnOnce(&mut BaseDocument, &mut f64) -> R) -> Option<R> {
         let tab = &self.tabs[i];
         let (a, r) = (tab.arena()?, tab.root()?);

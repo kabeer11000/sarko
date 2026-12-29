@@ -3,8 +3,7 @@
 //! ponytail: the original source needs the body kept per document or an HTTP cache lookup.
 //! A tab in its own process is asked for its document and both run when it answers.
 
-use crate::doc_query;
-use crate::engine::App;
+use super::Browser;
 use std::path::Path;
 
 /// A file name for a saved page: the title without the characters file systems reject.
@@ -14,23 +13,18 @@ fn file_name(title: &str) -> String {
     format!("{}.html", if clean.is_empty() { "page" } else { clean })
 }
 
-impl App {
-    /// Tab `i`'s document: from its arena, or as its process last sent it.
-    pub(super) fn html_of(&self, i: usize) -> Option<String> {
-        doc_query::html(&self.tabs[i]).or_else(|| self.remote_tab(i)?.source.clone())
-    }
-
+impl Browser {
     pub(super) fn view_source(&mut self) {
-        if self.ask_source(None) {
+        if self.app.ask_source(None) {
             return;
         }
-        self.open_source(self.active);
+        self.open_source(self.app.active);
     }
 
     /// Open the source page of tab `i`.
     pub(crate) fn open_source(&mut self, i: usize) {
-        let t = &self.tabs[i];
-        if !t.url().starts_with("sarko:") {
+        let Some(t) = self.app.tab_info(i) else { return };
+        if !t.url.starts_with("sarko:") {
             let url = format!("sarko://source?tab={}", t.id);
             self.open_tab_url(&url);
         }
@@ -38,34 +32,34 @@ impl App {
 
     /// Write the active page into `dir` and list it with the downloads.
     pub fn save_page(&mut self, dir: &Path) {
-        if !self.ask_source(Some(dir.to_path_buf())) {
-            self.save_tab(self.active, dir);
+        if !self.app.ask_source(Some(dir.to_path_buf())) {
+            self.save_tab(self.app.active, dir);
         }
     }
 
     pub(crate) fn save_tab(&mut self, i: usize, dir: &Path) {
-        let Some(mut html) = self.html_of(i) else { return };
-        let t = &self.tabs[i];
-        if t.url().starts_with("sarko:") {
+        let Some(mut html) = self.app.page_html(i) else { return };
+        let Some(t) = self.app.tab_info(i) else { return };
+        if t.url.starts_with("sarko:") {
             return;
         }
         // Relative links and images keep pointing at the site.
-        if t.url().starts_with("http") {
-            let base = format!("<head><base href=\"{}\">", t.url().replace('&', "&amp;").replace('"', "&quot;"));
+        if t.url.starts_with("http") {
+            let base = format!("<head><base href=\"{}\">", t.url.replace('&', "&amp;").replace('"', "&quot;"));
             html = html.replacen("<head>", &base, 1);
         }
         let head = crate::net::Head {
-            url: t.url().to_string(),
+            url: t.url.to_string(),
             status: 200,
             content_type: "text/html".into(),
-            disposition: Some(format!("attachment; filename=\"{}\"", file_name(&t.title))),
+            disposition: Some(format!("attachment; filename=\"{}\"", file_name(t.title))),
             length: Some(html.len() as u64),
         };
-        self.status = match crate::forms::save_download(dir, &head, &mut html.as_bytes()) {
+        self.app.status = match crate::forms::save_download(dir, &head, &mut html.as_bytes()) {
             Ok(p) => format!("saved {}", p.display()),
             Err(e) => format!("could not save the page: {e}"),
         };
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
     }
 }
 

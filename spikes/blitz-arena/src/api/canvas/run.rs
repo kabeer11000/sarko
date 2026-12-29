@@ -71,13 +71,13 @@ impl Engine {
                 view.dirty = true;
             }
             view.dirty |= repaint && view.visible;
-            let tab = &self.core.app.tabs[i];
-            if view.url != tab.url() {
-                view.url.clone_from(&tab.history[tab.hist]);
+            let Some(tab) = self.core.app.tab_info(i) else { continue };
+            if view.url != tab.url {
+                view.url = tab.url.to_string();
                 self.events.push_back(Event::Url { view: id, url: view.url.clone() });
             }
             if view.title != tab.title {
-                view.title.clone_from(&tab.title);
+                view.title = tab.title.to_string();
                 self.events.push_back(Event::Title { view: id, title: view.title.clone() });
             }
             if view.loading != loading {

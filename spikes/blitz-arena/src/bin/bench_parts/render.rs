@@ -6,6 +6,7 @@
 //! Also counts how often each page asks for a repaint with no input (idle repaints/s).
 //! Methodology and results: tasks/render-perf.md.
 
+use blitz_arena::chrome::Browser;
 use super::*;
 use blitz_arena::input::Mods;
 use blitz_arena::render::FrameStats;
@@ -45,49 +46,49 @@ pub(super) struct Input {
 
 /// One browser-shaped frame scrolling by `dy`: (input phases, phase stats, GPU ms of a recent
 /// frame, total ms).
-pub(super) fn scroll_frame(app: &mut App, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
+pub(super) fn scroll_frame(app: &mut Browser, buf: &mut Vec<u32>, dy: f64) -> (Input, FrameStats, f64, f64) {
     let (x, y) = (W as f32 / 2.0, 400.0);
     let t = Instant::now();
-    app.wheel(x, y, 0.0, dy);
+    app.app.wheel(x, y, 0.0, dy);
     let t1 = Instant::now();
-    app.pointer_move(x, y, Mods::default());
+    app.app.pointer_move(x, y, Mods::default());
     let t2 = Instant::now();
-    app.tick_input();
+    app.app.tick_input();
     let t3 = Instant::now();
-    app.tick_js();
+    app.app.tick_js();
     let input = Input { wheel: ms(t) - ms(t1) + ms(t2) - ms(t3), hover: ms(t1) - ms(t2), js: ms(t3) };
-    app.content_dirty = true;
-    app.render_content(buf);
+    app.app.content_dirty = true;
+    app.app.render_content(buf);
     app.paint_chrome();
-    let r = app.renderer.as_mut().expect("renderer");
+    let r = app.app.renderer.as_mut().expect("renderer");
     let _ = r.present();
     let (stats, gpu) = (r.last, r.gpu_ms());
-    app.content_dirty = false;
+    app.app.content_dirty = false;
     (input, stats, gpu, ms(t))
 }
 
 /// Frames per second in which the page itself made the content dirty (timers, animations,
 /// late loads) with no input, over `secs`, at ~60 Hz.
-fn idle_repaints(app: &mut App, buf: &mut Vec<u32>, secs: f64) -> f64 {
+fn idle_repaints(app: &mut Browser, buf: &mut Vec<u32>, secs: f64) -> f64 {
     let t0 = Instant::now();
     let mut n = 0u32;
     while t0.elapsed().as_secs_f64() < secs {
-        app.content_dirty = false;
-        app.pump_network();
-        app.tick_input();
-        app.tick_js();
-        if app.content_dirty {
+        app.app.content_dirty = false;
+        app.app.pump_network();
+        app.app.tick_input();
+        app.app.tick_js();
+        if app.app.content_dirty {
             n += 1;
-            app.render_content(buf);
+            app.app.render_content(buf);
             app.paint_chrome();
-            let _ = app.renderer.as_mut().expect("renderer").present();
+            let _ = app.app.renderer.as_mut().expect("renderer").present();
         }
         std::thread::sleep(Duration::from_millis(16));
     }
     n as f64 / secs
 }
 
-pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
+pub fn suite(app: &mut Browser, cfg: &Cfg) -> Value {
     let frames = if cfg.quick { 30 } else { 90 };
     let cpu = Renderer::offscreen(Want::Cpu, W as u32, H as u32);
     let gpu = Renderer::offscreen(Want::GpuNoReadback, W as u32, H as u32);
@@ -97,28 +98,28 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
     let mut rens = [Some(cpu), Some(gpu)];
     let mut buf = vec![0u32; W * H];
     for r in &mut rens {
-        app.renderer = r.take();
-        warm_up(app, &mut buf);
-        *r = app.renderer.take();
+        app.app.renderer = r.take();
+        warm_up(&mut app.app, &mut buf);
+        *r = app.app.renderer.take();
     }
     let cap = Duration::from_secs(if cfg.quick { 12 } else { 20 });
     let mut rows = Vec::new();
     for (name, url) in pages(cfg) {
         eprintln!("bench: render {name}");
-        app.renderer = rens[0].take();
-        app.new_tab(&url);
-        app.active = 0;
-        wait_idle(app, cap);
+        app.app.renderer = rens[0].take();
+        app.app.new_tab(&url);
+        app.app.active = 0;
+        wait_idle(&mut app.app, cap);
         app.render_chrome();
         let idle = idle_repaints(app, &mut buf, if cfg.quick { 2.0 } else { 4.0 });
         let mut row = json!({ "name": name, "url": url, "idle_repaints_per_s": r2(idle) });
-        if let Some(root) = app.tabs[0].root() {
+        if let Some(root) = app.app.tabs[0].root() {
             row["height_px"] = json!(root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64).round());
         }
-        rens[0] = app.renderer.take();
+        rens[0] = app.app.renderer.take();
         for &(k, label) in labels {
-            app.renderer = rens[k].take();
-            if let Some(root) = app.tabs[0].root() {
+            app.app.renderer = rens[k].take();
+            if let Some(root) = app.app.tabs[0].root() {
                 root.scroll = 0.0;
             }
             let mut dy = 40.0; // px per frame: a fast wheel scroll as browser.rs spreads it
@@ -126,9 +127,9 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
             const KEYS: [&str; 11] = ["input", "wheel", "hover", "js", "resolve", "scene", "effects", "raster", "gpu", "total", "sum"];
             let mut cols: [Vec<f64>; 11] = Default::default();
             for _ in 0..frames {
-                let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
+                let before = app.app.tabs[0].root().map_or(0.0, |r| r.scroll);
                 let (i, s, gpu, total) = scroll_frame(app, &mut buf, dy);
-                if app.tabs[0].root().is_some_and(|r| r.scroll == before) {
+                if app.app.tabs[0].root().is_some_and(|r| r.scroll == before) {
                     dy = -dy; // an end was reached: scroll back
                 }
                 let input = i.wheel + i.hover + i.js;
@@ -141,10 +142,10 @@ pub fn suite(app: &mut App, cfg: &Cfg) -> Value {
             }
             row[format!("{label}_total_p90_ms")] = r2(p90(&cols[9]));
             row[format!("{label}_total_max_ms")] = r2(cols[9].iter().cloned().fold(0.0, f64::max));
-            rens[k] = app.renderer.take();
+            rens[k] = app.app.renderer.take();
         }
         rows.push(row);
-        close_all(app);
+        close_all(&mut app.app);
     }
     json!({ "frames": frames, "step_px": 40, "viewport": [W, H - CHROME_H], "renderers": backends, "pages": rows })
 }

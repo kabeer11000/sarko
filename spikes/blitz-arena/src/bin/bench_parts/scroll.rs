@@ -34,24 +34,24 @@ pub fn child(args: &[String]) {
         let (w, h) = v.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
     }) {
-        (app.w, app.h) = (w, h);
+        (app.app.w, app.app.h) = (w, h);
     }
     let dev = |v: usize| (v as f64 * SCALE).ceil() as u32;
-    let mut r = Renderer::offscreen(Want::GpuNoReadback, dev(app.w), dev(app.h));
+    let mut r = Renderer::offscreen(Want::GpuNoReadback, dev(app.app.w), dev(app.app.h));
     r.set_scale(SCALE);
-    app.renderer = Some(r);
-    let mut buf = vec![0u32; app.w * app.h];
+    app.app.renderer = Some(r);
+    let mut buf = vec![0u32; app.app.w * app.app.h];
     let t0 = Instant::now();
-    app.new_tab(&url);
-    app.active = 0;
-    let d = firstload::drive(&mut app, 0, &mut buf, t0, Duration::from_secs(cap));
+    app.app.new_tab(&url);
+    app.app.active = 0;
+    let d = firstload::drive(&mut app.app, 0, &mut buf, t0, Duration::from_secs(cap));
     // Settle: late images, reveal animations, video start.
     let ts = Instant::now();
     while ts.elapsed() < Duration::from_secs(2) {
-        app.pump_network();
-        app.tick_input();
-        app.tick_js();
-        if app.content_dirty {
+        app.app.pump_network();
+        app.app.tick_input();
+        app.app.tick_js();
+        if app.app.content_dirty {
             scroll_frame(&mut app, &mut buf, 0.0);
         }
         std::thread::sleep(Duration::from_millis(16));
@@ -67,10 +67,10 @@ pub fn child(args: &[String]) {
     let tw = Instant::now();
     let mut next = Instant::now();
     for _ in 0..frames {
-        let before = app.tabs[0].root().map_or(0.0, |r| r.scroll);
-        app.pump_network();
+        let before = app.app.tabs[0].root().map_or(0.0, |r| r.scroll);
+        app.app.pump_network();
         let (_, _, g, total) = scroll_frame(&mut app, &mut buf, dy);
-        let rt = app.renderer.as_ref().expect("renderer").render_last;
+        let rt = app.app.renderer.as_ref().expect("renderer").render_last;
         let side = rt.fx + rt.compose + rt.vello;
         compose.push(rt.compose);
         vello.push(rt.vello);
@@ -78,14 +78,14 @@ pub fn child(args: &[String]) {
         render.push(side);
         gpu.push(g);
         latency.push(total + side + g);
-        held += app.renderer.as_mut().is_some_and(|r| r.take_repaint()) as usize;
-        for (v, p) in parts.iter_mut().zip(app.renderer.as_ref().expect("renderer").gpu_parts()) {
+        held += app.app.renderer.as_mut().is_some_and(|r| r.take_repaint()) as usize;
+        for (v, p) in parts.iter_mut().zip(app.app.renderer.as_ref().expect("renderer").gpu_parts()) {
             v.push(p);
         }
         if total > budget || side > budget {
             miss += 1;
         }
-        if app.tabs[0].root().is_some_and(|r| r.scroll == before) {
+        if app.app.tabs[0].root().is_some_and(|r| r.scroll == before) {
             dy = -dy;
         }
         // The next vsync tick (or now, if this frame overran it).

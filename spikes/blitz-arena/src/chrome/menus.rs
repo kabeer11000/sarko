@@ -1,9 +1,11 @@
 //! Popup menus (main, tab, strip, page, address bar), their keyboard navigation and the
 //! toolbar tooltips.
 
+use super::Browser;
 use super::html::{ellipsize};
-use super::{MenuKind, is_loading};
-use crate::engine::{App, State, esc};
+use super::MenuKind;
+use crate::api::Life;
+use crate::engine::{esc};
 
 /// What a toolbar button does, for its tooltip.
 pub fn hint(id: &str) -> Option<&'static str> {
@@ -22,7 +24,7 @@ pub fn hint(id: &str) -> Option<&'static str> {
     })
 }
 
-impl App {
+impl Browser {
     /// A key while a menu is open: arrows, Home, End move the highlight, Enter picks it,
     /// Escape closes. Other keys keep their shortcuts.
     pub(super) fn menu_key(&mut self, key: &str) -> bool {
@@ -43,47 +45,47 @@ impl App {
             }
             "Escape" => {
                 self.shell.menu = None;
-                self.chrome_dirty = true;
+                self.app.chrome_dirty = true;
                 return true;
             }
             _ => return false,
         };
         self.shell.hover = ids.get(to).cloned();
         self.shell.hover_since = None;
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         true
     }
 }
 
 /// Menu entries: (id, label, shortcut, enabled); id "" is a separator.
-fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool)> {
+fn entries(app: &Browser, kind: MenuKind) -> Vec<(String, String, &'static str, bool)> {
     let e = |id: &str, label: &str, key: &'static str, on: bool| (id.to_string(), label.to_string(), key, on);
     let sep = || (String::new(), String::new(), "", true);
-    let others_live = app.tabs.iter().enumerate().any(|(j, t)| j != app.active && (matches!(t.state, State::Live(_)) || app.remote_live(j)));
+    let others_live = app.app.tab_infos().enumerate().any(|(j, t)| j != app.app.active && (t.life == Life::Live || app.app.remote_live(j)));
     let reopen = !app.shell.closed.is_empty();
     match kind {
         MenuKind::Tab(i) => {
-            let t = &app.tabs[i];
-            let asleep = matches!(t.state, State::Asleep(_));
+            let t = app.app.tab_info(i).expect("menu tab");
+            let asleep = t.life == Life::Asleep;
             let pin = if i < app.pinned() { "Unpin tab" } else { "Pin tab" };
-            let mut v = vec![e(&format!("m-reload-{i}"), "Reload", if i == app.active { "Ctrl+R" } else { "" }, true), e(&format!("m-dup-{i}"), "Duplicate", "", true), e(&format!("m-pin-{i}"), pin, "", true)];
+            let mut v = vec![e(&format!("m-reload-{i}"), "Reload", if i == app.app.active { "Ctrl+R" } else { "" }, true), e(&format!("m-dup-{i}"), "Duplicate", "", true), e(&format!("m-pin-{i}"), pin, "", true)];
             v.push(sep());
             if asleep {
                 v.push(e(&format!("m-wake-{i}"), "Wake tab", "", true));
-            } else if i == app.active {
-                v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !is_loading(t)));
+            } else if i == app.app.active {
+                v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !t.loading));
             } else {
-                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", (matches!(t.state, State::Live(_)) || app.remote_live(i)) && !is_loading(t)));
+                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", (t.life == Life::Live || app.app.remote_live(i)) && !t.loading));
             }
             v.push(e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live));
             v.push(sep());
-            v.push(e(&format!("m-close-{i}"), "Close tab", if i == app.active { "Ctrl+W" } else { "" }, true));
-            v.push(e(&format!("m-others-{i}"), "Close other tabs", "", app.tabs.len() > 1));
+            v.push(e(&format!("m-close-{i}"), "Close tab", if i == app.app.active { "Ctrl+W" } else { "" }, true));
+            v.push(e(&format!("m-others-{i}"), "Close other tabs", "", app.app.tab_count() > 1));
             v.push(e("m-reopen", "Reopen closed tab", "Ctrl+Shift+T", reopen));
             v
         }
         MenuKind::Page => {
-            let t = &app.tabs[app.active];
+            let t = app.app.active_tab();
             let mut v = Vec::new();
             if !app.shell.ctx_link.is_empty() {
                 v.extend([e("m-link-tab", "Open link in new tab", "", true), e("m-link-copy", "Copy link address", "", true), sep()]);
@@ -97,7 +99,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             if app.shell.ctx_editable {
                 v.extend([e("m-cut", "Cut", "Ctrl+X", !text.is_empty()), e("m-paste", "Paste", "Ctrl+V", true), sep()]);
             }
-            v.extend([e("m-back", "Back", "Alt+Left", t.hist > 0), e("m-fwd", "Forward", "Alt+Right", t.hist + 1 < t.history.len()), e("m-page-reload", "Reload", "Ctrl+R", true), sep(), e("m-save", "Save page", "Ctrl+S", !t.url().starts_with("sarko:")), e("m-source", "View page source", "Ctrl+U", !t.url().starts_with("sarko:")), e("m-inspect", "Inspect", "", true)]);
+            v.extend([e("m-back", "Back", "Alt+Left", t.back > 0), e("m-fwd", "Forward", "Alt+Right", t.forward > 0), e("m-page-reload", "Reload", "Ctrl+R", true), sep(), e("m-save", "Save page", "Ctrl+S", !t.url.starts_with("sarko:")), e("m-source", "View page source", "Ctrl+U", !t.url.starts_with("sarko:")), e("m-inspect", "Inspect", "", true)]);
             v
         }
         MenuKind::Address => {
@@ -113,14 +115,14 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
             e("m-history", "History", "Ctrl+H", true),
             e("m-downloads", "Downloads", "Ctrl+J", true),
             e("m-bookmarks", "Bookmarks", "Ctrl+Shift+O", true),
-            e("m-star", if app.shell.profile.bookmarked(app.tabs[app.active].url()) { "Remove bookmark" } else { "Bookmark this tab" }, "Ctrl+D", super::profile::recordable(app.tabs[app.active].url())),
+            e("m-star", if app.shell.profile.bookmarked(app.app.active_tab().url) { "Remove bookmark" } else { "Bookmark this tab" }, "Ctrl+D", super::profile::recordable(app.app.active_tab().url)),
             e("m-bmbar", if app.shell.settings.bookmarks_bar { "Hide bookmarks bar" } else { "Show bookmarks bar" }, "Ctrl+Shift+B", true),
             sep(),
             e("m-find", "Find in page", "Ctrl+F", true),
-            e("m-save", "Save page", "Ctrl+S", !app.tabs[app.active].url().starts_with("sarko:")),
+            e("m-save", "Save page", "Ctrl+S", !app.app.active_tab().url.starts_with("sarko:")),
             e("m-zoom-out", "Zoom out", "Ctrl+-", true),
             e("m-zoom-in", "Zoom in", "Ctrl++", true),
-            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.zoom() * 100.0), "Ctrl+0", (app.zoom() - app.shell.settings.zoom).abs() > 0.001),
+            e("m-zoom-reset", &format!("Reset zoom ({:.0}%)", app.app.zoom() * 100.0), "Ctrl+0", (app.app.zoom() - app.shell.settings.zoom).abs() > 0.001),
             sep(),
             e("m-devtools", "Developer tools", "F12", true),
             e("m-panel", if app.shell.panel { "Hide diagnostics" } else { "Diagnostics and console" }, "Shift+F12", true),
@@ -137,7 +139,7 @@ fn entries(app: &App, kind: MenuKind) -> Vec<(String, String, &'static str, bool
 }
 
 /// Menu document and its height (CSS px).
-pub fn menu(app: &App, kind: MenuKind) -> (String, f32) {
+pub fn menu(app: &Browser, kind: MenuKind) -> (String, f32) {
     let sh = &app.shell;
     let mut items = String::new();
     let mut h = 14.0;

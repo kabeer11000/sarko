@@ -23,6 +23,7 @@ pub mod events;
 pub mod input;
 pub mod policy;
 pub mod tabs;
+pub use tabs::{JsStats, Life, LoadStage, Scroll, TabInfo};
 pub mod view;
 
 pub use events::TabEvent;
@@ -72,15 +73,11 @@ impl Engine {
             renderer: None,
             files,
             statics_fp: crate::common::statics_fp(&statics),
-            chrome: None,
-            chrome_buf: Vec::new(),
             chrome_dirty: false,
             content_dirty: false,
             anim_frames: Default::default(),
-            edit: None,
             w: 1024,
             h: 768 + CHROME_H,
-            hover: None,
             status: String::new(),
             dir,
             idle_after,
@@ -88,7 +85,6 @@ impl Engine {
             shown_views: Vec::new(),
             waking: None,
             exiting: false,
-            shell: Default::default(),
             overrides: Default::default(),
             remote: None,
             insets: Default::default(),
@@ -99,7 +95,7 @@ impl Engine {
     }
 
     pub fn tab_index(&self, id: u64) -> Option<usize> {
-        self.app.tabs.iter().position(|t| t.id == id)
+        self.app.tab_index(id)
     }
 
     /// (document request, sub-resources in flight, arena bytes, state) of tab `i`: when it

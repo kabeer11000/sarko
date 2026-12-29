@@ -47,6 +47,7 @@ mod speedometer;
 use load::suite_load;
 use memory::{child_mem, suite_memory};
 
+use blitz_arena::chrome::Browser;
 use blitz_arena::arena::{self, Arena, Hibernated};
 use blitz_arena::common;
 use blitz_arena::engine::*;
@@ -85,7 +86,7 @@ fn fixture(name: &str) -> String {
 
 /// Same process setup as browser.rs selftest: per-arena atoms, pinned hash seed, font pack,
 /// statics prewarmed and sealed in slot 0, chrome arena in slot 1. Once per process.
-fn boot(profile: &Path) -> (App, Arena) {
+fn boot(profile: &Path) -> (Browser, Arena) {
     string_cache::set_dynamic_set_locator(atom_locator);
     std::fs::create_dir_all(profile).unwrap();
     assert!(foldhash::set_global_seed(profile_seed(profile)), "hash seed already set");
@@ -107,18 +108,13 @@ fn boot(profile: &Path) -> (App, Arena) {
         renderer: None,
         files,
         statics_fp,
-        chrome: Some(chrome),
-        chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
         anim_frames: Default::default(),
-        edit: None,
         w: W,
         h: H,
-        hover: None,
         status: String::new(),
         exiting: false,
-        shell: Default::default(),
         overrides: Default::default(),
         remote: None,
         insets: Default::default(),
@@ -130,7 +126,7 @@ fn boot(profile: &Path) -> (App, Arena) {
         waking: None,
         dir: profile.to_path_buf(),
     };
-    (app, statics)
+    (Browser::new(app, Some(chrome)), statics)
 }
 
 fn ms(t: Instant) -> f64 {
@@ -668,22 +664,22 @@ fn run() {
         "data_dir": cfg.profile.display().to_string(), "data_fs": fs_name(&cfg.profile),
     }});
     if want("hib") {
-        report["hibernation"] = suite_hibernation(&mut app, &cfg);
+        report["hibernation"] = suite_hibernation(&mut app.app, &cfg);
     }
     if want("mem") || want("cpu") {
         report["memory"] = suite_memory(&cfg, edge);
     }
     if want("load") {
-        report["load"] = suite_load(&mut app, &cfg);
+        report["load"] = suite_load(&mut app.app, &cfg);
     }
     if want("js") {
-        report["js"] = suite_js(&mut app);
+        report["js"] = suite_js(&mut app.app);
     }
     if want("dom") {
-        report["dom"] = dom::suite(&mut app);
+        report["dom"] = dom::suite(&mut app.app);
     }
     if only.iter().any(|o| o == "layout") {
-        report["layout"] = dom::layout_suite(&mut app);
+        report["layout"] = dom::layout_suite(&mut app.app);
     }
     // Opt-in (not part of the default run): `--only render`.
     if only.iter().any(|o| o == "render") {
@@ -715,7 +711,7 @@ fn run() {
         report["boot"] = boot_suite::suite(&cfg);
     }
     if want("proc") && !args.iter().any(|a| a == "--no-net") {
-        report["proc"] = proc_suite::suite(&mut app, &cfg);
+        report["proc"] = proc_suite::suite(&mut app.app, &cfg);
     }
     report["meta"]["wall_s"] = r2(t_start.elapsed().as_secs_f64());
     let md = markdown(&report);

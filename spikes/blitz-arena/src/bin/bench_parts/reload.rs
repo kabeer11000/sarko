@@ -22,7 +22,8 @@ pub fn child(args: &[String]) {
     if mode == "first" {
         let _ = std::fs::remove_dir_all(profile.join("http-cache"));
     }
-    let (mut app, _statics) = boot(&profile);
+    let (br, _statics) = boot(&profile);
+    let mut app = br.app;
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     app.tick_js(); // first frame: profile store and HTTP cache folder (web::frame)
     let mut buf = vec![0u32; W * H];

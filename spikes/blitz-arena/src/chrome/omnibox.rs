@@ -10,9 +10,10 @@
 //!
 //! State lives in `Shell::omni` on the system heap; the dropdown is a chrome layer.
 
+use super::Browser;
 use super::html::{colour, icon};
 use super::profile::{self, frecency};
-use crate::engine::{App, esc, normalize_url};
+use crate::engine::{esc, normalize_url};
 use crate::input::Mods;
 use crate::net::Fetcher;
 use std::time::Instant;
@@ -112,7 +113,7 @@ pub fn classify(text: &str) -> (String, bool) {
 
 /// Local matches for `q` (lower case, trimmed), best first, plus the inline completion
 /// (the completed text after `q`, and the URL Enter then goes to).
-fn rank(app: &App, q: &str) -> (Vec<Item>, Option<(String, String)>) {
+fn rank(app: &Browser, q: &str) -> (Vec<Item>, Option<(String, String)>) {
     let now = profile::now();
     let p = &app.shell.profile;
     let one_word = !q.contains(char::is_whitespace);
@@ -148,10 +149,10 @@ fn rank(app: &App, q: &str) -> (Vec<Item>, Option<(String, String)>) {
             scored.push((score, Kind::Bookmark, b.url.as_str(), b.title.as_str()));
         }
     }
-    for (i, t) in app.tabs.iter().enumerate() {
-        if i != app.active && t.url().starts_with("http") && super::pages::matches_words(q, &t.title, &t.url()[stripped_at(t.url())..]) {
-            let score = p.entry(t.url()).map_or(1.0, |v| frecency(v, now)).max(1.0) * 3.0;
-            scored.push((score, Kind::Tab, t.url(), t.title.as_str()));
+    for (i, t) in app.app.tab_infos().enumerate() {
+        if i != app.app.active && t.url.starts_with("http") && super::pages::matches_words(q, t.title, &t.url[stripped_at(t.url)..]) {
+            let score = p.entry(t.url).map_or(1.0, |v| frecency(v, now)).max(1.0) * 3.0;
+            scored.push((score, Kind::Tab, t.url, t.title));
         }
     }
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -182,7 +183,7 @@ fn rank(app: &App, q: &str) -> (Vec<Item>, Option<(String, String)>) {
     (items, inline)
 }
 
-impl App {
+impl Browser {
     /// The address bar got focus: start with no suggestions.
     pub fn omni_reset(&mut self) {
         self.shell.omni.clear();
@@ -285,7 +286,7 @@ impl App {
         }
         if changed && self.edit.is_some() {
             self.omni_merge();
-            self.chrome_dirty = true;
+            self.app.chrome_dirty = true;
         }
         changed
     }
@@ -350,9 +351,10 @@ impl App {
         let Some(it) = self.shell.omni.items.get(k).cloned() else { return };
         self.edit = None;
         self.shell.omni.clear();
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         if it.kind == Kind::Tab {
-            if let Some(j) = self.tabs.iter().position(|t| t.url() == it.url) {
+            let shown = self.app.tab_infos().position(|t| t.url == it.url);
+            if let Some(j) = shown {
                 return self.switch_tab(j);
             }
         }
@@ -367,7 +369,7 @@ impl App {
         if new_tab {
             self.open_tab_url(url);
         } else {
-            self.visit(self.active, url.to_string(), true);
+            self.visit(self.app.active, url.to_string(), true);
         }
     }
 }
@@ -387,7 +389,7 @@ pub fn field_x(wc: f32) -> (f32, f32) {
 }
 
 /// The dropdown document and its height (CSS px).
-pub fn html(app: &App) -> (String, f32) {
+pub fn html(app: &Browser) -> (String, f32) {
     let sh = &app.shell;
     let o = &sh.omni;
     let engine = super::settings::ENGINES[sh.settings.search.min(super::settings::ENGINES.len() - 1)].0;

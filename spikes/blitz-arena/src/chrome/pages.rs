@@ -4,15 +4,16 @@
 //! regenerate: a reload). No script: searches are GET forms, deletions are links to action URLs
 //! (`sarko://history/delete?u=...`) that `intercept` runs before the page is regenerated.
 //!
-//! Web pages cannot reach these URLs: `App::load_mode` only hands them to the chrome
+//! Web pages cannot reach these URLs: `Browser::load_mode` only hands them to the chrome
 //! (`TabEvent::HostPage`) from a tab already on one; the chrome's own navigations come here
-//! first (`App::visit`, `App::open_tab_url`). window.open is refused (forms/nav.rs).
+//! first (`Browser::visit`, `Browser::open_tab_url`). window.open is refused (forms/nav.rs).
 
+use super::Browser;
 use super::html::colour_in;
 use super::profile::{self, Visit};
 use super::settings_page;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use crate::engine::{App, esc, is_host_url, normalize_url};
+use crate::engine::{esc, is_host_url, normalize_url};
 
 pub const NEWTAB: &str = "sarko://newtab";
 pub const HISTORY: &str = "sarko://history";
@@ -40,7 +41,7 @@ fn param<'a>(p: &'a [(String, String)], k: &str) -> &'a str {
 
 /// Run the action a `sarko://` URL names. Returns the URL to load and whether it replaces the
 /// current history entry, or None when nothing is loaded.
-pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
+pub fn intercept(app: &mut Browser, url: &str) -> Option<(String, bool)> {
     let (path, p) = split(url);
     let q = param(&p, "q");
     let back = |page: &str| if q.is_empty() { page.to_string() } else { format!("{page}?q={}", enc(q)) };
@@ -72,7 +73,7 @@ pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
         }
         "history/clear" => {
             let n = app.shell.profile.clear_history();
-            app.status = format!("cleared {n} history entries");
+            app.app.status = format!("cleared {n} history entries");
             Some((HISTORY.into(), true))
         }
         "bookmarks/delete" => {
@@ -103,7 +104,7 @@ pub fn intercept(app: &mut App, url: &str) -> Option<(String, bool)> {
 }
 
 /// The HTML of an internal page, None if `url` is not one.
-pub fn html(app: &App, url: &str) -> Option<String> {
+pub fn html(app: &Browser, url: &str) -> Option<String> {
     if !is_host_url(url) {
         return None;
     }
@@ -126,9 +127,9 @@ pub fn html(app: &App, url: &str) -> Option<String> {
 }
 
 /// View source: the current document of the tab it was asked for.
-fn source(app: &App, tab: &str) -> String {
-    let i = tab.parse::<u64>().ok().and_then(|id| app.tabs.iter().position(|t| t.id == id));
-    let body = match i.and_then(|i| Some((app.tabs[i].url(), app.html_of(i)?))) {
+fn source(app: &Browser, tab: &str) -> String {
+    let i = tab.parse::<u64>().ok().and_then(|id| app.app.tab_index(id));
+    let body = match i.and_then(|i| Some((app.app.tab_info(i)?.url, app.app.page_html(i)?))) {
         Some((url, src)) => format!(
             "<div class='page'><p class='muted'>Current document of {}</p><pre style='white-space:pre-wrap;word-break:break-all;font-size:12px'>{}</pre></div>",
             esc(url),
@@ -233,7 +234,7 @@ fn letter_tile(url: &str) -> String {
 }
 
 /// Favicon (data: URL, so the page needs nothing from the shell after a revive) or letter tile.
-fn icon_img(app: &App, url: &str, size: u32) -> String {
+fn icon_img(app: &Browser, url: &str, size: u32) -> String {
     match super::favicon::data_url(&app.shell.icons, url) {
         Some(src) => format!("<img class='fi' src='{src}' width='{size}' height='{size}'>"),
         None => letter_tile(url),
@@ -244,7 +245,7 @@ fn label(v: &Visit) -> &str {
     if v.title.is_empty() { profile::site(&v.url) } else { &v.title }
 }
 
-fn newtab(app: &App) -> String {
+fn newtab(app: &Browser) -> String {
     let sh = &app.shell;
     let engine = super::settings::ENGINES[sh.settings.search.min(super::settings::ENGINES.len() - 1)].0;
     let mut tiles = String::new();
@@ -317,7 +318,7 @@ pub fn matches_words(q: &str, title: &str, url: &str) -> bool {
     q.split_whitespace().all(|w| super::omnibox::find_ci(title, w).is_some() || super::omnibox::find_ci(url, w).is_some())
 }
 
-fn history(app: &App, q: &str) -> String {
+fn history(app: &Browser, q: &str) -> String {
     let now = profile::now();
     let ql = q.to_lowercase();
     let mut v: Vec<&Visit> = app.shell.profile.history.iter().filter(|v| ql.is_empty() || matches_words(&ql, &v.title, &v.url)).collect();
@@ -359,7 +360,7 @@ fn history(app: &App, q: &str) -> String {
     )
 }
 
-fn bookmarks(app: &App) -> String {
+fn bookmarks(app: &Browser) -> String {
     let mut rows = String::new();
     for b in &app.shell.profile.bookmarks {
         let name = if b.title.is_empty() { profile::site(&b.url) } else { &b.title };
@@ -459,33 +460,32 @@ pub fn install_error_page() {
     crate::api::policy::install(Some(Box::new(Pages)));
 }
 
-impl App {
+impl Browser {
     /// A navigation of tab `i` that the chrome or one of its pages asked for: `sarko:` URLs
     /// run their action and show the page here; anything else is a load.
     pub fn visit(&mut self, i: usize, url: String, push: bool) {
         if !is_host_url(&url) {
-            return self.load(i, url, push);
+            return self.app.load(i, url, push);
         }
         let Some((url, replace)) = intercept(self, &url) else { return };
         let push = push && !replace;
         match html(self, &url) {
-            Some(page) => self.load_html(i, url, page, push),
-            None => self.load(i, url, push), // the action led to a web page
+            Some(page) => self.app.load_html(i, url, page, push),
+            None => self.app.load(i, url, push), // the action led to a web page
         }
     }
 
     /// A new foreground tab for a URL the user chose in the chrome, `sarko:` pages included.
     pub fn open_tab_url(&mut self, url: &str) {
         if !is_host_url(url) {
-            return self.new_tab(url);
+            return self.app.new_tab(url);
         }
-        self.active = self.push_tab(vec![url.to_string()], 0);
-        self.visit(self.active, url.to_string(), false);
+        self.app.active = self.app.push_tab(vec![url.to_string()], 0);
+        self.visit(self.app.active, url.to_string(), false);
     }
 
     /// A new tab for a link of the active tab's page: `sarko:` only from one of our pages.
     pub fn open_from_page(&mut self, url: &str) {
-        let ours = self.tabs.get(self.active).and_then(|t| t.root()).is_some_and(|r| is_host_url(r.doc.url().as_str()));
-        if ours { self.open_tab_url(url) } else { self.new_tab(url) }
+        if self.app.on_host_page(self.app.active) { self.open_tab_url(url) } else { self.app.new_tab(url) }
     }
 }

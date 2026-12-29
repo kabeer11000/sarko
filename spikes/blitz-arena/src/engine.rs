@@ -313,16 +313,13 @@ pub struct App {
     pub renderer: Option<crate::render::Renderer>,
     pub files: Files,
     pub statics_fp: usize,
-    pub chrome: Option<Arena>,
-    pub chrome_buf: Vec<u32>,
+    /// Something the host shows about tabs changed (and the partial-repaint gate).
     pub chrome_dirty: bool,
     pub content_dirty: bool,
     /// Animation-only frames (anim/damage.rs).
     pub anim_frames: crate::anim::damage::Frames,
-    pub edit: Option<String>,
     pub w: usize,
     pub h: usize,
-    pub hover: Option<String>,
     pub status: String,
     pub dir: PathBuf,
     pub idle_after: Duration,
@@ -334,8 +331,6 @@ pub struct App {
     pub exiting: bool,
     /// Tab (id) `activate` left asleep to show its last frame first; `tick_js` wakes it.
     pub waking: Option<u64>,
-    /// Browser chrome state (src/chrome): menus, find, zoom, panel, favicons. System heap.
-    pub shell: crate::chrome::Shell,
     pub overrides: crate::api::Overrides,
     /// Content processes of `State::Remote` tabs (src/remote.rs); None: one process.
     pub remote: Option<Box<crate::ipc::tabs::Tabs>>,
@@ -1383,11 +1378,6 @@ impl App {
     /// (jsdom::timer_clock); a tab playing media is exempt, as in Chrome.
     pub fn throttled(&self, i: usize) -> bool {
         self.hidden(i) && !self.audible(i)
-    }
-
-    /// Tab `i` is playing media (media::audible).
-    fn audible(&self, i: usize) -> bool {
-        self.tabs[i].arena().is_some_and(|a| crate::media::audible(a.slot()))
     }
 
     /// Tab `i` has been off screen for HIDDEN_AFTER: its timers are throttled and its video

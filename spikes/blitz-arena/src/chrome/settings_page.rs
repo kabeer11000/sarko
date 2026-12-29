@@ -1,13 +1,14 @@
 //! `sarko://settings`: an internal page like the others (pages.rs), one section at a time with
 //! the sections listed at the left, plus a search over every row. No script: switches, choices
 //! and buttons are links to `sarko://settings/do?c=<command>`, which pages::intercept runs
-//! (`App::settings_command`, ids "s-...") before showing the section again. Only the chrome and
+//! (`Browser::settings_command`, ids "s-...") before showing the section again. Only the chrome and
 //! internal pages can reach those URLs.
 
+use super::Browser;
 use super::pages::{SETTINGS, enc};
 use super::settings::{ENGINES, IDLE, LIVE, THEMES};
 use super::ZOOMS;
-use crate::engine::{App, State, esc};
+use crate::engine::{esc};
 use crate::update::{self, Status};
 
 /// (path, title). The first is what `sarko://settings` shows.
@@ -78,7 +79,7 @@ fn update_row(back: &str) -> Row {
     Row { id: "update", label: "Software update", note, control }
 }
 
-fn rows(app: &App, section: &str, back: &str) -> Vec<Row> {
+fn rows(app: &Browser, section: &str, back: &str) -> Vec<Row> {
     let s = &app.shell.settings;
     let row = |id, label, note: String, control| Row { id, label, note, control };
     let sw = |id, cmd: &str, on| switch(back, id, cmd, on);
@@ -122,7 +123,7 @@ fn rows(app: &App, section: &str, back: &str) -> Vec<Row> {
                 v if v % 60 == 0 => format!("{} min", v / 60),
                 v => format!("{:.1} min", v as f64 / 60.0),
             };
-            let gpu_now = app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu"));
+            let gpu_now = app.app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu"));
             let mut renderer = seg(back, [("s-gpu".into(), "GPU".into(), !s.cpu), ("s-cpu".into(), "CPU".into(), s.cpu)]);
             let mut note = String::new();
             if gpu_now == s.cpu {
@@ -144,15 +145,15 @@ fn rows(app: &App, section: &str, back: &str) -> Vec<Row> {
             } else {
                 format!("<a class='btn' id='s-clear-ask' href='{SETTINGS}/privacy?confirm=1'>Clear data...</a>")
             };
-            let note = if app.status.starts_with("cleared") { app.status.clone() } else { "History, cookies, cached files and site storage. You are signed out of sites".into() };
+            let note = if app.app.status.starts_with("cleared") { app.app.status.clone() } else { "History, cookies, cached files and site storage. You are signed out of sites".into() };
             vec![
                 row("clear", "Clear browsing data", note, clear),
                 row("telemetry", "Usage statistics and error reports", "Anonymous start and slow-frame times, GPU and window size, crashes and error counts; never addresses or page content. Applies after a restart".into(), sw("sw-telemetry", "s-telemetry", s.telemetry)),
             ]
         }
         "about" => {
-            let backend = app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
-            let live = app.tabs.iter().filter(|t| matches!(t.state, State::Live(_))).count();
+            let backend = app.app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
+            let live = app.app.tab_infos().filter(|t| t.life == crate::api::Life::Live).count();
             let value = |v: String| format!("<span class='muted'>{}</span>", esc(&v));
             let profile = if cfg!(debug_assertions) { "debug" } else { "optimised" };
             let mut v = vec![
@@ -160,8 +161,8 @@ fn rows(app: &App, section: &str, back: &str) -> Vec<Row> {
                 update_row(back),
                 row("updates", "Automatic updates", "Check every few hours and install in the background".into(), sw("sw-updates", "s-updates", s.updates)),
                 row("diag", "Diagnostics", "Errors and warnings of the last 3 days, for a bug report".into(), button(back, "s-diag", "Copy to clipboard", false)),
-                row("engine", "Engines", format!("JavaScript: {}. Renderer: {backend}, scale {:.2}", crate::js::engine_name(), app.scale()), value(format!("{} tabs, {live} in memory", app.tabs.len()))),
-                row("data", "Data folder", app.dir.display().to_string(), String::new()),
+                row("engine", "Engines", format!("JavaScript: {}. Renderer: {backend}, scale {:.2}", crate::js::engine_name(), app.app.scale()), value(format!("{} tabs, {live} in memory", app.app.tab_count()))),
+                row("data", "Data folder", app.app.dir.display().to_string(), String::new()),
             ];
             if update::disabled().is_some() {
                 v.retain(|r| r.id != "updates"); // nothing to switch on such a build
@@ -193,7 +194,7 @@ fn card(rows: &[Row]) -> String {
 }
 
 /// (title, sidebar, content) of the settings page for `path` ("settings" or "settings/<s>").
-pub fn parts(app: &App, path: &str, q: &str, confirm: bool) -> (String, String, String) {
+pub fn parts(app: &Browser, path: &str, q: &str, confirm: bool) -> (String, String, String) {
     let q = q.trim();
     let (current, title) = section_of(path);
     let mut side = format!("<form action='{SETTINGS}' method='get'><input id='find' name='q' value='{}' placeholder='Search settings' autocomplete='off'></form>", esc(q));

@@ -4,7 +4,8 @@
 //! them, never goes back, then fills and fades. While it runs the tab shows a spinner and the
 //! reload button is stop. System heap, keyed by tab id.
 
-use crate::engine::App;
+use crate::api::LoadStage;
+use super::Browser;
 use crate::loading;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -66,11 +67,11 @@ impl Bar {
     }
 }
 
-impl App {
+impl Browser {
     /// The tab is loading a document (spinner, stop button).
     pub fn busy(&self, i: usize) -> bool {
-        let t = &self.tabs[i];
-        t.doc_req.is_some() || self.shell.loads.get(&t.id).is_some_and(|b| b.done.is_none())
+        let Some(t) = self.app.tab_info(i) else { return false };
+        t.req.is_some() || self.shell.loads.get(&t.id).is_some_and(|b| b.done.is_none())
     }
 
     /// Start, advance and retire the load bars. True when a bar appeared, ended or went: the
@@ -78,10 +79,10 @@ impl App {
     /// instead of every loop turn).
     pub fn progress_tick(&mut self) -> bool {
         let mut changed = false;
-        for i in 0..self.tabs.len() {
-            let t = &self.tabs[i];
-            let id = t.id;
-            if let Some(req) = t.doc_req {
+        for i in 0..self.app.tab_count() {
+            let Some(t) = self.app.tab_info(i) else { break };
+            let (id, req) = (t.id, t.req);
+            if let Some(req) = req {
                 if self.shell.loads.get(&id).is_none_or(|b| b.req != req) {
                     self.shell.loads.insert(id, Bar::new(req));
                     changed = true;
@@ -91,28 +92,27 @@ impl App {
             if b.done.is_some() {
                 continue;
             }
-            let t = &self.tabs[i];
-            if t.doc_req.is_some() {
-                let headed = loading::headed(b.req);
-                b.value = advance(b.value, if headed { Stage::Headers } else { Stage::Sent });
-            } else {
-                let left = t.pending + self.script_reqs.values().filter(|s| s.0 == id).count();
-                b.total = b.total.max(left);
-                let done = if b.total == 0 { 0.0 } else { 1.0 - left as f32 / b.total as f32 };
-                b.value = advance(b.value, Stage::Committed(done));
-                b.idle = (left == 0).then(|| b.idle.unwrap_or_else(Instant::now));
-                let loaded = t.root().is_some_and(|r| r.js.load_fired());
-                if left == 0 && (loaded || b.idle.is_some_and(|s| s.elapsed() >= IDLE_DONE)) {
-                    self.finish_load(i);
-                    changed = true;
-                    continue;
+            match self.app.load_stage(i) {
+                LoadStage::Idle => {}
+                LoadStage::Sent => b.value = advance(b.value, Stage::Sent),
+                LoadStage::Headers => b.value = advance(b.value, Stage::Headers),
+                LoadStage::Resources { left, load_fired } => {
+                    b.total = b.total.max(left);
+                    let done = if b.total == 0 { 0.0 } else { 1.0 - left as f32 / b.total as f32 };
+                    b.value = advance(b.value, Stage::Committed(done));
+                    b.idle = (left == 0).then(|| b.idle.unwrap_or_else(Instant::now));
+                    if left == 0 && (load_fired || b.idle.is_some_and(|s| s.elapsed() >= IDLE_DONE)) {
+                        self.finish_load(i);
+                        changed = true;
+                        continue;
+                    }
                 }
             }
             self.shell.loads.insert(id, b);
         }
         // Faded bars and those of closed tabs go.
         let before = self.shell.loads.len();
-        let ids: HashSet<u64> = self.tabs.iter().map(|t| t.id).collect();
+        let ids: HashSet<u64> = self.app.tab_infos().map(|t| t.id).collect();
         self.shell.loads.retain(|id, b| ids.contains(id) && b.opacity() > 0.0);
         changed |= before != self.shell.loads.len();
         if self.shell.loads.is_empty() {
@@ -123,7 +123,8 @@ impl App {
 
     /// The load ended (load event, or stopped): the bar fills and fades.
     pub fn finish_load(&mut self, i: usize) {
-        if let Some(b) = self.shell.loads.get_mut(&self.tabs[i].id) {
+        let Some(id) = self.app.tab_info(i).map(|t| t.id) else { return };
+        if let Some(b) = self.shell.loads.get_mut(&id) {
             b.value = 1.0;
             b.shown = 1.0;
             b.done.get_or_insert_with(Instant::now);

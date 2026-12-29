@@ -256,7 +256,6 @@ impl App {
             tabs.request_frame(j);
         }
         tabs.sync_visible(self.visible);
-        let mut sources = Vec::new();
         for i in 0..self.tabs.len() {
             let State::Remote(r) = self.tabs[i].state else { continue };
             let z = self.tab_zoom(i);
@@ -268,7 +267,10 @@ impl App {
                 events::push(&mut self.events, || TabEvent::Selection { tab, text: text.clone(), editable });
             }
             if tabs.tabs[j].source.is_some() {
-                sources.extend(tabs.tabs[j].want_source.take().map(|w| (i, w)));
+                if let Some(save) = tabs.tabs[j].want_source.take() {
+                    let tab = self.tabs[i].id;
+                    events::push(&mut self.events, || TabEvent::Source { tab, save: save.clone() });
+                }
             }
             // The process's answer to a find in the tab on screen.
             if let Some((count, index)) = tabs.tabs[j].found.take() {
@@ -307,13 +309,6 @@ impl App {
             crate::devtools::from_page(tab, conn, text);
         }
         self.remote = Some(tabs);
-        // The documents view source and save page waited for.
-        for (i, save) in sources {
-            match save {
-                Some(dir) => self.save_tab(i, &dir),
-                None => self.open_source(i),
-            }
-        }
         for (opener, window, req) in windows {
             crate::forms::open_tab(self, opener, req, window);
         }

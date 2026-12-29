@@ -13,6 +13,17 @@ scratch="${SARKO_CHECK_DIR:-.verify/check}"
 rm -rf "$scratch" && mkdir -p "$scratch"
 export SARKO_DATA="$(cygpath -w "$(cd "$scratch" && pwd)" 2>/dev/null || (cd "$scratch" && pwd))"
 
+# The engine knows nothing of the browser around it, and the browser reads tabs through
+# App::tab_info and changes them through App's verbs (tasks/embed.md). Tests are exempt.
+src=spikes/blitz-arena/src
+bad=$(grep -rnE 'crate::chrome|\.shell\b' "$src" --include='*.rs' | grep -vE "^$src/(chrome|bin)/|^$src/blocked\.rs:|selftest[a-z_]*\.rs:|/revive_probe\.rs:")
+[ -z "$bad" ] || fail "engine code reaches into the chrome:
+$bad"
+bad=$(grep -rnE '\b(app|self)\.tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/chrome" --include='*.rs' | grep -vE "^$src/chrome/selftest|\b(chrome|c)\.root\(\)")
+[ -z "$bad" ] || fail "chrome code reaches into tab state:
+$bad"
+ok "engine / chrome boundary"
+
 node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"
 ok "webidl-gen output up to date"
 cargo test -p sarko 2>&1 | tail -3 | grep -q "test result: ok" || fail "cargo test -p sarko"

@@ -2,8 +2,10 @@
 //! JS engine state, process memory, frame times, and the console of page log lines
 //! (console.rs), so page errors show without a terminal.
 
+use super::Browser;
 use super::html::{base_css, icon, colour};
-use crate::engine::{App, State, esc, mb};
+use crate::api::Life;
+use crate::engine::{esc, mb};
 use crate::console::{CONSOLE, process_memory};
 
 /// Frame statistics, fed by the shell's loop.
@@ -49,45 +51,41 @@ fn row(k: &str, v: &str) -> String {
     format!("<div class='r'><span class='k'>{k}</span><span class='v'>{}</span></div>", esc(v))
 }
 
-pub fn html(app: &App, _wc: f32) -> String {
+pub fn html(app: &Browser, _wc: f32) -> String {
     let sh = &app.shell;
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
-    let tab = &app.tabs[app.active];
+    let tab = app.app.active_tab();
     let mut diag = String::new();
-    let (state, slot) = match &tab.state {
-        State::Live(a) => (format!("live, arena {} (slot {})", mb(a.used()), a.slot()), Some(a.slot())),
-        State::Asleep(h) => (format!("hibernated (slot {})", h.slot()), Some(h.slot())),
-        State::Blank => ("not loaded".into(), None),
-        State::Remote(_) => ("in its own process".into(), None),
+    let slot = tab.slot;
+    let state = match tab.life {
+        Life::Live => format!("live, arena {} (slot {})", mb(tab.arena_bytes), slot.unwrap_or(0)),
+        Life::Asleep => format!("hibernated (slot {})", slot.unwrap_or(0)),
+        Life::Blank => "not loaded".into(),
+        Life::Remote { .. } => "in its own process".into(),
     };
     let note = if tab.note.is_empty() { String::new() } else { format!(", {}", tab.note) };
     diag += &row("Tab", &format!("{state}{note}"));
     diag += &row("Resources loading", &tab.pending.to_string());
-    let snap = slot.and_then(|s| std::fs::metadata(app.snap_path(s)).ok()).map_or("-".into(), |m| mb(m.len() as usize));
+    let snap = slot.and_then(|s| std::fs::metadata(app.app.snap_path(s)).ok()).map_or("-".into(), |m| mb(m.len() as usize));
     diag += &row("Snapshot file", &snap);
     let h = sh.hib.get(&tab.id);
     diag += &row("Last hibernate", &h.map_or("-".into(), |h| format!("{:.1} ms, {}", h.sleep_ms, mb(h.bytes))));
     diag += &row("Last revive", &h.and_then(|h| h.wake_ms).map_or("-".into(), |ms| format!("{ms:.2} ms")));
     let engine = crate::js::engine_name();
-    let js = match tab.root() {
-        Some(r) if r.js.has_ctx() => format!(
-            "{engine}, heap {}, {} scripts, {} errors",
-            mb(crate::js::heap_size(r.js.ctx as *mut _)),
-            r.js.scripts.len(),
-            r.js.errors
-        ),
-        Some(_) => format!("{engine} (no context: page has no scripts)"),
+    let js = match app.app.js_stats(app.app.active) {
+        Some(s) => format!("{engine}, heap {}, {} scripts, {} errors", mb(s.heap), s.scripts, s.errors),
+        None if tab.life == Life::Live => format!("{engine} (no context: page has no scripts)"),
         None => engine.into(),
     };
     diag += &row("JS", &js);
-    let t = &tab.load.t;
+    let t = tab.timeline;
     diag += &row("Load", &format!("response {:.0} ms, first paint {}", t.response_ms, t.first_paint_ms.map_or("-".into(), |v| format!("{v:.0} ms"))));
     let (private, ws) = process_memory();
-    let live: usize = app.tabs.iter().filter_map(|t| t.arena()).map(|a| a.used()).sum();
-    let asleep = app.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
+    let live: usize = app.app.tab_infos().map(|t| t.arena_bytes).sum();
+    let asleep = app.app.tab_infos().filter(|t| t.life == Life::Asleep).count();
     diag += &row("Process", &format!("pid {}, private {}, working set {}", std::process::id(), mb(private), mb(ws)));
-    diag += &row("Tabs", &format!("{} ({} hibernated), live arenas {}", app.tabs.len(), asleep, mb(live)));
-    let backend = app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
+    diag += &row("Tabs", &format!("{} ({} hibernated), live arenas {}", app.app.tab_count(), asleep, mb(live)));
+    let backend = app.app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
     diag += &row("Frame", &format!("{:.1} ms, {} fps, chrome build {:.0} ms", sh.stats.frame_ms, sh.stats.fps, sh.stats.chrome_ms));
     diag += &row("Renderer", backend);
 
@@ -106,7 +104,7 @@ pub fn html(app: &App, _wc: f32) -> String {
         let src = if mine {
             String::new()
         } else {
-            let other = app.tabs.iter().find(|t| t.arena().map(|a| a.slot()) == l.slot).map(|t| t.title.chars().take(24).collect::<String>());
+            let other = app.app.tab_infos().find(|t| t.life == Life::Live && t.slot == l.slot).map(|t| t.title.chars().take(24).collect::<String>());
             format!("<span class='src'>[{}]</span> ", esc(&other.unwrap_or_else(|| "closed page".into())))
         };
         let ago = l.at.elapsed().map_or(0, |d| d.as_secs());
@@ -126,7 +124,7 @@ pub fn html(app: &App, _wc: f32) -> String {
         lines = "<div class='c empty'>No console output yet. console.log/warn/error and uncaught JS errors of every tab appear here.</div>".into();
     }
     let text = colour(sh, "text");
-    let live_tab = matches!(tab.state, State::Live(_));
+    let live_tab = tab.life == Life::Live;
     format!(
         r#"<html><head><style>{base}
 html, body {{ background: var(--bar); height: 100% }}

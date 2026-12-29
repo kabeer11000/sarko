@@ -199,7 +199,14 @@ pub(crate) fn pump(app: &mut App, ms: u64) {
     while t0.elapsed() < Duration::from_millis(ms) {
         app.pump_network();
         app.tick_js();
-        app.apply_tab_events();
+        // Close requests are the host's to answer (the browser queues them).
+        for e in app.take_tab_events() {
+            if let crate::api::TabEvent::CloseRequested { tab } = e {
+                if let Some(i) = app.tab_index(tab) {
+                    app.close_tab(i);
+                }
+            }
+        }
         app.tick_input();
         // What the browser shell does with document navigations (links, GET forms).
         if let Some((i, u)) = app.take_navigation() {

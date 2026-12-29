@@ -10,7 +10,8 @@ use super::*;
 /// --child-boot <profile> <url> <loads> <cap secs>
 pub fn child(args: &[String]) {
     let (profile, url, loads, cap) = (PathBuf::from(&args[0]), args[1].clone(), args[2].parse::<usize>().unwrap_or(5), Duration::from_secs(args[3].parse().unwrap_or(15)));
-    let (mut app, _statics) = boot(&profile);
+    let (br, _statics) = boot(&profile);
+    let mut app = br.app;
     app.renderer = Some(Renderer::offscreen(Want::Cpu, W as u32, H as u32));
     app.tick_js();
     let mut buf = vec![0u32; W * H];

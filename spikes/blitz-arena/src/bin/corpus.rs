@@ -87,7 +87,7 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
     let files = common::pack::map();
     let statics = prewarm(&files);
     let statics_fp = blitz_arena::common::statics_fp(&statics);
-    let chrome = Arena::create().expect("chrome arena");
+    let _chrome = Arena::create().expect("chrome arena");
     let app = App {
         tabs: Vec::new(),
         active: 0,
@@ -102,18 +102,13 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
         renderer: None,
         files,
         statics_fp,
-        chrome: Some(chrome),
-        chrome_buf: Vec::new(),
         chrome_dirty: true,
         content_dirty: true,
         anim_frames: Default::default(),
-        edit: None,
         w: W,
         h: H + CHROME_H,
-        hover: None,
         status: String::new(),
         exiting: false,
-        shell: Default::default(),
         overrides: Default::default(),
         remote: None,
         insets: Default::default(),

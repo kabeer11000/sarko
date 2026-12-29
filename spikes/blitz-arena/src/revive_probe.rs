@@ -10,6 +10,7 @@
 //!   animations, media, timer and rAF liveness) with the parent's.
 //! PROBE_OUT=<dir> keeps before/after PNGs of frames that differ.
 
+use crate::chrome::Browser;
 use crate::engine::{App, CHROME_H, QUEUE};
 use crate::js;
 use std::time::{Duration, Instant};
@@ -208,10 +209,10 @@ fn sleep(app: &mut App, i: usize) -> Result<(f64, f64), String> {
     }
 }
 
-fn chrome_ms(app: &mut App) -> f64 {
+fn chrome_ms(br: &mut Browser) -> f64 {
     let t = Instant::now();
-    app.render_chrome();
-    app.paint_chrome();
+    br.render_chrome();
+    br.paint_chrome();
     ms(t)
 }
 
@@ -236,40 +237,40 @@ fn complete(app: &mut App) -> (f64, usize, Vec<u32>) {
     }
 }
 
-pub fn run(app: &mut App, child: bool) -> bool {
+pub fn run(br: &mut Browser, child: bool) -> bool {
     // The windowed browser decodes on workers: measure what the user sees.
     crate::imagecodec::set_sync(false);
-    app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, app.w as u32, app.h as u32));
-    let w = app.w;
+    br.app.renderer = Some(crate::render::Renderer::offscreen(crate::render::Want::Gpu, br.app.w as u32, br.app.h as u32));
+    let w = br.app.w;
     if child {
         println!("child: restoring the session");
-        assert!(app.restore_session(), "no session");
-        let dir = app.dir.clone();
+        assert!(br.app.restore_session(), "no session");
+        let dir = br.app.dir.clone();
         let mut ok = true;
-        for i in 0..app.tabs.len() {
-            let n = name(app.tabs[i].url());
+        for i in 0..br.app.tabs.len() {
+            let n = name(br.app.tabs[i].url());
             let want: Vec<u32> = std::fs::read(dir.join(format!("probe-{i}.px"))).map(|b| b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()).unwrap_or_default();
             let pre: Vec<(String, String)> = std::fs::read_to_string(dir.join(format!("probe-{i}.state"))).unwrap_or_default().lines().filter_map(|l| l.split_once('\t').map(|(k, v)| (k.into(), v.into()))).collect();
             println!("[{n}] child");
             let t = Instant::now();
-            app.active = i;
-            app.ensure_live();
-            app.tick_js(); // the browser loop ticks (visibility, timers) before it paints
+            br.app.active = i;
+            br.app.ensure_live();
+            br.app.tick_js(); // the browser loop ticks (visibility, timers) before it paints
             let wake = ms(t);
-            if app.tabs[i].arena().is_none() {
-                println!("  revive failed: {}", app.status);
+            if br.app.tabs[i].arena().is_none() {
+                println!("  revive failed: {}", br.app.status);
                 ok = false;
                 continue;
             }
-            let (f, _) = frame(app);
-            let (rest, nf, px) = complete(app);
-            println!("  wake {wake:.1} ms ({}), first frame {}, click to frame {:.1} ms, to complete {:.1} ms ({nf} more frames)", app.tabs[i].note, line(&f), wake + f.total, wake + f.total + rest);
+            let (f, _) = frame(&mut br.app);
+            let (rest, nf, px) = complete(&mut br.app);
+            println!("  wake {wake:.1} ms ({}), first frame {}, click to frame {:.1} ms, to complete {:.1} ms ({nf} more frames)", br.app.tabs[i].note, line(&f), wake + f.total, wake + f.total + rest);
             let d = report_diff("child", &n, &want, &px, w);
-            let s0 = state(app, i);
+            let s0 = state(&mut br.app, i);
             let diffs = state_diff(&pre, &s0);
             println!("  state: {}", if diffs.is_empty() { "identical".into() } else { diffs.join("; ") });
-            pump(app, Duration::from_secs(1), true);
-            let s1 = state(app, i);
+            pump(&mut br.app, Duration::from_secs(1), true);
+            let s1 = state(&mut br.app, i);
             let d1 = state_diff(&pre, &s1);
             println!("  state after 1 s: {}", if d1.is_empty() { "identical".into() } else { d1.join("; ") });
             let (a, b) = (live(&s0), live(&s1));
@@ -280,71 +281,71 @@ pub fn run(app: &mut App, child: bool) -> bool {
         println!("REVIVE PROBE CHILD {}", if ok { "OK" } else { "DIFFERS" });
         return ok;
     }
-    let _ = std::fs::remove_file(app.dir.join("session.txt"));
+    let _ = std::fs::remove_file(br.app.dir.join("session.txt"));
     let list = urls();
     let mut before = Vec::new();
     for url in &list {
         let n = name(url);
         println!("[{n}] {url}");
-        app.new_tab(url);
-        let i = app.tabs.len() - 1;
-        app.active = i;
-        settle(app, 30);
-        eval(app, i, LIVE);
-        pump(app, Duration::from_secs(1), true);
+        br.app.new_tab(url);
+        let i = br.app.tabs.len() - 1;
+        br.app.active = i;
+        settle(&mut br.app, 30);
+        eval(&mut br.app, i, LIVE);
+        pump(&mut br.app, Duration::from_secs(1), true);
         let mut warm = Vec::new();
         let mut px0 = Vec::new();
-        complete(app);
+        complete(&mut br.app);
         for _ in 0..5 {
-            app.content_dirty = true;
-            let (f, px) = frame(app);
+            br.app.content_dirty = true;
+            let (f, px) = frame(&mut br.app);
             warm.push(f);
             px0 = px;
         }
         warm.sort_by(|a, b| a.total.total_cmp(&b.total));
         let wf = warm[2];
-        println!("  title {:?}, arena {} MB, warm frame {}", app.tabs[i].title, app.tabs[i].arena().map_or(0, |a| a.used()) >> 20, line(&wf));
-        let s0 = state(app, i);
+        println!("  title {:?}, arena {} MB, warm frame {}", br.app.tabs[i].title, br.app.tabs[i].arena().map_or(0, |a| a.used()) >> 20, line(&wf));
+        let s0 = state(&mut br.app, i);
         // 1. Hibernate + wake right away.
         let r = (|| -> Result<(), String> {
-            let (total, snap) = sleep(app, i)?;
-            let chrome = chrome_ms(app);
+            let (total, snap) = sleep(&mut br.app, i)?;
+            let chrome = chrome_ms(br);
             let t = Instant::now();
-            app.wake(i)?;
+            br.app.wake(i)?;
             let wake = ms(t);
-            let (f, _) = frame(app);
-            let (rest, _, px) = complete(app);
-            let (f2, _) = frame(app);
+            let (f, _) = frame(&mut br.app);
+            let (rest, _, px) = complete(&mut br.app);
+            let (f2, _) = frame(&mut br.app);
             println!("  short: to complete {:.1} ms;", wake + f.total + rest);
             println!("  short: hibernate {total:.1} ms (snapshot {snap:.1}) + chrome {chrome:.1}; wake {wake:.2} ms, first frame {}, second {:.1} ms", line(&f), f2.total);
             report_diff("short", &n, &px0, &px, w);
-            let diffs = state_diff(&s0, &state(app, i));
+            let diffs = state_diff(&s0, &state(&mut br.app, i));
             println!("  short state: {}", if diffs.is_empty() { "identical".into() } else { diffs.join("; ") });
             // 2. Long sleep: another tab paints ~6 s (caches keyed by frame and idle time age).
-            sleep(app, i)?;
-            app.new_tab("data:text/html,<p>other tab");
-            let k = app.tabs.len() - 1;
-            app.active = k;
-            pump(app, Duration::from_millis(6500), true);
-            app.close_tab(k);
+            sleep(&mut br.app, i)?;
+            br.app.new_tab("data:text/html,<p>other tab");
+            let k = br.app.tabs.len() - 1;
+            br.app.active = k;
+            pump(&mut br.app, Duration::from_millis(6500), true);
+            br.app.close_tab(k);
             // close_tab activates (and wakes) a neighbour: make sure tab i is the asleep one again.
-            if app.tabs[i].arena().is_some() {
-                sleep(app, i)?;
+            if br.app.tabs[i].arena().is_some() {
+                sleep(&mut br.app, i)?;
             }
             // As the browser loop: the click (activate), a tick, a frame (the kept last frame,
             // render/last.rs); the next tick wakes the tab, frames follow until all is drawn.
             let (d0, dms0, _, _) = crate::imagecodec::pixel_stats();
             let t = Instant::now();
-            app.activate(i);
-            app.tick_js();
-            let (f, px_first) = frame(app);
+            br.app.activate(i);
+            br.app.tick_js();
+            let (f, px_first) = frame(&mut br.app);
             let first = ms(t);
-            let asleep = app.tabs[i].arena().is_none();
+            let asleep = br.app.tabs[i].arena().is_none();
             let t2 = Instant::now();
-            app.tick_js();
+            br.app.tick_js();
             let wake = ms(t2);
-            let (rest, nf, px) = complete(app);
-            let (f2, _) = frame(app);
+            let (rest, nf, px) = complete(&mut br.app);
+            let (f2, _) = frame(&mut br.app);
             println!("  long: click to first frame {first:.1} ms (tab still asleep: {asleep}, frame {}), wake tick {wake:.1} ms, to complete {:.1} ms ({nf} more frames), then frames {:.1} ms", line(&f), first + wake + rest, f2.total);
             // Input waits for the loop turn in progress: the longest turns in the 2 s after the
             // wake are the input latency a user sees right after a wake.
@@ -352,10 +353,10 @@ pub fn run(app: &mut App, child: bool) -> bool {
             let t3 = Instant::now();
             while t3.elapsed() < Duration::from_secs(2) {
                 let t = Instant::now();
-                app.pump_network();
-                app.tick_js();
-                if app.content_dirty {
-                    frame(app);
+                br.app.pump_network();
+                br.app.tick_js();
+                if br.app.content_dirty {
+                    frame(&mut br.app);
                 }
                 turns.push(ms(t));
                 std::thread::sleep(Duration::from_millis(4));
@@ -371,25 +372,25 @@ pub fn run(app: &mut App, child: bool) -> bool {
         })();
         if let Err(e) = r {
             println!("  error: {e}");
-            app.active = i;
-            app.ensure_live();
-            settle(app, 10);
+            br.app.active = i;
+            br.app.ensure_live();
+            settle(&mut br.app, 10);
         }
         // The reference for the child: a fresh frame and state just before the session save.
-        app.active = i;
-        app.content_dirty = true;
-        let (_, _, px) = complete(app);
-        before.push((px, state(app, i)));
+        br.app.active = i;
+        br.app.content_dirty = true;
+        let (_, _, px) = complete(&mut br.app);
+        before.push((px, state(&mut br.app, i)));
     }
     for (i, (px, s)) in before.iter().enumerate() {
         let bytes: Vec<u8> = px.iter().flat_map(|p| p.to_le_bytes()).collect();
-        let _ = std::fs::write(app.dir.join(format!("probe-{i}.px")), bytes);
+        let _ = std::fs::write(br.app.dir.join(format!("probe-{i}.px")), bytes);
         let text: String = s.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
-        let _ = std::fs::write(app.dir.join(format!("probe-{i}.state")), text);
+        let _ = std::fs::write(br.app.dir.join(format!("probe-{i}.state")), text);
     }
     println!("saving the session (hibernates every tab) and restoring it in a new process");
     let t = Instant::now();
-    app.save_session();
+    br.app.save_session();
     println!("  save_session {:.1} ms", ms(t));
     let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--selftest-child", "--revive-probe"]).output().unwrap();
     print!("{}", String::from_utf8_lossy(&out.stdout));

@@ -176,40 +176,41 @@ impl App {
     }
 
     pub fn restore_session(&mut self) -> bool {
-        self.restore_session_after(0, |_| {})
+        Self::restore_session_into(self, 0, |_| {})
     }
 
-    /// `restore_session` after `strikes` starts in a row that died early (crash_loop.rs): the
+    /// `restore_session` for whatever holds the `App` (the browser), after `strikes` starts in a row that died early (crash_loop.rs): the
     /// tab that was active is kept but not opened, and later no snapshot is opened at all.
-    pub fn restore_session_after(&mut self, strikes: u32, listed: impl FnOnce(&mut Self)) -> bool {
+    pub fn restore_session_into<H: std::borrow::BorrowMut<App>>(host: &mut H, strikes: u32, listed: impl FnOnce(&mut H)) -> bool {
+        let app: &mut App = host.borrow_mut();
         use crate::crash_loop::{FLIP_AT, HOLD_ACTIVE_AT};
         let mut t0 = Instant::now();
-        let Ok(text) = std::fs::read_to_string(self.dir.join("session.txt")) else { return false };
-        if let Some(r) = self.remote.as_mut() {
+        let Ok(text) = std::fs::read_to_string(app.dir.join("session.txt")) else { return false };
+        if let Some(r) = app.remote.as_mut() {
             r.restore_session(); // the "@id.base" entries below
         }
-        self.host_lines.clear();
+        app.host_lines.clear();
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
         for line in lines {
             if line.starts_with("window ") {
                 // Written after the tabs.
-                crate::popups::restore_line(line, &self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
+                crate::popups::restore_line(line, &app.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
                 continue;
             }
             let mut p = line.splitn(4, '\t');
             let (Some(snap), Some(hist), Some(urls)) = (p.next(), p.next(), p.next()) else {
-                self.host_lines.push(line.to_string()); // not a tab's: the host's
+                app.host_lines.push(line.to_string()); // not a tab's: the host's
                 continue;
             };
             let page = p.next().filter(|s| !s.is_empty()).map(String::from);
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
-            let held = strikes >= FLIP_AT || (strikes >= HOLD_ACTIVE_AT && self.tabs.len() == active);
+            let held = strikes >= FLIP_AT || (strikes >= HOLD_ACTIVE_AT && app.tabs.len() == active);
             let state = parse_snap(snap)
                 .filter(|_| !held)
                 .and_then(|(slot, want)| {
-                    let h = Hibernated::open(&self.snap_path(slot)).ok()?;
+                    let h = Hibernated::open(&app.snap_path(slot)).ok()?;
                     let got = h.user_word(SNAP_STAMP).ok();
                     if got != Some(want) {
                         log::info!(target: "session", "slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", history[hist]);
@@ -221,17 +222,17 @@ impl App {
             let remote = snap.strip_prefix('@').filter(|_| !held).and_then(|s| {
                 let (id, base) = s.split_once('.')?;
                 let (id, base) = (id.parse().ok()?, base.parse().ok()?);
-                let known = self.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
+                let known = app.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.id == id));
                 (known && base <= hist).then_some(State::Remote(crate::remote::Remote { id, base }))
             });
-            if let (Some(State::Remote(r)), Some(tabs)) = (&remote, self.remote.as_mut()) {
+            if let (Some(State::Remote(r)), Some(tabs)) = (&remote, app.remote.as_mut()) {
                 if let Some(t) = tabs.tabs.iter_mut().find(|t| t.id == r.id) {
-                    t.win = self.next_tab; // the id popups know it by
+                    t.win = app.next_tab; // the id popups know it by
                 }
             }
             let state = remote.unwrap_or(state);
-            self.tabs.push(Tab {
-                id: self.next_tab,
+            app.tabs.push(Tab {
+                id: app.next_tab,
                 state,
                 title: history[hist].clone(),
                 history,
@@ -246,49 +247,50 @@ impl App {
                     l
                 },
             });
-            self.next_tab += 1;
+            app.next_tab += 1;
         }
-        self.remove_orphan_snapshots();
-        if let Some(r) = self.remote.as_mut() {
+        app.remove_orphan_snapshots();
+        if let Some(r) = app.remote.as_mut() {
             // Content tabs no entry took (closed, or held after a crash).
-            let used: Vec<u64> = self.tabs.iter().filter_map(|t| if let State::Remote(r) = t.state { Some(r.id) } else { None }).collect();
+            let used: Vec<u64> = app.tabs.iter().filter_map(|t| if let State::Remote(r) = t.state { Some(r.id) } else { None }).collect();
             for k in (0..r.tabs.len()).rev().filter(|&k| !used.contains(&r.tabs[k].id)).collect::<Vec<_>>() {
                 r.close(k);
             }
         }
-        if self.tabs.is_empty() {
+        if app.tabs.is_empty() {
             return false;
         }
-        self.active = active.min(self.tabs.len() - 1);
-        let was_asleep = matches!(self.tabs[self.active].state, State::Asleep(_));
+        app.active = active.min(app.tabs.len() - 1);
+        let was_asleep = matches!(app.tabs[app.active].state, State::Asleep(_));
         // The tabs are known and none is woken yet: the window shows them now (not counted in
         // the restore time).
         let shown = Instant::now();
-        listed(self);
+        listed(host);
+        let app: &mut App = host.borrow_mut();
         t0 += shown.elapsed();
         crate::telemetry::stage("restore open", t0.elapsed());
         // Held: the caller opens a new tab instead.
         if strikes < HOLD_ACTIVE_AT {
             let t = Instant::now();
-            self.ensure_live();
+            app.ensure_live();
             crate::telemetry::stage("wake tab", t.elapsed());
         }
         // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
         // helper threads, so waking them later costs a normal revive (arena_rebase.rs). Only
         // after the active tab is up: on a hard disk their reads would hold up its own.
-        for (i, t) in self.tabs.iter().enumerate() {
-            if let (true, true, State::Asleep(h)) = (strikes == 0, i != self.active, &t.state) {
+        for (i, t) in app.tabs.iter().enumerate() {
+            if let (true, true, State::Asleep(h)) = (strikes == 0, i != app.active, &t.state) {
                 h.rebase_later();
             }
         }
         if was_asleep {
-            let n = &mut self.tabs[self.active].note;
+            let n = &mut app.tabs[app.active].note;
             *n = format!("restored from disk: {n}");
         }
-        let asleep = self.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
+        let asleep = app.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {ms:.1} ms", self.tabs.len());
-        crate::telemetry::event("restore", Some(ms), Some(self.tabs.len() as u64), None);
+        log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {ms:.1} ms", app.tabs.len());
+        crate::telemetry::event("restore", Some(ms), Some(app.tabs.len() as u64), None);
         true
     }
 

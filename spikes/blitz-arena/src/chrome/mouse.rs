@@ -4,7 +4,7 @@
 use super::html::{scroll_to_active, tab_at};
 use super::{Drag, Menu, MenuKind, tab_of};
 use super::chrome_h;
-use crate::engine::App;
+use super::Browser;
 use std::time::Instant;
 
 /// Id of the element whose hover style changes (tab parts share their tab's).
@@ -15,11 +15,11 @@ fn hover_key(id: String) -> String {
     }
 }
 
-impl App {
+impl Browser {
     /// Mouse button pressed over the chrome (window pixels).
     pub fn chrome_down(&mut self, x: f32, y: f32, button: u8) {
         let id = self.chrome_hit(x, y);
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         let in_menu = id.as_deref().is_some_and(|d| d.starts_with("m-") || d.starts_with("off-"));
         if self.shell.menu.is_some() && !in_menu && id.as_deref() != Some("menu") {
             self.shell.menu = None; // a click outside an open menu only closes it
@@ -34,7 +34,7 @@ impl App {
                 f.focused = false;
             }
         }
-        let tab = tab_of(&id).filter(|&k| k < self.tabs.len());
+        let tab = tab_of(&id).filter(|&k| k < self.app.tab_count());
         match (button, tab) {
             (0, Some(k)) if !id.starts_with("close-") => {
                 self.switch_tab(k);
@@ -43,7 +43,7 @@ impl App {
             (1, Some(k)) => self.close_tab_remembered(k),
             (1, None) if id.starts_with("bm-") => {
                 if let Some(url) = id[3..].parse::<usize>().ok().and_then(|k| self.shell.profile.bookmarks.get(k)).map(|b| b.url.clone()) {
-                    let i = self.active;
+                    let i = self.app.active;
                     self.navigate_user(&url, true);
                     self.switch_tab(i);
                 }
@@ -80,17 +80,15 @@ impl App {
             if let Some((_, _, track_h, _, thumb_h, max)) = self.scrollbar() {
                 let per_px = max / (track_h - thumb_h).max(1.0) as f64;
                 let to = (s0 + (y - y0) as f64 * per_px).clamp(0.0, max);
-                if let Some(r) = self.tabs[self.active].root() {
-                    r.scroll = to;
-                    self.content_dirty = true;
-                }
+                self.app.scroll_to(to);
+                self.app.content_dirty = true;
             }
             return;
         }
         if self.shell.url_drag && left {
             if let Some(c) = self.url_index(x).filter(|&c| c != self.shell.caret) {
                 self.shell.caret = c;
-                self.chrome_dirty = true;
+                self.app.chrome_dirty = true;
             }
             return;
         }
@@ -104,12 +102,11 @@ impl App {
                 let p = self.pinned();
                 let to = if d.tab < p { to.min(p - 1) } else { to.max(p) };
                 if to != d.tab {
-                    let t = self.tabs.remove(d.tab);
-                    self.tabs.insert(to, t);
-                    self.active = to;
+                    self.app.move_tab(d.tab, to);
+                    self.app.active = to;
                     d.tab = to;
                 }
-                self.chrome_dirty = true;
+                self.app.chrome_dirty = true;
             }
             self.shell.drag = Some(d);
         }
@@ -117,15 +114,15 @@ impl App {
         if id != self.shell.hover {
             self.shell.hover = id;
             self.shell.hover_since = Some(Instant::now());
-            self.chrome_dirty = true;
+            self.app.chrome_dirty = true;
         }
     }
 
     pub fn chrome_up(&mut self) {
         self.shell.url_drag = false;
         if self.shell.drag.take().is_some_and(|d| d.moved) || self.shell.sb_drag.take().is_some() {
-            self.chrome_dirty = true;
-            self.content_dirty = true;
+            self.app.chrome_dirty = true;
+            self.app.content_dirty = true;
         }
     }
 
@@ -135,24 +132,23 @@ impl App {
         if x < sx || y < chrome_h() as f32 {
             return false;
         }
-        let Some(r) = self.tabs[self.active].root() else { return false };
         if y >= ty && y < ty + th {
-            self.shell.sb_drag = Some((y, r.scroll));
+            self.shell.sb_drag = Some((y, self.app.scroll_pos(self.app.active)));
         } else {
-            let page = self.view().1 as f64 / self.zoom() as f64 * 0.9;
-            self.scroll_by(if y < ty { -page } else { page });
+            let page = self.app.view().1 as f64 / self.app.zoom() as f64 * 0.9;
+            self.app.scroll_by(if y < ty { -page } else { page });
         }
-        self.content_dirty = true;
+        self.app.content_dirty = true;
         true
     }
 
     /// Wheel over the chrome: scrolls an overflowing tab strip. True if taken.
     pub fn chrome_wheel(&mut self, _x: f32, y: f32, dy: f32) -> bool {
         // Over the diagnostics panel: scroll the console history (3 lines per notch).
-        if self.shell.panel && y >= (chrome_h() + self.view().1 as usize) as f32 {
+        if self.shell.panel && y >= (chrome_h() + self.app.view().1 as usize) as f32 {
             let max = crate::console::console_len().saturating_sub(1);
             self.shell.console_scroll = if dy > 0.0 { (self.shell.console_scroll + 3).min(max) } else { self.shell.console_scroll.saturating_sub(3) };
-            self.chrome_dirty = true;
+            self.app.chrome_dirty = true;
             return true;
         }
         if y >= 38.0 {
@@ -164,7 +160,7 @@ impl App {
         } else if dy < 0.0 {
             self.shell.tab_scroll += 1;
         }
-        self.chrome_dirty = true;
+        self.app.chrome_dirty = true;
         true
     }
 }
