@@ -179,7 +179,8 @@ impl Gpu {
                 // What vello::util::RenderContext asks for.
                 // Timestamps: the frame's GPU time (render_guard.rs) where supported.
                 required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
-                required_limits: crate::render::device_limits(),
+                // WebGL's eight draw buffers (gpu::gl shares this device).
+                required_limits: wgpu::Limits { max_color_attachment_bytes_per_sample: crate::render::color_bytes(&adapter), ..crate::render::device_limits() },
                 // render::memory_hints: the default reserved 128-256 MB device blocks (-270 MB
                 // private on the GTX 1070 when changed).
                 memory_hints: crate::render::memory_hints(),

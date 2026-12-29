@@ -18,6 +18,8 @@ const owners = new WeakMap();
 // Context state lives in a private field (Slot below); st() reaches it.
 const TOKEN = {};
 let st;
+// An object argument of another context: the call reports INVALID_OPERATION and does nothing.
+const FOREIGN = -(2 ** 53);
 const illegal = () => { throw new TypeError('Illegal constructor'); };
 let making = false;
 const make = (C, props) => { making = true; try { return Object.assign(new C(), props); } finally { making = false; } };
@@ -79,7 +81,13 @@ const shared = {
   get drawingBufferColorSpace() { st(this); return 'srgb'; },
   getContextAttributes() { const s = st(this); return s.lost ? null : Object.assign({}, s.attrs); },
   isContextLost() { return st(this).lost; },
-  getError() { const s = st(this); if (s.lostError) { s.lostError = false; return K.CONTEXT_LOST_WEBGL; } return s.lost ? K.NO_ERROR : gl(this, 'getError'); },
+  getError() {
+    const s = st(this);
+    if (s.lostError) { s.lostError = false; return K.CONTEXT_LOST_WEBGL; }
+    const e = s.pending;
+    s.pending = K.NO_ERROR;
+    return s.lost || e ? e : gl(this, 'getError');
+  },
   getSupportedExtensions() { return st(this).lost ? null : String(gl(this, 'getSupportedExtensions')).split(','); },
   getExtension(name) {
     const s = st(this);
@@ -97,13 +105,18 @@ const bufferSize = (c) => {
   return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
 };
 // One GL call (null once the context is lost).
-const gl = (x, f, ...a) => { const s = st(x); return s.lost ? null : N(OP.gl, s.id, F[f], ...a); };
+const gl = (x, f, ...a) => {
+  const s = st(x);
+  if (s.lost) return null;
+  if (a.includes(FOREIGN)) { N(OP.gl, s.id, F.synthError, K.INVALID_OPERATION); return null; }
+  return N(OP.gl, s.id, F[f], ...a);
+};
 const err = (x, e) => { gl(x, 'synthError', e); };
 // A wrapper argument: its id, 0 for null, -1 for another context's object; TypeError otherwise.
 function obj(x, o, kind, nullable = true) {
   if (o === null || o === undefined) { if (nullable) return 0; throw new TypeError('expected ' + kind); }
   if (!(o instanceof C[kind]) && !(kind === 'WebGLVertexArrayObject' && o instanceof C.WebGLVertexArrayObjectOES)) throw new TypeError('expected ' + kind);
-  return o[CTX] === x && o[GEN] === st(x).gen ? o[ID] : -1;
+  return o[CTX] === x && o[GEN] === st(x).gen ? o[ID] : FOREIGN;
 }
 function wrap(x, kind, id) {
   if (id === null || id === undefined || id <= 0) return null;
@@ -153,7 +166,7 @@ const M = {
     if (data === null || data === undefined) return err(this, K.INVALID_VALUE);
     gl(this, 'bufferSubData', t, off, bytes(data, srcOffset, length || undefined));
   },
-  checkFramebufferStatus(t) { return st(this).lost ? 0 : gl(this, 'checkFramebufferStatus', t); },
+  checkFramebufferStatus(t) { return st(this).lost ? K.FRAMEBUFFER_UNSUPPORTED : gl(this, 'checkFramebufferStatus', t); },
   clear(m) { sync(this); gl(this, 'clear', m); drew(this); },
   clearColor(r, gg, b, a) { gl(this, 'clearColor', r, gg, b, a); },
   clearDepth(d) { gl(this, 'clearDepth', d); },
@@ -180,8 +193,8 @@ const M = {
   detachShader(p, s) { gl(this, 'detachShader', obj(this, p, 'WebGLProgram', false), obj(this, s, 'WebGLShader', false)); },
   disable(c) { gl(this, 'disable', c); },
   disableVertexAttribArray(i) { gl(this, 'disableVertexAttribArray', i); },
-  drawArrays(m, f, n) { sync(this); gl(this, 'drawArrays', m, f, n, 1); drew(this); },
-  drawElements(m, n, t, o) { sync(this); gl(this, 'drawElements', m, n, t, o, 1); drew(this); },
+  drawArrays(m, f, n) { sync(this); gl(this, 'drawArrays', m, f | 0, n | 0, 1); drew(this); },
+  drawElements(m, n, t, o) { sync(this); gl(this, 'drawElements', m, n | 0, t, o, 1); drew(this); },
   enable(c) { gl(this, 'enable', c); },
   enableVertexAttribArray(i) { gl(this, 'enableVertexAttribArray', i); },
   finish() { gl(this, 'finish'); },
@@ -240,7 +253,7 @@ const M = {
     if (p === K.CURRENT_VERTEX_ATTRIB && r) return r[0] === K.INT ? new Int32Array(r.slice(1)) : r[0] === K.UNSIGNED_INT ? new Uint32Array(r.slice(1)) : new Float32Array(r.slice(1));
     return r;
   },
-  getVertexAttribOffset(i, p) { return p === K.VERTEX_ATTRIB_ARRAY_POINTER ? gl(this, 'getVertexAttrib', i, p) : (err(this, K.INVALID_ENUM), 0); },
+  getVertexAttribOffset(i, p) { return p === K.VERTEX_ATTRIB_ARRAY_POINTER ? gl(this, 'getVertexAttrib', i, p) || 0 : (err(this, K.INVALID_ENUM), 0); },
   hint(t, m) { gl(this, 'hint', t, m); },
   isBuffer(x) { return !!x && obj(this, x, 'WebGLBuffer') > 0 && gl(this, 'isBuffer', x[ID]); },
   isEnabled(c) { return !!gl(this, 'isEnabled', c); },
@@ -284,7 +297,7 @@ const M = {
   viewport(x, y, w, h) { gl(this, 'viewport', x, y, w, h); },
 };
 for (const k of ['Buffer', 'Framebuffer', 'Program', 'Renderbuffer', 'Shader', 'Texture']) {
-  M['delete' + k] = function (x) { const id = obj(this, x, 'WebGL' + k); if (id > 0) gl(this, 'delete' + k, id); };
+  M['delete' + k] = function (x) { const id = obj(this, x, 'WebGL' + k); if (id > 0 || id === FOREIGN) gl(this, 'delete' + k, id); };
 }
 // uniform{1,2,3,4}{f,i,ui}[v], uniformMatrix{2,3,4}[x{2,3,4}]fv
 const VEC = new Set([K.FLOAT_VEC2, K.FLOAT_VEC3, K.FLOAT_VEC4, K.INT_VEC2, K.INT_VEC3, K.INT_VEC4, K.BOOL_VEC2, K.BOOL_VEC3, K.BOOL_VEC4, K.UNSIGNED_INT_VEC2, K.UNSIGNED_INT_VEC3, K.UNSIGNED_INT_VEC4,
@@ -337,6 +350,7 @@ function texImage(ctx, sub, t, level, internal, r, dims, x = 0, y = 0, z = 0) {
   if (r.length <= 3 && dims === 2 && source(r[2])) {
     [format, type, src] = r; // (format, type, source)
   } else if (dims === 2) {
+    if (r.length <= 3) throw new TypeError('texImage: unsupported source');
     if (sub) [w, h, format, type, src] = r; else [w, h, border, format, type, src] = r;
   } else if (sub) [d, w, h, format, type, src] = [r[2], r[0], r[1], r[3], r[4], r[5]];
   else [w, h, d, border, format, type, src] = r;
@@ -375,7 +389,7 @@ const M2 = {
     if (!ArrayBuffer.isView(dst)) throw new TypeError('getBufferSubData: expected an ArrayBufferView');
     const el = dst.BYTES_PER_ELEMENT || 1;
     const n = (length || (dst.length - dstOffset)) * el;
-    if (dstOffset > dst.length || n < 0) return err(this, K.INVALID_VALUE);
+    if (dstOffset > dst.length || n < 0 || dstOffset * el + n > dst.byteLength) return err(this, K.INVALID_VALUE);
     const r = gl(this, 'getBufferSubData', t, off, n);
     if (r) new Uint8Array(dst.buffer, dst.byteOffset + dstOffset * el, n).set(r);
   },
@@ -404,9 +418,9 @@ const M2 = {
   drawElementsInstanced(m, n, t, o, inst) { sync(this); gl(this, 'drawElements', m, n, t, o, inst); drew(this); },
   drawRangeElements(m, s, e, n, t, o) { if (e < s) return err(this, K.INVALID_VALUE); sync(this); gl(this, 'drawElements', m, n, t, o, 1); drew(this); },
   drawBuffers(list) { gl(this, 'drawBuffers', ...Array.from(list)); },
-  clearBufferfv(b, i, v, off = 0) { sync(this); gl(this, 'clearBuffer', b, i, K.FLOAT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
-  clearBufferiv(b, i, v, off = 0) { sync(this); gl(this, 'clearBuffer', b, i, K.INT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
-  clearBufferuiv(b, i, v, off = 0) { sync(this); gl(this, 'clearBuffer', b, i, K.UNSIGNED_INT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
+  clearBufferfv(b, i, v, off = 0) { if (v.length - off < (b === K.COLOR ? 4 : 1)) return err(this, K.INVALID_VALUE); sync(this); gl(this, 'clearBuffer', b, i, K.FLOAT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
+  clearBufferiv(b, i, v, off = 0) { if (v.length - off < (b === K.COLOR ? 4 : 1)) return err(this, K.INVALID_VALUE); sync(this); gl(this, 'clearBuffer', b, i, K.INT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
+  clearBufferuiv(b, i, v, off = 0) { if (v.length - off < (4)) return err(this, K.INVALID_VALUE); sync(this); gl(this, 'clearBuffer', b, i, K.UNSIGNED_INT, v[off], v[off + 1], v[off + 2], v[off + 3]); drew(this); },
   clearBufferfi(b, i, depth, stencil) { sync(this); gl(this, 'clearBuffer', b, i, K.FLOAT, depth, stencil, 0, 0); drew(this); },
   createQuery() { return wrap(this, 'WebGLQuery', gl(this, 'createQuery')); },
   deleteQuery(q) { const id = obj(this, q, 'WebGLQuery'); if (id > 0) gl(this, 'deleteQuery', id); },
@@ -459,6 +473,14 @@ const M2 = {
   bindVertexArray(v) { gl(this, 'bindVertexArray', obj(this, v, 'WebGLVertexArrayObject')); },
 };
 
+// A lost context still hands out objects (WebGL 1.0 5.14); they belong to no generation.
+const lostObject = (ctx, kind) => make(C[kind], { [ID]: -1, [CTX]: ctx, [GEN]: -1 });
+for (const src of [M, M2]) {
+  for (const k of Object.keys(src).filter((n) => /^create(Buffer|Framebuffer|Program|Renderbuffer|Shader|Texture|Query|Sampler|VertexArray)$/.test(n))) {
+    const f = src[k];
+    src[k] = function (...a) { return st(this).lost ? lostObject(this, 'WebGL' + k.slice(6)) : f.apply(this, a); };
+  }
+}
 function extension(ctx, name) {
   const ext = (consts, fns = {}) => Object.assign(Object.create(Object.prototype), consts, fns);
   switch (name) {
@@ -468,7 +490,7 @@ function extension(ctx, name) {
       vertexAttribDivisorANGLE: (i, d) => M2.vertexAttribDivisor.call(ctx, i, d),
     });
     case 'OES_vertex_array_object': return ext({ VERTEX_ARRAY_BINDING_OES: 0x85B5 }, {
-      createVertexArrayOES: () => { const id = gl(ctx, 'createVertexArray'); return id ? make(C.WebGLVertexArrayObjectOES, { [ID]: id, [CTX]: ctx, [GEN]: st(ctx).gen }) : null; },
+      createVertexArrayOES: () => { if (st(ctx).lost) return lostObject(ctx, 'WebGLVertexArrayObjectOES'); const id = gl(ctx, 'createVertexArray'); return id ? make(C.WebGLVertexArrayObjectOES, { [ID]: id, [CTX]: ctx, [GEN]: st(ctx).gen }) : null; },
       deleteVertexArrayOES: (v) => M2.deleteVertexArray.call(ctx, v),
       isVertexArrayOES: (v) => M2.isVertexArray.call(ctx, v),
       bindVertexArrayOES: (v) => M2.bindVertexArray.call(ctx, v),
@@ -489,7 +511,7 @@ function extension(ctx, name) {
 
 function lose(ctx) {
   const s = st(ctx);
-  if (s.lost) return err(ctx, K.INVALID_OPERATION);
+  if (s.lost) { s.pending = K.INVALID_OPERATION; return; }
   s.lost = true; s.lostError = true; s.restorable = false;
   setTimeout(() => {
     const ev = new WebGLContextEvent('webglcontextlost', { cancelable: true, statusMessage: '' });
@@ -501,11 +523,12 @@ function lose(ctx) {
 function restore(ctx) {
   const s = st(ctx);
   if (!s.lost) return err(ctx, K.INVALID_OPERATION);
+  if (!s.restorable) s.pending = K.INVALID_OPERATION;
   setTimeout(() => {
     if (!s.restorable) return;
     s.gen++; s.objs = new Map(); s.exts = {}; s.bw = s.bh = -1; s.drawFb = 0;
     s.id = newContext(s.canvas, s.v2 ? 2 : 1, s.attrs);
-    s.lost = false;
+    s.lost = false; s.pending = 0;
     s.canvas.dispatchEvent(new WebGLContextEvent('webglcontextrestored', {}));
   }, 0);
 }
@@ -539,7 +562,7 @@ function context(canvas, kind, opts) {
   const id = newContext(canvas, v2 ? 2 : 1, attrs);
   if (!id) return null;
   const Ctor = v2 ? WebGL2RenderingContext : WebGLRenderingContext;
-  const ctx = new Ctor(TOKEN, { id, canvas, v2, attrs, objs: new Map(), exts: {}, gen: 1, lost: false, lostError: false, restorable: false, bw: -1, bh: -1, drawFb: 0, presenting: false });
+  const ctx = new Ctor(TOKEN, { id, canvas, v2, attrs, objs: new Map(), exts: {}, gen: 1, lost: false, lostError: false, pending: 0, restorable: false, bw: -1, bh: -1, drawFb: 0, presenting: false });
   owners.set(canvas, ctx);
   return ctx;
 }

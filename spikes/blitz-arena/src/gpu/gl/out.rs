@@ -49,13 +49,13 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
             Some(i) => i,
             None => {
                 all.retain(|o| !(o.slot == slot && o.ctx == ctx));
-                let dev = match device::create_device(&serde_json::json!({})) {
+                let dev = match device::create_device(&device::gl_request()) {
                     Ok(d) => d,
                     Err(e) if device::is_lost(&e) => {
                         all.retain(|o| o.dev.shared);
                         super::super::table::drop_own_devices();
                         device::reset();
-                        device::create_device(&serde_json::json!({})).ok()?
+                        device::create_device(&device::gl_request()).ok()?
                     }
                     Err(_) => return None,
                 };

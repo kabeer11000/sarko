@@ -156,7 +156,7 @@ Object.assign(GPUBuffer.prototype, {
 const GPUTexture = base('GPUTexture');
 for (const k of ['width', 'height', 'depthOrArrayLayers', 'mipLevelCount', 'sampleCount', 'dimension', 'format', 'usage']) Object.defineProperty(GPUTexture.prototype, k, { get() { return this._d[k]; } });
 Object.assign(GPUTexture.prototype, {
-  createView(desc = {}) { const id = N(OP.view, this[ID], json(desc)); return track(make(GPUTextureView, { [ID]: id, label: desc.label || '' })); },
+  createView(desc = {}) { const id = N(OP.view, this[ID], json(desc)); return track(make(GPUTextureView, { [ID]: id, _fmt: desc.format || this._d.format, _samples: this._d.sampleCount, label: desc.label || '' })); },
   destroy() { N(OP.destroy, this[ID]); },
 });
 const GPUTextureView = base('GPUTextureView');
@@ -229,6 +229,11 @@ class GPUQueue extends GPUObjectBase {
   }
 }
 
+// Pipeline-overridable constants are WebIDL doubles: NaN and infinities are TypeErrors.
+const finite = (stage) => {
+  for (const v of Object.values((stage && stage.constants) || {})) if (!Number.isFinite(Number(v))) throw new TypeError('pipeline constants must be finite');
+};
+
 class GPUDevice extends EventTarget {
   constructor() { if (!making) illegal(); super(); this.label = ''; this._onerr = null; }
   // ponytail: hidden while our own dispatch runs, since prelude.js invoke() also calls
@@ -268,22 +273,26 @@ class GPUDevice extends EventTarget {
     return this._make(GPUBindGroup, OP.bindGroup, { label: desc.label, layout: desc.layout, entries });
   }
   createShaderModule(desc) { return this._make(GPUShaderModule, OP.shader, { label: desc.label, code: String(desc.code) }); }
-  createComputePipeline(desc) { return this._make(GPUComputePipeline, OP.computePipeline, desc); }
-  createRenderPipeline(desc) { return this._make(GPURenderPipeline, OP.renderPipeline, desc); }
+  createComputePipeline(desc) { finite(desc.compute); return this._make(GPUComputePipeline, OP.computePipeline, desc); }
+  createRenderPipeline(desc) { finite(desc.vertex); finite(desc.fragment); return this._make(GPURenderPipeline, OP.renderPipeline, desc); }
   _async(f) {
     N(OP.pushScope, this[ID], 0); N(OP.pushScope, this[ID], 2);
-    let p;
-    try { p = f(); } finally {
-      const internal = N(OP.popScope, this[ID]), validation = N(OP.popScope, this[ID]);
-      const e = validation || internal;
-      if (e && e !== '!empty') return Promise.reject(new GPUPipelineError(JSON.parse(e)[1], { reason: validation ? 'validation' : 'internal' }));
-    }
+    let p, thrown;
+    try { p = f(); } catch (x) { thrown = x; }
+    const internal = N(OP.popScope, this[ID]), validation = N(OP.popScope, this[ID]);
+    const e = validation || internal;
+    if (thrown) return Promise.reject(thrown);
+    if (e && e !== '!empty') return Promise.reject(new GPUPipelineError(JSON.parse(e)[1], { reason: validation ? 'validation' : 'internal' }));
     return Promise.resolve(p);
   }
   createComputePipelineAsync(desc) { return this._async(() => this.createComputePipeline(desc)); }
   createRenderPipelineAsync(desc) { return this._async(() => this.createRenderPipeline(desc)); }
   createCommandEncoder(desc = {}) { return make(GPUCommandEncoder, { [DEV]: this, label: desc.label || '', _c: [], _open: null }); }
-  createRenderBundleEncoder(desc) { return make(GPURenderBundleEncoder, { [DEV]: this, _e: { _c: [] }, label: (desc && desc.label) || '' }); }
+  createRenderBundleEncoder(desc) {
+    const d = { colorFormats: Array.from(desc.colorFormats), depthStencilFormat: desc.depthStencilFormat, sampleCount: desc.sampleCount ?? 1, maxColors: this.limits.maxColorAttachments, maxBytes: this.limits.maxColorAttachmentBytesPerSample };
+    N(OP.validate, this[ID], '', json(d)); touch(this);
+    return make(GPURenderBundleEncoder, { [DEV]: this, _e: { _c: [] }, _sig: signature(d.colorFormats, d.depthStencilFormat, d.sampleCount), label: desc.label || '' });
+  }
   createQuerySet(desc) { return this._make(GPUQuerySet, OP.querySet, desc, { _type: desc.type, _count: desc.count }); }
   pushErrorScope(filter) {
     const i = FILTERS.indexOf(filter);
@@ -300,15 +309,41 @@ class GPUDevice extends EventTarget {
 }
 
 // ------------------------------------------------------------------ encoders
+// Attachment formats of a pass or bundle; null when a view's format is unknown.
+const signature = (colors, depth, samples) => {
+  if (Array.from(colors).includes(undefined)) return null;
+  const c = Array.from(colors, (f) => f || '');
+  while (c.length && !c[c.length - 1]) c.pop();
+  return c.join() + '|' + (depth || '') + '|' + samples;
+};
+
+// Encoder state (open, locked while a pass is open, ended): misuse is a validation error,
+// never an exception. `_bad` is the first error that finish() reports.
 class GPUCommandEncoder extends GPUObjectBase {
-  _rec(...c) { if (this._open) throw domErr('OperationError', 'a pass is open'); this._c.push(c); }
-  beginComputePass(desc = {}) { this._rec('cp'); const p = make(GPUComputePassEncoder, { _e: this, label: desc.label || '' }); this._open = p; return p; }
+  // Without arguments: only the state check, nothing recorded.
+  _rec(...c) {
+    if (this._ended) this._fail('the encoder is finished');
+    else if (this._open) this._bad ||= 'a pass is still open';
+    else { if (c.length) this._c.push(c); return true; }
+    return false;
+  }
+  _fail(msg) { N(OP.validate, this[DEV][ID], msg); touch(this[DEV]); }
+  _begin(C, desc, extra, ...c) {
+    const ok = this._rec(...c);
+    const p = make(C, { _e: this, _dead: !ok, _depth: 0, label: desc.label || '', ...extra });
+    if (ok) this._open = p;
+    return p;
+  }
+  beginComputePass(desc = {}) { return this._begin(GPUComputePassEncoder, desc, {}, 'cp'); }
   beginRenderPass(desc) {
-    this._rec('rp', {
-      colorAttachments: Array.from(desc.colorAttachments || [], (a) => (a ? { ...a, clearValue: a.clearValue && typeof a.clearValue[Symbol.iterator] === 'function' ? Array.from(a.clearValue) : a.clearValue } : null)),
-      depthStencilAttachment: desc.depthStencilAttachment, occlusionQuerySet: desc.occlusionQuerySet,
-    });
-    const p = make(GPURenderPassEncoder, { _e: this, label: desc.label || '' }); this._open = p; return p;
+    const colors = Array.from(desc.colorAttachments || [], (a) => (a ? { ...a, clearValue: a.clearValue && typeof a.clearValue[Symbol.iterator] === 'function' ? Array.from(a.clearValue) : a.clearValue } : null));
+    const ds = desc.depthStencilAttachment, depth = ds && ds.view;
+    const fmt = (v) => v && (v._fmt || (v._d && v._d.format));
+    const view = colors.map((a) => a && a.view).concat(depth).find(Boolean);
+    const sig = signature(colors.map((a) => (a ? fmt(a.view) : null)), fmt(depth), (view && (view._samples || (view._d && view._d.sampleCount))) || 1);
+    const p = this._begin(GPURenderPassEncoder, desc, { _sig: sig }, 'rp', { colorAttachments: colors, depthStencilAttachment: ds, occlusionQuerySet: desc.occlusionQuerySet });
+    if (ds && ds.depthLoadOp === 'clear' && /^depth/.test(fmt(depth)) && !(ds.depthClearValue >= 0 && ds.depthClearValue <= 1)) this._bad ||= 'depthClearValue must be given, in [0, 1]';
+    return p;
   }
   copyBufferToBuffer(src, a, b, c, d) {
     if (typeof a === 'object') this._rec('c2b', src, 0, a, 0, b === undefined ? null : b); // (src, dst[, size])
@@ -320,25 +355,42 @@ class GPUCommandEncoder extends GPUObjectBase {
   clearBuffer(buf, offset = 0, size) { this._rec('clr', buf, offset, size === undefined ? null : size); }
   resolveQuerySet(qs, first, count, dst, dstOffset) { this._rec('rqs', qs, first, count, dst, dstOffset); }
   writeTimestamp() {}
-  pushDebugGroup() {} popDebugGroup() {} insertDebugMarker() {}
+  pushDebugGroup() { if (this._rec()) this._depth = (this._depth || 0) + 1; }
+  popDebugGroup() { if (this._rec() && !this._depth) this._bad ||= 'popDebugGroup without a group'; else if (this._depth) this._depth--; }
+  insertDebugMarker() { this._rec(); }
   finish(desc = {}) {
-    if (this._open) throw domErr('OperationError', 'a pass is still open');
     const dev = this[DEV];
-    const id = N(OP.finish, dev[ID], json(this._c));
+    const error = this._ended ? 'the encoder is finished' : this._open ? 'a pass is still open' : this._bad || (this._depth ? 'unbalanced debug groups' : null);
+    this._ended = true;
+    if (error) this._fail(error);
+    const id = error ? 0 : N(OP.finish, dev[ID], json(this._c));
     this._c = [];
     touch(dev);
     return make(GPUCommandBuffer, { [ID]: id, label: desc.label || '' });
   }
 }
 class PassBase extends GPUObjectBase {
-  _rec(...c) { this._e._c.push(c); }
+  _rec(...c) {
+    if (this._ended) this._e._fail('the pass has ended');
+    else if (!this._dead && !this._e._ended) { if (c.length) this._e._c.push(c); return true; }
+    return false;
+  }
   setPipeline(p) { this._rec('pip', p); }
   setBindGroup(i, bg, offs, start, len) {
     const o = offs === undefined ? [] : ArrayBuffer.isView(offs) ? Array.from(offs.subarray(start || 0, (start || 0) + (len ?? offs.length - (start || 0)))) : Array.from(offs);
     this._rec('bg', i, bg || null, o);
   }
-  end() { this._rec('end'); this._e._open = null; }
-  pushDebugGroup() {} popDebugGroup() {} insertDebugMarker() {}
+  end() {
+    if (this._ended || this._e._ended) return this._e._fail('the pass or its encoder has ended');
+    if (!this._dead) {
+      if (this._depth) this._e._bad ||= 'unbalanced debug groups';
+      this._e._c.push(['end']); this._e._open = null;
+    }
+    this._ended = true;
+  }
+  pushDebugGroup() { if (this._rec()) this._depth++; }
+  popDebugGroup() { if (this._rec() && !this._depth) this._e._bad ||= 'popDebugGroup without a group'; else if (this._depth) this._depth--; }
+  insertDebugMarker() { this._rec(); }
 }
 class GPUComputePassEncoder extends PassBase {
   dispatchWorkgroups(x, y = 1, z = 1) { this._rec('wg', x, y, z); }
@@ -359,12 +411,29 @@ class GPURenderPassEncoder extends PassBase {
   endOcclusionQuery() { this._rec('eoq'); }
   // A bundle is its recorded commands, replayed into the pass.
   // ponytail: pipeline and bindings stay set afterwards (the spec clears them).
-  executeBundles(bundles) { for (const b of bundles) for (const c of b._c) this._rec(...c); }
+  executeBundles(bundles) {
+    for (const b of bundles) {
+      if (this._sig && b._sig && b._sig !== this._sig) this._e._bad ||= 'render bundle formats differ from the pass';
+      for (const c of b._c) this._rec(...c);
+    }
+  }
 }
 class GPURenderBundle extends GPUObjectBase {}
 class GPURenderBundleEncoder extends PassBase {
-  finish(desc = {}) { return make(GPURenderBundle, { [DEV]: this[DEV], _c: this._e._c.splice(0), label: desc.label || '' }); }
+  _fail(msg) { N(OP.validate, this[DEV][ID], msg); touch(this[DEV]); }
+  _rec(...c) {
+    if (this._ended) this._fail('the render bundle encoder is finished');
+    else { if (c.length) this._e._c.push(c); return true; }
+    return false;
+  }
+  finish(desc = {}) {
+    if (this._ended) this._fail('the render bundle encoder is finished');
+    else if (this._depth) this._fail('unbalanced debug groups');
+    this._ended = true;
+    return make(GPURenderBundle, { [DEV]: this[DEV], _c: this._e._c.splice(0), _sig: this._sig, label: desc.label || '' });
+  }
 }
+GPURenderBundleEncoder.prototype._depth = 0;
 for (const m of ['setVertexBuffer', 'setIndexBuffer', 'draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect'])
   Object.defineProperty(GPURenderBundleEncoder.prototype, m, Object.getOwnPropertyDescriptor(GPURenderPassEncoder.prototype, m));
 delete GPURenderBundleEncoder.prototype.end;

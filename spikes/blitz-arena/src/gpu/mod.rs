@@ -17,6 +17,7 @@ mod cmd;
 mod compose;
 mod desc;
 mod device;
+mod iface;
 pub mod gl;
 mod readback;
 pub mod selftest;
@@ -71,6 +72,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("present", 990),
     ("copyExternal", 991),
     ("querySet", 992),
+    // Validation done by webgpu.js or iface.rs, reported into the device error scopes.
+    ("validate", 997),
     ("deviceDestroy", 993),
     ("decodeImage", 994),
     ("release", 995),
@@ -331,7 +334,8 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         st.next_id += 1;
         st.log.push(Entry { id, op, parent, json: json.to_string(), destroyed: false, released: false, key: k });
         st.refs.insert(id, 1);
-        if dedupes(op) {
+        // An invalid object is never shared: every identical call must report its error again.
+        if dedupes(op) && with_table(slot, st, |t| t.is_valid(id)) {
             st.dedupe.insert(k, id);
         }
         return Ret::Num(id as f64);

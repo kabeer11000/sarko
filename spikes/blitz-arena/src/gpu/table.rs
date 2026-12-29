@@ -66,13 +66,15 @@ pub(super) enum Obj {
     /// `mapped`: (offset, size) of the page's current mapping.
     Buffer { b: wgpu::Buffer, usage: u32, mapped: Option<(u64, u64)> },
     /// `canvas`: a canvas context's current texture (not saved; redrawn every frame).
-    Texture { t: wgpu::Texture, canvas: bool },
+    /// `usage` as the page asked (wgpu's also has the copy usages freeze needs).
+    Texture { t: wgpu::Texture, canvas: bool, usage: u32 },
     View(wgpu::TextureView),
     Sampler(wgpu::Sampler),
     Bgl(wgpu::BindGroupLayout),
     Pl(wgpu::PipelineLayout),
     Bg(wgpu::BindGroup),
-    Shader(wgpu::ShaderModule, String),
+    /// Module, compilation messages (JSON), WGSL source (iface.rs).
+    Shader(wgpu::ShaderModule, String, String),
     Compute(wgpu::ComputePipeline),
     Render(wgpu::RenderPipeline),
     Cmd(Option<wgpu::CommandBuffer>),
@@ -337,6 +339,10 @@ impl Table {
         self.dead.remove(&id);
     }
 
+    pub(super) fn is_valid(&self, id: u32) -> bool {
+        !self.dead.contains(&id) && !matches!(self.obj(id), Some(Obj::Invalid))
+    }
+
     pub(super) fn is_dead(&self, id: u32) -> bool {
         self.dead.contains(&id)
     }
@@ -385,7 +391,7 @@ impl Table {
         self.cur = self.dev_of(id);
         match op {
             975 => match self.obj(id) {
-                Some(Obj::Shader(_, info)) => Ret::Str(info.clone()),
+                Some(Obj::Shader(_, info, _)) => Ret::Str(info.clone()),
                 _ => Ret::Str("[]".into()),
             },
             976 => self.map_async(id, n(a, 1) as u32, n(a, 2) as u64, n(a, 3) as u64),
@@ -483,6 +489,19 @@ impl Table {
                 let errs = d.drain_errors();
                 Ret::Str(serde_json::to_string(&errs).unwrap_or_default())
             }
+            // (device, message) or (device, "", render bundle encoder descriptor).
+            997 => {
+                let Some(d) = self.devs.get(&id) else { return Ret::Undef };
+                let mut msg = a.get(1).map_or("", Arg::str).to_string();
+                if msg.is_empty() {
+                    let v = serde_json::from_str(a.get(2).map_or("", Arg::str)).unwrap_or_default();
+                    msg = super::iface::bundle(d.device.features(), &v).err().unwrap_or_default();
+                }
+                if !msg.is_empty() {
+                    self.invalid(id, msg);
+                }
+                Ret::Undef
+            }
             988 => {
                 if let Some(d) = self.devs.get(&id) {
                     let _ = d.device.poll(wgpu::PollType::wait_indefinitely());
@@ -569,7 +588,7 @@ impl Table {
         });
         let id = self.next_cmd;
         self.next_cmd += 1;
-        self.objs.insert(id, (dev, Obj::Texture { t, canvas: true }));
+        self.objs.insert(id, (dev, Obj::Texture { t, canvas: true, usage: wgpu::TextureUsages::all().bits() }));
         self.canvas.insert(node, id);
         Ret::Num(id as f64)
     }

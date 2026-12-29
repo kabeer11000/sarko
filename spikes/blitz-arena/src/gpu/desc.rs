@@ -176,11 +176,11 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
                 usage,
                 view_formats: &vf,
             });
-            Obj::Texture { t: tex, canvas: false }
+            Obj::Texture { t: tex, canvas: false, usage: bits }
         }
         966 => {
-            let tex = match t.obj(parent) {
-                Some(Obj::Texture { t, .. }) => t,
+            let (tex, allowed) = match t.obj(parent) {
+                Some(Obj::Texture { t, usage, .. }) => (t, *usage),
                 _ => return Err(E::Invalid("createView: invalid GPUTexture".into())),
             };
             let opt = |k: &str| v.get(k).and_then(V::as_f64).map(|x| x as u32);
@@ -188,6 +188,9 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
                 Some(s) => Some(en(s)?),
                 None => None,
             };
+            if opt("usage").is_some_and(|u| u & !allowed != 0) {
+                return Err(E::Invalid("createView: usage is not a subset of the texture usage".into()));
+            }
             let dimension = match v.get("dimension").and_then(V::as_str) {
                 Some(s) => Some(en(s)?),
                 None => None,
@@ -253,7 +256,7 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
                     serde_json::json!({ "message": m.message, "type": ty, "lineNum": line, "linePos": pos, "offset": off, "length": len })
                 })
                 .collect();
-            Obj::Shader(m, V::Array(msgs).to_string())
+            Obj::Shader(m, V::Array(msgs).to_string(), code.to_string())
         }
         972 => {
             let c = v.get("compute").unwrap_or(&V::Null);
@@ -293,8 +296,15 @@ pub(super) fn create(t: &Table, op: i32, _id: u32, parent: u32, dev: u32, v: &V)
 
 pub(super) fn shader_of<'a>(t: &'a Table, v: &V) -> R<&'a wgpu::ShaderModule> {
     match t.obj(id(v)) {
-        Some(Obj::Shader(m, _)) => Ok(m),
+        Some(Obj::Shader(m, ..)) => Ok(m),
         _ => Err(E::Invalid("invalid GPUShaderModule".into())),
+    }
+}
+
+pub(super) fn source_of<'a>(t: &'a Table, v: &V) -> &'a str {
+    match t.obj(id(v)) {
+        Some(Obj::Shader(_, _, code)) => code,
+        _ => "",
     }
 }
 

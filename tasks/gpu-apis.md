@@ -245,3 +245,19 @@ Open:
    registering them as listeners (wrong order; double calls for classes that register them);
    webgpu.js hides `onuncapturederror` during its own dispatch (ponytail).
 5. Real sites: webgpu samples (hello triangle, compute boids), three.js WebGPU examples.
+
+## Round 2026-12-29: conformance on Linux (llvmpipe)
+
+Both suites run meaningfully on a VM without a GPU (software Vulkan, about 100 s each with
+4 jobs). Not meaningful there: speed (large_draw/large_dispatch time out), presentation through
+the GPU compositor, D3D12/DXC and driver behaviour.
+
+- WebGL: 23240 to 23669 of 24092 subtests.
+- WebGPU: every file crashed on Linux (module stencil ABI, js_sm/stencil.rs); the original
+  subset then passed 5683/5720. The subset was widened to 405 files: 15361 to 17603 of 17810.
+- Rules wgpu leaves to us live in src/gpu/iface.rs (stage interfaces, bundle descriptors) and
+  in webgpu.js (encoder state). Invalid objects are never deduped.
+- The shared renderer device now requests up to 64 color bytes per sample (render.rs), so a
+  WebGPU page on that device is not stopped at 32. Verify on a real GPU.
+- Open: importExternalTexture, snorm10-10-10-2, bundle state reset after executeBundles,
+  WebGL transform feedback, drawImage of a WebGL canvas. Re-baseline tests/wpt/expect on Windows.

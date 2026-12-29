@@ -160,6 +160,14 @@ pub(super) fn adapter_json() -> Option<String> {
     Some(v.to_string())
 }
 
+/// The limits WebGL's device needs over WebGPU's defaults: eight RGBA8 draw buffers.
+pub(super) fn gl_request() -> V {
+    match adapter() {
+        Some(a) => serde_json::json!({ "requiredLimits": { "maxColorAttachmentBytesPerSample": crate::render::color_bytes(&a) } }),
+        None => serde_json::json!({}),
+    }
+}
+
 pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     let t0 = std::time::Instant::now();
     let a = adapter().ok_or_else(|| desc::E::Op("no GPU adapter".into()))?;

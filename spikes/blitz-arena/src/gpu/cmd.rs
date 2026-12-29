@@ -309,6 +309,8 @@ pub(super) fn render_pipeline(t: &Table, device: &wgpu::Device, v: &V) -> Result
         Some(f) => Some(desc::shader_of(t, &f["module"])?),
         None => None,
     };
+    let fs_code = fs.map(|f| desc::source_of(t, &f["module"]));
+    super::iface::render_pipeline(desc::source_of(t, &vs["module"]), fs_code, v, &targets).map_err(E::Invalid)?;
     let (vc, fc) = (desc::constants(vs), fs.map(desc::constants).unwrap_or_default());
     let vconsts: Vec<(&str, f64)> = vc.iter().map(|(k, x)| (k.as_str(), *x)).collect();
     let fconsts: Vec<(&str, f64)> = fc.iter().map(|(k, x)| (k.as_str(), *x)).collect();

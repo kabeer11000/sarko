@@ -134,7 +134,27 @@ struct VSlot {
     stride: u64,
     step: wgpu::VertexStepMode,
     attrs: Vec<wgpu::VertexAttribute>,
-    key: (u32, u64, bool, u64),
+    key: (u32, u64, u32, u64),
+}
+
+/// WebGPU steps instance buffers once per instance: a divisor above 1 gets a buffer with every
+/// element repeated.
+/// ponytail: built per draw and capped at 64 MB; cache by (buffer version, divisor) if a page
+/// draws such instances every frame.
+fn per_instance(o: &GlOut, c: &Ctx, buf: u32, offset: u64, stride: u64, divisor: u32, instances: u32) -> Option<wgpu::Buffer> {
+    let data = &c.bufs.get(&buf)?.data;
+    let size = stride.checked_mul(instances as u64).filter(|&s| s > 0 && s <= 64 << 20)?;
+    let mut out = vec![0u8; size as usize];
+    for (i, dst) in out.chunks_exact_mut(stride as usize).enumerate() {
+        let at = offset as usize + (i / divisor as usize) * stride as usize;
+        let src = data.get(at..).unwrap_or(&[]);
+        let n = src.len().min(dst.len());
+        dst[..n].copy_from_slice(&src[..n]);
+    }
+    let b = o.dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl instances"), size: size.next_multiple_of(4), usage: wgpu::BufferUsages::VERTEX, mapped_at_creation: true });
+    b.slice(..size).get_mapped_range_mut().ok()?.copy_from_slice(&out);
+    b.unmap();
+    Some(b)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -241,20 +261,26 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
                 return trace("vertex attribute layout not representable");
             }
             let step = if at.divisor > 0 { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex };
-            let key = (at.buf, stride, at.divisor > 0, base_off);
+            let key = (at.buf, stride, at.divisor, base_off);
             let attr = wgpu::VertexAttribute { format: fmt, offset: rel, shader_location: sl };
             match slots.iter_mut().find(|s| s.key == key) {
                 Some(s) => s.attrs.push(attr),
                 None => {
-                    let Some(buf) = o.buffer(c, at.buf) else { return };
-                    slots.push(VSlot { buf, offset: base_off, stride, step, attrs: vec![attr], key });
+                    let (buf, offset) = if at.divisor > 1 {
+                        let Some(b) = per_instance(o, c, at.buf, base_off, stride, at.divisor, instances) else { return };
+                        (b, 0)
+                    } else {
+                        let Some(b) = o.buffer(c, at.buf) else { return };
+                        (b, base_off)
+                    };
+                    slots.push(VSlot { buf, offset, stride, step, attrs: vec![attr], key });
                 }
             }
         }
     }
     if !const_attrs.is_empty() {
         let off = o.ring_write(&consts, 16);
-        slots.push(VSlot { buf: o.ring.clone(), offset: off, stride: 0, step: wgpu::VertexStepMode::Instance, attrs: const_attrs, key: (0, 0, true, 0) });
+        slots.push(VSlot { buf: o.ring.clone(), offset: off, stride: 0, step: wgpu::VertexStepMode::Instance, attrs: const_attrs, key: (0, 0, 0, 0) });
     }
     // Indices.
     let element = c.vao().element;

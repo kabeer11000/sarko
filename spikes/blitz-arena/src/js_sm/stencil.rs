@@ -72,20 +72,37 @@ unsafe extern "C" {
     )]
     #[cfg_attr(not(windows), link_name = "_ZN2JS13EncodeStencilEPN2js15FrontendContextEPNS0_8frontend32InitialStencilAndDelazificationsERN7mozilla6VectorIhLm0ENS6_17MallocAllocPolicyEEE")]
     fn encode_stencil(fc: *mut FrontendContext, stencil: *mut Stencil, buf: *mut TranscodeBuffer) -> TranscodeResult;
-    // Returns already_AddRefed<Stencil> by value: a class with user-declared constructors, so
-    // both the MSVC and the Itanium ABI return it through a hidden pointer passed first (the
-    // reason mozjs has a C glue for the global-script variant). `out` receives the raw pointer.
-    #[cfg_attr(
-        windows,
-        link_name = "?CompileModuleScriptToStencil@JS@@YA?AU?$already_AddRefed@UInitialStencilAndDelazifications@frontend@js@@@@PEAVFrontendContext@js@@AEBVReadOnlyCompileOptions@1@AEAV?$SourceText@TUtf8Unit@mozilla@@@1@@Z"
-    )]
-    #[cfg_attr(not(windows), link_name = "_ZN2JS28CompileModuleScriptToStencilEPN2js15FrontendContextERKNS_22ReadOnlyCompileOptionsERNS_10SourceTextIN7mozilla8Utf8UnitEEE")]
-    fn compile_module_to_stencil(
+    // Returns already_AddRefed<Stencil> by value. MSVC returns it through a hidden pointer
+    // passed first (user-declared constructors; the reason mozjs has a C glue for the
+    // global-script variant). Itanium in a release SpiderMonkey does not: the move constructor
+    // and destructor are defaulted, so it comes back in a register like a plain pointer.
+    #[cfg(windows)]
+    #[link_name = "?CompileModuleScriptToStencil@JS@@YA?AU?$already_AddRefed@UInitialStencilAndDelazifications@frontend@js@@@@PEAVFrontendContext@js@@AEBVReadOnlyCompileOptions@1@AEAV?$SourceText@TUtf8Unit@mozilla@@@1@@Z"]
+    fn compile_module_to_stencil_ret(
         out: *mut *mut Stencil,
         fc: *mut FrontendContext,
         opts: *const ReadOnlyCompileOptions,
         src: *mut mozjs::jsapi::JS::SourceText<mozjs::jsapi::mozilla::Utf8Unit>,
     ) -> *mut *mut Stencil;
+    #[cfg(not(windows))]
+    #[link_name = "_ZN2JS28CompileModuleScriptToStencilEPN2js15FrontendContextERKNS_22ReadOnlyCompileOptionsERNS_10SourceTextIN7mozilla8Utf8UnitEEE"]
+    fn compile_module_to_stencil(
+        fc: *mut FrontendContext,
+        opts: *const ReadOnlyCompileOptions,
+        src: *mut mozjs::jsapi::JS::SourceText<mozjs::jsapi::mozilla::Utf8Unit>,
+    ) -> *mut Stencil;
+}
+
+#[cfg(windows)]
+unsafe fn compile_module_to_stencil(
+    fc: *mut FrontendContext,
+    opts: *const ReadOnlyCompileOptions,
+    src: *mut mozjs::jsapi::JS::SourceText<mozjs::jsapi::mozilla::Utf8Unit>,
+) -> *mut Stencil {
+    let mut out = null_mut();
+    // Safety: as the caller's; `out` is the hidden return slot.
+    unsafe { compile_module_to_stencil_ret(&mut out, fc, opts, src) };
+    out
 }
 
 /// What identifies a script's stencil.
@@ -434,9 +451,7 @@ unsafe fn compile_with(cx: *mut JSContext, fc: *mut FrontendContext, opts: &Read
     unsafe {
         let mut source = transform_str_to_source_text(src);
         let stencil = if module {
-            let mut out: *mut Stencil = null_mut();
-            compile_module_to_stencil(&mut out, fc, opts, &mut source);
-            out
+            compile_module_to_stencil(fc, opts, &mut source)
         } else {
             let mut out = std::mem::MaybeUninit::<mozjs::jsapi::already_AddRefed<Stencil>>::uninit();
             mozjs::glue::CompileGlobalScriptToStencil_C(fc, opts, &mut source, out.as_mut_ptr());

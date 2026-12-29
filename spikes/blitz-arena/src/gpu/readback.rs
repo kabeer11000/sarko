@@ -91,7 +91,7 @@ pub(super) fn read_all(t: &Table) -> Vec<(u32, Vec<u8>, bool)> {
                         bufs.push((id, s, b.size()));
                     }
                 }
-                Obj::Texture { t: tex, canvas: false } => {
+                Obj::Texture { t: tex, canvas: false, .. } => {
                     let bytes = texel(tex).map_or(0, |bpp| (tex.width() * tex.height() * tex.depth_or_array_layers() * bpp) as u64 * 4 / 3);
                     if bytes > 0 && bytes <= budget {
                         budget -= bytes;

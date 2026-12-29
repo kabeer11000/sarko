@@ -200,6 +200,10 @@ fn preprocess(src: &str, v3: bool) -> Result<String, String> {
         let _ = pp.add_define(d, "1");
     }
     let _ = pp.add_define("__VERSION__", if v3 { "300" } else { "100" });
+    // The built-in constants naga lacks, matching getParameter (params.rs).
+    for (name, value) in [("gl_MaxVertexAttribs", "16"), ("gl_MaxVertexUniformVectors", "1024"), ("gl_MaxFragmentUniformVectors", "1024"), ("gl_MaxVaryingVectors", "15"), ("gl_MaxVertexTextureImageUnits", "16"), ("gl_MaxTextureImageUnits", "16"), ("gl_MaxCombinedTextureImageUnits", "32"), ("gl_MaxDrawBuffers", if v3 { "8" } else { "1" }), ("gl_MaxVertexOutputVectors", "16"), ("gl_MaxFragmentInputVectors", "15"), ("gl_MaxProgramTexelOffset", "7")] {
+        let _ = pp.add_define(name, value);
+    }
     let mut out = String::new();
     for t in pp {
         let t = t.map_err(|(e, at)| format!("preprocessor: {e:?} at byte {}", at.start))?;

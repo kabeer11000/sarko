@@ -124,6 +124,8 @@ pub struct Rb {
     pub h: u32,
     pub samples: u32,
     pub generation: u64,
+    /// Bound at least once (isRenderbuffer).
+    pub bound: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,6 +143,8 @@ pub struct Fb {
     pub att: HashMap<u32, Att>,
     pub draw_bufs: Vec<u32>,
     pub read_buf: u32,
+    /// Bound at least once (isFramebuffer).
+    pub bound: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -167,6 +171,8 @@ pub const MAX_UNITS: usize = 32;
 
 #[derive(Default)]
 pub struct Vao {
+    /// Bound at least once (isVertexArray).
+    pub bound: bool,
     pub attrs: [Attr; MAX_ATTRIBS],
     pub element: u32,
 }

@@ -17,7 +17,22 @@ api/operation/rendering/basic api/operation/queue/writeBuffer api/operation/onSu
 api/operation/uncapturederror api/operation/labels api/operation/render_pass/clear_value api/operation/device/lost
 api/validation/error_scope api/validation/createBindGroup api/validation/encoding/cmds/copyBufferToBuffer
 api/validation/buffer/mapping api/validation/buffer/create api/validation/createTexture api/validation/createSampler
-api/validation/queue/writeBuffer idl/constants/flags"
+api/validation/queue/writeBuffer idl/constants/flags
+api/validation/createBindGroupLayout api/validation/createPipelineLayout api/validation/createView
+api/validation/compute_pipeline api/validation/getBindGroupLayout api/validation/debugMarker
+api/validation/render_pipeline/depth_stencil_state api/validation/render_pipeline/fragment_state
+api/validation/render_pipeline/inter_stage api/validation/render_pipeline/misc
+api/validation/render_pipeline/multisample_state api/validation/render_pipeline/overrides
+api/validation/render_pipeline/primitive_state api/validation/render_pipeline/shader_module
+api/validation/render_pipeline/vertex_state api/validation/encoding/beginComputePass
+api/validation/encoding/beginRenderPass api/validation/encoding/encoder_open_state
+api/validation/encoding/encoder_state api/validation/encoding/render_bundle
+api/validation/encoding/createRenderBundleEncoder api/validation/encoding/cmds/clearBuffer
+api/validation/encoding/cmds/compute_pass api/validation/encoding/cmds/copyTextureToTexture
+api/validation/encoding/cmds/debug api/validation/encoding/cmds/index_access
+api/validation/encoding/cmds/render_pass api/validation/encoding/cmds/setBindGroup
+api/validation/render_pass/attachment_compatibility api/validation/render_pass/render_pass_descriptor
+api/validation/render_pass/resolve"
 ssh "$host" "bash -s -- '$rev' '$(echo $SPECS)'" <<'REMOTE'
 set -euo pipefail
 rev=$1 specs=$2

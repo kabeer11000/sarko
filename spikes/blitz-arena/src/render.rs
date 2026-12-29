@@ -772,6 +772,10 @@ impl Renderer {
 /// with a 64k-descriptor view heap. wgpu sizes D3D12's shader-visible CBV/SRV/UAV heap (and
 /// its CPU copy) by `max_non_sampler_bindings`, default 1M; a native-only limit pages cannot
 /// request or see. vello binds a few dozen descriptors per frame.
+pub fn color_bytes(adapter: &wgpu::Adapter) -> u32 {
+    adapter.limits().max_color_attachment_bytes_per_sample.min(64)
+}
+
 pub fn device_limits() -> wgpu::Limits {
     wgpu::Limits { max_non_sampler_bindings: 1 << 16, ..wgpu::Limits::default() }
 }

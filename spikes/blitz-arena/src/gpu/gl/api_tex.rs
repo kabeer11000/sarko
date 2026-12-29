@@ -127,8 +127,12 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
             if (!c.v2 && !(pot(al.w) && pot(al.h))) || f.is_none_or(|f| !f.filterable || !f.renderable && c.v2 || matches!(f.kind, Kind::Depth | Kind::DepthStencil)) {
                 return Some(err(c, INVALID_OPERATION));
             }
-            if bind == 1 && al.w != al.h {
-                return Some(err(c, INVALID_OPERATION));
+            if bind == 1 {
+                let t = &c.texs[&id];
+                let base = t.images.get(&(0, t.base_level));
+                if al.w != al.h || base.is_none() || (1..6).any(|face| t.images.get(&(face, t.base_level)) != base) {
+                    return Some(err(c, INVALID_OPERATION));
+                }
             }
             out::generate_mipmap(slot, ctx, c, id);
             let t = c.texs.get_mut(&id).expect("bound");
@@ -199,9 +203,12 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
                 READ_FRAMEBUFFER if c.v2 => c.read_fb = id,
                 _ => c.error(INVALID_ENUM),
             }
+            if let Some(f) = c.fbs.get_mut(&id) {
+                f.bound = true;
+            }
             Ret::Undef
         }
-        F::isFramebuffer => Ret::Bool(c.fbs.contains_key(&a.u(0))),
+        F::isFramebuffer => Ret::Bool(c.fbs.get(&a.u(0)).is_some_and(|f| f.bound)),
         F::framebufferTexture | F::framebufferRenderbuffer => attach(c, f, a),
         F::checkFramebufferStatus => {
             let Some(fb) = fb_target(c, a.u(0)) else { return Some(err(c, INVALID_ENUM)).map(|_| Ret::Num(0.0)) };
@@ -268,9 +275,12 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
                 return Some(err(c, INVALID_OPERATION));
             }
             c.rb = a.u(1);
+            if let Some(r) = c.rbs.get_mut(&c.rb) {
+                r.bound = true;
+            }
             Ret::Undef
         }
-        F::isRenderbuffer => Ret::Bool(c.rbs.contains_key(&a.u(0))),
+        F::isRenderbuffer => Ret::Bool(c.rbs.get(&a.u(0)).is_some_and(|r| r.bound)),
         F::renderbufferStorage => {
             // (target, samples, internal format, w, h)
             if a.u(0) != RENDERBUFFER {
@@ -289,7 +299,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
                 return Some(err(c, if a.u(1) > 4 { INVALID_OPERATION } else { INVALID_VALUE }));
             }
             let rb = c.rbs.get_mut(&c.rb).expect("bound");
-            *rb = Rb { internal, w: a.u(3), h: a.u(4), samples: a.u(1), generation: super::next_gen() };
+            *rb = Rb { internal, w: a.u(3), h: a.u(4), samples: a.u(1), generation: super::next_gen(), bound: true };
             Ret::Undef
         }
         F::getRenderbufferParameter => {
@@ -408,6 +418,12 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     }
     let lim = max_size(bind) >> level;
     if !sub && (w as u32 > lim || h as u32 > lim || (bind == 1 && w != h) || (bind == 2 && d as u32 > lim)) {
+        return err(c, INVALID_VALUE);
+    }
+    if !c.v2 && !matches!(fmt_, ALPHA | RGB | RGBA | LUMINANCE | LUMINANCE_ALPHA | DEPTH_COMPONENT | DEPTH_STENCIL | SRGB_EXT | SRGB_ALPHA_EXT) {
+        return err(c, INVALID_ENUM);
+    }
+    if !c.v2 && !sub && level > 0 && ((w > 0 && !(w as u32).is_power_of_two()) || (h > 0 && !(h as u32).is_power_of_two())) {
         return err(c, INVALID_VALUE);
     }
     let Some(bpp) = format::pixel_bytes(fmt_, ty) else { return err(c, INVALID_ENUM) };
@@ -540,7 +556,18 @@ fn copy_tex_image(slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     if level < 0 || w < 0 || h < 0 || xo < 0 || yo < 0 || zo < 0 {
         return err(c, INVALID_VALUE);
     }
-    let Some(read_fmt) = super::draw::read_format(c) else { return err(c, INVALID_FRAMEBUFFER_OPERATION) };
+    let Some(read_fmt) = super::draw::read_format(c) else {
+        let complete = status(c, c.read_fb) == FRAMEBUFFER_COMPLETE;
+        return err(c, if complete { INVALID_OPERATION } else { INVALID_FRAMEBUFFER_OPERATION });
+    };
+    // A framebuffer must not be copied into the image it reads.
+    let source = c.fbs.get(&c.read_fb).and_then(|f| f.att.get(&f.read_buf));
+    if source.is_some_and(|s| s.kind == TEXTURE && s.id == id && s.level == level as u32 && s.layer == if bind == 1 { face } else { zo as u32 }) {
+        return err(c, INVALID_OPERATION);
+    }
+    if !c.v2 && !sub && level > 0 && !(w as u32 | 1 << 31).is_power_of_two() && w > 0 {
+        return err(c, INVALID_VALUE);
+    }
     let image = if sub {
         let Some(img) = c.texs[&id].images.get(&(face, level as u32)).copied() else { return err(c, INVALID_OPERATION) };
         if xo + w > img.w as i32 || yo + h > img.h as i32 || zo >= img.d.max(1) as i32 {
@@ -736,15 +763,31 @@ fn attachment_param(c: &mut Ctx, a: &A) -> Ret {
         if !c.v2 {
             return err_null(c, INVALID_OPERATION);
         }
+        if !matches!(at, BACK | DEPTH | STENCIL) {
+            return err_null(c, INVALID_ENUM);
+        }
+        let there = at == BACK || (at == DEPTH && c.attrs.depth) || (at == STENCIL && c.attrs.stencil);
+        let bits = match at {
+            BACK => [8, 8, 8, if c.attrs.alpha { 8 } else { 0 }, 0, 0],
+            DEPTH => [0, 0, 0, 0, 24, 0],
+            _ => [0, 0, 0, 0, 0, 8],
+        };
         return match pname {
-            FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE => Ret::Num(if matches!(at, BACK) || (at == DEPTH && c.attrs.depth) || (at == STENCIL && c.attrs.stencil) { FRAMEBUFFER_DEFAULT } else { NONE } as f64),
-            _ => Ret::Null,
+            FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE => Ret::Num(if there { FRAMEBUFFER_DEFAULT } else { NONE } as f64),
+            FRAMEBUFFER_ATTACHMENT_RED_SIZE..=FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE if there => Ret::Num(bits[(pname - FRAMEBUFFER_ATTACHMENT_RED_SIZE) as usize] as f64),
+            FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE if there => Ret::Num(if at == STENCIL { UNSIGNED_INT } else { UNSIGNED_NORMALIZED } as f64),
+            FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING if there => Ret::Num(LINEAR as f64),
+            FRAMEBUFFER_ATTACHMENT_RED_SIZE..=FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE | FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE | FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING => err_null(c, INVALID_OPERATION),
+            _ => err_null(c, INVALID_ENUM),
         };
     }
     if !attachment_ok(c, at) {
         return err_null(c, INVALID_ENUM);
     }
     let fbo = &c.fbs[&fb];
+    if at == DEPTH_STENCIL_ATTACHMENT && c.v2 && (pname == FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE || fbo.att.get(&DEPTH_ATTACHMENT) != fbo.att.get(&STENCIL_ATTACHMENT)) {
+        return err_null(c, INVALID_OPERATION);
+    }
     let key = if at == DEPTH_STENCIL_ATTACHMENT && c.v2 { DEPTH_ATTACHMENT } else { at };
     let Some(att) = fbo.att.get(&key).copied() else {
         return match pname {

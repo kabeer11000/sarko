@@ -319,8 +319,9 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: usize, args: &[
                 return err(c, INVALID_OPERATION);
             }
             c.vao = a.u(0);
+            c.vao_mut().bound = true;
         }
-        F::isVertexArray => return Ret::Bool(a.u(0) != 0 && c.vaos.contains_key(&a.u(0))),
+        F::isVertexArray => return Ret::Bool(a.u(0) != 0 && c.vaos.get(&a.u(0)).is_some_and(|v| v.bound)),
         F::enableVertexAttribArray | F::disableVertexAttribArray => {
             let i = a.u(0) as usize;
             if i >= super::MAX_ATTRIBS {
@@ -586,7 +587,7 @@ fn bind_buffer(c: &mut Ctx, target: u32, id: u32) {
         if b.kind != 0 && b.kind != want && !neutral {
             return c.error(INVALID_OPERATION);
         }
-        if b.kind == 0 && !neutral {
+        if b.kind == 0 {
             b.kind = want;
         }
     }
@@ -649,6 +650,9 @@ fn copy_buffer(c: &mut Ctx, a: &A) {
     let (ro, wo, n) = (a.n(2), a.n(3), a.n(4));
     if ro < 0.0 || wo < 0.0 || n < 0.0 {
         return c.error(INVALID_VALUE);
+    }
+    if c.bufs[&r].kind != c.bufs[&w].kind {
+        return c.error(INVALID_OPERATION);
     }
     let (ro, wo, n) = (ro as usize, wo as usize, n as usize);
     let src = c.bufs[&r].data.get(ro..ro + n).map(<[u8]>::to_vec);

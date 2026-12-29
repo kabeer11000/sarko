@@ -4,7 +4,7 @@
 //! Entry points for clears and reads forward to pass.rs.
 
 use super::api::A;
-use super::api_tex::status;
+use super::api_tex::{att_image, status};
 use super::format::Kind;
 use super::k::*;
 use super::out::GlOut;
@@ -44,6 +44,9 @@ pub fn clear(slot: usize, ctx: u32, c: &mut Ctx, mask: u32) {
     }
     if !draw_fb_ok(c) || on(c, RASTERIZER_DISCARD) {
         return;
+    }
+    if mask & COLOR_BUFFER_BIT != 0 && (0..8).any(|i| matches!(draw_kind(c, i), Some(Kind::Int | Kind::Uint))) {
+        return c.error(INVALID_OPERATION);
     }
     let r = c.raster;
     pass::with(slot, ctx, c, |o, c| {
@@ -113,10 +116,92 @@ pub fn read_size(slot: usize, ctx: u32, c: &mut Ctx) -> (u32, u32) {
 }
 
 pub fn blit(slot: usize, ctx: u32, c: &mut Ctx, a: &A) {
-    if read_format(c).is_none() || !draw_fb_ok(c) {
-        return c.error(INVALID_FRAMEBUFFER_OPERATION);
+    if let Err(e) = blit_check(c, a) {
+        return c.error(e);
     }
     pass::with(slot, ctx, c, |o, c| pass::blit(o, c, a));
+}
+
+/// Component type of the color buffer draw buffer `i` writes (None: no buffer).
+fn draw_kind(c: &Ctx, i: usize) -> Option<Kind> {
+    if c.draw_fb == 0 {
+        return (i == 0 && c.default_draw_buf != NONE).then_some(Kind::Float);
+    }
+    let fbo = c.fbs.get(&c.draw_fb)?;
+    let buf = *fbo.draw_bufs.get(i).filter(|&&b| b != NONE)?;
+    att_image(c, fbo.att.get(&buf)?).map(|(f, ..)| f.kind)
+}
+
+/// blitFramebuffer's errors (GLES 3.0.6 section 4.3.3, WebGL 2.0 section 5).
+fn blit_check(c: &Ctx, a: &A) -> Result<(), u32> {
+    let r: [i64; 8] = std::array::from_fn(|i| a.i(i) as i64);
+    let (mask, filter) = (a.u(8), a.u(9));
+    if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
+        return Err(INVALID_VALUE);
+    }
+    if !matches!(filter, NEAREST | LINEAR) {
+        return Err(INVALID_ENUM);
+    }
+    if [(0, 2), (1, 3), (4, 6), (5, 7)].iter().any(|&(x, y)| (r[y] - r[x]).abs() > i32::MAX as i64) {
+        return Err(INVALID_VALUE);
+    }
+    if status(c, c.read_fb) != FRAMEBUFFER_COMPLETE || status(c, c.draw_fb) != FRAMEBUFFER_COMPLETE {
+        return Err(INVALID_FRAMEBUFFER_OPERATION);
+    }
+    let color = mask & COLOR_BUFFER_BIT != 0;
+    if mask & (DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 && filter != NEAREST {
+        return Err(INVALID_OPERATION);
+    }
+    if c.read_fb == 0 && c.draw_fb == 0 {
+        return if mask != 0 { Err(INVALID_OPERATION) } else { Ok(()) };
+    }
+    let (read, draw) = (c.fbs.get(&c.read_fb), c.fbs.get(&c.draw_fb));
+    let read_color = read.and_then(|f| f.att.get(&f.read_buf));
+    let mut read_samples = 0;
+    let mut draw_samples = 0;
+    if color {
+        let src = read_color.and_then(|a| att_image(c, a));
+        if read.is_some() && src.is_none() {
+            // Nothing to read, but something to write: an error.
+            return if (0..8).any(|i| draw_kind(c, i).is_some()) { Err(INVALID_OPERATION) } else { Ok(()) };
+        }
+        let src_kind = src.map_or(Kind::Float, |s| s.0.kind);
+        if matches!(src_kind, Kind::Int | Kind::Uint) && filter == LINEAR {
+            return Err(INVALID_OPERATION);
+        }
+        read_samples = src.map_or(0, |s| s.3);
+        if (0..8).any(|i| draw_kind(c, i).is_some_and(|k| k != src_kind)) {
+            return Err(INVALID_OPERATION);
+        }
+        for buf in draw.map(|f| f.draw_bufs.as_slice()).unwrap_or(&[]) {
+            let Some(at) = draw.and_then(|f| f.att.get(buf)) else { continue };
+            if Some(at) == read_color {
+                return Err(INVALID_OPERATION);
+            }
+            let Some(dst) = att_image(c, at) else { continue };
+            draw_samples = draw_samples.max(dst.3);
+            if read_samples > 0 && src.is_some_and(|s| s.0.internal != dst.0.internal) {
+                return Err(INVALID_OPERATION);
+            }
+        }
+    }
+    for (bit, key) in [(DEPTH_BUFFER_BIT, DEPTH_ATTACHMENT), (STENCIL_BUFFER_BIT, STENCIL_ATTACHMENT)] {
+        let (s, d) = (read.and_then(|f| f.att.get(&key)), draw.and_then(|f| f.att.get(&key)));
+        let (Some(s), Some(d)) = (s, d) else { continue };
+        if mask & bit == 0 {
+            continue;
+        }
+        let (si, di) = (att_image(c, s), att_image(c, d));
+        if s == d || si.map(|i| i.0.internal) != di.map(|i| i.0.internal) {
+            return Err(INVALID_OPERATION);
+        }
+        read_samples = read_samples.max(si.map_or(0, |i| i.3));
+        draw_samples = draw_samples.max(di.map_or(0, |i| i.3));
+    }
+    if draw_samples > 0 || (read_samples > 0 && r[..4] != r[4..]) {
+        return Err(INVALID_OPERATION);
+    }
+    Ok(())
 }
 
 /// Max index in an element buffer range (from the shadow).
@@ -155,8 +240,13 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
     }
     let Some(l) = c.progs.get(&c.program).and_then(|p| p.linked.as_ref()) else { return c.error(INVALID_OPERATION) };
     let attribs = l.attribs.clone();
+    let outputs = l.outputs.clone();
     if !draw_fb_ok(c) {
         return;
+    }
+    // Each fragment output must have the type of the color buffer it writes.
+    if outputs.iter().any(|&(i, kind)| draw_kind(c, i as usize).is_some_and(|k| k != kind)) && c.raster.color_mask.contains(&true) {
+        return c.error(INVALID_OPERATION);
     }
     let (vattrs, element) = (c.vao().attrs, c.vao().element);
     let mut max_vertex: Option<u64> = (count > 0).then(|| first as u64 + count as u64 - 1);
@@ -175,13 +265,20 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
         let (base, cols, _) = shape(*gl_ty);
         for slot_ in *loc..*loc + cols * size {
             let Some(at) = vattrs.get(slot_ as usize) else { continue };
+            // The array's (or the constant's) base type must be the shader input's.
+            let given = match (at.enabled, at.int, at.ty) {
+                (false, ..) => c.const_kinds[slot_ as usize],
+                (true, false, _) => FLOAT,
+                (true, true, BYTE | SHORT | INT) => INT,
+                (true, true, _) => UNSIGNED_INT,
+            };
+            if c.v2 && given != base {
+                return c.error(INVALID_OPERATION);
+            }
             if !at.enabled {
                 continue;
             }
             let Some(b) = c.bufs.get(&at.buf).filter(|_| at.buf != 0) else { return c.error(INVALID_OPERATION) };
-            if c.v2 && (base == FLOAT) == at.int {
-                return c.error(INVALID_OPERATION);
-            }
             let elem = (at.size * attr_bytes(at.ty)) as u64;
             let stride = if at.stride == 0 { elem } else { at.stride as u64 };
             let n = if at.divisor == 0 { max_vertex.map(|m| m + 1) } else { (instances > 0).then(|| (instances as u64).div_ceil(at.divisor as u64)) };
