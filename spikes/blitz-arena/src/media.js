@@ -41,7 +41,10 @@
     const a = el.getAttribute('src');
     if (a) return a;
     for (const c of el.children || []) {
-      if (c.tagName === 'SOURCE' && c.getAttribute('src') && (!c.getAttribute('type') || N(208, c.getAttribute('type')))) return c.getAttribute('src');
+      if (c.tagName !== 'SOURCE' || !c.getAttribute('src')) continue;
+      const type = c.getAttribute('type'), media = c.getAttribute('media');
+      // A `media` condition that does not match skips the source (HTML resource selection).
+      if ((!type || N(208, type)) && (!media || matchMedia(media).matches)) return c.getAttribute('src');
     }
     return '';
   }

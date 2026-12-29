@@ -216,6 +216,8 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("pause + seek", seeked && eval(app, 0, "v.paused && Math.abs(v.currentTime - 2.5) < 0.1") == "true", eval(app, 0, STATE));
     c.check("canPlayType", eval(app, 0, "[v.canPlayType('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"'), v.canPlayType('video/ogg'), MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"') === (v.canPlayType('video/webm; codecs=\"vp9\"') === 'probably')].join()") == "probably,,true", String::new());
 
+    c.check("<source media>: a source whose condition does not match is skipped", eval(app, 0, "(() => { const x = document.createElement('video'); x.innerHTML = '<source src=\\'a.mp4\\' media=\\'(max-width: 1px)\\'><source src=\\'b.mp4\\' media=\\'(min-width: 1px)\\'>'; x.load(); return x.currentSrc.endsWith('/b.mp4'); })()") == "true", String::new());
+
     match super::player::share_selfcheck() {
         Some(r) => c.check("zero-copy: a shared frame reaches the D3D12 device", r.is_ok(), r.err().unwrap_or_default()),
         None => println!("  (zero-copy skipped: no D3D12 adapter)"),
