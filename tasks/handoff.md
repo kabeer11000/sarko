@@ -1,5 +1,12 @@
 # Lead handoff (resume point)
 
+## 2026-12-29 evening (lead)
+- Released alpha-20261229-4: form submission fixes (form-submission-0 130 to 337 of 363) and the
+  frame navigation/POST guards an advisor review asked for (frames/mod.rs may_navigate, may_post).
+- Blocked: C: about 7 GB free (long runs have taken it under 2 GB and memory ran out); AWS login
+  expired, so no VM. Parallel build agents are paused until one of the two is solved.
+- Next: WPT areas on the VM, embed stages 2 and 3, cross-origin frame POSTs, paint reuse.
+
 ## 2026-12-29 afternoon (lead)
 - Released alpha-20261229-2 (memory retry, `<source media>`, modal blocking, process-mode popups and
   sandbox grant fix) and -3 (WebM alpha, cache storage list cache, clear data removes folders).
