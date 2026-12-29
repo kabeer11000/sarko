@@ -209,7 +209,9 @@ pub fn mb(b: usize) -> String {
 /// documents as they are, images, text and others in a page made for them. Text must never be
 /// parsed as markup.
 fn shown_html(ct: &str, url: &str, body: String, len: usize) -> String {
-    if ct.contains("html") || ct.contains("xml") || ct.is_empty() {
+    // By essence: "openxmlformats" or "name=a.html" must not be parsed as markup.
+    let essence = crate::jsdom::mime_essence(ct);
+    if matches!(essence.as_str(), "" | "text/html" | "text/xml" | "application/xml") || essence.ends_with("+xml") {
         body
     } else if ct.starts_with("image/") {
         format!("<body style='margin:0;background:#222'><img src=\"{}\" style='max-width:100%'></body>", esc(url))

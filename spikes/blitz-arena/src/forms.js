@@ -74,6 +74,7 @@ BI.formEntries((fd, form, submitter) => {
   }
   // The `formdata` event: listeners add to (or change) the list.
   fd._e = out;
+  fd._own = out.map((e) => e.slice()); // sendForm: did a listener change it?
   form.__constructing = true;
   try { fire(form, 'formdata', { bubbles: true, formData: fd }, FormDataEvent); } finally { form.__constructing = false; }
   return fd._e;
@@ -583,9 +584,9 @@ function sendForm(form, submitter) {
   if (form.__constructing || !form.isConnected) return;
   const fd = new FormData(form, submitter);
   const node = submitter ? submitter.__sarko_id : -1;
-  const own = JSON.parse(N(OP.entries, form.__sarko_id, node));
-  const list = [...fd];
-  const same = own.length === list.length && own.every(([k, v], i) => k === list[i][0] && (typeof v === 'string' ? v === list[i][1] : typeof list[i][1] !== 'string'));
+  const own = fd._own, list = [...fd];
+  // By identity: a file replaced under the same name is a change too.
+  const same = own.length === list.length && own.every(([k, v], i) => k === list[i][0] && v === list[i][1]);
   N(OP.submit, form.__sarko_id, node, same ? '' : BI.formParts(fd));
 }
 // form.submit(): no submit event, no validation.

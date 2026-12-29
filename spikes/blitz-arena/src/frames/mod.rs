@@ -411,6 +411,30 @@ fn jstr(s: &str) -> String {
 // ---------------------------------------------------------------------------------------
 // Native ops.
 
+/// HTML "allowed to navigate", below the top: `from` is same-origin with the target or one of
+/// its ancestors. A sandboxed frame's origin is its own, so it reaches only itself and below.
+fn may_navigate(from: *mut Root, mut target: *mut Root) -> bool {
+    loop {
+        if origin::same_origin(from, target) {
+            return true;
+        }
+        if root(target).frame.parent == 0 {
+            return false;
+        }
+        target = root(target).frame.parent as *mut Root;
+    }
+}
+
+/// Whether a frame's POST may be sent. The request carries the Origin and referer of the top
+/// page and of the frame's parent, so only documents of that one origin may send it: anything
+/// else would pass those sites' CSRF checks in their name.
+/// ponytail: cross-origin frame POSTs (3-D Secure and the like) are dropped until the request
+/// carries the submitting document's own origin through net.rs.
+fn may_post(from: *mut Root, parent: *mut Root) -> bool {
+    let top = top_of(from);
+    origin::same_origin(from, top) && origin::same_origin(parent, top)
+}
+
 /// Frame navigation (by id) requested by document `from`: resolved against its URL.
 /// `post`: a form's body and Content-Type.
 fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool, post: Option<(Vec<u8>, String)>) -> Ret {
@@ -429,12 +453,15 @@ fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool, post: 
         }
         return crate::forms::native(target, crate::forms::OPS.iter().find(|(n, _)| *n == "navigate").map_or(402, |(_, v)| *v), &[Arg::Str(u.to_string()), Arg::Num(replace as i32 as f64), Arg::Str(String::new())]);
     }
+    let (parent, node) = (t.frame.parent as *mut Root, NodeId::from_u64(t.frame.node));
+    if !may_navigate(from, target) || (post.is_some() && !may_post(from, parent)) {
+        return Ret::Undef;
+    }
     if replace {
         if let Some(k) = kid(target) {
             k.traverse = true;
         }
     }
-    let (parent, node) = (t.frame.parent as *mut Root, NodeId::from_u64(t.frame.node));
     match post {
         Some((body, content_type)) => root(parent).doc.sarko_post_iframe(node, u, body, content_type),
         None => root(parent).doc.sarko_navigate_iframe(node, u),
@@ -466,7 +493,7 @@ pub fn navigate_named(p: *mut Root, name: &str, url: &str, post: Option<(Vec<u8>
     }
     let mut all = Vec::new();
     descendants(top, &mut all);
-    let Some(f) = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == name)) else { return false };
+    let Some(f) = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == name) && may_navigate(p, f)) else { return false };
     navigate(p, f, url, false, post);
     true
 }
@@ -666,7 +693,7 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
                     let to_top = req.target.eq_ignore_ascii_case("_top") || (req.target.eq_ignore_ascii_case("_parent") && r.frame.parent == top as usize);
                     let post = req.post();
                     if to_top {
-                        if sandbox & TOP_NAV != 0 {
+                        if sandbox & TOP_NAV != 0 && (post.is_none() || may_post(p, top)) {
                             crate::forms::state(top).ops.push(crate::forms::Op::Nav(crate::forms::NavRequest { target: String::new(), ..req }));
                         }
                     } else if !navigate_named(p, &req.target, &req.url, post.clone()) {

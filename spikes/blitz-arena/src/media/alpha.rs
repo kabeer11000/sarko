@@ -45,11 +45,15 @@ pub fn load(url: &str) -> Option<Vec<(bool, Arc<Feed>)>> {
     let body = match () {
         _ if whole => head.clone(),
         _ if web => crate::net::fetch(url).ok().filter(|r| r.status == 200)?.body,
+        // The same cap as a download's (net.rs MAX_BODY): the file is held whole.
+        _ if std::fs::metadata(url).ok()?.len() > 32 << 20 => return None,
         _ => std::fs::read(url).ok()?,
     };
     let feed = |video| {
         let f = Arc::new(Feed::webm(video));
         f.append(&body, 0.0);
+        // An empty Cues element closes a last Cluster of unknown size (live-muxed files).
+        f.append(&[0x1C, 0x53, 0xBB, 0x6B, 0x80], 0.0);
         f.end();
         (video, f)
     };

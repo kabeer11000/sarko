@@ -171,6 +171,22 @@ fn ended_workers(app: &mut App, c: &mut Checks) {
     c.check("60 more ended workers do not grow the arena by more than 10 MB", end < warm + (10 << 20), format!("{:.1} MB, after 20: {:.1}, after 80: {:.1}", mb(start), mb(warm), mb(end)));
 }
 
+/// A frame's form reaches another frame, or sends a POST, only if its origin may: a sandboxed
+/// one is nobody's. Each case adds a victim and a submitting frame and removes both again.
+fn form_guards(app: &mut App, c: &mut Checks) {
+    for (method, sandbox, reaches) in [("get", "", true), ("post", "", true), ("get", "allow-scripts allow-forms", false), ("post", "allow-scripts allow-forms", false)] {
+        let boxed = if sandbox.is_empty() { String::new() } else { format!("b.setAttribute('sandbox', '{sandbox}');") };
+        eval(app, &format!("(() => {{ const v = document.createElement('iframe'); v.id = 'victim'; v.name = 'victim'; v.srcdoc = '<p>shop</p>'; document.body.appendChild(v); }})()"));
+        settle(app, 5, |app| eval(app, "document.getElementById('victim').contentDocument.body.textContent") == "shop");
+        eval(app, &format!("(() => {{ const b = document.createElement('iframe'); b.id = 'sender'; {boxed} b.srcdoc = '<form action=\\'iframes.html\\' method={method} target=victim></form><script>document.forms[0].submit()</' + 'script>'; document.body.appendChild(b); }})()"));
+        let changed = settle(app, if reaches { 5 } else { 2 }, |app| eval(app, "document.getElementById('victim').contentDocument.body.textContent") != "shop");
+        let who = if sandbox.is_empty() { "a same-origin" } else { "a sandboxed" };
+        c.check(&format!("{who} frame's {method} form {} another frame", if reaches { "reaches" } else { "cannot take over" }), changed == reaches, "");
+        eval(app, "(document.getElementById('victim').remove(), document.getElementById('sender').remove())");
+        settle(app, 5, |app| eval(app, "frames.length") == "2");
+    }
+}
+
 pub fn run(app: &mut App, child: bool) -> bool {
     let mut c = Checks(0, 0);
     if child {
@@ -192,6 +208,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
     foreign_ids(app, &mut c);
     self_close(app, &mut c);
     blob_chain(app, &mut c);
+    form_guards(app, &mut c);
 
     app.save_session();
     let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--iframes"]).output().unwrap();

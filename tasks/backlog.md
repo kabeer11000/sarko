@@ -454,3 +454,5 @@ three.js demo and Google, console output:
 - [todo] P2 `cargo test -p sarko` did not compile on Linux (arena_os/unix.rs visibility; fixed
   with this round). No gate builds the Linux tests.
 
+
+- Frames: cross-origin and sandboxed frame POSTs are dropped until the submitting document's origin travels with the request through net.rs (frames/mod.rs may_post); 3-D Secure style flows need it.
