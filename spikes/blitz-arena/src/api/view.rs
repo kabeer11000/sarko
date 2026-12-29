@@ -89,6 +89,7 @@ impl App {
 /// of its view, `scale` device px per CSS px. True when the page used a key or text; the
 /// scrolling keys, navigation and window requests that follow are the caller's policy.
 pub fn send(app: &mut App, scale: f32, ev: &Input) -> bool {
+    crate::loading::input(false); // its frames are not held (App::hold_paint)
     let css = |x: f32, y: f32| (x / scale, y / scale);
     match *ev {
         Input::PointerMove { x, y, mods } => {

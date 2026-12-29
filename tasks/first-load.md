@@ -514,3 +514,23 @@ audit heap hits vary as on base), lib tests `input_turns` and `stencil`.
 Remaining: helper threads are shared with GC and Ion tasks (FIFO), and a world switch drains
 every compile; give compiles their own queue if stalls in the laptop's telemetry point there.
 `cargo test -p blitz-arena --lib` does not build for Linux (arena_rebase.rs, private imports).
+
+## Frames while a page loads (2026-12-30)
+
+`App::hold_paint` (browser loop, content process, bench drive): after first paint and before the
+`load` event, while responses or scripts are queued for the page thread, a content repaint waits
+until three times the last frame's style, layout and paint-walk time has passed, at most 100 ms.
+Idle thread, loaded page and an active user (input in the last 2 s) paint at once. Chromium's rule
+is similar: during load a frame has ordinary priority and is raised once none came for 100 ms
+(`main_thread_scheduler_impl.cc`, `kDefaultRenderingStarvationThreshold`).
+
+Measured on the Linux VM (release `bench --child-firstload`, CPU renderer, 4 cores, medians):
+
+| page | layout passes | layout ms | load event ms | first paint ms |
+|---|---|---|---|---|
+| synthetic (1500 rows, 150 scripts of 4 ms), 3 runs | 67 -> 22 | 199 -> 112 | 1457 -> 1053 | 127 -> 129 |
+| youtube.com, 7 runs | 38 -> 40 | 4 -> 4 | 1802 -> 1797 | 427 -> 416 |
+| wikipedia article, 5 runs, until load | 5 -> 5 | 25 -> 26 | 353 -> 357 | 266 -> 275 |
+
+Real pages with 1-3 ms frames barely change on that machine: the gain needs expensive frames.
+Remains: measure on the UHD laptop.

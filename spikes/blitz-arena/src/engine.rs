@@ -1550,6 +1550,15 @@ impl App {
         self.with_page(|p| unsafe { &mut *p }.doc.scroll_viewport_by(0.0, -dy));
     }
 
+    /// Browser loops: leave this content repaint for a later turn (keep the dirty flag). Only
+    /// while the active page is loading with responses or scripts waiting for the thread, so an
+    /// idle thread, input and a loaded page paint at once (loading::Load::hold_frame).
+    pub fn hold_paint(&self) -> bool {
+        let Some(t) = self.tabs.get(self.active) else { return false };
+        let Some(r) = t.root() else { return false };
+        (!t.load.ready.is_empty() || r.js.yielded) && !r.js.load_fired() && t.load.hold_frame()
+    }
+
     pub fn render_content(&mut self, buf: &mut [u32]) {
         let (vw, vh) = self.view();
         let i = self.active;
@@ -1611,6 +1620,7 @@ impl App {
             return false;
         }
         crate::imagecodec::begin_frame(); // the frame's budget for decodes in paint calls
+        let began = Instant::now();
         let dirty = self.content_dirty;
         let open = self.check_gate(i);
         self.content_dirty = dirty;
@@ -1756,7 +1766,7 @@ impl App {
         if painted {
             // A streamed preview (stream.rs) is the new document's first paint.
             if !navigating || (load.previewing && load.gate.is_none()) {
-                load.painted();
+                load.painted(began.elapsed());
             }
         } else if !open {
             load.t.held_frames += 1;

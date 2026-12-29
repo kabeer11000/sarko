@@ -79,7 +79,7 @@ pub fn drive(app: &mut App, i: usize, buf: &mut Vec<u32>, t0: Instant, cap: Dura
         let tick = Instant::now();
         app.pump_network();
         app.tick_js();
-        if app.content_dirty {
+        if app.content_dirty && !app.hold_paint() {
             app.content_dirty = false;
             let tf = Instant::now();
             app.render_content(buf);
@@ -111,7 +111,8 @@ pub fn drive(app: &mut App, i: usize, buf: &mut Vec<u32>, t0: Instant, cap: Dura
         if idle_since.is_some_and(|t| t.elapsed() >= SETTLE) || t0.elapsed() > cap {
             break;
         }
-        if let Some(rest) = FRAME.checked_sub(tick.elapsed()) {
+        let backlog = app.next_js_due().is_some_and(|at| at <= blitz_arena::jsdom::now_ms());
+        if let Some(rest) = FRAME.checked_sub(tick.elapsed()).filter(|_| !backlog) {
             std::thread::sleep(rest);
         }
     }

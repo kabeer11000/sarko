@@ -46,7 +46,8 @@ pub fn forget_headed() {
 //
 // Page work between two scripts, responses or a GC can wait; input cannot. The window thread
 // says here that input came (numbers only, outside every arena).
-// ponytail: only the Windows window thread calls `input`; other hosts never wait.
+// ponytail: only the Windows window thread reports input that cuts a slice (`act`); page events
+// (api::send) mark the user active on every host.
 
 /// A press, key or wheel turn the engine has not taken yet.
 static INPUT_WAITING: AtomicBool = AtomicBool::new(false);
@@ -243,6 +244,8 @@ pub struct Load {
     pub previewing: bool,
     /// Preloaded responses adopted after they arrived: delivered on the next pump.
     pub ready: Vec<(u32, Result<crate::net::Response, String>)>,
+    /// When the last frame was painted and what its style, layout and paint walk took.
+    frame: Option<(Instant, Duration)>,
     pub t: Timeline,
     /// Page state (scroll, form fields, sessionStorage; webstd/pagestate.js) captured when the
     /// tab last slept, applied when it instead loads from its URL (session.rs).
@@ -505,11 +508,30 @@ impl Load {
         self.t.last_resolve_ms = self.ms(Instant::now());
     }
 
-    pub fn painted(&mut self) {
+    /// A changed page that is still loading need not be painted yet: the last frame is recent
+    /// enough (`frame_held`). Never before first paint, nor while the user is at the page.
+    pub fn hold_frame(&self) -> bool {
+        !input_active() && self.t.first_paint_ms.is_some() && self.frame.is_some_and(|(at, took)| frame_held(at.elapsed(), took))
+    }
+
+    /// A frame was painted; it took `took`.
+    pub fn painted(&mut self, took: Duration) {
+        self.frame = Some((Instant::now(), took));
         if self.t.first_paint_ms.is_none() {
             self.t.first_paint_ms = Some(self.ms(Instant::now()));
         }
     }
+}
+
+/// The longest a changed page goes unpainted while its load has work waiting. Chromium's main
+/// thread lets loading tasks run ahead of the next frame and raises the frame's priority once
+/// none was produced for this long (`kDefaultRenderingStarvationThreshold`, 100 ms).
+const MAX_FRAME_GAP: Duration = Duration::from_millis(100);
+
+/// The next frame waits until three times the last one's cost has passed, so a slow machine
+/// leaves most of the thread to the load while a fast one barely waits.
+fn frame_held(since: Duration, took: Duration) -> bool {
+    since < (took * 3).min(MAX_FRAME_GAP)
 }
 
 /// Preload scanner: the stylesheets and preloaded styles/fonts an HTML document links, its
@@ -655,6 +677,13 @@ fn navigate_keeps_queued_responses() {
     l.ready.push((1, Err(String::new())));
     l.navigate();
     assert_eq!(l.ready.len(), 1);
+}
+
+#[test]
+fn frames_while_loading() {
+    let ms = Duration::from_millis;
+    assert!(frame_held(ms(10), ms(5)) && !frame_held(ms(16), ms(5)), "a cheap frame barely waits");
+    assert!(frame_held(ms(99), ms(80)) && !frame_held(ms(100), ms(80)), "never past MAX_FRAME_GAP");
 }
 
 #[test]

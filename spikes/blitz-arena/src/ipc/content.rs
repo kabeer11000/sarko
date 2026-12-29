@@ -322,7 +322,7 @@ pub fn main(a: &[String]) {
             seen = s;
             reply(Msg::State { url: seen.url.clone(), title: seen.title.clone(), loading: seen.loading, history: seen.history.clone(), hist: seen.hist as u32, hover: seen.hover.clone(), cursor: seen.cursor.clone() });
         }
-        if p.app.content_dirty && !p.dirty_sent {
+        if p.app.content_dirty && !p.dirty_sent && !p.app.hold_paint() {
             p.dirty_sent = true;
             reply(Msg::Dirty);
         }

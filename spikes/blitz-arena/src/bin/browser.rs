@@ -1862,7 +1862,9 @@ fn run() {
         // Until then the loop sleeps (idle_update), as for a timer.
         let wait = if covered { Some(Duration::from_millis(250)) } else { app.app.anim_frames.due.then(|| throttle.wait()).flatten() };
         let anim_due = wait.map(|d| blitz_arena::jsdom::now_ms() + d.as_secs_f64() * 1e3);
-        let painted = (app.app.content_dirty || app.app.chrome_dirty) && !minimized && !covered && ready;
+        // Loading: the frame waits while the page has work queued (dirty flags stay set).
+        let hold = app.app.content_dirty && app.app.hold_paint();
+        let painted = (app.app.content_dirty || app.app.chrome_dirty) && !minimized && !covered && ready && !hold;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
             let title = format!("{} - sarko{}{stats_text}", app.app.active_tab().title, if stats_text.is_empty() { "" } else { " " });
@@ -2018,7 +2020,7 @@ fn run() {
             }
             continue;
         }
-        if app.app.content_dirty {
+        if app.app.content_dirty && !hold {
             app.app.content_dirty = false;
             app.app.render_content(&mut buf);
         }
