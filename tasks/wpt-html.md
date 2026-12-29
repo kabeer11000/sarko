@@ -137,3 +137,21 @@ SARKO_DATA=<scratch> SARKO_NO_DISK_CACHE=1 SARKO_WPT_OUT=out.json browser.exe --
 # (test, subtest) -> status.
 ```
 JS-only changes: `SARKO_BOOT_JS_DIR=<worktree>/spikes/blitz-arena/src` with a built exe.
+
+## Form submission, forms in frames (2026-12-29, not committed)
+html/semantics/forms/form-submission-0: 130 -> 337 of 363 subtests (Windows, 4 jobs).
+- A form POSTed into a frame did nothing (target="name" opened a new tab, a form inside a frame
+  was dropped). Now the frame loads the POST (`sarko_post_iframe`, PendingFetch.post); _top and
+  _parent from a child of the top document navigate the tab.
+- The `formdata` event fires (FormData(form) and submission); a changed list is what is sent.
+- `input.files = fileList` reaches the engine (op 426), so those files are submitted.
+- multipart file names are escaped without newline normalization; urlencoded and text/plain
+  normalize them.
+- A text/plain or JSON document in a frame was parsed as HTML (scripts ran); it is shown as text,
+  as in a tab (`engine::shown_html`).
+- A disconnected form does not submit.
+- Runner: the server answers FileAPI/file/resources/echo-content-escaped.py.
+Left: planned-navigation replacement (double-submit tests), lone surrogates through the
+formdata event, SubmitEvent/FormDataEvent constructor checks, form.submit shadowed by a control
+named "submit", a POST whose target names no frame from inside a frame stays in that frame,
+the-label-element (clicks and `labels`), form owner (form-control-infrastructure).

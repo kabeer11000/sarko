@@ -52,6 +52,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("files", 408),
     ("fileBytes", 409),
     ("clearFiles", 410),
+    ("setFiles", 426),
     ("opener", 411),
     ("winState", 430),
     ("winPost", 431),
@@ -107,6 +108,11 @@ impl NavRequest {
     pub fn get(url: &str) -> NavRequest {
         NavRequest { url: url.into(), method: "GET".into(), ..Default::default() }
     }
+    /// Body and Content-Type of a POST.
+    pub(crate) fn post(&self) -> Option<(Vec<u8>, String)> {
+        (self.method == "POST").then(|| (self.body.clone().unwrap_or_default(), self.content_type.clone().unwrap_or_default()))
+    }
+
     fn new_tab(&self) -> bool {
         !matches!(self.target.to_ascii_lowercase().as_str(), "" | "_self" | "_top" | "_parent")
     }
@@ -361,6 +367,25 @@ fn percent_encoding_decode(s: &str) -> String {
     url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default()
 }
 
+/// A FormData's list from JS: [[name, text] | [name, {name, type, data(latin1)}]].
+pub(crate) fn parts(json: &str) -> Option<Vec<submit::Entry>> {
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json) else { return None };
+    let entry = |it: &serde_json::Value| {
+        let name = it.get(0)?.as_str()?.to_string();
+        let v = it.get(1)?;
+        let value = match v.as_str() {
+            Some(t) => submit::Value::Text(t.to_string()),
+            None => submit::Value::File {
+                name: v.get("name").and_then(|x| x.as_str()).unwrap_or("blob").to_string(),
+                mime: v.get("type").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                bytes: unlatin1(v.get("data").and_then(|x| x.as_str()).unwrap_or("")),
+            },
+        };
+        Some(submit::Entry { name, value })
+    };
+    Some(items.iter().filter_map(entry).collect())
+}
+
 /// Native ops 400..=499 (jsdom::native). Runs inside the tab arena.
 pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
@@ -373,9 +398,9 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let Some(form) = node(doc, arg(0)) else { return Ret::Bool(false) };
             let sub = node(doc, arg(1));
             let s = state(p);
-            match submit::submission(doc, r.js.text.encoding(), &s.files, form, sub) {
-                // iframes: a target naming a frame of this tab navigates it. ponytail: GET only.
-                Some(req) if req.new_tab() && req.method == "GET" && crate::frames::navigate_named(p, &req.target, &req.url) => Ret::Bool(true),
+            match submit::submission(doc, r.js.text.encoding(), &s.files, form, sub, parts(arg(2).str())) {
+                // iframes: a target naming a frame of this tab navigates it.
+                Some(req) if req.new_tab() && crate::frames::navigate_named(p, &req.target, &req.url, req.post()) => Ret::Bool(true),
                 // GET in the same tab: to the shell now, like Blitz's own submissions (input.rs).
                 Some(req) if !req.new_tab() && req.method == "GET" && s.tab != 0 => {
                     let tab = s.tab;
@@ -535,6 +560,15 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             let f = peek(p).and_then(|s| s.files.get(&(arg(0).int() as u64))).and_then(|l| l.get(arg(1).int() as usize));
             Ret::Str(f.map(|f| latin1(&f.bytes)).unwrap_or_default())
         }
+        "setFiles" => {
+            let modified = crate::jsdom::now_ms();
+            let files = parts(arg(1).str()).unwrap_or_default().into_iter().filter_map(|e| match e.value {
+                submit::Value::File { name, mime, bytes } => Some(FileRec { name, mime, modified, bytes }),
+                submit::Value::Text(_) => None,
+            });
+            state(p).files.insert(arg(0).int() as u64, files.collect());
+            Ret::Undef
+        }
         "clearFiles" => {
             if let Some(s) = peek(p) {
                 s.files.remove(&(arg(0).int() as u64));
@@ -563,25 +597,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
         }
         "encode" => {
             // FormData body for fetch/XHR: [[name, text] | [name, {name, type, data(latin1)}]].
-            let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(arg(0).str()) else { return Ret::Throw("bad FormData".into()) };
-            let list: Vec<submit::Entry> = items
-                .iter()
-                .filter_map(|it| {
-                    let name = it.get(0)?.as_str()?.to_string();
-                    let v = it.get(1)?;
-                    Some(submit::Entry {
-                        name,
-                        value: match v.as_str() {
-                            Some(t) => submit::Value::Text(t.to_string()),
-                            None => submit::Value::File {
-                                name: v.get("name").and_then(|x| x.as_str()).unwrap_or("blob").to_string(),
-                                mime: v.get("type").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                bytes: unlatin1(v.get("data").and_then(|x| x.as_str()).unwrap_or("")),
-                            },
-                        },
-                    })
-                })
-                .collect();
+            let Some(list) = parts(arg(0).str()) else { return Ret::Throw("bad FormData".into()) };
             let (body, ct) = submit::encode(&list, arg(1).str(), encoding_rs::UTF_8);
             Ret::Str(format!("{ct}\n{}", latin1(&body)))
         }

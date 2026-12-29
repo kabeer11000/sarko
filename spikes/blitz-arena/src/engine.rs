@@ -8,7 +8,7 @@ use crate::arena::{self, Arena, Hibernated};
 use crate::{common, net};
 use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
-use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
+use blitz_traits::net::{Body, Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -49,6 +49,8 @@ pub struct PendingFetch {
     doc: usize,
     url: String,
     headers: Vec<(String, String)>,
+    /// A form POSTed into a frame (the only Blitz request that is not a GET).
+    post: Option<Vec<u8>>,
     kind: crate::loading::Kind,
     handler: Box<dyn NetHandler>,
 }
@@ -80,7 +82,11 @@ impl NetProvider for TabNet {
             // Blitz sets e.g. accept: text/css for stylesheets.
             let mut headers = request.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
             let kind = crate::loading::classify(&url, &mut headers);
-            QUEUE.lock().unwrap().push(PendingFetch { tab, doc, url, headers, kind, handler });
+            let post = match &request.body {
+                Body::Bytes(b) if request.method.as_str() == "POST" => Some(b.to_vec()),
+                _ => None,
+            };
+            QUEUE.lock().unwrap().push(PendingFetch { tab, doc, url, headers, post, kind, handler });
         });
     }
 }
@@ -197,6 +203,22 @@ pub fn outside_copy(s: &str) -> String {
 
 pub fn mb(b: usize) -> String {
     format!("{:.1} MB", b as f64 / 1048576.0)
+}
+
+/// The HTML a navigation to a resource of type `ct` (lowercase) shows, in the tab or a frame:
+/// documents as they are, images, text and others in a page made for them. Text must never be
+/// parsed as markup.
+fn shown_html(ct: &str, url: &str, body: String, len: usize) -> String {
+    if ct.contains("html") || ct.contains("xml") || ct.is_empty() {
+        body
+    } else if ct.starts_with("image/") {
+        format!("<body style='margin:0;background:#222'><img src=\"{}\" style='max-width:100%'></body>", esc(url))
+    } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("javascript") {
+        // The parser drops a newline right after <pre>: not one of the text's.
+        format!("<pre>\n{}</pre>", esc(&body))
+    } else {
+        format!("<h1>Cannot display this file</h1><p>{} ({len} bytes)</p>", esc(ct))
+    }
 }
 
 pub fn esc(s: &str) -> String {
@@ -554,16 +576,7 @@ impl App {
                 let ct = r.content_type.to_ascii_lowercase();
                 // encoding stream: BOM, charset, <meta> prescan (webstd/encoding.rs).
                 let (body, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, None);
-                let html = if ct.contains("html") || ct.contains("xml") || ct.is_empty() {
-                    body
-                } else if ct.starts_with("image/") {
-                    format!("<body style='margin:0;background:#222'><img src=\"{}\" style='max-width:100%'></body>", esc(&r.url))
-                } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("javascript") {
-                    format!("<pre>{}</pre>", esc(&body))
-                } else {
-                    format!("<h1>Cannot display this file</h1><p>{} ({} bytes)</p>", esc(&ct), r.body.len())
-                };
-                (html, r.url.clone(), Some(enc))
+                (shown_html(&ct, &r.url, body, r.body.len()), r.url.clone(), Some(enc))
             }
             Err(e) => (crate::chrome::pages::error_page(self, self.tabs[i].url(), e), self.tabs[i].url().to_string(), None), // chrome/pages.rs
         };
@@ -947,7 +960,7 @@ impl App {
             };
             let waiting = Waiting { tab: p.tab, image: matches!(p.kind, crate::loading::Kind::Image), url: p.url.clone(), handler: p.handler, t0: crate::jsdom::now_ms(), initiator };
             // (a preload is no CORS request)
-            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab && cors.is_none()) {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == p.tab && cors.is_none() && p.post.is_none()) {
                 match t.load.adopt(&p.url, p.kind) {
                     crate::loading::Adopt::Flight(req) => {
                         self.handlers.insert(req, waiting);
@@ -994,7 +1007,8 @@ impl App {
                 }
                 continue;
             }
-            self.fetcher.start_with(p.tab, id, p.url, "GET".into(), None, headers);
+            let method = if p.post.is_some() { "POST" } else { "GET" };
+            self.fetcher.start_with(p.tab, id, p.url, method.into(), p.post, headers);
         }
     }
 
@@ -1244,7 +1258,8 @@ impl App {
                         let ct = r.content_type.to_ascii_lowercase();
                         let (text, enc) = crate::webstd::encoding::decode_document(&r.body, &ct, &r.url, Some(root.js.text.encoding()));
                         crate::frames::PARSING_ENCODING.set(Some(enc));
-                        handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{text}")))
+                        let html = shown_html(&ct, &r.url, text, r.body.len());
+                        handler.bytes(r.url.clone(), Bytes::from(format!("\u{FEFF}{html}")))
                     }
                     // (an image: the request URL, and where a redirect led; net.rs ImageHandler)
                     Ok(r) if r.status < 400 && image && r.url != req_url => handler.bytes(format!("{}\n{req_url}", r.url), Bytes::from(r.body.clone())),

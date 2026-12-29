@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use blitz_traits::navigation::{NavigationOptions, NavigationProvider};
-use blitz_traits::net::{AbortController, AbortSignal, Url};
+use blitz_traits::net::{AbortController, AbortSignal, Body, Url};
 use blitz_traits::node_id::NodeId;
 use blitz_traits::shell::ShellProvider;
 
@@ -148,6 +148,11 @@ impl BaseDocument {
     /// Start fetching HTML for an iframe from `url`. The parsed document is
     /// attached when the response arrives (via [`DocumentEvent::ResourceLoad`]).
     pub(crate) fn start_iframe_load(&mut self, node_id: NodeId, url: Url) {
+        self.fetch_iframe(node_id, url, None);
+    }
+
+    /// sarko patch: a form POSTed into an iframe (`post` = body and Content-Type).
+    fn fetch_iframe(&mut self, node_id: NodeId, url: Url, post: Option<(Vec<u8>, String)>) {
         let handler = ResourceHandler::new(
             self.tx.clone(),
             self.id(),
@@ -166,7 +171,22 @@ impl BaseDocument {
             "accept",
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".parse().unwrap(),
         );
+        if let Some((body, content_type)) = post {
+            request.method = "POST".parse().unwrap();
+            request.body = Body::Bytes(body.into());
+            let origin = self.url.origin().ascii_serialization();
+            for (name, value) in [("content-type", content_type), ("origin", origin)] {
+                if let Ok(v) = value.parse() {
+                    request.headers.insert(name, v);
+                }
+            }
+        }
         self.net_provider.fetch(self.id(), request, Box::new(handler));
+    }
+
+    /// sarko patch: submit a POST form into an iframe.
+    pub fn sarko_post_iframe(&mut self, node_id: NodeId, url: Url, body: Vec<u8>, content_type: String) {
+        self.fetch_iframe(node_id, url, Some((body, content_type)));
     }
 
     /// Handle a navigation originating from within an iframe's sub-document

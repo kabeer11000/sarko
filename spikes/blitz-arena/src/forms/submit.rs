@@ -209,7 +209,7 @@ fn pairs(entries: &[Entry]) -> Vec<(String, String)> {
         .map(|e| {
             let v = match &e.value {
                 Value::Text(t) => crlf(t),
-                Value::File { name, .. } => name.clone(),
+                Value::File { name, .. } => crlf(name),
             };
             (crlf(&e.name), v)
         })
@@ -234,10 +234,12 @@ pub fn boundary() -> String {
 }
 
 pub fn multipart(entries: &[Entry], boundary: &str, enc: &'static Encoding) -> Vec<u8> {
-    let esc = |s: &str| crlf(s).replace('\r', "%0D").replace('\n', "%0A").replace('"', "%22");
+    // Names have their line breaks normalized first; file names are only escaped (HTML
+    // "multipart/form-data encoding algorithm").
+    let esc = |s: &str| s.replace('\r', "%0D").replace('\n', "%0A").replace('"', "%22");
     let mut out = Vec::new();
     for e in entries {
-        out.extend_from_slice(&enc.encode(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"", esc(&e.name))).0);
+        out.extend_from_slice(&enc.encode(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"", esc(&crlf(&e.name)))).0);
         match &e.value {
             Value::Text(t) => {
                 out.extend_from_slice(b"\r\n\r\n");
@@ -269,7 +271,7 @@ pub fn encode(entries: &[Entry], enctype: &str, enc: &'static Encoding) -> (Vec<
 
 /// The navigation submitting `form` would make (None: nothing to do, e.g. method=dialog).
 /// `doc_enc`: the document's character encoding (webstd/encoding.rs).
-pub fn submission(doc: &BaseDocument, doc_enc: &'static Encoding, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>) -> Option<NavRequest> {
+pub fn submission(doc: &BaseDocument, doc_enc: &'static Encoding, files: &HashMap<u64, Vec<FileRec>>, form: NodeId, submitter: Option<NodeId>, changed: Option<Vec<Entry>>) -> Option<NavRequest> {
     let fe = el(doc, form)?;
     let sub = submitter.and_then(|s| el(doc, s)).filter(|e| is_submit_button(e));
     let attr = |form_name: &str, sub_name: &str| sub.and_then(|s| at(s, sub_name)).or_else(|| at(fe, form_name)).map(str::trim).unwrap_or("").to_string();
@@ -285,7 +287,8 @@ pub fn submission(doc: &BaseDocument, doc_enc: &'static Encoding, files: &HashMa
         return None;
     }
     let enc = crate::webstd::encoding::form_encoding(at(fe, "accept-charset"), doc_enc);
-    let list = entries(doc, files, form, submitter, enc);
+    // `changed`: the list as a `formdata` listener left it.
+    let list = changed.unwrap_or_else(|| entries(doc, files, form, submitter, enc));
     let mut req = NavRequest { url: String::new(), method: "GET".into(), body: None, content_type: None, replace: false, target, download: false, form: true };
     if method == "post" && matches!(url.scheme(), "http" | "https") {
         let (body, ct) = encode(&list, &enctype, enc);

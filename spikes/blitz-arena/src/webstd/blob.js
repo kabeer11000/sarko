@@ -215,14 +215,16 @@ class FormData {
 }
 W.FormData = FormData;
 
+// A FormData's list as the engine reads it (forms/mod.rs `parts`).
+const formParts = (fd) => JSON.stringify(fd._e.map(([k, v]) => [k, typeof v === 'string' ? v : { name: v.name, type: v.type, data: latin1(v._b) }]));
+
 // Request bodies for fetch / XHR (platform.js): [text, 1 if binary string, content type].
 Object.defineProperty(W, '__sarko_body', { configurable: true, value: (body) => {
   if (body === undefined || body === null) return ['', 0, ''];
   if (typeof body === 'string') return [body, 0, 'text/plain;charset=UTF-8'];
   if (body instanceof W.URLSearchParams) return [body.toString(), 0, 'application/x-www-form-urlencoded;charset=UTF-8'];
   if (body instanceof FormData) {
-    const parts = body._e.map(([k, v]) => [k, typeof v === 'string' ? v : { name: v.name, type: v.type, data: latin1(v._b) }]);
-    const out = N(414, JSON.stringify(parts), 'multipart/form-data'); // forms/mod.rs op "encode"
+    const out = N(414, formParts(body), 'multipart/form-data'); // forms/mod.rs op "encode"
     const i = out.indexOf('\n');
     return [out.slice(i + 1), 1, out.slice(0, i)];
   }
@@ -232,5 +234,5 @@ Object.defineProperty(W, '__sarko_body', { configurable: true, value: (body) => 
   return [String(body), 0, 'text/plain;charset=UTF-8'];
 } });
 
-Object.defineProperty(W, '__sarko_blob', { configurable: true, value: { unlatin1, formEntries: (f) => { formEntries = f; } } });
+Object.defineProperty(W, '__sarko_blob', { configurable: true, value: { unlatin1, formParts, formEntries: (f) => { formEntries = f; } } });
 })(globalThis);

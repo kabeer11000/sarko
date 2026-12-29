@@ -16,6 +16,7 @@ const mkEv = (name, extra) => {
   return globalThis[name];
 };
 const SubmitEvent = mkEv('SubmitEvent', ['submitter']);
+const FormDataEvent = mkEv('FormDataEvent', ['formData']);
 const PopStateEvent = mkEv('PopStateEvent', ['state']);
 const HashChangeEvent = mkEv('HashChangeEvent', ['oldURL', 'newURL']);
 const ProgressEvent = mkEv('ProgressEvent', ['loaded', 'total']);
@@ -63,6 +64,7 @@ function filesOf(el) {
 // "construct the entry list" of a form (FormData(form, submitter)); the class: webstd/blob.js.
 BI.formEntries((fd, form, submitter) => {
   if (!(form instanceof globalThis.HTMLFormElement)) throw new TypeError("FormData: parameter 1 is not of type 'HTMLFormElement'");
+  if (form.__constructing) throw new DOMException('The form is constructing its entry list.', 'InvalidStateError');
   const els = form.elements;
   const out = [];
   for (const [k, v] of JSON.parse(N(OP.entries, form.__sarko_id, submitter ? submitter.__sarko_id : -1))) {
@@ -70,7 +72,11 @@ BI.formEntries((fd, form, submitter) => {
     else if (v.empty) out.push([k, new File([], '', { type: 'application/octet-stream' })]);
     else { const input = els.find((e) => e.__sarko_id === v.node); out.push([k, input ? filesOf(input)[v.i] : new File([], '')]); }
   }
-  return out;
+  // The `formdata` event: listeners add to (or change) the list.
+  fd._e = out;
+  form.__constructing = true;
+  try { fire(form, 'formdata', { bubbles: true, formData: fd }, FormDataEvent); } finally { form.__constructing = false; }
+  return fd._e;
 });
 
 // ---------------------------------------------------------------------------- controls
@@ -319,7 +325,13 @@ Input.prototype.dispatchEvent = function dispatchEvent(ev) {
 };
 def(Input.prototype, 'defaultChecked', function () { return this.hasAttribute('checked'); }, function (v) { this.toggleAttribute('checked', !!v); });
 def(Input.prototype, 'indeterminate', function () { return !!this.__ind; }, function (v) { this.__ind = !!v; statesStale(); });
-def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function () {});
+def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? filesOf(this) : null; }, function (v) {
+  if (v === null || v === undefined || typeOf(this) !== 'file') return;
+  if (!(v instanceof FileList)) throw new TypeError("Failed to set 'files': value is not a FileList");
+  // The engine submits its own copy of the bytes.
+  N(OP.setFiles, this.__sarko_id, BI.formParts({ _e: Array.from(v, (f) => ['', f]) }));
+  fileCache.set(this.__sarko_id, v);
+});
 // stepUp / stepDown (src/html/forms.rs op 1194).
 Input.prototype.stepUp = function stepUp(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 0)); };
 Input.prototype.stepDown = function stepDown(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 1)); };
@@ -565,8 +577,19 @@ for (const k of ['target', 'name', 'acceptCharset', 'autocomplete']) def(Form.pr
 def(Form.prototype, 'noValidate', function () { return this.hasAttribute('novalidate'); }, function (v) { this.toggleAttribute('novalidate', !!v); });
 Form.prototype.checkValidity = function () { return check(this, false); };
 Form.prototype.reportValidity = function () { return check(this, true); };
+// The entry list, then the request (op submit). The engine builds the list again itself unless a
+// `formdata` listener changed it.
+function sendForm(form, submitter) {
+  if (form.__constructing || !form.isConnected) return;
+  const fd = new FormData(form, submitter);
+  const node = submitter ? submitter.__sarko_id : -1;
+  const own = JSON.parse(N(OP.entries, form.__sarko_id, node));
+  const list = [...fd];
+  const same = own.length === list.length && own.every(([k, v], i) => k === list[i][0] && (typeof v === 'string' ? v === list[i][1] : typeof list[i][1] !== 'string'));
+  N(OP.submit, form.__sarko_id, node, same ? '' : BI.formParts(fd));
+}
 // form.submit(): no submit event, no validation.
-Form.prototype.submit = function () { N(OP.submit, this.__sarko_id, -1); };
+Form.prototype.submit = function () { sendForm(this, null); };
 Form.prototype.requestSubmit = function (submitter) {
   if (submitter != null && (!isSubmitter(submitter) || submitter.form !== this)) throw new (globalThis.DOMException || Error)('The specified element is not a submit button of this form', 'NotFoundError');
   submitForm(this, submitter || null);
@@ -587,7 +610,7 @@ try { Object.defineProperty(document, 'forms', { get: () => { const f = document
 // The HTML form submission algorithm up to the request: validation, `submit` event, then the
 // engine builds the entry list and navigates (op submit).
 function submitForm(form, submitter) {
-  if (form.__submitting) return;
+  if (form.__submitting || form.__constructing || !form.isConnected) return;
   const noValidate = form.hasAttribute('novalidate') || (submitter && submitter.hasAttribute('formnovalidate'));
   for (const c of form.elements) userValid.add(c);
   statesStale();
@@ -595,7 +618,7 @@ function submitForm(form, submitter) {
   form.__submitting = true;
   let go;
   try { go = fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
-  if (go) N(OP.submit, form.__sarko_id, submitter ? submitter.__sarko_id : -1);
+  if (go) sendForm(form, submitter);
 }
 
 // ---------------------------------------------------------------------------- default actions

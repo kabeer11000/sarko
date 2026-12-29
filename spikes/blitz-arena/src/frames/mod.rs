@@ -412,7 +412,8 @@ fn jstr(s: &str) -> String {
 // Native ops.
 
 /// Frame navigation (by id) requested by document `from`: resolved against its URL.
-fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool) -> Ret {
+/// `post`: a form's body and Content-Type.
+fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool, post: Option<(Vec<u8>, String)>) -> Ret {
     let Ok(u) = root(from).doc.url().join(url.trim()) else { return Ret::Throw(format!("SyntaxError: invalid URL '{url}'")) };
     if u.scheme() == "javascript" {
         return Ret::Undef;
@@ -423,6 +424,9 @@ fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool) -> Ret
         if from != target && root(from).frame.sandbox & TOP_NAV == 0 {
             return Ret::Undef;
         }
+        if post.is_some() {
+            return Ret::Undef;
+        }
         return crate::forms::native(target, crate::forms::OPS.iter().find(|(n, _)| *n == "navigate").map_or(402, |(_, v)| *v), &[Arg::Str(u.to_string()), Arg::Num(replace as i32 as f64), Arg::Str(String::new())]);
     }
     if replace {
@@ -431,13 +435,17 @@ fn navigate(from: *mut Root, target: *mut Root, url: &str, replace: bool) -> Ret
         }
     }
     let (parent, node) = (t.frame.parent as *mut Root, NodeId::from_u64(t.frame.node));
-    root(parent).doc.sarko_navigate_iframe(node, u);
+    match post {
+        Some((body, content_type)) => root(parent).doc.sarko_post_iframe(node, u, body, content_type),
+        None => root(parent).doc.sarko_navigate_iframe(node, u),
+    }
     Ret::Undef
 }
 
-/// A target name (form or link) naming a frame of `p`'s tab: navigate that frame to `url`.
+/// A target name (form or link) naming a frame of `p`'s tab: navigate that frame to `url`
+/// (POSTing `post`, a body and its Content-Type).
 /// False when no frame has that name (the caller opens a new tab).
-pub fn navigate_named(p: *mut Root, name: &str, url: &str) -> bool {
+pub fn navigate_named(p: *mut Root, name: &str, url: &str, post: Option<(Vec<u8>, String)>) -> bool {
     if name.is_empty() {
         return false;
     }
@@ -459,7 +467,7 @@ pub fn navigate_named(p: *mut Root, name: &str, url: &str) -> bool {
     let mut all = Vec::new();
     descendants(top, &mut all);
     let Some(f) = all.into_iter().find(|&f| kid(f).is_some_and(|k| k.name == name)) else { return false };
-    navigate(p, f, url, false);
+    navigate(p, f, url, false, post);
     true
 }
 
@@ -536,7 +544,7 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
             crate::web::send(p, Some(crate::web::Realm::Doc(f as usize)), "window", root(p).frame.id, origin_str(p), arg(1), arg(3), arg(4))
         }
         "navigate" => match by_id(arg(0)) {
-            Some(f) => navigate(p, f, arg(1).str(), arg(2).int() != 0),
+            Some(f) => navigate(p, f, arg(1).str(), arg(2).int() != 0, None),
             None => Ret::Undef,
         },
         "frameElement" => {
@@ -608,7 +616,7 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
                     let i = kid(p).map_or(0, |k| k.at);
                     Ret::Str(format!("{{\"old\":{},\"new\":{},\"i\":{i},\"push\":{push}}}", jstr(&old), jstr(&new)))
                 }
-                None => navigate(p, p, arg(0).str(), replace),
+                None => navigate(p, p, arg(0).str(), replace, None),
             }
         }
         "histInfo" => {
@@ -621,7 +629,7 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
             let to = k.at as i64 + n;
             if n == 0 {
                 let url = k.hist.get(k.at).cloned().unwrap_or_default();
-                return Some(navigate(p, p, &url, true));
+                return Some(navigate(p, p, &url, true, None));
             }
             if to < 0 || to as usize >= k.hist.len() {
                 return Some(Ret::Undef);
@@ -647,17 +655,26 @@ pub fn forms_op(p: *mut Root, opn: i32, a: &[Arg]) -> Option<Ret> {
         "open" if sandbox & POPUPS == 0 => Ret::Undef,
         "submit" if sandbox & FORMS == 0 => Ret::Bool(true),
         "submit" => {
-            // A frame's form navigates the frame. ponytail: GET only; POST into a frame is dropped.
+            // A frame's form navigates the frame, the one its target names, or the tab
+            // (_top; _parent of a child of the top document: payment and sign-in returns).
             let r = root(p);
             let doc: &blitz_dom::BaseDocument = &r.doc;
             let (Some(form), sub) = (node_arg(doc, arg(0)), node_arg(doc, arg(1))) else { return Some(Ret::Bool(false)) };
-            match crate::forms::submit::submission(doc, r.js.text.encoding(), &HashMap::new(), form, sub) {
-                Some(req) if req.method == "GET" => {
-                    let url = req.url.clone();
-                    navigate(p, p, &url, false);
+            match crate::forms::submit::submission(doc, r.js.text.encoding(), &crate::forms::state(p).files, form, sub, crate::forms::parts(arg(2).str())) {
+                Some(req) => {
+                    let top = top_of(p);
+                    let to_top = req.target.eq_ignore_ascii_case("_top") || (req.target.eq_ignore_ascii_case("_parent") && r.frame.parent == top as usize);
+                    let post = req.post();
+                    if to_top {
+                        if sandbox & TOP_NAV != 0 {
+                            crate::forms::state(top).ops.push(crate::forms::Op::Nav(crate::forms::NavRequest { target: String::new(), ..req }));
+                        }
+                    } else if !navigate_named(p, &req.target, &req.url, post.clone()) {
+                        // ponytail: a target naming no frame stays in this one (no new tab).
+                        navigate(p, p, &req.url, false, post);
+                    }
                     Ret::Bool(true)
                 }
-                Some(_) => Ret::Bool(true),
                 None => Ret::Bool(false),
             }
         }
@@ -802,7 +819,7 @@ fn step(top: *mut Root, id: u32, js_on: bool, active: bool, hidden: bool, now: f
         return none();
     }
     if let Some(nav) = root(f).js.nav.take() {
-        navigate(f, f, &nav, false);
+        navigate(f, f, &nav, false, None);
     }
     if std::mem::take(&mut root(f).js.dirty) {
         root(top).js.dirty = true;

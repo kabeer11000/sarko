@@ -2584,42 +2584,22 @@
 /html/semantics/forms/form-submission-0/SubmitEvent.window.html	OK	5/7
 	FAIL	Failing SubmitEvent constructor
 	FAIL	SubmitEvent.submitter remains set after dispatch in a shadow tree
-/html/semantics/forms/form-submission-0/action-encoding.html	TIMEOUT	0/1	passes
-/html/semantics/forms/form-submission-0/constructing-form-data-set.html	OK	7/13
-	FAIL	"formData" IDL attribute should have entries for form-associated elements in the first event handler, and the second handler can read entries set by the first handler.
-	FAIL	"formdata" event bubbles in an orphan tree.
-	FAIL	"formdata" event bubbles, and is not cancelable.
-	FAIL	Entries added to "formData" IDL attribute should be submitted.
-	FAIL	Entries added to the "formdata" IDL attribute shouldn't be newline normalized in the resulting FormData
+/html/semantics/forms/form-submission-0/action-encoding.html	OK	0/1	passes
+/html/semantics/forms/form-submission-0/constructing-form-data-set.html	OK	12/13
 	FAIL	The button cannot be setted if it is not a submitter.
-/html/semantics/forms/form-submission-0/form-data-set-usv.html	TIMEOUT	0/2	passes
+/html/semantics/forms/form-submission-0/form-data-set-usv.html	OK	0/2	passes
 /html/semantics/forms/form-submission-0/form-double-submit-2.html	OK	1/1
 /html/semantics/forms/form-submission-0/form-double-submit-3.html	OK	0/1	passes
 /html/semantics/forms/form-submission-0/form-double-submit-default-action.html	OK	5/5
 /html/semantics/forms/form-submission-0/form-double-submit-input-type-change.html	OK	20/20
 /html/semantics/forms/form-submission-0/form-double-submit-multiple-targets.html	OK	1/1
 /html/semantics/forms/form-submission-0/form-double-submit-preventdefault-click.html	OK	3/3
-/html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html	OK	1/2
-	FAIL	PreventDefaulting form onsubmit should allow submit() to succeed and the second submit() which is invalid should not supersede first one
-/html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html	OK	24/36
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
-	FAIL	test runTest with submitterType: button, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: false
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: false, passSubmitter: true
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: false
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: false, preventDefaultSubmitButton: true, passSubmitter: true
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: false
-	FAIL	test runTest with submitterType: input, preventDefaultRequestSubmit: true, preventDefaultSubmitButton: false, passSubmitter: true
+/html/semantics/forms/form-submission-0/form-double-submit-preventdefault.html	OK	2/2
+/html/semantics/forms/form-submission-0/form-double-submit-requestsubmit.html	OK	36/36
 /html/semantics/forms/form-submission-0/form-double-submit-to-different-origin-frame.html	TIMEOUT	0/1	passes
 /html/semantics/forms/form-submission-0/form-double-submit.html	OK	0/1	passes
-/html/semantics/forms/form-submission-0/form-submission-algorithm.html	OK	8/12
+/html/semantics/forms/form-submission-0/form-submission-algorithm.html	OK	10/12
 	FAIL	Cannot navigate (after constructing the entry list)
-	FAIL	Cannot navigate when formdata event listener detaches the submitting iframe
-	FAIL	If constructing entry list flag of form is true, then return
 	FAIL	If form's firing submission events is true, then return; 'invalid' event
 /html/semantics/forms/form-submission-0/form-submit-action.html	OK	10/10
 /html/semantics/forms/form-submission-0/form-submit-iframe-then-location-navigate.html	OK	0/1	passes
@@ -2636,21 +2616,20 @@
 	FAIL	Submit event when pressing Enter in checkbox input with a submit button
 /html/semantics/forms/form-submission-0/jsurl-form-submit.tentative.html	OK	1/1
 /html/semantics/forms/form-submission-0/jsurl-navigation-then-form-submit.html	OK	0/1	passes
-/html/semantics/forms/form-submission-0/multipart-formdata.window.html	TIMEOUT	0/62	passes
-/html/semantics/forms/form-submission-0/newline-normalization.html	OK	8/12
-	FAIL	Constructing the entry list shouldn't perform newline normalization: \\n in the filename
-	FAIL	Constructing the entry list shouldn't perform newline normalization: \\n\\r in the filename
-	FAIL	Constructing the entry list shouldn't perform newline normalization: \\r in the filename
-	FAIL	Constructing the entry list shouldn't perform newline normalization: \\r\\n in the filename
+/html/semantics/forms/form-submission-0/multipart-formdata.window.html	OK	61/62
+	FAIL	multipart/form-data: lone surrogate in name and value (formdata event)
+/html/semantics/forms/form-submission-0/newline-normalization.html	OK	12/12
 /html/semantics/forms/form-submission-0/reparent-form-during-planned-navigation-task.html	OK	1/1
 /html/semantics/forms/form-submission-0/request-submit-activation.html	OK	2/2
 /html/semantics/forms/form-submission-0/submission-checks.window.html	OK	0/3	passes
 /html/semantics/forms/form-submission-0/submit-button-clicked-in-data-document.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event-shadow-host.html	OK	1/1
 /html/semantics/forms/form-submission-0/submit-event.html	OK	3/3
-/html/semantics/forms/form-submission-0/text-plain.window.html	TIMEOUT	0/62	passes
+/html/semantics/forms/form-submission-0/text-plain.window.html	OK	61/62
+	FAIL	text/plain: lone surrogate in name and value (formdata event)
 /html/semantics/forms/form-submission-0/url-encoded.html	OK	3/3
-/html/semantics/forms/form-submission-0/urlencoded2.window.html	TIMEOUT	0/62	passes
+/html/semantics/forms/form-submission-0/urlencoded2.window.html	OK	61/62
+	FAIL	application/x-www-form-urlencoded: lone surrogate in name and value (formdata event)
 /html/semantics/forms/form-submission-target/form-target-blank-useractivation-multi-globals.html	TIMEOUT	0/2	passes
 /html/semantics/forms/form-submission-target/form-target-blank-useractivation.html	OK	0/3	passes
 /html/semantics/forms/form-submission-target/rel-base-target.html	TIMEOUT	0/7	passes

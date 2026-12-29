@@ -119,12 +119,13 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
                 _ => {}
             }
         }
-        // Request bodies are not used; skip them so the next request starts where it should.
-        if std::io::copy(&mut (&mut r).take(len), &mut std::io::sink()).is_err() {
+        // Read the whole body so the next request starts where it should (and for echoing).
+        let mut body = Vec::new();
+        if (&mut r).take(len).read_to_end(&mut body).is_err() {
             return;
         }
         let head = line.split_whitespace().next() == Some("HEAD");
-        let resp = response(root, port, &line, head);
+        let resp = response(root, port, &line, head, &body);
         if s.write_all(&resp).is_err() {
             return;
         }
@@ -181,8 +182,22 @@ fn pipes(root: &Path, path: &str, target: &str) -> (u16, Vec<(String, String)>) 
     (status, headers)
 }
 
+/// echo-content-escaped.py: the request body, backslashes doubled and every byte outside
+/// printable ASCII, CR and LF written as `\xNN`.
+fn escape(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len());
+    for &b in body {
+        match b {
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\r' | b'\n' | b' '..=b'~' => out.push(b),
+            _ => out.extend_from_slice(format!("\\x{b:02x}").as_bytes()),
+        }
+    }
+    out
+}
+
 /// The response bytes to one request line (`GET /path HTTP/1.1`); no body for HEAD.
-fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
+fn response(root: &Path, port: u16, line: &str, head: bool, request_body: &[u8]) -> Vec<u8> {
     let path = line.split_whitespace().nth(1).unwrap_or("/").split(['?', '#']).next().unwrap_or("/").to_string();
     // wptserve's aliases, plus our report script in place of upstream's.
     let path = match path.as_str() {
@@ -198,6 +213,8 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
     let label = target.split_once("/dom/nodes/encoding.py?label=").map(|(_, label)| label);
     let body: Option<Vec<u8>> = if path.contains("..") {
         None
+    } else if path == "/FileAPI/file/resources/echo-content-escaped.py" {
+        Some(escape(request_body))
     } else if let Some(label) = label {
         Some(format!("<!DOCTYPE html><meta charset=\"{label}\">").into_bytes())
     } else if let Some(js) = path.strip_suffix(".any.html").map(|p| format!("{p}.any.js")).or_else(|| path.strip_suffix(".window.html").map(|p| format!("{p}.window.js"))) {
@@ -210,6 +227,9 @@ fn response(root: &Path, port: u16, line: &str, head: bool) -> Vec<u8> {
         Some(b) => {
             let (status, mut headers) = pipes(root, &path, target);
             headers.extend(label.map(|_| ("content-type".to_string(), "text/html".to_string())));
+            if path.ends_with(".py") && label.is_none() {
+                headers.push(("content-type".to_string(), "text/plain".to_string()));
+            }
             let mut v = format!("HTTP/1.1 {status} {}\r\n", if status == 200 { "OK" } else { "X" });
             if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
                 v.push_str(&format!("content-type: {}\r\n", content_type(&path)));
