@@ -1,0 +1,10 @@
+<!doctype html>
+<title>media</title>
+<body style="margin:0;background:#00aa00">
+<video id="v" src="alpha.webm" width="128" height="128" muted style="display:block"></video>
+<script>
+  // alpha.webm: opaque red on the right half before 1 s, on the left half after it.
+  window.__ev = [];
+  var v = document.getElementById('v');
+  ['seeked', 'error'].forEach(function (t) { v.addEventListener(t, function () { __ev.push(t); }); });
+</script>

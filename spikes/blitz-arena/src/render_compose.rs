@@ -78,7 +78,9 @@ fn backdrop(@builtin(global_invocation_id) id: vec3<u32>) {
     if (cov <= 0.0) { textureStore(dst, xy, straight(a)); return; }
     let uv = (vec2<f32>(xy - p.region) + 0.5) / p.k / vec2<f32>(textureDimensions(layer));
     let b = premul(textureSampleLevel(layer, samp, uv, 0.0));
-    textureStore(dst, xy, straight(a * (1.0 - cov) + b * cov));
+    // A video frame (`first` set) goes over C by its own alpha; a backdrop replaces C.
+    let hide = cov * select(1.0, b.a, p.first > 0.5);
+    textureStore(dst, xy, straight(a * (1.0 - hide) + b * cov));
 }
 
 // The dispatch's rectangle back into the accumulator it came from (an item smaller than half
@@ -426,7 +428,7 @@ impl Compositor {
                 Step::Video { slot, item, video, back, .. } => self.videos.get(*video).and_then(|v| {
                     let (rect, tex) = (v.rect, v.tex.as_ref()?);
                     let y = rect.y0 - if self.places[*item].band { dy as f64 } else { 0.0 };
-                    Some((*slot, *item, [rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32, false, back.is_some()))
+                    Some((*slot, *item, [rect.x0.round() as i32, y.round() as i32], (rect.width() / tex.width() as f64) as f32, true, back.is_some()))
                 }),
                 Step::Chain(_) => None,
             };

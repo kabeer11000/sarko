@@ -129,8 +129,8 @@ impl Player {
                 }
                 let mut d = Decoder::new(sh, rx, o);
                 if let Src::Url(u) = src {
+                    d.url = Some(u.clone());
                     d.open_url(&u);
-                    d.url = Some(u);
                 }
                 d.run();
             })
@@ -197,6 +197,8 @@ struct Decoder {
     pending: Vec<(bool, Arc<Feed>)>,
     rx: Receiver<Cmd>,
     video: Option<Track>,
+    /// The second decoder of a video with transparency (alpha.rs).
+    alpha: Option<super::alpha::Alpha>,
     audio: Option<Track>,
     out: Option<Audio>,
     dxgi: Option<Arc<Device>>,
@@ -238,7 +240,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>, frames: Arc<Out>) -> Decoder {
-        Decoder { producer: None, frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
+        Decoder { alpha: None, producer: None, frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -268,6 +270,14 @@ impl Decoder {
         let dur = unsafe { reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }
             .map_or(f64::NAN, |v| unsafe { v.Anonymous.Anonymous.Anonymous.uhVal } as f64 / 1e7);
         self.sh.lock().unwrap().duration = dur;
+        if super::alpha::is_vp9(&reader)
+            && let Some(feeds) = super::alpha::load(url)
+        {
+            // Played from the feeds from here on, also after a suspension.
+            self.url = None;
+            self.pending.extend(feeds);
+            return self.open_ready();
+        }
         let v = self.track(&reader, true, None);
         let a = self.track(&reader, false, None);
         if !v && !a {
@@ -305,6 +315,10 @@ impl Decoder {
             let mut s = self.sh.lock().unwrap();
             (s.w, s.h, s.hw) = (self.w, self.h, m.hw);
             drop(s);
+            self.alpha = super::alpha::Alpha::new(&feed);
+            if let Some(a) = self.alpha.as_mut().filter(|_| self.base > 0.0) {
+                a.seek(self.base);
+            }
             self.video = Some(Track { kind: TrackKind::Mse(Box::new(m)), stream: 0, eos: false, feed: Some(feed) });
         } else {
             self.out = wasapi(&m.out_type);
@@ -671,7 +685,7 @@ impl Decoder {
             }
         }
         self.unshare();
-        (self.next, self.out, self.staging, self.vp, self.producer) = (None, None, None, None, None);
+        (self.next, self.out, self.staging, self.vp, self.producer, self.alpha) = (None, None, None, None, None, None);
         if let Some(d) = self.dxgi.take() {
             d.trim();
         }
@@ -777,6 +791,9 @@ impl Decoder {
             tr.eos = false;
         }
         self.next = None;
+        if let Some(a) = &mut self.alpha {
+            a.seek(t);
+        }
         if let Some(o) = &mut self.out {
             o.pending.clear();
             unsafe {
@@ -815,6 +832,7 @@ impl Decoder {
         // Composited by the render thread: hand it the frame on the GPU, no CPU copy. A source's
         // first frame goes through pixels (`Shared::frame` and readiness come from it).
         if self.frames.live()
+            && self.alpha.is_none()
             && self.sh.lock().unwrap().frame.is_some()
             && let Some(surface) = self.share(s)
         {
@@ -853,6 +871,11 @@ impl Decoder {
         };
         if self.opaque {
             px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
+        if let Some(a) = &mut self.alpha {
+            // SAFETY: reading the time of a live sample.
+            let pts = unsafe { s.GetSampleTime() }.unwrap_or(0) as f64 / 1e7;
+            a.apply(pts, &mut px, (w, h));
         }
         let img = ImageData { data: Blob::from(px), format: ImageFormat::Bgra8, alpha_type: ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
         self.frames.publish(Picture::Pixels(img.clone()), late);

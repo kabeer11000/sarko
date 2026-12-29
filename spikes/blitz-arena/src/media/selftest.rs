@@ -2,6 +2,7 @@
 //! cross-process hibernate/revive that checks currentTime and paused survive. Fixtures in
 //! tests/media (audio muted).
 
+use super::Req;
 use crate::engine::{App, CHROME_H};
 use std::time::{Duration, Instant};
 
@@ -100,6 +101,26 @@ fn bench(app: &mut App, url: &str) {
         println!("  decoder: {f} frames shown, {d} dropped, mean readback+convert {:.2} ms, hw decode {hw}", us / 1000.0);
     }
     println!("  process CPU {cpu:.0} ms over {wall:.0} ms = {:.1}% of one core", cpu / wall * 100.0);
+    // Paused seeks spread over the clip (scroll scrubbing): command to the new frame.
+    eval(app, 0, "(v.pause(), 1)");
+    pump(app, 100);
+    let dur: f64 = eval(app, 0, "v.duration").parse().unwrap_or(0.0);
+    let players: Vec<_> = crate::arena::outside(|| super::PLAYERS.lock().unwrap().iter().map(|e| (e.handle, e.player.shared.clone())).collect());
+    for (h, shared) in players {
+        let mut ms: Vec<f64> = (0..40)
+            .map(|k| {
+                let t = dur * ((k * 17) % 40) as f64 / 40.0;
+                let t0 = Instant::now();
+                super::execute(Req { op: 204, h, sb: 0, a: t, b: 0.0, data: &[] });
+                while shared.lock().unwrap().seeking && t0.elapsed() < Duration::from_secs(2) {
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+                t0.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        println!("  paused seek: median {:.1} ms, max {:.1} ms (40 seeks)", ms[20], ms[39]);
+    }
 }
 
 pub fn run(app: &mut App, child: bool) -> bool {
@@ -256,6 +277,42 @@ pub fn run(app: &mut App, child: bool) -> bool {
         c.check("MSE AV1 plays", wait(app, 3, "v.currentTime > 1.0", 6), eval(app, 3, STATE));
     } else {
         println!("  (MSE AV1 skipped: no GPU AV1 decoder or no Opus decoder; SARKO_MEDIA_AV1=1 tests the software path)");
+    }
+    app.close_tab(3);
+
+    // WebM with alpha (alpha.rs): the page shows through the transparent half, before and after
+    // a paused seek, on both renderers. Closed again below.
+    app.new_tab(&page("alpha.html"));
+    wait(app, 3, "typeof window.__ev === 'object'", 5);
+    if eval(app, 3, "v.canPlayType('video/webm; codecs=\"vp9\"')") == "probably" {
+        let ready = wait(app, 3, "v.readyState === 4 && v.videoWidth === 128", 10);
+        c.check("WebM alpha loads", ready, eval(app, 3, STATE));
+        app.active = 3;
+        for (when, red_right) in [("first frame", true), ("after seek to 1.5 s", false)] {
+            if !red_right {
+                eval(app, 3, "(v.currentTime = 1.5, 1)");
+                wait(app, 3, "!v.seeking && __ev.includes('seeked')", 5);
+            }
+            for want in [crate::render::Want::Cpu, crate::render::Want::Gpu] {
+                let other = app.renderer.replace(crate::render::Renderer::offscreen(want, app.w as u32, app.h as u32));
+                let gpu = app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu"));
+                if want == crate::render::Want::Cpu || gpu {
+                    let mut buf = vec![0u32; app.w * app.h];
+                    app.content_dirty = true;
+                    app.render_content(&mut buf);
+                    if let Some(px) = app.renderer.as_mut().and_then(|r| r.present()) {
+                        buf.copy_from_slice(&px[..app.h * app.w]);
+                    }
+                    let at = |x: usize| buf[(64 + CHROME_H) * app.w + x];
+                    let (clear, solid) = if red_right { (at(32), at(96)) } else { (at(96), at(32)) };
+                    let near = |a: u32, b: u32| [16, 8, 0].iter().all(|&k| ((a >> k) & 255).abs_diff((b >> k) & 255) < 40);
+                    c.check(&format!("WebM alpha {when}, {}", if gpu { "GPU" } else { "CPU" }), near(clear, 0x00aa00) && near(solid, 0xff0000), format!("transparent half {clear:06x}, opaque half {solid:06x}"));
+                }
+                app.renderer = other;
+            }
+        }
+    } else {
+        println!("  (WebM alpha skipped: no VP9 decoder installed)");
     }
     app.close_tab(3);
 

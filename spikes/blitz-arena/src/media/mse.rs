@@ -59,6 +59,8 @@ struct Data {
     webm: Option<WebmState>,
     /// The kind of track this buffer plays (None: the first decodable one).
     video: Option<bool>,
+    /// WebM video with alpha: the alpha stream, a track buffer sharing this one's chunks.
+    alpha: Option<Arc<Feed>>,
 }
 
 #[derive(Default)]
@@ -87,6 +89,11 @@ impl Feed {
         Feed { data: Mutex::new(Data { video: Some(video), ..Default::default() }) }
     }
 
+    /// The alpha stream of a WebM video with AlphaMode 1.
+    pub fn alpha(&self) -> Option<Arc<Feed>> {
+        self.data.lock().unwrap().alpha.clone()
+    }
+
     /// An init segment has arrived, or the stream ended: a decoder can be set up.
     pub fn has_init(&self) -> bool {
         let d = self.data.lock().unwrap();
@@ -105,6 +112,9 @@ impl Feed {
     pub fn append(&self, b: &[u8], offset: f64) {
         let mut d = self.data.lock().unwrap();
         d.eos = false;
+        if let Some(a) = &d.alpha {
+            a.data.lock().unwrap().eos = false;
+        }
         d.buf.extend_from_slice(b);
         if d.webm.is_some() {
             scan_webm(&mut d, offset);
@@ -121,11 +131,19 @@ impl Feed {
         d.moof = None;
     }
     pub fn end(&self) {
-        self.data.lock().unwrap().eos = true;
+        let mut d = self.data.lock().unwrap();
+        d.eos = true;
+        if let Some(a) = &d.alpha {
+            a.end();
+        }
     }
     /// Element destroyed or tab hibernating: no more data will come.
     pub fn close(&self) {
-        self.data.lock().unwrap().closed = true;
+        let mut d = self.data.lock().unwrap();
+        d.closed = true;
+        if let Some(a) = &d.alpha {
+            a.close();
+        }
     }
     /// endOfStream() was called or the feed was closed.
     pub fn ended(&self) -> bool {
@@ -195,6 +213,9 @@ impl Feed {
         let mut d = self.data.lock().unwrap();
         remove_frames(&mut d.frames, start, end);
         d.ranges = ranges_of(&d.frames);
+        if let Some(a) = &d.alpha {
+            a.remove(start, end);
+        }
     }
 }
 
@@ -316,6 +337,7 @@ fn scan_webm(d: &mut Data, offset: f64) {
             }
             webm::TRACKS => {
                 let init = webm::parse_tracks(&d.buf[start..end], w.video);
+                let alpha = w.video && webm::has_alpha(&d.buf[start..end]);
                 // Re-appendable init segment: EBML header, a Segment of unknown size, Info, Tracks.
                 let mut raw = w.ebml.clone();
                 raw.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
@@ -323,6 +345,13 @@ fn scan_webm(d: &mut Data, offset: f64) {
                 raw.extend_from_slice(&d.buf[i..end]);
                 if d.inits.last().is_none_or(|(_, r)| *r != raw) {
                     d.inits.push((init, raw));
+                }
+                if alpha && d.alpha.is_none() {
+                    d.alpha = Some(Arc::new(Feed::webm(true)));
+                }
+                // The same init segments, so frames' init indexes match.
+                if let Some(a) = &d.alpha {
+                    a.data.lock().unwrap().inits = d.inits.clone();
                 }
             }
             webm::CLUSTER => {
@@ -334,12 +363,17 @@ fn scan_webm(d: &mut Data, offset: f64) {
                     bytes.extend_from_slice(&(payload.len() as u64).to_be_bytes()[1..]);
                     let base = bytes.len();
                     bytes.extend_from_slice(payload);
-                    let samples = webm::parse_cluster(payload, &d.inits[ii].0, scale).into_iter().map(|mut s| {
-                        s.off += base;
-                        s
-                    });
-                    let samples = samples.collect();
-                    add_samples(d, ii, bytes, samples, offset);
+                    let samples = |alpha| {
+                        let mut v = webm::parse_cluster(payload, &d.inits[ii].0, scale, alpha);
+                        v.iter_mut().for_each(|s| s.off += base);
+                        v
+                    };
+                    let (colour, extra) = (samples(false), d.alpha.clone().map(|a| (a, samples(true))));
+                    let chunk = Arc::new(Chunk { bytes, init: ii });
+                    if let Some((a, s)) = extra {
+                        add_samples(&mut a.data.lock().unwrap(), chunk.clone(), s, offset);
+                    }
+                    add_samples(d, chunk, colour, offset);
                 }
             }
             _ => {} // SeekHead, Cues, Tags, Void: nothing to keep
@@ -363,12 +397,13 @@ fn add_chunk(d: &mut Data, bytes: Vec<u8>, abs: usize, offset: f64) {
         s.off = s.off.checked_sub(abs)?;
         Some(s)
     });
-    add_samples(d, ii, bytes, samples.collect(), offset);
+    let samples = samples.collect();
+    add_samples(d, Arc::new(Chunk { bytes, init: ii }), samples, offset);
 }
 
 /// Coded frame processing (MSE 3.5.8) for the samples of one chunk (offsets within `bytes`).
-fn add_samples(d: &mut Data, ii: usize, bytes: Vec<u8>, samples: Vec<fmp4::Sample>, offset: f64) {
-    let chunk = Arc::new(Chunk { bytes, init: ii });
+fn add_samples(d: &mut Data, chunk: Arc<Chunk>, samples: Vec<fmp4::Sample>, offset: f64) {
+    let ii = chunk.init;
     let new: Vec<Frame> = samples
         .into_iter()
         .filter(|s| s.off + s.len <= chunk.bytes.len())

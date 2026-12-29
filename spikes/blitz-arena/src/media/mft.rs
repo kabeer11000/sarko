@@ -360,6 +360,21 @@ impl MseTrack {
         }
     }
 
+    /// The luma plane of a software-decoded frame: (bytes, stride, displayed size).
+    pub fn luma(&self, s: &IMFSample, f: impl FnOnce(&[u8], usize, (u32, u32))) {
+        let size = self.size_of(s);
+        // SAFETY: the reading of `bgra`'s software path; the buffer stays locked over `f`.
+        unsafe {
+            let stride = (s.GetUINT64(&LAYOUT).unwrap_or(pack(self.stride, self.frame.1)) >> 32) as usize;
+            let Ok(buf) = s.ConvertToContiguousBuffer() else { return };
+            let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
+            if buf.Lock(&mut p, None, Some(&mut len)).is_ok() {
+                f(std::slice::from_raw_parts(p, len as usize), stride.max(size.0 as usize), size);
+                let _ = buf.Unlock();
+            }
+        }
+    }
+
     /// Seek: restart decoding at the keyframe for `t` (the player skips frames before `t`).
     pub fn seek(&mut self, t: f64) {
         // Safety: as in `new`.

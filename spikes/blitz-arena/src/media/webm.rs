@@ -30,6 +30,11 @@ const SIMPLE_BLOCK: u32 = 0xA3;
 const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const BLOCK_DURATION: u32 = 0x9B;
+const BLOCK_ADDITIONS: u32 = 0x75A1;
+const BLOCK_MORE: u32 = 0xA6;
+const BLOCK_ADDITIONAL: u32 = 0xA5;
+const BLOCK_ADD_ID: u32 = 0xEE;
+const ALPHA_MODE: u32 = 0x53C0;
 const REFERENCE_BLOCK: u32 = 0xFB;
 /// Children a Cluster of unknown size may hold; any other element ends it.
 const CLUSTER_CHILDREN: [u32; 6] = [CLUSTER_TIMECODE, SIMPLE_BLOCK, BLOCK_GROUP, 0xA7, 0xAB, 0xEC];
@@ -93,6 +98,49 @@ fn float(b: &[u8]) -> f64 {
 /// TimecodeScale of an Info element (ns per timecode tick; default 1 ms).
 pub fn timecode_scale(info: &[u8]) -> u64 {
     children(info).find(|c| c.0 == TIMECODE_SCALE).map_or(1_000_000, |c| uint(c.1)).max(1)
+}
+
+/// The Tracks payload of the file starting with `b`, if a video track there has AlphaMode 1.
+pub fn alpha_tracks(b: &[u8]) -> Option<&[u8]> {
+    let mut i = 0;
+    loop {
+        let (eid, il) = id(b.get(i..)?)?;
+        let (sz, sl) = size(b.get(i + il..)?)?;
+        let start = i + il + sl;
+        if eid == SEGMENT {
+            i = start; // enter
+            continue;
+        }
+        let end = start.checked_add(usize::try_from(sz).ok()?)?;
+        if eid == TRACKS {
+            let tracks = b.get(start..end)?;
+            return has_alpha(tracks).then_some(tracks);
+        }
+        if eid == CLUSTER {
+            return None;
+        }
+        i = end;
+    }
+}
+
+/// A video track of a Tracks payload carries alpha in its block additions.
+pub fn has_alpha(tracks: &[u8]) -> bool {
+    children(tracks)
+        .filter(|c| c.0 == TRACK_ENTRY)
+        .flat_map(|c| children(c.1))
+        .filter(|c| c.0 == VIDEO)
+        .flat_map(|c| children(c.1))
+        .any(|c| c.0 == ALPHA_MODE && uint(c.1) == 1)
+}
+
+/// The BlockAdditional with BlockAddID 1 (the default) of a BlockGroup payload.
+fn additional(group: &[u8]) -> Option<&[u8]> {
+    children(group).filter(|c| c.0 == BLOCK_ADDITIONS).flat_map(|c| children(c.1)).filter(|c| c.0 == BLOCK_MORE).find_map(|c| {
+        if children(c.1).any(|m| m.0 == BLOCK_ADD_ID && uint(m.1) != 1) {
+            return None;
+        }
+        children(c.1).find(|m| m.0 == BLOCK_ADDITIONAL).map(|m| m.1)
+    })
 }
 
 /// The first decodable track of a Tracks element of the wanted kind (video or audio). The Init
@@ -175,8 +223,9 @@ pub fn unknown_cluster_end(b: &[u8], start: usize) -> Option<usize> {
 }
 
 /// The frames of one Cluster payload for `init`'s track. Offsets are relative to `cluster`
-/// (the payload); times in seconds.
-pub fn parse_cluster(cluster: &[u8], init: &Init, scale: u64) -> Vec<Sample> {
+/// (the payload); times in seconds. `alpha`: the alpha frames (block additions) instead, with
+/// the same times and keyframes.
+pub fn parse_cluster(cluster: &[u8], init: &Init, scale: u64, alpha: bool) -> Vec<Sample> {
     let tick = scale as f64 / 1e9;
     let mut base = 0u64;
     // (relative timecode, key, explicit duration in ticks, offset, length) per frame.
@@ -185,7 +234,7 @@ pub fn parse_cluster(cluster: &[u8], init: &Init, scale: u64) -> Vec<Sample> {
     for (eid, p, _) in children(cluster) {
         match eid {
             CLUSTER_TIMECODE => base = uint(p),
-            SIMPLE_BLOCK => {
+            SIMPLE_BLOCK if !alpha => {
                 if let Some((track, tc, flags, off)) = block_header(p) {
                     if track == init.track_id && flags & 0x06 == 0 {
                         let at = payload_offset(cluster, p) + off;
@@ -208,7 +257,11 @@ pub fn parse_cluster(cluster: &[u8], init: &Init, scale: u64) -> Vec<Sample> {
                 if let Some(q) = block {
                     if let Some((track, tc, flags, off)) = block_header(q) {
                         if track == init.track_id && flags & 0x06 == 0 {
-                            raw.push((tc, key, dur, payload_offset(cluster, q) + off, q.len() - off));
+                            if !alpha {
+                                raw.push((tc, key, dur, payload_offset(cluster, q) + off, q.len() - off));
+                            } else if let Some(a) = additional(p) {
+                                raw.push((tc, key, dur, payload_offset(cluster, a), a.len()));
+                            }
                         }
                     }
                 }
@@ -276,7 +329,7 @@ mod tests {
         let mut keys = 0;
         let mut end = 0.0f64;
         for (_, c, _) in children(seg).filter(|c| c.0 == CLUSTER) {
-            for s in parse_cluster(c, &v, scale) {
+            for s in parse_cluster(c, &v, scale, false) {
                 assert!(s.off + s.len <= c.len() && s.dur > 0.0);
                 frames += 1;
                 keys += s.key as usize;

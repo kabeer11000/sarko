@@ -20,6 +20,7 @@
 //! The renderer composites each element's latest frame at its content box (`paint`), plus the
 //! native controls when the element has a `controls` attribute.
 
+mod alpha;
 mod fmp4;
 mod mft;
 mod mse;

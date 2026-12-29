@@ -163,3 +163,17 @@ Check: `media::mft::tests::resolution_switch_keeps_each_frames_size`.
 The crash itself did not reproduce on a GTX 1070 (switches, seeks, source swaps, resizes, 150 s);
 not run on Intel UHD. "Skip ad" did not reproduce either: with YouTube's own player CSS the
 button is hit and gets trusted pointer and click events over a playing video.
+
+## WebM VP9 with alpha (2026-12-29)
+
+`media/alpha.rs`. The source reader drops Matroska BlockAdditions, so a VP9 source (one ranged
+64 KB read to check AlphaMode) with alpha is loaded whole and played from two feeds: colour
+(hardware) and alpha (a sibling `Feed` in mse.rs, software VP9, luma into the alpha byte).
+Opaque non-VP9 media is untouched. `render_compose.rs` draws video source-over by its alpha.
+
+Measured (footer-flower.webm, 1080x1080 30 fps, release): convert + alpha per shown frame
+3.6 ms at 500 px, 4.8 ms at 1080 px; 0 dropped; paused seek median 10-12 ms, max 18 ms.
+
+Not covered: frames are CPU copies (no shared surface); Vorbis-audio files stay on the source
+reader (opaque); content processes (`SARKO_PROCESS=1`) and MSE alpha not tested; no
+alpha-specific cross-process revive check.
