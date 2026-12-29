@@ -540,11 +540,23 @@ pub fn user_word(slot: usize, i: usize) -> &'static mut usize {
 /// address, so memory always returns to whoever owns it.
 pub struct Router;
 
+/// A system-heap request, repeated while the system is briefly out of commit (`os::stall`).
+fn system_alloc(mut ask: impl FnMut() -> *mut u8) -> *mut u8 {
+    let mut p = ask();
+    if p.is_null() {
+        os::stall(|| {
+            p = ask();
+            !p.is_null()
+        });
+    }
+    p
+}
+
 unsafe impl GlobalAlloc for Router {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let slot = current();
         let p = match slot {
-            NONE => unsafe { System.alloc(layout) },
+            NONE => unsafe { system_alloc(|| System.alloc(layout)) },
             slot => unsafe { shared::router_alloc(slot, layout) },
         };
         if p.is_null() {
@@ -565,7 +577,8 @@ unsafe impl GlobalAlloc for Router {
         let slot = slot_of(ptr as usize);
         let p = match slot {
             Some(slot) => shared::locked(slot, || unsafe { arena_realloc(ptr, layout.align(), new_size) }),
-            None => unsafe { System.realloc(ptr, layout, new_size) },
+            // A failed realloc leaves the old block as it was, so it can be asked again.
+            None => unsafe { system_alloc(|| System.realloc(ptr, layout, new_size)) },
         };
         if p.is_null() {
             stats::failed(slot, new_size);

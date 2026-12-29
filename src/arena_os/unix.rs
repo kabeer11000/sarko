@@ -270,3 +270,8 @@ pub(crate) fn uptime() -> std::time::Duration {
     unsafe { libc::clock_gettime(CLOCK, &mut t) };
     std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
 }
+
+/// Windows retries refused memory requests; with overcommit a refusal here is final.
+pub(super) fn stall(mut attempt: impl FnMut() -> bool) -> bool {
+    attempt()
+}

@@ -145,9 +145,22 @@ pub(super) unsafe fn reserve(addr: usize, len: usize) -> bool {
     unsafe { VirtualAlloc(addr as *mut c_void, len, MEM_RESERVE, PAGE_READWRITE) as usize == addr }
 }
 
+/// Try a memory request again for about a second before giving up: Windows refuses a commit
+/// ("the paging file is too small", 1455) while it is still growing the paging file, and every
+/// caller treats a refusal as fatal. Sleeping allocates nothing and keeps the last error.
+pub(super) fn stall(mut attempt: impl FnMut() -> bool) -> bool {
+    for _ in 0..20 {
+        if attempt() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    attempt()
+}
+
 /// Back reserved pages with zeroed memory with protection `state`.
 pub(super) unsafe fn commit(addr: usize, len: usize, state: u32) -> bool {
-    unsafe { !VirtualAlloc(addr as *mut c_void, len, MEM_COMMIT, state).is_null() }
+    stall(|| unsafe { !VirtualAlloc(addr as *mut c_void, len, MEM_COMMIT, state).is_null() })
 }
 
 /// Free a reservation made by `reserve` (Win32 frees the whole allocation; `len` is for POSIX).
@@ -188,7 +201,7 @@ pub(super) unsafe fn recommit(addr: usize, len: usize) -> bool {
             if mi.kind == MEM_MAPPED {
                 mi.protect == PAGE_NOACCESS && VirtualProtect(at as *mut c_void, end - at, PAGE_WRITECOPY, &mut old) == 0
             } else if mi.state != MEM_COMMIT {
-                VirtualAlloc(at as *mut c_void, end - at, MEM_COMMIT, PAGE_READWRITE).is_null()
+                !commit(at, end - at, PAGE_READWRITE)
             } else {
                 // A revive can restore a decommitted page as committed no-access memory.
                 mi.protect == PAGE_NOACCESS && VirtualProtect(at as *mut c_void, end - at, PAGE_READWRITE, &mut old) == 0
@@ -596,14 +609,19 @@ pub(super) unsafe fn map_snapshot(file: &File, base: usize, len: usize, runs: &[
                 regions.push((at, lo, false));
             }
             let file_off = fc * GRAN;
-            let v = MapViewOfFileEx(
-                mapping,
-                FILE_MAP_COPY | FILE_MAP_EXECUTE,
-                (file_off >> 32) as u32,
-                file_off as u32,
-                hi - lo,
-                (base + lo) as *mut c_void,
-            );
+            // A copy-on-write view is charged in full against the commit limit.
+            let mut v = std::ptr::null_mut();
+            stall(|| {
+                v = MapViewOfFileEx(
+                    mapping,
+                    FILE_MAP_COPY | FILE_MAP_EXECUTE,
+                    (file_off >> 32) as u32,
+                    file_off as u32,
+                    hi - lo,
+                    (base + lo) as *mut c_void,
+                );
+                !v.is_null()
+            });
             if v as usize != base + lo {
                 let e = io::Error::other(format!("cannot map snapshot chunk at {:#x}: {}", base + lo, io::Error::last_os_error()));
                 if !v.is_null() {
@@ -640,7 +658,7 @@ pub(super) unsafe fn map_snapshot(file: &File, base: usize, len: usize, runs: &[
                     let want = if state == 0 { PAGE_NOACCESS } else { cow_form(state) };
                     want == PAGE_EXECUTE_WRITECOPY || VirtualProtect(addr, hi - lo, want, &mut old) != 0
                 } else if state != 0 {
-                    !VirtualAlloc(addr, hi - lo, MEM_COMMIT, private_form(state)).is_null()
+                    commit(addr as usize, hi - lo, private_form(state))
                 } else {
                     true
                 };
@@ -792,6 +810,21 @@ unsafe fn nearest_export(base: usize, v: usize) -> Option<(String, usize)> {
 
 #[cfg(test)]
 mod module_tests {
+    #[test]
+    fn a_refused_request_is_retried_then_given_up() {
+        let mut left = 3;
+        assert!(super::stall(|| {
+            left -= 1;
+            left == 0
+        }));
+        let mut asked = 0;
+        assert!(!super::stall(|| {
+            asked += 1;
+            false
+        }));
+        assert_eq!(asked, 21);
+    }
+
     #[test]
     fn a_module_that_is_gone_is_not_read() {
         // Committed or not, this address starts no module: reading headers there would fault.
