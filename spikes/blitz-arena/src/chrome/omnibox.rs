@@ -382,9 +382,9 @@ pub fn parse_suggest(body: &[u8]) -> Vec<String> {
 
 /// Dropdown geometry (CSS px): (x, width) of the address field in a `wc` wide window.
 pub fn field_x(wc: f32) -> (f32, f32) {
-    // .bar padding 6 + three 30 px buttons with 2 px margins + the field's 6 px margin; the
+    // .bar padding 8 + three 32 px buttons with 2 px margins + the field's 6 px margin; the
     // same on the right for the three buttons there.
-    let x = 6.0 + 3.0 * 32.0 + 6.0;
+    let x = 8.0 + 3.0 * 34.0 + 6.0;
     (x, (wc - 2.0 * x).max(200.0))
 }
 

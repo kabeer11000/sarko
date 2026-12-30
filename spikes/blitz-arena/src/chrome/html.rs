@@ -7,23 +7,21 @@ use super::{MenuKind, Shell};
 use crate::engine::{esc};
 
 /// Theme colours: (name, light, dark). Emitted as CSS custom properties.
-const THEME: [(&str, &str, &str); 18] = [
-    ("strip", "#dde2ea", "#15171b"),
-    ("tab", "#fbfcfe", "#262a31"),
-    ("tab-hover", "#e9edf3", "#1f2228"),
-    ("bar", "#fbfcfe", "#1d2025"),
+const THEME: [(&str, &str, &str); 16] = [
+    ("strip", "#dfe3e9", "#17181b"),
+    ("tab-hover", "#eceff3", "#24262a"),
+    ("bar", "#fcfcfd", "#2b2d31"),
     ("text", "#171a20", "#e9ebf0"),
     ("muted", "#5a6272", "#9aa2b1"),
-    ("faint", "#b4bac6", "#565d6b"),
-    ("field", "#eceff5", "#2a2e36"),
-    ("field-hover", "#e4e8f0", "#30343d"),
-    ("btn-hover", "#e7ebf2", "#333842"),
-    ("btn-down", "#d8dde8", "#3f4552"),
+    ("faint", "#b4bac6", "#4a4d54"),
+    ("field", "#eff1f4", "#1d1e21"),
+    ("field-hover", "#e7eaef", "#222427"),
+    ("btn-hover", "#e8ebef", "#3a3d43"),
+    ("btn-down", "#d9dde4", "#464a51"),
     ("accent", "#2463eb", "#6c9dff"),
     ("sel", "#d3e1fd", "#2e4674"),
-    ("tint", "#d6e4fd", "#27406e"),
     ("info", "#f4f6f9", "#22252b"),
-    ("line", "#d8dde6", "#383d47"),
+    ("line", "#dfe2e7", "#3d4046"),
     ("pop", "#ffffff", "#262a31"),
     ("warn", "#b3261e", "#ff8a80"),
 ];
@@ -94,7 +92,7 @@ pub fn base_css(shell: &Shell) -> String {
     format!(
         r#"html {{ {vars} }}
 body {{ margin: 0; font-family: "Segoe UI", sans-serif; font-size: 12px; color: var(--text); overflow: hidden; }}
-.btn {{ width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
+.btn {{ width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
 .btn.hov {{ background: var(--btn-hover) }}
 .btn.off {{ opacity: 0.35 }}
 .btn.on {{ background: var(--sel) }}
@@ -133,6 +131,25 @@ fn spinner(shell: &Shell) -> String {
         colour(shell, "accent")
     )
 }
+
+/// The load line and spinners are painted over the bar (progress.rs `paint_loads`).
+pub fn loads_painted(app: &Browser) -> bool {
+    app.app.renderer.as_ref().is_some_and(|r| r.draws_scenes())
+}
+
+/// The visible tabs' icons: (tab, left, top) in CSS px, 16 px square.
+pub fn icons(app: &Browser, wc: f32) -> impl Iterator<Item = (usize, f32, f32)> {
+    let (_, _, first, visible, _) = strip(app, wc);
+    let (pinned, n) = (app.pinned().min(app.app.tab_count()), app.app.tab_count());
+    (0..pinned).chain(first..(first + visible).min(n)).map(move |i| {
+        let (x, _) = tab_x(app, wc, i);
+        let pad = if i < pinned { (PIN_W - 16.0) / 2.0 } else { 12.0 };
+        (i, (x + pad).round(), TAB_MID - 8.0)
+    })
+}
+
+/// Middle of the tabs' content in the strip (CSS px).
+const TAB_MID: f32 = 23.0;
 
 /// Strip width the frameless window keeps for its caption and buttons (CSS px).
 fn reserved() -> f32 {
@@ -236,7 +253,7 @@ pub(super) fn ellipsize(s: &str, max: usize) -> String {
 fn tab_icon(app: &Browser, i: usize) -> String {
     let t = app.app.tab_info(i).expect("strip index");
     if app.busy(i) {
-        return spinner(&app.shell);
+        return if loads_painted(app) { String::new() } else { spinner(&app.shell) };
     }
     if t.url.starts_with("sarko:") {
         return icon("spark", colour(&app.shell, "accent"), 16);
@@ -275,14 +292,29 @@ pub fn bar(app: &Browser, wc: f32) -> String {
     let hov = |id: &str| if sh.hover.as_deref() == Some(id) { " hov" } else { "" };
     let (_, tw, first, visible, overflow) = strip(app, wc);
     let mut tabs = String::new();
+    let active = app.app.active;
+    let hot = sh.hover.as_deref().and_then(super::tab_of);
     let max_chars = ((tw - 66.0) / 6.4).max(1.0) as usize;
     let pinned = app.pinned().min(app.app.tab_count());
     for i in (0..pinned).chain(first..(first + visible).min(app.app.tab_count())) {
         let t = app.app.tab_info(i).expect("strip index");
+        let (x, w) = tab_x(app, wc, i);
+        if i == active {
+            // The tab's lower corners curve out into the toolbar.
+            let ink = colour(sh, "bar");
+            tabs += &format!(
+                "<svg class='curve' style='left:{}px' width='8' height='8' viewBox='0 0 8 8'><path d='M8 0A8 8 0 0 1 0 8H8z' fill='{ink}'/></svg>\
+<svg class='curve' style='left:{}px' width='8' height='8' viewBox='0 0 8 8'><path d='M0 0A8 8 0 0 0 8 8H0z' fill='{ink}'/></svg>",
+                x - 6.0,
+                x + w - 2.0
+            );
+        } else if ![Some(i), Some(i + 1)].contains(&hot) && i + 1 != active && i + 1 < app.app.tab_count() {
+            tabs += &format!("<span class='sep' style='left:{}px'></span>", x + w - 0.5);
+        }
         let mut class = String::from("tab");
         if i == app.app.active {
             class += " active";
-        } else if sh.hover.as_deref().and_then(super::tab_of) == Some(i) {
+        } else if hot == Some(i) {
             class += " hov";
         }
         if i < pinned {
@@ -352,9 +384,13 @@ pub fn bar(app: &Browser, wc: f32) -> String {
             let u = tab.url;
             let shown = match url::Url::parse(u) {
                 Ok(p) if p.host_str().is_some() => {
-                    let host = p.host_str().unwrap_or_default().to_string();
-                    let (pre, post) = u.split_once(&host).unwrap_or(("", u));
-                    format!("<span class='dim'>{}</span>{}<span class='dim'>{}</span>", esc(pre), esc(&host), esc(post))
+                    let host = p.host_str().unwrap_or_default();
+                    let (pre, post) = u.split_once(host).unwrap_or(("", u));
+                    // The scheme and "www." come back when the field is edited; the icon and
+                    // "Not secure" tell http from https meanwhile.
+                    let pre = if matches!(pre, "https://" | "http://") { "" } else { pre };
+                    let post = if post == "/" { "" } else { post };
+                    format!("<span class='dim'>{}</span>{}<span class='dim'>{}</span>", esc(pre), esc(host.strip_prefix("www.").unwrap_or(host)), esc(post))
                 }
                 _ => esc(u),
             };
@@ -377,7 +413,7 @@ pub fn bar(app: &Browser, wc: f32) -> String {
     } else {
         String::new()
     };
-    let progress = sh.loads.get(&tab.id).map_or(String::new(), |b| format!("<div class='load' style='width:{:.1}%;opacity:{:.2}'></div>", b.shown * 100.0, b.opacity()));
+    let progress = sh.loads.get(&tab.id).filter(|_| !loads_painted(app)).map_or(String::new(), |b| format!("<div class='load' style='width:{:.1}%;opacity:{:.2}'></div>", b.shown * 100.0, b.opacity()));
     let dl = match crate::downloads::summary() {
         (false, ..) => String::new(),
         (true, running, frac) => {
@@ -395,19 +431,21 @@ pub fn bar(app: &Browser, wc: f32) -> String {
     format!(
         r#"<html><head><style>{base}
 body {{ background: var(--strip); }}
-.tabs {{ display: flex; height: 38px; align-items: center; padding: 0 0 0 8px; position: relative }}
+.tabs {{ display: flex; height: 40px; align-items: flex-end; padding: 0 0 0 8px; position: relative; box-sizing: border-box }}
+.curve {{ position: absolute; top: 32px; display: block }}
+.sep {{ position: absolute; top: 15px; width: 1px; height: 16px; background: var(--faint) }}
 .wb {{ position: absolute; right: 0; top: 0; display: flex }}
-.w {{ width: 46px; height: 38px; display: flex; align-items: center; justify-content: center }}
+.w {{ width: 46px; height: 40px; display: flex; align-items: center; justify-content: center }}
 .w.hov {{ background: var(--btn-hover) }}
 .w.down {{ background: var(--btn-down) }}
 #win-close.hov {{ background: #c42b1c }}
 #win-close.down {{ background: #b22a1d }}
-.tab {{ width: {tabw}px; margin: 0 2px; height: 30px; border-radius: 9px; display: flex; align-items: center;
-  border: 1px solid transparent; padding: 0 5px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
+.tab {{ width: {tabw}px; margin: 0 2px 3px; height: 28px; border-radius: 8px; display: flex; align-items: center;
+  padding: 0 6px 0 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden; color: var(--muted); flex-shrink: 0 }}
 .tab.pin {{ width: 36px; flex-shrink: 0; justify-content: center; padding: 0 }}
 .tab.pin .ic {{ margin: 0 }}
 .tab.hov {{ background: var(--tab-hover) }}
-.tab.active {{ background: var(--tab); border-color: var(--line); color: var(--text) }}
+.tab.active {{ background: var(--bar); color: var(--text); height: 34px; margin-bottom: 0; border-radius: 10px 10px 0 0 }}
 .tab.drag {{ background: var(--sel) }}
 .tab.sleep .t, .tab.sleep .ic {{ opacity: 0.5 }}
 .ic {{ width: 16px; height: 16px; flex-shrink: 0; margin-right: 8px; display: flex }}
@@ -417,12 +455,12 @@ body {{ background: var(--strip); }}
 .t {{ flex: 1; overflow: hidden; }}
 .x {{ width: 20px; height: 20px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0 }}
 .x.hov {{ background: var(--btn-hover) }}
-.btn.sm {{ width: 26px; height: 26px; margin: 0 0 0 2px }}
-#new {{ margin: 0 0 0 4px; width: 28px; height: 28px }}
-.bar {{ display: flex; height: 38px; background: var(--bar); align-items: center; padding: 0 6px; }}
+.btn.sm {{ width: 26px; height: 26px; margin: 0 0 4px 2px }}
+#new {{ margin: 0 0 3px 4px; width: 28px; height: 28px }}
+.bar {{ display: flex; height: 44px; background: var(--bar); align-items: center; padding: 0 8px; }}
 .bar .btn {{ margin-right: 2px }}
-#url {{ flex: 1; position: relative; height: 30px; background: var(--field); border-radius: 10px; margin: 0 6px; display: flex;
-  align-items: center; padding: 0 12px 0 10px; white-space: nowrap; overflow: hidden; font-size: 13.5px;
+#url {{ flex: 1; position: relative; height: 32px; background: var(--field); border-radius: 16px; margin: 0 6px; display: flex;
+  align-items: center; padding: 0 12px 0 10px; white-space: nowrap; overflow: hidden; font-size: 14px;
   box-sizing: border-box; border: 2px solid var(--field) }}
 #url.hov {{ background: var(--field-hover); border-color: var(--field-hover) }}
 #url.edit {{ background: var(--bar); border-color: var(--accent) }}
@@ -438,7 +476,7 @@ body {{ background: var(--strip); }}
 .star {{ position: relative; margin-left: auto; padding-left: 8px; display: flex; flex-shrink: 0 }}
 .star.hov {{ opacity: 0.7 }}
 .bar {{ position: relative; box-sizing: border-box; border-bottom: 1px solid var(--line) }}
-.load {{ position: absolute; left: 0; top: 0; bottom: 0; background: var(--tint); border-right: 2px solid var(--accent); box-sizing: border-box }}
+.load {{ position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--accent) }}
 #dl {{ position: relative }}
 .upd {{ display: flex; align-items: center; height: 26px; padding: 0 10px 0 7px; margin-right: 4px; border-radius: 13px;
   border: 1px solid var(--accent); color: var(--accent); font-weight: 600; flex-shrink: 0 }}
@@ -454,8 +492,8 @@ body {{ background: var(--strip); }}
 <div class="tabs" id="strip">{tabs}{arrows}<span class="btn{new_hov}" id="new">{plus}</span>{winb}</div>
 <div class="bar">
 <span class="btn{back_off}{back_hov}" id="back">{back}</span><span class="btn{fwd_off}{fwd_hov}" id="fwd">{fwd}</span><span class="btn{rl_hov}" id="{rl_id}">{rl}</span>
-<div id="url" class="{url_class}">{progress}<span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
-{dl}{update}<span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>
+<div id="url" class="{url_class}"><span class="scheme">{sicon}{slabel}</span><span class="ut">{url_html}</span>{zoom_badge}{star}</div>
+{dl}{update}<span class="btn{menu_on}{menu_hov}" id="menu">{dots}</span>{progress}
 </div>
 {info}
 </body></html>"#,

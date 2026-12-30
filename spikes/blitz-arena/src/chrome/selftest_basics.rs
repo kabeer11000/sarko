@@ -109,7 +109,7 @@ fn address(app: &mut Browser, c: &mut Checks) {
 /// The page gets the height the status strip had; links and messages show in a bubble.
 fn bubble(app: &mut Browser, c: &mut Checks) {
     let vh = app.app.view().1 as usize;
-    c.check("the page starts right under the toolbar", CHROME_H == 76 && vh == app.app.h - CHROME_H, format!("content height {vh} of {}", app.app.h));
+    c.check("the page starts right under the toolbar", CHROME_H == 84 && vh == app.app.h - CHROME_H, format!("content height {vh} of {}", app.app.h));
     app.hover = Some("https://example.com/a/link".into());
     app.app.chrome_dirty = true;
     frame(app);

@@ -3,7 +3,7 @@
 //! (tasks/platform-ports.md).
 
 pub const BUTTON_W: f32 = 46.0;
-pub const ROW_H: f32 = 38.0;
+pub const ROW_H: f32 = 40.0;
 pub const MIN_DRAG: f32 = 32.0;
 
 pub fn active() -> bool {

@@ -696,7 +696,8 @@ pub fn shell(exe: PathBuf, app: &mut Browser) -> bool {
     app.app.new_tab(&tall);
     let i = app.app.active;
     until(app, |a| settled(a) && a.app.tabs[i].title == "tall");
-    let y = CHROME_H as f32 + 25.0;
+    // Pointer input is in page coordinates, so the toolbar's height must not move this.
+    let y = 101.0;
     app.app.pointer_move(9.0, y, Mods::default());
     app.app.pointer_down(9.0, y, 0, Mods::default());
     app.app.pointer_move(30.0, y, Mods::default());

@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 /// Window buttons (CSS px): three per row, the full row height.
 pub const BUTTON_W: f32 = 46.0;
 /// Tab strip row height (CSS px): the title bar.
-pub const ROW_H: f32 = 38.0;
+pub const ROW_H: f32 = 40.0;
 /// Free caption kept right of the new-tab button even with many tabs (CSS px).
 pub const MIN_DRAG: f32 = 32.0;
 

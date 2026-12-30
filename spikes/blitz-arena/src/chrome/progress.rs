@@ -1,15 +1,19 @@
 //! The load indicator, as Chromium's: it starts the moment a tab has a document request (address
 //! bar, link, form, reload, back/forward alike), moves through real milestones (request sent,
 //! response headers, document committed, subresources, `load` event), creeps a little between
-//! them, never goes back, then fills and fades. While it runs the tab shows a spinner and the
-//! reload button is stop. System heap, keyed by tab id.
+//! them, never goes back, then fills and fades at the `load` event: what a page fetches after
+//! it is its own business. While it runs the tab shows a spinner and the reload button is stop.
+//! On the GPU both are painted over the built toolbar (`paint_loads`), which is not laid out
+//! again for them. System heap, keyed by tab id.
 
 use crate::api::LoadStage;
-use super::Browser;
+use super::{Browser, html};
 use crate::loading;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+/// The bar's row (CSS px: top, height): the toolbar's lower edge.
+pub const LINE: (f32, f32) = (crate::engine::CHROME_H as f32 - 2.0, 2.0);
 /// How long the full bar stays before it fades, and the fade.
 const HOLD: Duration = Duration::from_millis(150);
 const FADE: Duration = Duration::from_millis(250);
@@ -101,7 +105,7 @@ impl Browser {
                     let done = if b.total == 0 { 0.0 } else { 1.0 - left as f32 / b.total as f32 };
                     b.value = advance(b.value, Stage::Committed(done));
                     b.idle = (left == 0).then(|| b.idle.unwrap_or_else(Instant::now));
-                    if left == 0 && (load_fired || b.idle.is_some_and(|s| s.elapsed() >= IDLE_DONE)) {
+                    if load_fired || b.idle.is_some_and(|s| s.elapsed() >= IDLE_DONE) {
                         self.finish_load(i);
                         changed = true;
                         continue;
@@ -119,6 +123,37 @@ impl Browser {
             loading::forget_headed();
         }
         changed
+    }
+
+    /// The load line of the shown tab and the spinners of the loading ones, over the built bar.
+    pub(super) fn paint_loads(&mut self) {
+        let wc = self.app.w as f32;
+        let line = self.app.tab_info(self.app.active).and_then(|t| self.shell.loads.get(&t.id)).map(|b| (b.shown, b.opacity()));
+        let busy: Vec<(u32, u32)> = html::icons(self, wc).filter(|&(i, ..)| self.busy(i)).map(|(_, x, y)| (x as u32, y as u32)).collect();
+        // A turn a second, from the clock: a late frame does not slow it down.
+        let turn = (crate::jsdom::now_ms() / 1000.0).fract() * std::f64::consts::TAU;
+        let rgb = |name: &str| u32::from_str_radix(&html::colour(&self.shell, name)[1..], 16).unwrap_or(0);
+        let (accent, paper) = (rgb("accent"), rgb("bar"));
+        let Some(r) = self.app.renderer.as_mut().filter(|r| r.draws_scenes()) else { return };
+        if let Some((shown, opacity)) = line {
+            let mix = |shift: u32| {
+                let part = |c: u32| ((c >> shift) & 0xff) as f32;
+                ((part(accent) * opacity + part(paper) * (1.0 - opacity)) as u32) << shift
+            };
+            r.fill((0, LINE.0 as u32, (wc * shown).round() as u32, LINE.1 as u32), mix(16) | mix(8) | mix(0));
+        }
+        for (x, y) in busy {
+            let ink = vello::peniko::Color::from_rgb8((accent >> 16) as u8, (accent >> 8) as u8, accent as u8);
+            let scene = crate::arena::outside(|| {
+                use vello::kurbo::{Affine, Arc, Cap, Stroke};
+                let mut scene = vello::Scene::new();
+                let arc = Arc::new((x as f64 + 8.0, y as f64 + 8.0), (6.0, 6.0), turn, 4.2, 0.0);
+                scene.stroke(&Stroke::new(2.0).with_caps(Cap::Round), Affine::IDENTITY, ink, None, &arc);
+                scene
+            });
+            r.paint_scene(&scene, (x, y, 16, 16));
+            crate::arena::outside(|| drop(scene));
+        }
     }
 
     /// The load ended (load event, or stopped): the bar fills and fades.

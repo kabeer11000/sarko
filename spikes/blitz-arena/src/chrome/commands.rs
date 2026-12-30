@@ -288,7 +288,8 @@ impl Browser {
             }
         }
         let busy = if busy > 0 { format!(", {busy} still loading") } else { String::new() };
-        self.app.status = format!("hibernated {n} background tabs ({}) in {:.1} ms{busy}", mb(bytes), t0.elapsed().as_secs_f64() * 1000.0);
+        log::info!(target: "chrome", "hibernated {n} background tabs ({}) in {:.1} ms{busy}", mb(bytes), t0.elapsed().as_secs_f64() * 1000.0);
+        self.app.status = format!("{n} background tab{} put to sleep{busy}", if n == 1 { "" } else { "s" });
         self.app.chrome_dirty = true;
     }
 

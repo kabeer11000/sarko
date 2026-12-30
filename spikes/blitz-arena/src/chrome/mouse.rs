@@ -151,7 +151,7 @@ impl Browser {
             self.app.chrome_dirty = true;
             return true;
         }
-        if y >= 38.0 {
+        if y >= super::frame::ROW_H {
             return false;
         }
         self.shell.tab_scroll = self.shell.tab_scroll.max(self.pinned());

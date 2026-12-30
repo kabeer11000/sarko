@@ -1864,7 +1864,7 @@ fn run() {
         let anim_due = wait.map(|d| blitz_arena::jsdom::now_ms() + d.as_secs_f64() * 1e3);
         // Loading: the frame waits while the page has work queued (dirty flags stay set).
         let hold = app.app.content_dirty && app.app.hold_paint();
-        let painted = (app.app.content_dirty || app.app.chrome_dirty) && !minimized && !covered && ready && !hold;
+        let painted = (app.app.content_dirty || app.app.chrome_dirty || app.shell.load_moved) && !minimized && !covered && ready && !hold;
         if painted {
             // SARKO_FRAME_STATS=1 appends the frame-phase medians (tasks/render-perf.md).
             let title = format!("{} - sarko{}{stats_text}", app.app.active_tab().title, if stats_text.is_empty() { "" } else { " " });
@@ -1908,7 +1908,7 @@ fn run() {
                     }
                 }
                 let t_content = Instant::now();
-                if chrome_changed || all || overlays {
+                if chrome_changed || all || overlays || app.shell.load_moved {
                     app.paint_chrome(); // popups lie over the content just repainted
                 }
                 let (w, h) = device;

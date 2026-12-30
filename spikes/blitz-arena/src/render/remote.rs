@@ -13,6 +13,11 @@ use vello::kurbo::{Affine, Rect};
 use vello::peniko::Fill;
 
 impl Renderer {
+    /// `paint_scene` works here (GPU and recorder).
+    pub fn draws_scenes(&self) -> bool {
+        !matches!(self.backend, Backend::Cpu(_))
+    }
+
     /// Draw a recorded `scene` (frame coordinates) clipped to `region` (CSS px) of this frame:
     /// the broker drawing a content process's frame. GPU and recorder only.
     pub fn paint_scene(&mut self, scene: &vello::Scene, region: (u32, u32, u32, u32)) {

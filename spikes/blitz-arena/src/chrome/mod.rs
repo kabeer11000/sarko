@@ -147,6 +147,8 @@ pub struct Shell {
     /// Spinner frame while any tab loads.
     pub spin: u32,
     last_spin: Option<Instant>,
+    /// The load line and the spinners moved: paint them again (the built toolbar stays).
+    pub load_moved: bool,
     /// The status message on screen and since when (it goes after a while).
     status_since: Option<(String, Instant)>,
     panel_at: Option<Instant>,
@@ -295,13 +297,15 @@ impl Browser {
         if self.shell.loads.is_empty() {
             self.shell.last_spin = None;
         } else {
-            // The spinner and the bar's creep; faster while it fades.
+            // The spinner and the bar's creep; faster while it fades. The GPU paints them over
+            // the built bar; elsewhere they are part of it.
             let fading = self.shell.loads.values().any(|b| b.opacity() < 1.0);
-            if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= if fading { 33 } else { 50 }) {
+            if self.shell.last_spin.is_none_or(|t| now.duration_since(t).as_millis() >= if fading { 33 } else { 40 }) {
                 self.shell.loads.values_mut().for_each(progress::Bar::ease);
                 self.shell.last_spin = Some(now);
                 self.shell.spin = self.shell.spin.wrapping_add(1);
-                self.app.chrome_dirty = true;
+                self.shell.load_moved = html::loads_painted(self);
+                self.app.chrome_dirty |= !self.shell.load_moved;
             }
         }
         // Tooltip after the pointer rests 600 ms on a tab or a toolbar button.
@@ -374,7 +378,7 @@ impl Browser {
         if self.edit.is_some() && !self.shell.omni.items.is_empty() {
             let (x, w) = omnibox::field_x(wc);
             let (html, h) = omnibox::html(self);
-            layers.push((html::padded((x, 72.0, w, h)), html));
+            layers.push((html::padded((x, 80.0, w, h)), html));
         }
         if let Some(f) = &self.shell.find {
             let fw = 400f32.min(wc - 16.0);
@@ -388,7 +392,7 @@ impl Browser {
         if let Some(id) = self.shell.tip.as_ref().filter(|_| self.shell.menu.is_none()) {
             if let Some(i) = tab_of(id).filter(|&i| i < self.app.tab_count()) {
                 let (x, _) = html::tab_x(self, wc, i);
-                layers.push((html::padded((x.min(wc - 368.0).max(html::PAD.0), 40.0, 360.0, 62.0)), html::tooltip(self, i)));
+                layers.push((html::padded((x.min(wc - 368.0).max(html::PAD.0), frame::ROW_H + 2.0, 360.0, 62.0)), html::tooltip(self, i)));
             } else if let (Some(text), Some((x, y))) = (menus::hint(id), self.chrome_rect(id)) {
                 let w = text.chars().count() as f32 * 6.6 + 20.0;
                 layers.push(((x.min(wc - w).max(0.0), y + 4.0, w, 22.0), html::bubble(self, text)));
@@ -519,6 +523,12 @@ impl Browser {
         if !r.partial_pending() {
             r.paint_chrome_document(chrome, &mut docs.bar, (0, 0, self.app.w as u32, px(chrome_h() as f32)), docs.keys.0);
         }
+        self.shell.load_moved = false;
+        self.paint_loads();
+        let Some(chrome) = self.chrome.as_ref() else { return };
+        // SAFETY: see `docs`; `paint_loads` does not touch the chrome arena.
+        let docs = unsafe { &mut *(chrome.root() as *mut Docs) };
+        let r = self.app.renderer.as_mut().unwrap();
         let keys: Vec<u64> = docs.bubble.iter().map(|_| docs.keys.1).chain(docs.keys.2.iter().copied()).collect();
         for (((x, y, w, h), doc), key) in docs.bubble.iter_mut().chain(docs.layers.iter_mut()).zip(keys) {
             r.paint_chrome_document(chrome, doc, (px(*x), px(*y), px(*w), px(*h)), key);

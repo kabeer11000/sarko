@@ -20,12 +20,13 @@ impl Browser {
         let edit = self.edit.as_ref().map(|e| (e.clone(), self.shell.caret.min(e.chars().count()), self.shell.select_all));
         let active = self.app.tab_info(self.app.active).map(|t| t.id);
         let loading = active.and_then(|id| self.shell.loads.get(&id));
-        let row = (0, ((76.0 - 3.0) * dpi).round() as u32, (wc * dpi).round() as u32, (3.0 * dpi).round() as u32);
+        let (y, h) = super::progress::LINE;
+        let row = (0, (y * dpi).round() as u32, (wc * dpi).round() as u32, (h * dpi).round() as u32);
         Shell {
             tabs,
             active: active.unwrap_or(0),
             page_top: (chrome_h() as f32 * dpi).round() as u32,
-            font: 13.5 * dpi,
+            font: 14.0 * dpi,
             ink: rgb(self, "text"),
             paper: rgb(self, "bar"),
             edit,

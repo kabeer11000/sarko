@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 
-pub const CHROME_H: usize = 76;
+pub const CHROME_H: usize = 84;
 pub const HOME: &str = "about:blitz";
 /// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
 /// that mark visible views once per turn.
