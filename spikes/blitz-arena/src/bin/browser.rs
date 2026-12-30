@@ -11,6 +11,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 
+use blitz_arena::framelog::Cause;
 use blitz_arena::chrome::Browser;
 use blitz_arena::api::{self, Button, Input, Wheel};
 use blitz_arena::arena::{self, Arena};
@@ -1544,6 +1545,8 @@ fn run() {
             }
         }
         blitz_arena::loading::input_taken();
+        let mut step = t_frame;
+        blitz_arena::framelog::lap(Cause::Setup, &mut step);
         for (mods, seg) in take_input(&input, |k| window.is_key_down(k)) {
             let Mods { ctrl, shift, alt } = mods;
             let key = match seg {
@@ -1637,6 +1640,7 @@ fn run() {
             }
         }
 
+        blitz_arena::framelog::lap(Cause::Keys, &mut step);
         let mouse = window.get_mouse_pos(MouseMode::Discard).map_or((-1.0, -1.0), |(x, y)| ((x as f64 / scale) as f32, (y as f64 / scale) as f32));
         let in_page = mouse.0 >= 0.0 && !app.over_chrome(mouse.0, mouse.1);
         // The page's view, for api::send: device px from the page area's top-left.
@@ -1653,6 +1657,7 @@ fn run() {
             was_in_page = in_page;
             last_mouse = mouse;
         }
+        blitz_arena::framelog::lap(Cause::Pointer, &mut step);
         for (b, button) in [MouseButton::Left, MouseButton::Middle, MouseButton::Right, MouseButton::Back, MouseButton::Forward].into_iter().enumerate() {
             let down = window.get_mouse_down(button);
             if down == was_down[b] {
@@ -1709,6 +1714,7 @@ fn run() {
                 app.app.load(i, url, true);
             }
         }
+        blitz_arena::framelog::lap(Cause::Buttons, &mut step);
         if let Some((_, dy)) = window.get_scroll_wheel() {
             if ctrl && in_page {
                 app.zoom_step(if dy > 0.0 { 1 } else { -1 });
@@ -1747,7 +1753,9 @@ fn run() {
             (scrolled_alone, viewed_alone) = (alone, view);
             app.app.content_dirty = true; // a frame must say it is applied, whether or not it moved
         }
+        blitz_arena::framelog::lap(Cause::Wheel, &mut step);
         app.app.tick_input();
+        blitz_arena::framelog::lap(Cause::InputTick, &mut step);
         // Scrolling keys may bypass a busy page only while nothing else wants them.
         let field = app.edit.is_some() || auth.is_some() || app.shell.find.as_ref().is_some_and(|f| f.focused);
         let focus = app.app.page_has_focus();
@@ -1785,6 +1793,7 @@ fn run() {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }
+        blitz_arena::framelog::lap(Cause::Hover, &mut step);
         let t_input = Instant::now();
         // F12 / Inspect: the server starts on first use, for the embedded front end only.
         if let Some(req) = app.shell.inspect.take() {
@@ -1846,6 +1855,7 @@ fn run() {
         }
         let t_tick = Instant::now();
         let parts = blitz_arena::framelog::take_parts();
+        let causes = blitz_arena::framelog::take_causes();
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
@@ -1987,7 +1997,7 @@ fn run() {
                             report_slow(ms(t_frame, now), parts, ms(t_input, t_tick), &phases);
                         }
                         log::log!(target: "render", level,
-                            "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1} checkpoint={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}",
+                            "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1} checkpoint={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}{}",
                             ms(t_frame, t_input),
                             ms(t_input, t_tick),
                             parts[0],
@@ -2011,7 +2021,8 @@ fn run() {
                             r.gpu_parts()[0],
                             r.gpu_parts()[1],
                             r.gpu_parts()[2],
-                            r.gpu_parts()[3]
+                            r.gpu_parts()[3],
+                            blitz_arena::framelog::describe(&causes)
                         );
                     }
                 }
@@ -2029,11 +2040,16 @@ fn run() {
                 }
             } else {
                 blitz_arena::framelog::turn(t_frame.elapsed());
-                // A long turn while the render thread was behind painted nothing: still report it.
+                // A long turn that painted nothing (a tab put to sleep, the render thread behind,
+                // a covered window) freezes input all the same: log it too.
                 let took = t_frame.elapsed().as_secs_f64() * 1e3;
-                if !ready && slow_turn(took, &mut slow_logged) {
+                if slow_turn(took, &mut slow_logged) {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
-                    report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))]);
+                    if !ready {
+                        report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))]);
+                    }
+                    let [net, script, frames, sleep, dt, checkpoint] = parts;
+                    log::warn!(target: "render", "turn {took:.1} ms, nothing painted: input={:.1} js={:.1} [net={net:.1} script={script:.1} frames={frames:.1} sleep={sleep:.1} devtools={dt:.1} checkpoint={checkpoint:.1}]{}", ms(t_frame, t_input), ms(t_input, t_tick), blitz_arena::framelog::describe(&causes));
                 }
                 idle_update(&mut window, t_frame, blitz_arena::caret::earliest(anim_due, blitz_arena::caret::earliest(app.app.next_js_due(), blitz_arena::caret::next_due_ms())), wheel_left != 0.0 || autoscroll != 0.0 || devtools.as_ref().is_some_and(|d| d.polling()) || app.polling() || pending_gpu.is_some() || !ready);
             }

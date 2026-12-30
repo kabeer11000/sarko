@@ -795,11 +795,14 @@ impl App {
         }
         self.tabs[i].load.abandon(); // a snapshot never holds a gate or a previous page
         crate::session::take_captured(); // drop a stale capture: on_freeze makes this tab's
+        use crate::framelog::{lap, Cause};
+        let mut step = Instant::now();
         // What the tab shows now, kept to be shown at once when it is clicked (render/last.rs).
         let (vw, vh) = self.view();
         if let (false, Some(r), Some(root)) = (self.exiting, self.renderer.as_mut(), self.tabs[i].root()) {
             r.capture_last(self.tabs[i].id, &mut root.doc, (0, 0, vw, vh));
         }
+        lap(Cause::SleepShot, &mut step);
         crate::anim::pause(self.tabs[i].id); // animations are paused while hibernated
         if let (Some(a), Some(r)) = (self.tabs[i].arena(), self.tabs[i].root()) {
             let p = r as *mut Root;
@@ -820,6 +823,7 @@ impl App {
         crate::session::stamp(&a); // which session entry this snapshot belongs to (session.rs)
         let bytes = a.used();
         let path = self.snap_path(a.slot());
+        lap(Cause::SleepFreeze, &mut step);
         let t0 = Instant::now();
         let res = match file {
             Some(f) => a.hibernate_kept(f, self.exiting),
@@ -828,6 +832,7 @@ impl App {
             None => a.hibernate_later(&path).map(|h| (h, false)),
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        lap(Cause::SleepWrite, &mut step);
         match res {
             Ok((h, in_place)) => {
                 self.tabs[i].state = State::Asleep(h);
@@ -857,7 +862,9 @@ impl App {
         // The first wake of the run, split for telemetry: mapping (read, verify, rebase) here,
         // the page's resume hooks in "wake tab".
         crate::telemetry::stage("revive map", t0.elapsed());
-        self.adopt(i, a, t0)
+        let res = self.adopt(i, a, t0);
+        crate::framelog::lap(crate::framelog::Cause::Wake, &mut { t0 });
+        res
     }
 
     /// Make tab i live with an arena revived by the caller (a content process maps the
@@ -1824,6 +1831,7 @@ impl App {
                 let ctx = r.js.ctx as *mut crate::js::Context;
                 let started = Instant::now();
                 a.enter(|| crate::js::collect_garbage(ctx));
+                crate::framelog::lap(crate::framelog::Cause::IdleGc, &mut { started });
                 log::info!(target: "js", "idle gc: tab {i} in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
             }
         }

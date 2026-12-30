@@ -149,9 +149,56 @@ pub fn take_parts() -> [f64; 6] {
     std::array::from_fn(|i| PARTS[i].swap(0, Relaxed) as f64 / 1000.0)
 }
 
+/// What a slow turn was doing, finer than `Part`: the steps of input handling and of putting a
+/// tab to sleep or waking it. Page script run inside a step counts towards the step.
+#[derive(Clone, Copy)]
+pub enum Cause {
+    Setup,
+    Keys,
+    Pointer,
+    Buttons,
+    Wheel,
+    InputTick,
+    Hover,
+    Wake,
+    SleepShot,
+    SleepFreeze,
+    SleepWrite,
+    IdleGc,
+}
+
+const CAUSES: [&str; 12] = ["setup", "keys", "pointer", "buttons", "wheel", "input_tick", "hover", "wake", "sleep_shot", "sleep_freeze", "sleep_write", "idle_gc"];
+static CAUSE_US: [AtomicU64; CAUSES.len()] = [const { AtomicU64::new(0) }; CAUSES.len()];
+
+/// Count the time since `since` to `c`, and start the next step now.
+pub fn lap(c: Cause, since: &mut std::time::Instant) {
+    let now = std::time::Instant::now();
+    CAUSE_US[c as usize].fetch_add(now.duration_since(*since).as_micros() as u64, Relaxed);
+    *since = now;
+}
+
+/// The causes since the last call (us). Call once per loop turn.
+pub fn take_causes() -> [u64; CAUSES.len()] {
+    std::array::from_fn(|i| CAUSE_US[i].swap(0, Relaxed))
+}
+
+/// The end of the slow-frame line: every cause of 1 ms or more, or nothing.
+pub fn describe(causes: &[u64; CAUSES.len()]) -> String {
+    let named: String = CAUSES.iter().zip(causes).filter(|c| *c.1 >= 1000).map(|(n, &us)| format!(" {n}={:.1}", us as f64 / 1000.0)).collect();
+    if named.is_empty() { named } else { format!(" | why:{named}") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn causes_name_only_what_took_time() {
+        let mut c = [0; CAUSES.len()];
+        assert_eq!(describe(&c), "");
+        (c[Cause::Keys as usize], c[Cause::Hover as usize], c[Cause::SleepWrite as usize]) = (612_000, 999, 240_500);
+        assert_eq!(describe(&c), " | why: keys=612.0 sleep_write=240.5");
+    }
 
     #[test]
     fn rings_window_by_time() {
