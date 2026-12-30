@@ -287,10 +287,14 @@ impl Decoder {
     }
 
     /// Open an MSE SourceBuffer's bytes. Blocks until the init segment has arrived.
-    /// Open the pending SourceBuffers whose init segment has arrived.
+    /// Open the pending SourceBuffers once every one has its init segment (MSE: HAVE_NOTHING
+    /// until then). Video first: an audio track alone would read as ready to play.
     fn open_ready(&mut self) {
-        let ready: Vec<(bool, Arc<Feed>)>;
-        (ready, self.pending) = std::mem::take(&mut self.pending).into_iter().partition(|(_, f)| f.has_init());
+        if !self.pending.iter().all(|(_, f)| f.has_init()) {
+            return;
+        }
+        let mut ready = std::mem::take(&mut self.pending);
+        ready.sort_by_key(|(video, _)| !video);
         for (video, f) in ready {
             self.open_feed(video, f);
         }
@@ -506,10 +510,13 @@ impl Decoder {
     /// past what was appended), resume when it arrives.
     fn update_stall(&mut self) {
         let t = self.clock();
-        let starved = [&self.video, &self.audio]
-            .into_iter()
-            .flatten()
-            .any(|tr| matches!(tr.kind, TrackKind::Mse(_)) && tr.feed.as_ref().is_some_and(|f| !f.buffered(t)));
+        // Playing before there is any track (MSE init segments still to come) holds the clock too.
+        let unopened = self.playing && !self.suspended && (!self.pending.is_empty() || self.video.is_none() && self.audio.is_none());
+        let starved = unopened
+            || [&self.video, &self.audio]
+                .into_iter()
+                .flatten()
+                .any(|tr| matches!(tr.kind, TrackKind::Mse(_)) && tr.feed.as_ref().is_some_and(|f| !f.buffered(t)));
         if starved == self.stalled {
             return;
         }
@@ -519,7 +526,8 @@ impl Decoder {
             self.stalled = true;
             self.stop_audio();
             self.audio_clock = false;
-            self.sh.lock().unwrap().ready = HAVE_METADATA;
+            let mut s = self.sh.lock().unwrap();
+            s.ready = s.ready.min(HAVE_METADATA);
             return;
         }
         (self.wall, self.mark, self.stalled) = (Instant::now(), self.device_pos(), false);
@@ -748,7 +756,8 @@ impl Decoder {
             }
         }
         let hidden = self.sh.lock().unwrap().hidden;
-        if let Some((pts, s)) = show.filter(|_| !hidden) {
+        // A hidden tab still gets its first frame: `playing` waits for it.
+        if let Some((pts, s)) = show.filter(|_| !hidden || self.sh.lock().unwrap().frame.is_none()) {
             self.publish(&s, clock - pts);
         }
         let mut sh = self.sh.lock().unwrap();

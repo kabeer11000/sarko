@@ -177,3 +177,20 @@ Measured (footer-flower.webm, 1080x1080 30 fps, release): convert + alpha per sh
 Not covered: frames are CPU copies (no shared surface); Vorbis-audio files stay on the source
 reader (opaque); content processes (`SARKO_PROCESS=1`) and MSE alpha not tested; no
 alpha-specific cross-process revive check.
+
+## White player before the first frame on YouTube (2026-12-31)
+
+`playing` fired as soon as `play()` reached the native player, at readyState 0, and the clock
+ran with no track open. YouTube drops its player's black background on `playing`, so the white
+page showed until the first frame (about 400 ms; live smoke failed 5 of 7). Now the element
+fires `playing` only from HAVE_FUTURE_DATA (media.js), the clock holds while playing with no
+open track (player.rs `update_stall`), SourceBuffers open only once all have their init segment,
+and a hidden tab still decodes its first frame. The poster was not involved (no `poster`
+attribute there). Check: `--media` "MSE play() before data" (tests/media/mse-late.html). Live
+smoke, YouTube only: 6 of 6 passed.
+
+Left: `play()` with no data does not fire `waiting`; a video paused again at 0 shows its poster
+again (HTML clears the show-poster flag for good on play).
+
+Slow-frame log line: ends in `| why: name=ms` for input steps, wake, sleep steps and idle GC
+(framelog.rs `Cause`); slow turns that paint nothing now log a `turn ... nothing painted` line.

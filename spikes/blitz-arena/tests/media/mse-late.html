@@ -1,0 +1,21 @@
+<!doctype html>
+<title>mse late</title>
+<body style="margin:0">
+<video id="v" width="320" height="240" muted></video>
+<script src="seg.js"></script>
+<script>
+  // play() with both SourceBuffers still empty; __go() appends afterwards.
+  window.__ev = [];
+  window.__mse = 'start';
+  var v = document.getElementById('v');
+  v.addEventListener('playing', function () { __ev.push('playing'); if (window.__atPlaying === undefined) window.__atPlaying = v.readyState; });
+  function bytes(b64) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  var ms = new MediaSource();
+  ms.addEventListener('sourceopen', function () {
+    var sv = ms.addSourceBuffer('video/mp4; codecs="avc1.42C01E"');
+    var sa = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    window.__go = function () { sa.appendBuffer(bytes(__segA)); setTimeout(function () { sv.appendBuffer(bytes(__segV)); }, 100); };
+    __mse = 'open';
+  });
+  v.src = URL.createObjectURL(ms);
+</script>

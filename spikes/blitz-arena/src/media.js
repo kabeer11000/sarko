@@ -150,8 +150,11 @@
     }
     if (!s.seeking || !seeking) s.time = pos;
     if (s.seeking && !seeking) { s.seeking = false; fire(el, 'seeked'); fire(el, 'timeupdate'); }
-    if (playing && !s.playing && !s.paused) { s.playing = true; fire(el, 'playing'); settle(s, true); }
-    s.playing = !!playing;
+    // The native player counts as playing from play() on; the element only once it has a frame
+    // (HAVE_FUTURE_DATA). Sites uncover the video on `playing` (YouTube showed the page through).
+    const running = !!playing && (s.playing || s.ready >= 3);
+    if (running && !s.playing && !s.paused) { s.playing = true; fire(el, 'playing'); settle(s, true); }
+    s.playing = running;
     const now = Date.now();
     if (s.playing && now - s.lastTU >= 250) { s.lastTU = now; fire(el, 'timeupdate'); }
     if (ended && !s.ended && !s.paused) {

@@ -347,6 +347,17 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let resumed = wait(app, 5, "v.readyState >= 3 && v.currentTime > 3.4 && !v.paused", 8);
     c.check("MSE seek: resumes from the target once appended", resumed, eval(app, 5, STATE));
     app.close_tab(5);
+    // play() before any data (YouTube): no `playing`, no running clock until there is a frame.
+    app.new_tab(&page("mse-late.html"));
+    wait(app, 5, "window.__mse === 'open'", 10);
+    eval(app, 5, "(v.play(), 1)");
+    pump(app, 500);
+    let early = eval(app, 5, STATE);
+    c.check("MSE play() before data: not playing, clock holds", eval(app, 5, "v.readyState === 0 && v.currentTime < 0.05 && !__ev.includes('playing')") == "true", early);
+    eval(app, 5, "(__go(), 1)");
+    let started = wait(app, 5, "window.__atPlaying >= 3 && v.currentTime > 0.3", 8);
+    c.check("MSE play() before data: playing once a frame is there", started, eval(app, 5, STATE));
+    app.close_tab(5);
     app.close_tab(4);
     app.close_tab(3);
     app.close_tab(2);
