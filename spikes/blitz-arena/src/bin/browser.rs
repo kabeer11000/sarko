@@ -335,6 +335,16 @@ fn selftest_run(app: &mut Browser, child: bool) {
                 }
             }
         }
+        // PROBE_WAIT=<secs>: keep running the page after PROBE_EVAL2 (a reply to what was sent).
+        let t1 = Instant::now();
+        let wait = std::env::var("PROBE_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+        while t1.elapsed() < Duration::from_secs(wait) {
+            app.app.pump_network();
+            app.app.tick_js();
+            app.app.content_dirty = true;
+            app.app.render_content(&mut buf);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         app.app.content_dirty = true;
         app.app.render_content(&mut buf);
         let tab = &app.app.tabs[0];

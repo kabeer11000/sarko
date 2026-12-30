@@ -749,11 +749,18 @@ impl<'a> TElement for BlitzNode<'a> {
     }
 
     fn get_attr(&self, attr: &style::LocalName, ns: &style::Namespace) -> Option<String> {
-        // TODO: case-insensitive matching for HTML-ns attrs
-        self.attrs()?
-            .iter()
-            .find(|a| a.name.local == attr.0 && a.name.ns == ns.0)
-            .map(|a| a.value.clone())
+        // sarko patch: HTML elements store attribute names in lower case, and `attr(fontIcon)`
+        // must still find `fonticon` (Gemini's icon names).
+        let html = self.element_data().is_some_and(|e| e.name.ns == markup5ever::ns!(html));
+        let attrs = self.attrs()?;
+        let exact = attrs.iter().find(|a| a.name.local == attr.0 && a.name.ns == ns.0);
+        let folded = || {
+            let lower = |a: &&crate::Attribute| {
+                a.name.ns == ns.0 && a.name.local.bytes().eq(attr.0.bytes().map(|b| b.to_ascii_lowercase()))
+            };
+            attrs.iter().find(lower).filter(|_| html)
+        };
+        exact.or_else(folded).map(|a| a.value.clone())
     }
 
     // sarko patch: `:lang()`

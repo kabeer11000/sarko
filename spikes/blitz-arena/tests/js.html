@@ -28,6 +28,21 @@ body { font-family: sans-serif; margin: 20px }
   for (let i = 1; i <= 6; i++) { const d = document.createElement('div'); d.textContent = 'cell ' + i; grid.appendChild(d); }
   check('querySelectorAll', document.querySelectorAll('#grid div').length === 6);
   {
+    // ::before boxes: none when `content` resolves to none through var() (Angular Material's
+    // focus ring), and attr() names match HTML attributes in any case (Gemini's icons).
+    const css = document.head.appendChild(document.createElement('style'));
+    css.textContent = '.pn::before { content: var(--nope, none); display: block; height: 20px }' +
+      '.pa { display: inline-block } .pa::before { content: attr(dataName) }';
+    const a = document.body.appendChild(document.createElement('div'));
+    const b = document.body.appendChild(document.createElement('div'));
+    a.className = 'pn';
+    b.className = 'pa';
+    b.setAttribute('dataName', 'icon');
+    check('content var(none) makes no box (' + a.offsetHeight + ')', a.offsetHeight === 0);
+    check('attr() ignores case on HTML (' + b.offsetWidth + ')', b.offsetWidth > 0);
+    a.remove(); b.remove(); css.remove();
+  }
+  {
     // One sheet adopted by several host tags: every tag gets its own :host rules.
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(':host { display: block; width: 37px } :host(.w) { width: 41px } p { margin: 0 }');

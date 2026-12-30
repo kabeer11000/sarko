@@ -841,6 +841,11 @@ pub(crate) fn flush_pseudo_elements(doc: &mut BaseDocument, node_id: NodeId) {
             .as_ref()
             .and_then(|d| d.styles.pseudos.as_array()[0].clone());
 
+        // sarko patch: stylo keeps the style when `content` or `display` came through var(), so
+        // `content: var(--x, none)` still has one here; it generates no box.
+        let before_style = before_style.filter(|s| !s.ineffective_content_property());
+        let after_style = after_style.filter(|s| !s.ineffective_content_property());
+
         (before_style, after_style, before_node_id, after_node_id)
     };
 
