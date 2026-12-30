@@ -102,6 +102,15 @@ fn set(r: &mut Root, a: Bp, f: Bp) -> bool {
     r.js.editing.sel_version != v
 }
 
+/// A press in a frame whose body is the editing host (rich text editors): keys go to the body.
+pub fn focus_editable_body(r: &mut Root) {
+    let focus = r.doc.get_focussed_node_id();
+    let Ok(Some(body)) = r.doc.query_selector("body") else { return };
+    if focus != Some(body) && is_editing_host(r, Some(body)) && editing_host_of(r, focus).is_none() {
+        r.doc.set_focus_to(body);
+    }
+}
+
 /// Once per frame: Blitz's highlight and the caret follow the DOM selection when it (or the
 /// focus) changed since the last call. Returns whether it repainted something.
 pub fn to_blitz(r: &mut Root) -> bool {

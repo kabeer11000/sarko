@@ -220,6 +220,21 @@ pub fn selftest(app: &mut App) -> bool {
     app.text_input("Z");
     let html2 = doc_of(app).get_node(id(app, "ce")).map(|n| n.outer_html()).unwrap_or_default();
     check("cancelled beforeinput leaves the host unchanged", html2 == html, html2);
+    // Rich text editors live in iframes: keys must edit a frame's contenteditable body.
+    eval(app, "const f = document.createElement('iframe'); f.id = 'fr'; f.style.cssText = 'position:fixed;top:350px;left:10px;width:300px;height:100px;border:0'; f.srcdoc = '<body contenteditable style=\\'margin:0;height:100px\\'></body>'; document.body.appendChild(f);");
+    for _ in 0..20 {
+        app.tick_js();
+        render(app);
+    }
+    let r = doc_of(app).get_client_bounding_rect(id(app, "fr")).unwrap();
+    app.pointer_down(r.x as f32 + 20.0, r.y as f32 + 20.0, 0, none);
+    app.pointer_up(r.x as f32 + 20.0, r.y as f32 + 20.0, 0, none);
+    app.tick_input();
+    app.text_input("ab");
+    app.key_down("Enter", "Enter", none);
+    app.text_input("c");
+    let got = eval(app, "const frameHtml = document.getElementById('fr').contentDocument.body.innerHTML; if (frameHtml !== 'ab<div>c</div>' && frameHtml !== '<div>ab</div><div>c</div>') { const d = document.getElementById('fr').contentDocument, s = d.getSelection(); throw new Error(JSON.stringify([frameHtml, document.activeElement.id, d.activeElement && d.activeElement.tagName, s.rangeCount, s.anchorNode && s.anchorNode.nodeName, d.body.isContentEditable])) }");
+    check("typing and Enter edit a contenteditable iframe", got, String::new());
     fails += site_shortcuts(app);
     fails += javascript_links(app);
     println!("interaction: {} failed", fails);

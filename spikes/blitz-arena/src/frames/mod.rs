@@ -250,6 +250,14 @@ fn frame_of_node(p: *mut Root, node: NodeId) -> Option<*mut Root> {
 }
 
 /// Child frames of `p` in document order, adopted (ids assigned). Forgets removed iframes.
+/// The document keys act in: the focused iframe's, however deep (else `p`).
+pub(crate) fn focused_document(mut p: *mut Root) -> *mut Root {
+    while let Some(f) = root(p).doc.get_focussed_node_id().and_then(|n| frame_of_node(p, n)) {
+        p = f;
+    }
+    p
+}
+
 fn children(p: *mut Root) -> Vec<*mut Root> {
     let ids = iframes(p);
     let mut out = Vec::new();

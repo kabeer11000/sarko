@@ -119,7 +119,14 @@ impl App {
     /// The DOM Selection follows Blitz's text selection after a press or drag (src/editing).
     fn sel_from_blitz(&mut self) {
         self.with_page(|p| {
-            let r = rt(p);
+            // A press inside a frame selects in the frame's document.
+            let focused = crate::frames::focused_document(p);
+            if focused != p {
+                crate::jsdom::ensure_ctx(focused);
+                super::ensure_shim(rt(focused));
+                crate::editing::caret::focus_editable_body(rt(focused));
+            }
+            let r = rt(focused);
             if crate::editing::caret::from_blitz(r) && r.js.has_ctx() {
                 js::call(ctx(r), "__sarko_sel_bump", 0.0, None);
             }

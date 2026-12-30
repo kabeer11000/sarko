@@ -2,7 +2,7 @@
 //! handles clipboard shortcuts), Enter/Space activation of the focused element, typed text.
 
 use super::focus::focus_order;
-use super::bridge::ctx;
+use super::bridge::{ctx, ensure_shim};
 use super::{Bridge, KEY_PREVENTED, Mods, PASTE, clip_get, now, rt};
 use crate::arena;
 use crate::engine::{App, Root};
@@ -145,6 +145,14 @@ impl App {
             }
             let ev = UiEvent::new(UiEventData::KeyDown(key_event(key, code, mods, KeyState::Pressed)), now());
             EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(ev);
+            // The event reached a focused frame's document (frame_event); so do the default
+            // actions: paste, Enter/Space activation and contenteditable editing.
+            let focused = crate::frames::focused_document(p);
+            if focused != p {
+                crate::jsdom::ensure_ctx(focused);
+                ensure_shim(rt(focused));
+            }
+            let p = focused;
             let doc = &mut rt(p).doc;
             let space = key == " ";
             if !KEY_PREVENTED.get() && (space || key == "Enter") && !mods.ctrl {

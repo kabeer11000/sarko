@@ -85,7 +85,12 @@ impl App {
             if js::call(ctx(r), "__sarko_ipoll", 0.0, None) == 0.0 {
                 js::eval(ctx(r), SHIM, "sarko:input");
             }
-            crate::editing::caret::to_blitz(r) // selection highlight and caret (src/editing)
+            let mut repaint = crate::editing::caret::to_blitz(r); // selection highlight and caret (src/editing)
+            let focused = crate::frames::focused_document(p);
+            if focused != p && rt(focused).js.has_ctx() {
+                repaint |= crate::editing::caret::to_blitz(rt(focused));
+            }
+            repaint
         });
         if repaint {
             self.content_dirty = true;
