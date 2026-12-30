@@ -1,5 +1,11 @@
 # Lead handoff (resume point)
 
+## 2026-12-31 03:17: alpha-20261231-2 released
+- YouTube white player before first frame fixed (tasks/media.md); load bar repaints only the toolbar;
+  slow-frame log ends with `why:` causes. Live smoke ran inside the release and passed.
+- Freezes not fixed. Next: move the tab-sleep block (240-380 ms) off the window thread.
+- A killed background wait also broke the running release build (0xc0000142); rerun was fine.
+
 ## 2026-12-31 01:16: alpha-20261231-1 released
 - White flashing: a stylesheet added during a navigation blanked the page (`check_gate`,
   tasks/first-load.md). Reproduced on a test page only; owner to confirm on Instagram.
