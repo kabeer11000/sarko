@@ -88,6 +88,10 @@ fn path_match(path: &str, c: &Cookie) -> bool {
 
 /// Parse a Set-Cookie header value (None if malformed or for another domain).
 fn parse_cookie(url: &url::Url, line: &str) -> Option<Cookie> {
+    // RFC 6265bis 5.6: a control character other than tab rejects the whole cookie.
+    if line.bytes().any(|b| b.is_ascii_control() && b != b'\t') {
+        return None;
+    }
     let host = url.host_str()?.to_ascii_lowercase();
     let mut parts = line.split(';');
     let (name, value) = parts.next()?.split_once('=')?;
@@ -272,6 +276,16 @@ fn cookie_jar() {
     assert!(saved.contains("sid") && saved.contains("\tloc\t2") && !saved.contains("gone"));
     assert_eq!(remove_cookies(Some("https://www.example.com/a/"), Some("loc")), 1);
     assert_eq!(parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT"), Some(1445412480));
+    assert!(parse_cookie(&u, "a\u{1}=1").is_none() && parse_cookie(&u, "a\t=\u{7f}").is_none() && parse_cookie(&u, "a\tb=1").is_some());
+    // The URL Standard's file rules (vendor/url): the host stays next to a drive letter, and
+    // leading empty path segments stay.
+    let base = url::Url::parse("file://host/dir/file").unwrap();
+    for (input, want) in [("C|/", "file://host/C:/"), ("/C:/x", "file://host/C:/x"), ("/y", "file://host/y"), ("file:////one/two", "file:////one/two"), ("//localhost//pig", "file:////pig")] {
+        assert_eq!(base.join(input).unwrap().as_str(), want, "{input}");
+    }
+    let mut set = url::Url::parse("file:///a").unwrap();
+    set.set_path("/b");
+    assert_eq!(set.as_str(), "file:///b");
     jar().clear();
     // Round trip, and the older 8-column format.
     load_cookies(&saved);

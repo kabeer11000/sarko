@@ -521,13 +521,10 @@ impl Parser<'_> {
                 let (path_start, host, remaining) = self.parse_file_host(input_after_next_char)?;
                 let host_end = to_u32(self.serialization.len())?;
                 let mut has_host = !matches!(host, HostInternal::None);
-                let remaining = if path_start {
-                    self.parse_path_start(SchemeType::File, &mut has_host, remaining)
-                } else {
-                    let path_start = self.serialization.len();
-                    self.serialization.push('/');
-                    self.parse_path(SchemeType::File, &mut has_host, path_start, remaining)
-                };
+                // sarko patch: path start state with or without a host, so "file:////a"
+                // keeps its empty first segment.
+                debug_assert_eq!(path_start, has_host);
+                let remaining = self.parse_path_start(SchemeType::File, &mut has_host, remaining);
 
                 let (query_start, fragment_start) =
                     self.parse_query_and_fragment(scheme_type, scheme_end, remaining)?;
@@ -549,16 +546,19 @@ impl Parser<'_> {
                 let host_start = "file://".len();
                 let mut host_end = host_start;
                 let mut host = HostInternal::None;
-                if !starts_with_windows_drive_letter_segment(&input_after_first_char) {
-                    if let Some(base_url) = base_file_url {
+                // sarko patch: URL Standard file slash state: the base's host is kept, also
+                // next to a drive letter ("file://host/C:/").
+                if let Some(base_url) = base_file_url {
+                    if let Some(host_str) = base_url.host_str() {
+                        self.serialization.push_str(host_str);
+                        host_end = self.serialization.len();
+                        host = base_url.host;
+                    }
+                    if !starts_with_windows_drive_letter_segment(&input_after_first_char) {
                         let first_segment = base_url.path_segments().unwrap().next().unwrap();
                         if is_normalized_windows_drive_letter(first_segment) {
                             self.serialization.push('/');
                             self.serialization.push_str(first_segment);
-                        } else if let Some(host_str) = base_url.host_str() {
-                            self.serialization.push_str(host_str);
-                            host_end = self.serialization.len();
-                            host = base_url.host;
                         }
                     }
                 }
@@ -654,9 +654,14 @@ impl Parser<'_> {
                             remaining,
                         )
                     } else {
-                        self.serialization.push_str("file:///");
+                        // sarko patch: a drive letter replaces the path, not the host.
+                        self.serialization.push_str("file://");
                         let scheme_end = "file".len() as u32;
-                        let path_start = "file://".len();
+                        let host_start = self.serialization.len() as u32;
+                        self.serialization
+                            .push_str(base_url.host_str().unwrap_or(""));
+                        let path_start = self.serialization.len();
+                        self.serialization.push('/');
                         let remaining =
                             self.parse_path(SchemeType::File, &mut false, path_start, input);
                         let (query_start, fragment_start) =
@@ -665,10 +670,10 @@ impl Parser<'_> {
                         Ok(Url {
                             serialization: self.serialization,
                             scheme_end,
-                            username_end: path_start,
-                            host_start: path_start,
+                            username_end: host_start,
+                            host_start,
                             host_end: path_start,
-                            host: HostInternal::None,
+                            host: base_url.host,
                             port: None,
                             path_start,
                             query_start,
@@ -1145,7 +1150,8 @@ impl Parser<'_> {
                 self.log_violation(SyntaxViolation::Backslash);
             }
             // A special URL always has a non-empty path.
-            if !self.serialization.ends_with('/') {
+            // sarko patch: "file://" with an empty host ends in '/', which is not the path's.
+            if scheme_type.is_file() || !self.serialization.ends_with('/') {
                 self.serialization.push('/');
                 // We have already made sure the forward slash is present.
                 if maybe_c == Some('/') || maybe_c == Some('\\') {
@@ -1351,15 +1357,7 @@ impl Parser<'_> {
                 break;
             }
         }
-        if scheme_type.is_file() {
-            // while url’s path’s size is greater than 1
-            // and url’s path[0] is the empty string,
-            // validation error, remove the first item from url’s path.
-            //FIXME: log violation
-            let path = self.serialization.split_off(path_start);
-            self.serialization.push('/');
-            self.serialization.push_str(path.trim_start_matches('/'));
-        }
+        // sarko patch: the URL Standard keeps a file path's leading empty segments.
 
         input
     }

@@ -1,5 +1,19 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## File URLs and cookie control characters (2026-12-30, not committed)
+
+Windows, full MANIFEST.txt run before: 360231 / 382719 (94.12%). Rerun of url, cookies and
+html/infrastructure/urls (150 files): +143, none lost.
+
+- vendor/url: a file URL keeps its host next to a drive letter and keeps leading empty path
+  segments (+79). Set-Cookie with a control character other than tab is ignored (+64).
+- Cookie tests share the profile's jar: rerun them with a fresh SARKO_DATA, or earlier runs'
+  cookies make them fail.
+- Not done: processing instructions from the HTML parser (about 220). lit-html marks its parts
+  with `<?lit$...>` and reads them back as comments, so check real sites before changing that.
+- `--jstest` has 2 FAIL ("content var(none) makes no box", "attr() ignores case on HTML"),
+  also with the build from before this change.
+
 ## VM round 4: select state, editing whitespace (2026-12-30, not committed)
 
 Linux VM, `--profile fast`, MANIFEST.txt (9854 files), 12 jobs, about 24 min a run.
