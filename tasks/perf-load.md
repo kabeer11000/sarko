@@ -783,3 +783,14 @@ and 133/144 old vs 137/144 new in a directly run worker. There every failure on 
 `getAnimations()[0] is undefined`: an existing race, not this change. Open bug: anim/waapi.js
 reads CSS animations from anim.js's list, which is filled by a frame's animation events, so a
 script that runs before that frame gets an empty list; getAnimations should flush style first.
+
+Budgets, 2026-12-30 evening (quiet PC, builds alternating; base = bench-base.exe of 29 Dec 16:25,
+commit unknown, about b75a3af3; new = b9933c70; so other work of 30 Dec is included).
+`bench --quick --no-net`, medians of 3: snapshot size +0 to +4%, arena size -3 to +4%, JS total
++4%, scroll frames equal or faster, live-tab idle CPU 17-19% lower at 1, 5 and 10 tabs (20 tabs
++7.5%, runs overlap). Three sub-millisecond revive medians are nominally over +20% with
+overlapping runs (largest: 0.64 -> 0.90 ms). Worse in every run: frames-page prelude step
+27 -> 35 ms (total boot not separated), heavy/hard stable 209 -> 232 ms (loopback response 2-3 ms
+slower). Not compared: the first and proc suites (network).
+Speedometer 3.1 `--quick`, 5 runs: base 5.39 (5.03..5.54), new 5.55 (5.39..5.59): +3%, runs
+overlap, no regression.

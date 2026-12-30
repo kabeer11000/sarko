@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2026-12-30 16:38: alpha-20261230-3 released (master)
+- Budgets were compared after publishing (tasks/perf-load.md): no clear break against the 29 Dec
+  bench-base.exe; Speedometer 5.39 -> 5.55.
+- Telemetry, -20261230-2 on the owner's UHD laptop, 2 starts: "restore open" about 8 s. The report
+  has no tab count; add one (and the slowest file) to that stage before guessing at the cause.
+- getAnimations() returns [] before the first animation frame (anim/waapi.js should flush style);
+  two background-color animation reftests time out on it at random, old builds too.
+
 ## 2026-12-30 afternoon (speed and toolbar session, then lead)
 - YouTube load work (tasks/perf-load.md, last section) and the toolbar rework (tasks/chrome-ui.md,
   last section). Gates and what was not run are listed there. Lead fixes on top from a review:
