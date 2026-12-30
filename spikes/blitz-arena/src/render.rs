@@ -672,6 +672,23 @@ impl Renderer {
         true
     }
 
+    /// Of the frame painted next, only `region` changes (the load line and spinners over the
+    /// toolbar): the render side keeps the rest of the shown frame, so the page is not painted
+    /// for them. Call before painting. False, where that does not apply: paint everything.
+    pub fn only_region(&mut self, region: (u32, u32, u32, u32)) -> bool {
+        if self.forget_failed() {
+            return false;
+        }
+        let rect = self.device(region);
+        let Backend::Gpu(g) = &mut self.backend else { return false };
+        // A video is dropped from a partial frame's composite (paint_document_partial).
+        if rect.2 == 0 || rect.3 == 0 || g.switched || !g.painted.is_empty() || video::any_live() {
+            return false;
+        }
+        g.frame.partial = Some(rect);
+        true
+    }
+
     /// Paint pages as one scene (tests: retained layers rendered while vello's buffers were
     /// still growing keep their wrong pixels).
     pub(crate) fn without_layers(mut self) -> Self {
@@ -721,6 +738,7 @@ impl Renderer {
                 g.frame.press_acked = crate::press::taken();
                 g.frame.tab = g.tab;
                 g.switched = false;
+                self.partial_frame |= g.frame.partial.is_some(); // only_region
                 match &mut g.link {
                     Link::Inline(r) => {
                         (g.frame.w, g.frame.h) = (w, h);

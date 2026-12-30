@@ -138,6 +138,25 @@ fn overflowing_tab_switch_shows_one_page() {
     assert!(!w.r.paint_document_partial(&mut w.pages[0], (0, 0, W, H), [0.0, 0.0, 20.0, 20.0]));
 }
 
+/// `only_region` (the load line): that rectangle changes, the rest of the shown frame stays.
+#[test]
+fn only_region_keeps_the_rest_of_the_frame() {
+    let Some(mut w) = Window::open() else { return };
+    let one = w.settle(1);
+    // Never right after a tab switch.
+    w.r.set_tab(2);
+    assert!(!w.r.only_region((0, 0, W, 40)));
+    w.r.set_tab(1);
+    w.frame(1);
+    assert!(w.r.only_region((0, 0, W, 40)));
+    w.r.fill((0, 0, W, H), 0x00ff00);
+    w.r.present();
+    let shown = w.shown();
+    let row = W as usize * 4;
+    assert_eq!(shown[..4], [0, 255, 0, 255]);
+    assert_eq!(diff(&shown[40 * row..], &one[40 * row..]), None);
+}
+
 /// A frame whose counters found no free slot is still found out.
 #[test]
 fn overflow_with_a_full_ring_is_reported() {

@@ -1884,13 +1884,22 @@ fn run() {
             }
         }
         if app.app.renderer.is_some() {
-            // GPU: every region is repainted on each presented frame. CPU: regions keep their
-            // pixels, so only the dirty ones are repainted.
+            // GPU: every region is repainted on each presented frame, but for partial ones
+            // (load line, animations). CPU: regions keep their pixels, so only the dirty ones
+            // are repainted.
             if painted {
                 // Chrome popups (menu, find bar, tooltip, panel) draw over the content region:
                 // while one shows or just closed, retained content pixels are stale.
                 let overlays = app.shell.has_overlay();
-                let all = !app.app.renderer.as_ref().unwrap().retains_regions() || (app.app.chrome_dirty && (overlays || had_overlays));
+                // Only the load line and spinners moved (25 times a second while anything
+                // loads): the toolbar's rows alone, the page is not painted for them.
+                let loads_only = app.shell.load_moved
+                    && !app.app.content_dirty
+                    && !app.app.chrome_dirty
+                    && !overlays
+                    && !had_overlays
+                    && app.app.renderer.as_mut().is_some_and(|r| r.only_region((0, 0, app.app.w as u32, chrome_h() as u32)));
+                let all = !loads_only && (!app.app.renderer.as_ref().unwrap().retains_regions() || (app.app.chrome_dirty && (overlays || had_overlays)));
                 had_overlays = overlays;
                 let chrome_changed = app.app.chrome_dirty;
                 if chrome_changed {

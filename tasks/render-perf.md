@@ -165,3 +165,14 @@ CPU on heavy frames (2 runs each) 17-23 ms old, 14-20 new. No gain at p95, so no
 cost that remains is per vello render (one encode and about 16 dispatches per item); only
 drawing the items' rows in one vello render removes it, and that does not keep pixels exact
 by construction.
+
+## Load line repaints only the toolbar (2026-12-31)
+While anything loaded, each spinner step (about 20/s) painted the whole page on the GPU path;
+pages that never finish loading did so for good. `Renderer::only_region` now makes such a frame
+a partial one over the toolbar rows. Real window, GTX 1070, 600-card local page with a request
+that never answers, before -> after: main-thread build 1.8-2.4 -> 0 ms per frame, GPU 0.7-6 ->
+0.4-1.1 ms, process CPU median 114 -> 80 ms/s (7 runs each, noisy: 12-151). Reproduce with a
+node server that serves the page and never answers `/never` (restart it for every run), and
+SARKO_FRAME_TRACE=0 SARKO_LOG=render=info.
+Not fixed: an animating page can still freeze the load line (engine partial repaint ignores
+ShellUi::load_moved).
