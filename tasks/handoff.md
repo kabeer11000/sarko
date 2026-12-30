@@ -1,5 +1,16 @@
 # Lead handoff (resume point)
 
+## 2026-12-31 01:16: alpha-20261231-1 released
+- White flashing: a stylesheet added during a navigation blanked the page (`check_gate`,
+  tasks/first-load.md). Reproduced on a test page only; owner to confirm on Instagram.
+- 256 MB body cap (wheeler.build/gnar loads; game scene may not draw, ~650 MB tab).
+- Standard Chromium UA / vendor / userAgentData. YouTube signed-out still stops at about 50 s
+  (tasks/youtube.md "left": PDF viewer, ANGLE-like WebGL, V8). Proposed parking it.
+- SVG images without intrinsic size. WPT clusters left are listed in tasks/wpt.md.
+- Waiting on owner: engine-isolation order (tasks/engine-isolation.md), YouTube parking.
+- Next: pre-release live site check (`--live` in gate/run.mjs); why loads never finish
+  (log pending requests and navigations); loading bar repaints the whole window ~25x/s.
+
 ## 2026-12-30 21:19: alpha-20261230-4 released (master, 67aef763)
 - Gemini: two vendor/blitz-dom fixes (`content: var(--x, none)` made a box; `attr(fontIcon)` missed
   `fonticon`). Checked signed out only (`--probe` with PROBE_TYPE/PROBE_EVAL2/PROBE_WAIT): a "hi"
