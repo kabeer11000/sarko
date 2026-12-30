@@ -428,7 +428,19 @@ impl Browser {
         }
         self.shell.built = built;
         let mut shell = self.shell_snapshot(wc, dpi);
-        let chrome = self.chrome.take().expect("chrome arena").reset().expect("chrome arena");
+        let fresh = match self.chrome.take() {
+            Some(old) => old.reset(),
+            None => Arena::create(),
+        };
+        let chrome = match fresh {
+            Ok(a) => a,
+            Err(e) => {
+                // Out of memory: no toolbar this frame, not an exit. The next change builds it.
+                log::error!(target: "chrome", "no memory to redraw the toolbar: {e}");
+                self.app.chrome_dirty = false;
+                return;
+            }
+        };
         let files = &self.app.files;
         let icons = &self.shell.icons;
         let w = self.app.w;
