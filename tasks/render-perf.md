@@ -134,3 +134,34 @@ an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, t
 - ponytail: downscaled regions (1/2, 1/4 for large blurs) anti-alias differently on vello GPU
   and vello_cpu (fine stripes average a few % apart); panes still spends ~13 ms in non-blur
   filters on the CPU (port drop-shadow / colour matrices to the shader next).
+
+## panes idle CPU and scroll, 2026-12-30 (measured, no code change)
+
+GTX 1070, release exe at 3b12b36e, gate replay. Run-to-run noise about +-25% with other load.
+- Idle is two page features: a muted autoplay video (30 frames/s) and an 18 px endless "halo"
+  pulse on a ::after (60 frames/s). Both: 290-510 ms/s. Video paused: 185-280. Halo off:
+  190-300. Both off: 5-8. So there is no hidden busy loop; the cost is per presented frame.
+- Render thread takes most of it (vello, wgpu encode/submit, present); the main thread about
+  100 ms/s (it records the whole document again for every halo frame). SARKO_ANIM_LAYER=0 and
+  SARKO_LAYERS=0 are not distinguishable from the default in 3-4 alternating runs.
+- Scroll: late frames are the render thread's compose (about 20 ms CPU, 5 ms GPU). 11-13 of 18
+  layer items re-render per frame, each its own vello render and submit; command encoding
+  (encode_compute_pass, D3D12) is where the samples are. Candidate fix: render the changed
+  rows of all items into one staging atlas with one vello call (render_compose.rs). Not tried.
+- bing-images idle is the load tail: per second after navigation 3500, 1100, 80, 30, 300, then
+  0-170; settled 13-21 ms/s (Edge 17). The gate's window starts 2 s after load, so it catches it.
+- Measuring trap: killing the browser and reusing its profile trips the crash-loop guard, which
+  alternates to the CPU renderer (one core at 100%, 17 frames/s). Use a fresh data dir.
+
+### Tried and reverted: one queue submission for all layer items (2026-12-30)
+
+`Renderer::defer_submits` in vendor/vello held every item's command buffer (and the upload
+buffers and textures they read) and `Compositor::run` submitted once. Pixels were identical:
+30 frames of `partial_scroll_frames_match_full_ones`, old and new, on Linux lavapipe
+(`SARKO_SOFT_GPU=1`; without it the GPU tests return early and prove nothing).
+Five alternated gate runs each (VM cross-builds, GTX 1070): scroll p95 median 27.6 old, 27.5
+new (range 22-33 both); late 25.7% and 24.6%; longest frame 28-42 ms old, 54-95 new. Compose
+CPU on heavy frames (2 runs each) 17-23 ms old, 14-20 new. No gain at p95, so not kept. The
+cost that remains is per vello render (one encode and about 16 dispatches per item); only
+drawing the items' rows in one vello render removes it, and that does not keep pixels exact
+by construction.
