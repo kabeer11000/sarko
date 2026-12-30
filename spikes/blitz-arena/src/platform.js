@@ -1228,6 +1228,8 @@
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
   document.importNode = (n, deep) => { const c = wrap(N(43, n.__sarko_id, deep ? 1 : 0)); if (c) react([c.__sarko_id], false, true); return c; };
   document.adoptNode = (n) => {
+    if (n && n.nodeType === 9) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a document, which may not be adopted.", 'NotSupportedError');
+    if (globalThis.ShadowRoot && n instanceof globalThis.ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", 'HierarchyRequestError');
     if (n.parentNode) n.remove();
     // A node adopted here no longer belongs to the document that made it.
     const owner = madeOwner;
@@ -1537,7 +1539,7 @@
     if (src !== undefined) a.setAttribute('src', String(src));
     return a;
   };
-  globalThis.Option = globalThis.Option || function Option(text, value) { const o = document.createElement('option'); o.textContent = text || ''; if (value !== undefined) o.setAttribute('value', value); return o; };
+  globalThis.Option = globalThis.Option || function Option(text, value, defaultSelected, selected) { const o = document.createElement('option'); o.textContent = text || ''; if (value !== undefined) o.setAttribute('value', value); if (defaultSelected) o.setAttribute('selected', ''); if (defaultSelected || selected) o.selected = !!selected; return o; };
   // Legacy factory functions share their interface's prototype.
   for (const [f, i] of [['Image', 'HTMLImageElement'], ['Audio', 'HTMLAudioElement'], ['Option', 'HTMLOptionElement']]) {
     if (globalThis[i] && globalThis[f].prototype !== globalThis[i].prototype) Object.defineProperty(globalThis[f], 'prototype', { value: globalThis[i].prototype });
@@ -1795,6 +1797,11 @@
     if (c === 'HTMLAreaElement' && !globalThis[c]) globalThis[c] = class HTMLAreaElement extends globalThis.HTMLElement {};
     const C = globalThis[c];
     for (const [p, d] of Object.entries(props)) Object.defineProperty(C.prototype, p, Object.assign({ configurable: true }, d));
+    // The href stringifier (HTMLHyperlinkElementUtils).
+    Object.defineProperty(C.prototype, 'toString', { value: function toString() {
+      if (!(this instanceof C)) throw new TypeError('Illegal invocation');
+      return this.href;
+    }, writable: true, enumerable: true, configurable: true });
   }
   refl('HTMLFormElement', { action: S('action'), method: S('method'), target: S('target'), noValidate: B('novalidate'), elements: { get() { return this.querySelectorAll('input,select,textarea,button'); } }, submit() {}, reset() {}, requestSubmit() {} });
   refl('HTMLLabelElement', { htmlFor: S('for') });

@@ -59,6 +59,9 @@ pub struct SarkoControl {
     /// The checkedness once it is no longer the default (`None` = the `checked` attribute).
     pub checked: Option<bool>,
     pub dirty_checked: bool,
+    /// `<select>` only: the options it had when script left none chosen
+    /// (`selectedIndex = -1`). It stays empty while that list is unchanged and none is picked.
+    pub emptied: Option<Vec<blitz_traits::node_id::NodeId>>,
 }
 
 /// sarko patch: a `::first-letter` pseudo-element box (layout/first_letter.rs): the anonymous
@@ -812,9 +815,21 @@ impl ElementData {
         self.sarko_show_checked(present);
     }
 
-    /// sarko patch: the HTML checkedness (explicit, else the `checked` attribute).
+    /// sarko patch: the HTML checkedness (explicit, else the `checked` attribute); for an
+    /// `<option>`, its selectedness (explicit, else the `selected` attribute).
     pub fn sarko_checkedness(&self) -> bool {
-        self.sarko_control.as_ref().and_then(|c| c.checked).unwrap_or_else(|| self.has_attr(local_name!("checked")))
+        self.sarko_control.as_ref().and_then(|c| c.checked).unwrap_or_else(|| {
+            let option = self.name.local == local_name!("option");
+            self.has_attr(if option { local_name!("selected") } else { local_name!("checked") })
+        })
+    }
+
+    /// sarko patch: form reset of an `<option>`: its selectedness follows `selected` again.
+    pub fn sarko_reset_selectedness(&mut self) {
+        if let Some(c) = self.sarko_control.as_mut() {
+            c.checked = None;
+            c.dirty_checked = false;
+        }
     }
 
     /// sarko patch: set the checkedness; `dirty` sets the dirty checkedness flag.

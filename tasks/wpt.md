@@ -1,5 +1,49 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## VM round 4: select state, editing whitespace (2026-12-30, not committed)
+
+Linux VM, `--profile fast`, MANIFEST.txt (9854 files), 12 jobs, about 24 min a run.
+
+| run | passing / total |
+|---|---|
+| before (ced2b288) | 359878 / 382891 (93.99%) |
+| after (ced2b288 + 54a1cf91 + this) | 359984 / 382820; 360058 with the 23 losing files rerun alone |
+
+No real loss: the 23 files that lost subtests in the loaded run score the same on both builds
+at 1 job (texture-switch-performance flips). `/html/syntax/charset/*-inheritance` show as
+lost and gained because their subtest names carry the server port.
+
+Done:
+- `<option>` selectedness is kept apart from the `selected` attribute
+  (`sarko_set_selectedness`), so form reset restores the original selection and
+  `selectedIndex = -1` really selects nothing. `new Option` honours defaultSelected/selected.
+- Image buttons report the click coordinates (form data and dialog returnValue).
+- delete/forwardDelete leave the caret in a text node; a typed space ending its text node is an
+  NBSP (editing/whitespaces/chrome-compat, about +110).
+- `adoptNode` rejects documents and shadow roots, `<a>`/`<area>` stringifier, `submit` is composed.
+- Check: `sarko-selftest/form-reset.html` (4/4).
+
+style-change-events (7 of 19 alone): not a regression from a80378a6 (`hold_paint` is not called
+by the headless runner); it flips between 6 and 7 run to run. 7 failures are by design (the
+group-effect members on AnimationEffect); the rest: a transition starts although a script
+animation covers the property (anim/Stylo, not investigated further).
+
+Gates: `--selftest` default, `--forms`, `--jstest` (1 FAIL "navigator device APIs", as before),
+`--interaction`, `--anim`, `--jsrevive` pass. Reftests for select, forms, widgets and appearance
+(329 files) and for pages using select (95 files): 188 and 66 pass on both builds, no file
+changed. Not run: other reftests, bench, `cargo test`, `--media`,
+`--process`, sarko-host, Windows build.
+
+Found, not fixed: keyboard editing in frames. `execCommand`-style editing on Enter runs only on
+the top page (input/keyboard.rs `edit_key`), and `focus()` inside a frame does not focus the
+`<iframe>` in its parent, so test_driver keys never reach a framed document. Whether a real
+click then typing in an iframe contenteditable (rich text editors) works is not checked.
+
+Largest remaining: idlharness about 1370 (missing members, brand checks), template-for about
+950, scoped custom element registries about 500, canvas display-p3, input-events target ranges,
+`sizes=auto` about 100, SVG natural size 81, processing instructions from the HTML parser,
+namespaced attributes about 200.
+
 ## VM round 3: full run on 3b12b36e, web API fixes (2026-12-30, not committed)
 
 Linux VM, `--profile fast`, MANIFEST.txt (9854 files), 16 jobs, about 18 min a run. Flaky files

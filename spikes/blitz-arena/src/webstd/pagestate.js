@@ -23,8 +23,7 @@
       if (e.type === 'checkbox' || e.type === 'radio') {
         if (e.checked !== e.defaultChecked) f.push([key(e), i, e.checked]);
       } else if (e.localName === 'select') {
-        // Every select: its default is not reliably known (selectedIndex may set the option's
-        // selected attribute); `apply` leaves unchanged ones alone.
+        // Every select; `apply` leaves unchanged ones alone.
         if (e.selectedIndex >= 0) f.push([key(e), i, e.selectedIndex]);
       } else if (e.value !== e.defaultValue) {
         f.push([key(e), i, String(e.value)]);

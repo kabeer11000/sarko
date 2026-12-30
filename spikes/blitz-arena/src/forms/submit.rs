@@ -112,19 +112,9 @@ fn option_value(doc: &BaseDocument, id: NodeId) -> String {
     }
 }
 
-/// Selected options of a <select>: `selected` attributes (forms.js keeps them in sync with
-/// select.value), else the first enabled option of a single select.
+/// Selected options of a <select> (blitz-dom: selectedness, else the default rule).
 pub fn selected_options(doc: &BaseDocument, select: NodeId) -> Vec<NodeId> {
-    let multiple = el(doc, select).is_some_and(|e| at(e, "multiple").is_some());
-    let opts: Vec<NodeId> = tree(doc, select).into_iter().filter(|&n| tag(doc, n) == "option").collect();
-    let sel: Vec<NodeId> = opts.iter().copied().filter(|&o| el(doc, o).is_some_and(|e| at(e, "selected").is_some())).collect();
-    if multiple {
-        return sel;
-    }
-    match sel.last() {
-        Some(&s) => vec![s],
-        None => opts.into_iter().find(|&o| !disabled(doc, o)).into_iter().collect(),
-    }
+    doc.sarko_selected_options(select)
 }
 
 /// The entry list of `form` (submitter: the button that submitted it, if any; `charset`: the

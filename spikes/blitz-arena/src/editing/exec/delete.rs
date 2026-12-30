@@ -21,9 +21,10 @@ fn ch(r: &Root, n: N, off: usize) -> Option<char> {
     d[dom::byte_of(d, off)..].chars().next()
 }
 
-fn pre(r: &mut Root, text: N) -> bool {
+pub(super) fn pre(r: &mut Root, text: N) -> bool {
     let p = dom::parent(r, text);
-    p.is_some_and(|p| matches!(dom::computed(r, p, "white-space").as_str(), "pre" | "pre-wrap"))
+    // The values that keep spaces (pre-line collapses them).
+    p.is_some_and(|p| matches!(dom::computed(r, p, "white-space").as_str(), "pre" | "pre-wrap" | "break-spaces"))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence, as Blink and
@@ -435,6 +436,33 @@ pub(super) fn child(r: &Root, n: N, i: Option<usize>) -> O {
 }
 
 pub(super) fn delete_cmd(r: &mut Root) -> bool {
+    let caret = active(r).is_some_and(|(s, e)| s == e);
+    let done = delete_backward(r);
+    if caret {
+        caret_into_text(r);
+    }
+    done
+}
+
+/// Chrome and Firefox leave the caret a deletion collapsed inside the adjacent text node, not
+/// between nodes (WPT editing/whitespaces/chrome-compat).
+fn caret_into_text(r: &mut Root) {
+    let Some((s, e)) = active(r) else { return };
+    if s != e || dom::is_text(r, s.node) {
+        return;
+    }
+    let text = |r: &Root, i: Option<usize>| child(r, s.node, i).filter(|&c| dom::is_text(r, c));
+    let at = match (text(r, Some(s.off)), text(r, s.off.checked_sub(1))) {
+        (Some(t), _) => bp(t, 0),
+        (None, Some(t)) => bp(t, dom::length(r, t)),
+        _ => return,
+    };
+    if is_editable(r, Some(at.node)) {
+        set_both(r, at, at);
+    }
+}
+
+fn delete_backward(r: &mut Root) -> bool {
     let Some((s, e)) = active(r) else { return true };
     if s != e {
         delete_selection(r, DEFAULT);
@@ -612,6 +640,15 @@ fn is_combining(c: char) -> bool {
 }
 
 pub(super) fn forward_delete(r: &mut Root) -> bool {
+    let caret = active(r).is_some_and(|(s, e)| s == e);
+    let done = delete_forward(r);
+    if caret {
+        caret_into_text(r);
+    }
+    done
+}
+
+fn delete_forward(r: &mut Root) -> bool {
     let Some((s, e)) = active(r) else { return true };
     if s != e {
         delete_selection(r, DEFAULT);

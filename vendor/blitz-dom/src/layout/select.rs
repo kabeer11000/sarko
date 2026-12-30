@@ -46,8 +46,9 @@ fn options(doc: &BaseDocument, select: NodeId, out: &mut Vec<NodeId>) {
         let Some(el) = doc.nodes[c].element_data() else { continue };
         match el.name.local.as_ref() {
             "option" => out.push(c),
-            "optgroup" => options(doc, c, out),
-            _ => {}
+            "select" | "datalist" => {}
+            // sarko patch: options count through any wrapper (HTML "list of options").
+            _ => options(doc, c, out),
         }
     }
 }
@@ -61,11 +62,44 @@ fn label(doc: &BaseDocument, option: NodeId) -> String {
     node.text_content().split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The option the box shows: the last one with `selected` (the selectedness setting keeps
-/// one), else the first that is not disabled.
-fn shown(doc: &BaseDocument, opts: &[NodeId]) -> Option<NodeId> {
-    let has = |o: NodeId, a| doc.nodes[o].attr(a).is_some();
-    opts.iter().rev().copied().find(|&o| has(o, local_name!("selected"))).or_else(|| opts.iter().copied().find(|&o| !has(o, local_name!("disabled"))))
+/// The options of `opts` that are selected. A drop-down has one: the last with selectedness,
+/// else the first that is not disabled, unless script chose none (`selectedIndex = -1`).
+fn selectedness(doc: &BaseDocument, select: NodeId, opts: &[NodeId]) -> Vec<NodeId> {
+    let multiple = doc.nodes[select].attr(local_name!("multiple")).is_some();
+    let el = |o: NodeId| doc.nodes[o].element_data();
+    let on = opts.iter().copied().filter(|&o| el(o).is_some_and(|e| e.sarko_checkedness()));
+    if multiple {
+        return on.collect();
+    }
+    if let Some(last) = on.last() {
+        return vec![last];
+    }
+    if el(select).and_then(|e| e.sarko_control.as_ref()).and_then(|c| c.emptied.as_deref()) == Some(opts) {
+        return Vec::new();
+    }
+    let disabled = |o: NodeId| {
+        let n = &doc.nodes[o];
+        n.attr(local_name!("disabled")).is_some()
+            || n.parent.is_some_and(|p| doc.nodes[p].data.is_element_with_tag_name(&local_name!("optgroup")) && doc.nodes[p].attr(local_name!("disabled")).is_some())
+    };
+    opts.iter().copied().find(|&o| !disabled(o)).into_iter().collect()
+}
+
+impl BaseDocument {
+    /// sarko patch: the selected options of a `<select>`, in tree order.
+    pub fn sarko_selected_options(&self, select: NodeId) -> Vec<NodeId> {
+        if self.nodes.get(select).is_none() {
+            return Vec::new();
+        }
+        selectedness(self, select, &self.sarko_options(select))
+    }
+
+    /// sarko patch: the list of options of a `<select>`.
+    pub(crate) fn sarko_options(&self, select: NodeId) -> Vec<NodeId> {
+        let mut opts = Vec::new();
+        options(self, select, &mut opts);
+        opts
+    }
 }
 
 /// Lay out the drop-down box `id` (see the module docs).
@@ -81,7 +115,7 @@ pub(crate) fn compute(
     let mut opts = Vec::new();
     options(doc, id, &mut opts);
     let scale = doc.viewport.scale();
-    let selected = shown(doc, &opts);
+    let selected = selectedness(doc, id, &opts).first().copied();
     let mut widest: f32 = 0.0;
     let mut shown_layout = None;
     for &o in &opts {

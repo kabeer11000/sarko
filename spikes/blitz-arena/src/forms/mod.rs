@@ -63,6 +63,8 @@ pub const OPS: &[(&str, i32)] = &[
     ("origin", 436),
     ("close", 419),
     ("selected", 412),
+    ("setSelected", 437),
+    ("selectNone", 438),
     ("download", 413),
     ("encode", 414),
     ("value", 415),
@@ -594,6 +596,22 @@ pub fn native(p: *mut Root, opn: i32, a: &[Arg]) -> Ret {
                 Some(n) => Ret::List(submit::selected_options(doc, n).into_iter().map(|o| o.as_u64() as f64).collect()),
                 None => Ret::List(Vec::new()),
             }
+        }
+        "selectNone" => {
+            if let Some(n) = node(&r.doc, arg(0)) {
+                r.doc.sarko_empty_select(n);
+                r.js.dirty = true;
+            }
+            Ret::Undef
+        }
+        // setSelected(option, on | -1 reset, dirty)
+        "setSelected" => {
+            if let Some(n) = node(&r.doc, arg(0)) {
+                let on = arg(1).num();
+                r.doc.sarko_set_selectedness(n, (on >= 0.0).then(|| (on != 0.0, arg(2).num() != 0.0)));
+                r.js.dirty = true;
+            }
+            Ret::Undef
         }
         "encode" => {
             // FormData body for fetch/XHR: [[name, text] | [name, {name, type, data(latin1)}]].

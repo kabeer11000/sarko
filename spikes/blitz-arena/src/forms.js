@@ -61,6 +61,8 @@ function filesOf(el) {
 }
 
 // ---------------------------------------------------------------------------- FormData
+// Where the pointer pressed an image button that is submitting ([x, y] in its box).
+const imagePoint = new WeakMap();
 // "construct the entry list" of a form (FormData(form, submitter)); the class: webstd/blob.js.
 BI.formEntries((fd, form, submitter) => {
   if (!(form instanceof globalThis.HTMLFormElement)) throw new TypeError("FormData: parameter 1 is not of type 'HTMLFormElement'");
@@ -75,6 +77,16 @@ BI.formEntries((fd, form, submitter) => {
   // The `formdata` event: listeners add to (or change) the list.
   fd._e = out;
   fd._own = out.map((e) => e.slice()); // sendForm: did a listener change it?
+  // An image button's selected coordinate. Set after the copy above, so sendForm sends this
+  // list rather than the engine's own (which has 0,0).
+  const at = submitter && imagePoint.get(submitter);
+  if (at) {
+    const name = attr(submitter, 'name');
+    // Only the button's own pair (0,0 from the engine), not other fields of the same name.
+    const [x, y] = ['x', 'y'].map((axis) => (name ? name + '.' + axis : axis));
+    const i = out.findIndex((e, k) => e[0] === x && e[1] === '0' && out[k + 1]?.[0] === y && out[k + 1][1] === '0');
+    if (i >= 0) { out[i][1] = String(at[0]); out[i + 1][1] = String(at[1]); }
+  }
   form.__constructing = true;
   try { fire(form, 'formdata', { bubbles: true, formData: fd }, FormDataEvent); } finally { form.__constructing = false; }
   return fd._e;
@@ -426,7 +438,16 @@ for (const k of ['formAction', 'formMethod', 'formEnctype', 'formTarget']) {
 def(Button.prototype, 'value', function () { return attr(this, 'value') || ''; }, function (v) { this.setAttribute('value', v); });
 def(TextArea.prototype, 'textLength', function () { return this.value.length; });
 
-// <select> / <option>: selectedness lives in `selected` attributes (Blitz has no select state).
+// <select> / <option>: `selected` attributes are the default selectedness; the current one is
+// kept beside them (blitz-dom sarko_set_selectedness).
+const pick = (o, on, dirty) => N(OP.setSelected, o.__sarko_id, on, dirty ? 1 : 0);
+// selectedIndex / value setters: only the chosen option becomes dirty. With none chosen a
+// drop-down stays empty.
+const choose = (s, i) => {
+  const list = optionsOf(s);
+  list.forEach((o, j) => pick(o, j === i ? 1 : 0, j === i));
+  if (!(i >= 0 && i < list.length) && !s.multiple) N(OP.selectNone, s.__sarko_id);
+};
 const optionsOf = (s) => s.querySelectorAll('option');
 def(Select.prototype, 'length', function () { return optionsOf(this).length; }, function (n) { this.options.length = n; });
 Select.prototype.namedItem = function (n) { return this.options.namedItem(n); };
@@ -434,11 +455,10 @@ Object.defineProperty(Select.prototype, '__sarko_chosen', { value() { return new
 def(Select.prototype, 'selectedIndex', function () {
   const ids = N(OP.selected, this.__sarko_id);
   return optionsOf(this).findIndex((o) => ids.includes(o.__sarko_id));
-}, function (i) { optionsOf(this).forEach((o, j) => o.toggleAttribute('selected', j === Number(i))); });
+}, function (i) { choose(this, i | 0); });
 def(Select.prototype, 'value', function () { const s = this.selectedOptions[0]; return s ? s.value : ''; }, function (v) {
   v = String(v);
-  let hit = false;
-  for (const o of optionsOf(this)) { const on = !hit && o.value === v; o.toggleAttribute('selected', on); hit = hit || on; }
+  choose(this, Array.prototype.findIndex.call(optionsOf(this), (o) => o.value === v));
 });
 def(Select.prototype, 'multiple', function () { return this.hasAttribute('multiple'); }, function (v) { this.toggleAttribute('multiple', !!v); });
 def(Select.prototype, 'required', function () { return this.hasAttribute('required'); }, function (v) { this.toggleAttribute('required', !!v); });
@@ -450,11 +470,11 @@ def(Option.prototype, 'text', function () { return this.textContent.replace(/\s+
 def(Option.prototype, 'label', function () { return attr(this, 'label') ?? this.text; }, function (v) { this.setAttribute('label', v); });
 def(Option.prototype, 'selected', function () {
   const s = this.closest('select');
-  return s ? N(OP.selected, s.__sarko_id).includes(this.__sarko_id) : this.hasAttribute('selected');
+  return s ? N(OP.selected, s.__sarko_id).includes(this.__sarko_id) : N(OP.checked, this.__sarko_id);
 }, function (v) {
   const s = this.closest('select');
-  if (v && s && !s.multiple) for (const o of optionsOf(s)) if (o !== this) o.toggleAttribute('selected', false);
-  this.toggleAttribute('selected', !!v);
+  if (v && s && !s.multiple) for (const o of optionsOf(s)) if (o !== this) pick(o, 0, false);
+  pick(this, v ? 1 : 0, true);
 });
 def(Option.prototype, 'defaultSelected', function () { return this.hasAttribute('selected'); }, function (v) { this.toggleAttribute('selected', !!v); });
 def(Option.prototype, 'index', function () { const s = this.closest('select'); return s ? optionsOf(s).indexOf(this) : 0; });
@@ -638,8 +658,7 @@ function sendForm(form, submitter) {
     // HTML "submit dialog": close the nearest open dialog, no navigation.
     const d = form.closest('dialog');
     if (!d || !d.open) return;
-    // ponytail: an image button always reports 0,0; pass the click offset when a page needs it.
-    const result = submitter && submitter.localName === 'input' && typeOf(submitter) === 'image' ? '0,0' : submitter && attr(submitter, 'value');
+    const result = submitter && submitter.localName === 'input' && typeOf(submitter) === 'image' ? (imagePoint.get(submitter) || [0, 0]).join(',') : submitter && attr(submitter, 'value');
     d.close(result ?? undefined);
     return;
   }
@@ -662,7 +681,8 @@ Form.prototype.reset = function () {
   for (const c of this.elements) {
     userValid.delete(c);
     statesStale();
-    if (c.localName === 'input' && typeOf(c) === 'file') c.value = '';
+    if (c.localName === 'select') for (const o of optionsOf(c)) pick(o, -1);
+    else if (c.localName === 'input' && typeOf(c) === 'file') c.value = '';
     else if (c.localName === 'input' || c.localName === 'textarea') N(1188, c.__sarko_id);
     else if (c.localName === 'output' && outputDefault.has(c)) { c.textContent = outputDefault.get(c); outputDefault.delete(c); }
   }
@@ -680,7 +700,7 @@ function submitForm(form, submitter) {
   if (!noValidate && !check(form, true)) return;
   form.__submitting = true;
   let go;
-  try { go = fire(form, 'submit', { bubbles: true, cancelable: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
+  try { go = fire(form, 'submit', { bubbles: true, cancelable: true, composed: true, submitter }, SubmitEvent); } finally { form.__submitting = false; }
   if (go) sendForm(form, submitter);
 }
 
@@ -716,7 +736,14 @@ function control(el, ev) {
   }
   const form = el.form;
   if (form) {
-    if (isSubmitter(el)) { ev.preventDefault(); submitForm(form, el); return; }
+    if (isSubmitter(el)) {
+      ev.preventDefault();
+      // A pointer's click (detail > 0) has a position; keyboard and click() give 0,0.
+      if (t === 'image') imagePoint.set(el, ev.detail > 0 ? [Math.max(0, Math.round(ev.offsetX)) || 0, Math.max(0, Math.round(ev.offsetY)) || 0] : [0, 0]);
+      submitForm(form, el);
+      imagePoint.delete(el); // a later requestSubmit(el) has no coordinate
+      return;
+    }
     if (t === 'reset') { ev.preventDefault(); form.reset(); return; }
     // A <button> in the Auto type state does nothing more when it has a form owner.
     if (el.localName === 'button' && !['submit', 'reset', 'button'].includes((attr(el, 'type') || '').trim().toLowerCase())) return;

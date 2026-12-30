@@ -6,7 +6,7 @@ use super::super::dom::{self, Kind, N};
 use super::super::range::{self, Bp, bp};
 use super::block::*;
 use super::blockcmd::fix_disallowed_ancestors;
-use super::delete::{DEFAULT, Flags, any_allowed_ancestor, canonicalize_whitespace, child, delete_selection};
+use super::delete::{DEFAULT, Flags, any_allowed_ancestor, canonicalize_whitespace, child, delete_selection, pre};
 use super::util::*;
 use super::{active, active_slot, collapse_both, set_both};
 use crate::engine::Root;
@@ -473,12 +473,33 @@ fn insert_text(r: &mut Root, value: &str) -> bool {
     canonicalize_whitespace(r, s.node, s.off, false);
     let (_, e2) = active(r).unwrap_or((s, e));
     canonicalize_whitespace(r, e2.node, e2.off, false);
+    if value == " " {
+        keep_last_space(r);
+    }
     if matches!(value, " " | "\t" | "\n" | "\x0c" | "\r") {
         let (s, _) = active(r).unwrap();
         autolink(r, s.node, s.off);
     }
     collapse_both(r, false);
     true
+}
+
+/// A typed space that ends its text node is an NBSP, as Chrome inserts it: the node after may
+/// not show it otherwise (WPT editing/whitespaces/chrome-compat).
+fn keep_last_space(r: &mut Root) {
+    // The typed text is still selected here; its end is what matters.
+    let Some((s, e)) = active(r) else { return };
+    let (mut node, mut offset) = (e.node, e.off);
+    if let Some(c) = child(r, node, offset.checked_sub(1)).filter(|&c| dom::is_text(r, c)) {
+        (node, offset) = (c, dom::length(r, c));
+    }
+    if !dom::is_text(r, node) || offset == 0 || offset != dom::length(r, node) || !dom::data(r, node).ends_with(' ') {
+        return;
+    }
+    if !pre(r, node) {
+        let _ = dom::replace_data(r, node, offset - 1, 1, "\u{a0}");
+        set_both(r, s, e); // replacing the character moved boundaries around it
+    }
 }
 
 fn is_url_tail_char(c: char) -> bool {

@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>select selectedness after script and attribute changes</title>
+<script src=/resources/testharness.js></script>
+<script src=/resources/testharnessreport.js></script>
+<script>
+function make() {
+  const s = document.createElement('select');
+  s.innerHTML = '<option>a</option><option>b</option><option>c</option>';
+  document.body.appendChild(s);
+  return s;
+}
+test(() => {
+  const s = make();
+  for (const o of s.options) o.selected = false;
+  assert_equals(s.value, 'a');
+}, 'deselecting every option one by one shows the first');
+test(() => {
+  const s = make();
+  s.selectedIndex = -1;
+  assert_equals(s.value, '');
+  s.options[1].setAttribute('selected', '');
+  assert_equals(s.value, 'b');
+}, 'the selected attribute fills an emptied select');
+test(() => {
+  const s = make();
+  s.selectedIndex = -1;
+  s.selectedIndex = 2;
+  s.options[2].remove();
+  assert_equals(s.value, 'a');
+}, 'removing the chosen option after an emptied state');
+test(() => {
+  const s = make();
+  s.value = 'c';
+  s.options[0].setAttribute('selected', '');
+  assert_equals(s.value, 'a');
+}, 'adding the selected attribute overrides an earlier choice');
+test(() => {
+  const s = make();
+  s.value = 'c';
+  s.add(new Option('x', 'x', true, true), 0);
+  assert_equals(s.value, 'x');
+}, 'an inserted selected option wins');
+test(() => {
+  const f = document.createElement('form');
+  f.innerHTML = '<input name=x value=12><input type=image>';
+  document.body.appendChild(f);
+  assert_equals(new URLSearchParams(new FormData(f, f.lastChild)).toString(), 'x=12&x=0&y=0');
+}, 'image button coordinates leave other fields alone');
+</script>

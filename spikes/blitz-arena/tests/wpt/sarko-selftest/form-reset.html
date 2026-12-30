@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<!-- Selectedness is kept apart from the selected attributes; image buttons report where they
+     were pressed. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<form id="f"><select id="s"><option value="a">a</option><option value="b" selected>b</option><option value="c">c</option></select></form>
+<dialog id="d"><form method="dialog"><input id="img" type="image" alt="ok" width="40" height="20"></form></dialog>
+<script>
+test(() => {
+  s.value = "c";
+  assert_equals(s.selectedIndex, 2);
+  assert_equals(s.selectedOptions[0].value, "c");
+  assert_true(s.options[1].defaultSelected);
+  assert_false(s.options[2].defaultSelected);
+  f.reset();
+  assert_equals(s.value, "b");
+  assert_equals(s.selectedOptions[0].value, "b");
+}, "reset restores the original selection");
+test(() => {
+  s.selectedIndex = -1;
+  assert_equals(s.selectedIndex, -1);
+  assert_equals(s.value, "");
+  assert_equals([...new FormData(f)].length, 0);
+  f.reset();
+  assert_equals(s.selectedIndex, 1);
+}, "selectedIndex = -1 selects nothing");
+test(() => {
+  s.options[0].selected = true;
+  assert_equals(s.value, "a");
+  s.add(new Option("d", "d", true, true));
+  assert_equals(s.value, "d", "an added selected option wins");
+  s.remove(3);
+  f.reset();
+  assert_equals(s.value, "b");
+  assert_false(new Option("x", "x", true, false).selected);
+}, "option.selected and new Option");
+test(() => {
+  d.showModal();
+  const r = img.getBoundingClientRect();
+  img.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: r.x + 7, clientY: r.y + 5 }));
+  assert_false(d.open);
+  assert_equals(d.returnValue, "7,5");
+  d.showModal();
+  img.click();
+  assert_equals(d.returnValue, "0,0");
+}, "an image button reports the click coordinates to a dialog");
+</script>

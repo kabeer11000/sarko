@@ -540,10 +540,16 @@ impl DocumentMutator<'_> {
             // or not it is connected (`new Image().src = url` preloads and fires load/error).
             let img_src = sarko_image_attr(element, attr);
             // Except checkedness, which is read back from the checkbox state once it exists
+            let option_selected = (tag, attr) == tag_and_attr!("option", "selected");
             if (tag, attr) == tag_and_attr!("input", "checked")
                 && element.checkbox_input_checked().is_some()
             {
                 element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
+            }
+            if option_selected {
+                element.sarko_checked_attr_changed(true);
+                self.doc.sarko_option_took_selection(node_id);
+                return;
             }
             if img_src {
                 self.sarko_source_changed(node_id);
@@ -557,7 +563,10 @@ impl DocumentMutator<'_> {
             return;
         }
 
-        if (tag, attr) == tag_and_attr!("input", "checked") {
+        if (tag, attr) == tag_and_attr!("option", "selected") {
+            element.sarko_checked_attr_changed(true);
+            self.doc.sarko_option_took_selection(node_id);
+        } else if (tag, attr) == tag_and_attr!("input", "checked") {
             element.sarko_checked_attr_changed(true); // sarko patch: presence, dirty flag
         } else if sarko_policy_attr(element, attr) {
             self.sarko_policy_changed(node_id);
@@ -638,7 +647,10 @@ impl DocumentMutator<'_> {
         if !had_attr {
             return;
         }
-        if name.ns == ns!() && name.local == local_name!("checked") && element.name.local == local_name!("input") {
+        if name.ns == ns!()
+            && ((name.local == local_name!("checked") && element.name.local == local_name!("input"))
+                || (name.local == local_name!("selected") && element.name.local == local_name!("option")))
+        {
             element.sarko_checked_attr_changed(false); // sarko patch: presence, dirty checkedness flag
         }
         if name.ns == ns!() && matches!(name.local, local_name!("required") | local_name!("type")) {
@@ -921,6 +933,7 @@ impl DocumentMutator<'_> {
                 local_name!("type")
                     | local_name!("value")
                     | local_name!("checked")
+                    | local_name!("selected")
                     | local_name!("width")
                     | local_name!("height")
                     | local_name!("colspan")
@@ -1532,6 +1545,7 @@ impl<'doc> DocumentMutator<'doc> {
             let tag = element.name.local.as_ref();
             match tag {
                 "title" => self.title_node = Some(node_id),
+                "option" => doc.sarko_option_took_selection(node_id), // sarko patch
                 "style" => {
                     self.style_nodes.insert(node_id);
                 }

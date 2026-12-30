@@ -2551,6 +2551,79 @@ impl BaseDocument {
         self.change_gen += 1;
     }
 
+    /// sarko patch: set an `<option>`'s selectedness (`None`: form reset, back to the
+    /// `selected` attribute). Its drop-down is laid out again and live collections
+    /// (`selectedOptions`) see a change.
+    pub fn sarko_set_selectedness(&mut self, option: NodeId, state: Option<(bool, bool)>) {
+        match state {
+            Some((on, dirty)) => self.sarko_set_checked(option, on, dirty),
+            None => {
+                let Some(e) = self.nodes.get_mut(option).and_then(|n| n.element_data_mut()) else { return };
+                e.sarko_reset_selectedness();
+                self.has_changes = true;
+                self.change_gen += 1;
+            }
+        }
+        self.tree_gen += 1;
+        if let Some(select) = self.sarko_select_of(option) {
+            self.sarko_select_changed(select, None);
+        }
+    }
+
+    fn sarko_select_of(&self, option: NodeId) -> Option<NodeId> {
+        let mut at = self.nodes.get(option).and_then(|n| n.parent);
+        while let Some(id) = at {
+            if self.nodes[id].data.is_element_with_tag_name(&local_name!("select")) {
+                return Some(id);
+            }
+            at = self.nodes[id].parent;
+        }
+        None
+    }
+
+    fn sarko_select_changed(&mut self, select: NodeId, emptied: Option<Vec<NodeId>>) {
+        let node = &mut self.nodes[select];
+        if let Some(e) = node.element_data_mut() {
+            if emptied.is_some() || e.sarko_control.is_some() {
+                e.sarko_control.get_or_insert_default().emptied = emptied;
+            }
+        }
+        node.clear_layout_cache();
+        node.insert_damage(ALL_DAMAGE);
+        node.mark_ancestors_dirty();
+    }
+
+    /// sarko patch: script chose no option of a drop-down (`selectedIndex = -1`).
+    pub fn sarko_empty_select(&mut self, select: NodeId) {
+        if self.nodes.get(select).is_none_or(|n| n.element_data().is_none()) {
+            return;
+        }
+        let options = self.sarko_options(select);
+        self.sarko_select_changed(select, Some(options));
+        self.has_changes = true;
+        self.change_gen += 1;
+        self.tree_gen += 1;
+    }
+
+    /// sarko patch: an option that became selected by its `selected` attribute or by being
+    /// inserted deselects the others of a drop-down (the HTML selectedness setting algorithm).
+    pub(crate) fn sarko_option_took_selection(&mut self, option: NodeId) {
+        let selected = |doc: &Self, o: NodeId| doc.nodes[o].element_data().is_some_and(|e| e.sarko_checkedness());
+        if !selected(self, option) {
+            return;
+        }
+        let Some(select) = self.sarko_select_of(option) else { return };
+        if self.nodes[select].attr(local_name!("multiple")).is_some() {
+            return;
+        }
+        for other in self.sarko_options(select) {
+            if other != option && selected(self, other) {
+                self.sarko_set_checked(other, false, false);
+            }
+        }
+        self.sarko_select_changed(select, None);
+    }
+
     /// sarko patch: whether the document is in quirks mode.
     pub fn sarko_quirks_mode(&self) -> bool {
         self.stylist.quirks_mode() == selectors::matching::QuirksMode::Quirks
