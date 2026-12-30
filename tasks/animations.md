@@ -50,8 +50,10 @@ count. The browser loop paces frames (60 fps target / vsync present).
   `__sarko_anim(timeline ms, json)`; called only on frames where the document has animations.
   JS runs after the paint, so it never sees a half-resolved tree.
 - `document.timeline.currentTime` = the document time of the last frame.
-- `getAnimations()` (element and document): CSSAnimation/CSSTransition objects tracked from the
-  events, plus Web Animations.
+- `getAnimations()` (element and document): flushes style and lists Stylo's sets (op 1162), so
+  it works before the first frame (2026-12-30: it returned [] then, random reftest timeouts in
+  css-backgrounds/animations). Each CSSAnimation/CSSTransition object is made by the first of
+  getAnimations() or the start event; plus Web Animations.
 - `element.animate(keyframes, options)`: keyframes (array or property-indexed, offsets,
   per-keyframe easing) compile to an `@keyframes __sarko_waN` rule in one sarko `<style>` and
   an entry in the element's inline `animation` list, so Stylo interpolates, ticks and

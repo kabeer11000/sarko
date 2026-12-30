@@ -262,13 +262,26 @@ fn diff(prev: &[Seen], cur: &[Seen], now: f64) -> Vec<Event> {
     out
 }
 
+fn escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Op 1162's reply: transitions first, then by node (the sets are a HashMap); a node's
+/// animations keep their `animation-name` order. A finished transition is no longer listed.
+fn listed(mut all: Vec<Seen>) -> String {
+    all.retain(|s| !(s.trans && s.state == FINISHED) && !s.name.starts_with("__sarko_wa"));
+    all.sort_by_key(|s| (!s.trans, s.node));
+    let items: Vec<String> = all.iter().map(|s| format!("[{},{},\"{}\",\"{}\"]", s.node, s.trans, escape(&s.name), s.pseudo)).collect();
+    format!("[{}]", items.join(","))
+}
+
 fn json(events: &[Event]) -> String {
     let mut s = String::from("[");
     for (i, (node, ty, name, el, pseudo)) in events.iter().enumerate() {
         if i > 0 {
             s.push(',');
         }
-        let name = name.replace('\\', "\\\\").replace('"', "\\\"");
+        let name = escape(name);
         s += &format!("[{node},\"{ty}\",\"{name}\",{el},\"{pseudo}\"]");
     }
     s.push(']');
@@ -325,6 +338,12 @@ pub fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
             if let Some(n) = crate::jsdom::id_of(arg(0)).filter(|&n| doc.get_node(n).is_some()) {
                 doc.sarko_set_anim_decls(n, arg(1).str());
             }
+        }
+        // (): getAnimations(). Flush style, then list the CSS animations and transitions as
+        // [[node id, is transition, name, pseudo], ...]: no frame may have run since they started.
+        1162 => {
+            crate::webstd::fresh_style(doc);
+            return js::Ret::Str(listed(snapshot(doc)));
         }
         _ => return js::Ret::Throw(format!("unknown native op {op}")),
     }

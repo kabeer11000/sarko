@@ -24,7 +24,10 @@
     }
   }
 
-  // CSS animations and transitions seen through events, per element (for getAnimations()).
+  const N = globalThis.__sarko_anim_native; // anim/waapi.js deletes the global
+
+  // CSS animations and transitions, per element (for getAnimations()): made by the first of
+  // getAnimations() and the start event.
   const css = new Map(); // node id -> Map(key -> CSSAnimation | CSSTransition)
   class CSSAnim extends Emitter {
     constructor(el, trans, name, pseudo) {
@@ -46,28 +49,52 @@
   const CSSAnimation = (globalThis.CSSAnimation = globalThis.CSSAnimation || class CSSAnimation extends CSSAnim {});
   const CSSTransition = (globalThis.CSSTransition = globalThis.CSSTransition || class CSSTransition extends CSSAnim {});
 
+  const keyOf = (trans, name, pseudo) => (trans ? 't:' : 'a:') + pseudo + ':' + name;
+  function add(id, el, trans, name, pseudo) {
+    let m = css.get(id);
+    if (!m) css.set(id, (m = new Map()));
+    const a = new (trans ? CSSTransition : CSSAnimation)(el, trans, name, pseudo);
+    m.set(keyOf(trans, name, pseudo), a);
+    return a;
+  }
+
   function onCss(id, el, type, name, pseudo) {
     const trans = type.startsWith('transition');
-    const key = (trans ? 't:' : 'a:') + pseudo + ':' + name;
+    const key = keyOf(trans, name, pseudo);
     let m = css.get(id);
     if (type === 'animationstart' || type === 'transitionrun') {
-      if (!m) css.set(id, (m = new Map()));
-      m.set(key, new (trans ? CSSTransition : CSSAnimation)(el, trans, name, pseudo));
+      // Keep the object getAnimations() already handed out before this first event.
+      const a = m && m.get(key);
+      if (a && a._early) { a._early = false; a.startTime = now; }
+      else add(id, el, trans, name, pseudo);
     } else if (m && m.has(key)) {
       // Finished animations stay listed while they fill (until Stylo drops them: __sarko_gone).
       const a = m.get(key);
       const ended = type.endsWith('end');
       if (ended) { a.playState = 'finished'; a._done(a); }
       if (type.endsWith('cancel')) a.playState = 'idle';
-      if (!ended || trans) { m.delete(key); if (!m.size) css.delete(id); }
+      // Not transitionstart or animationiteration: it is still the same running object.
+      if (type === '__sarko_gone' || type.endsWith('cancel') || (ended && trans)) { m.delete(key); if (!m.size) css.delete(id); }
     }
   }
 
   // CSS animations and transitions as [element, CSSAnimation | CSSTransition] for
   // getAnimations() (anim/waapi.js, which owns Web Animations and document.timeline).
+  // The list is Stylo's after a style flush, so it needs no frame to have run.
   globalThis.__sarko_css_anims = () => {
     const out = [];
-    for (const m of css.values()) for (const a of m.values()) if (a.effect.target) out.push([a.effect.target, a]);
+    for (const [id, trans, name, pseudo] of JSON.parse(N(1162))) {
+      const m = css.get(id);
+      let a = m && m.get(keyOf(trans, name, pseudo));
+      if (!a) {
+        const el = node(id);
+        if (!el) continue;
+        a = add(id, el, trans, name, pseudo);
+        a._early = true;
+        a.startTime = performance.now();
+      }
+      out.push([a.effect.target, a]);
+    }
     return out;
   };
 

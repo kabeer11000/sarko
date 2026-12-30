@@ -179,6 +179,10 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("WAAPI: finished promise resolves", st == "finished true", &st);
     let n = eval(app, "document.getElementById('a').getAnimations().map((a) => a.animationName).join()");
     c.check("getAnimations() lists the filling CSS animation", n == "slide", &n);
+    let early = eval(app, "(() => { const d = document.createElement('div'); d.style.cssText = 'animation: show 9s; transition: left 9s'; document.body.append(d); getComputedStyle(d).left; d.style.left = '9px'; window.__d = d; window.__da = d.getAnimations(); return __da.map((a) => a.animationName || a.transitionProperty).join(); })()");
+    frame(app, &mut buf);
+    let same = eval(app, "(() => { const l = __d.getAnimations(); const same = l.length === 2 && l.every((a, i) => a === __da[i]); const out = same || l.map((a) => (a.animationName || a.transitionProperty) + ':' + __da.indexOf(a)).join(); __d.remove(); return out; })()");
+    c.check("getAnimations() before a frame flushes style and keeps the objects", early == "left,show" && same == "true", format!("{early} {same}"));
     eval(app, "(window.__wc = document.getElementById('w').animate({ transform: ['translateX(0)', 'translateX(100px)'] }, 1000), __wc.finished.catch((e) => __ev.push('wa:' + e.name)), 1)");
     frame(app, &mut buf);
     eval(app, "__wc.cancel()");
