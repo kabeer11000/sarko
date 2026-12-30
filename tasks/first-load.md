@@ -561,3 +561,16 @@ Where the time goes on a cold hard disk: `wake tab` ~700 ms for a 52 MB snapshot
 laptop's `wake tab` is high: the last frame of the page saved at exit and shown in `show_window`
 (see "Remaining" above). Comparing two builds on a hard disk needs care: the same code gave
 `wake tab` 1.0 s and 1.5 s from two profiles (file placement on a full disk).
+
+## White flashing during a navigation (2026-12-31)
+
+Head style sheets added after first paint were released only while `first_paint_ms` was set,
+and `Load::navigate()` resets it. So while a navigation waited, any script-added sheet made
+Blitz paint nothing until it arrived (white frames, alternating with the page). The release now
+lives in `check_gate`: with no gate, nothing holds a paint (animation-only frames included).
+Local repro (release alpha-20261230-4, GTX 1070): script sets `location.href` to a URL that
+never answers and appends a 200 ms sheet every 400 ms; white share of sampled frames went
+100/0/100 before, 0 after. A sheet appended every 100 ms from before first paint left the
+page white for good before, shows it after. Check: `--selftest --chrome`.
+Not covered: iframe documents (their late sheets still blank the frame until they arrive);
+script-inserted sheets added before first paint still hold the gate (HTML says they should not).

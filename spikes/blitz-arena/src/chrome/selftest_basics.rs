@@ -318,6 +318,18 @@ fn loading(app: &mut Browser, c: &mut Checks) {
     let stopped = click(app, "stop", 0);
     watch(app, "");
     c.check("stop ends the load indicator", stopped && !app.busy(i) && app.shell.loads.is_empty(), "");
+
+    // While a navigation waits, a stylesheet the shown page adds must not blank it (Blitz
+    // paints nothing while one blocks; the frames flashed white). Nothing is pumped here, so
+    // the sheet cannot arrive first.
+    watch(app, "");
+    frame(app);
+    app.app.tabs[i].load.navigate();
+    let added = crate::embed::page::eval(&app.app.tabs[i], "const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; document.head.appendChild(l)").is_ok();
+    app.app.content_dirty = true;
+    frame(app);
+    let held = app.app.tabs[i].root().is_none_or(|r| r.doc.has_pending_critical_resources());
+    c.check("a stylesheet added during a navigation does not blank the page", added && !held, format!("added {added} held {held}"));
     app.close_tab_remembered(i);
     app.app.activate(0);
 }

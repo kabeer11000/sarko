@@ -1128,6 +1128,15 @@ impl App {
     pub fn check_gate(&mut self, i: usize) -> bool {
         let tab = &mut self.tabs[i];
         if tab.load.gate.is_none() {
+            // Only the gate may hold a paint. A head stylesheet added later (by script) would
+            // make Blitz skip style, layout and paint: white frames until it arrives. Browsers
+            // keep rendering. Here, so animation-only frames are covered too.
+            if !crate::loading::legacy()
+                && let (Some(a), Some(root)) = (tab.arena(), tab.root())
+                && root.doc.has_pending_critical_resources()
+            {
+                a.enter(|| root.doc.sarko_release_render_blocking());
+            }
             return true;
         }
         let (Some(a), Some(root)) = (tab.arena(), tab.root()) else { return false };
@@ -1663,12 +1672,6 @@ impl App {
                             doc.set_viewport(vp.clone()); // size, DPI, zoom (src/chrome)
                         }
                         doc.handle_messages();
-                        // A head stylesheet inserted after first paint (by script) would make
-                        // Blitz skip style, layout and paint, blanking the page until it loads;
-                        // browsers keep rendering. The gate already waited for the parser's.
-                        if !crate::loading::legacy() && tab.load.t.first_paint_ms.is_some() && doc.has_pending_critical_resources() {
-                            doc.sarko_release_render_blocking();
-                        }
                         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
                         crate::anim::resolve(tab_id, doc);
                         if measure {
