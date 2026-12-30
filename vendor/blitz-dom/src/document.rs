@@ -243,6 +243,8 @@ impl Document for Rc<RefCell<BaseDocument>> {
 
 pub enum DocumentEvent {
     ResourceLoad(ResourceLoadResponse),
+    /// sarko patch: a font to fetch when the document's text needs it.
+    FontForRange(crate::net::DeferredFont),
     /// A navigation originating from within an iframe's sub-document
     /// (e.g. a link click), to be applied to the iframe identified by `node_id`.
     NavigateIframe {
@@ -498,6 +500,9 @@ pub struct BaseDocument {
     /// sarko patch: families of the web fonts registered so far (`register_web_font`), for
     /// the CSS Font Loading API's FontFaceSet.load()/check() on CSS-connected faces.
     pub web_font_families: Vec<String>,
+    /// sarko patch: `@font-face` rules held back until the text needs them (net.rs).
+    pub(crate) sarko_deferred_fonts: Vec<crate::net::DeferredFont>,
+    pub(crate) sarko_seen_chars: crate::net::SeenChars,
     /// Set of changed nodes for updating the accessibility tree
     pub(crate) deferred_construction_nodes: Vec<ConstructionTask>,
 
@@ -750,6 +755,8 @@ impl BaseDocument {
             forced_layout_key: (0, 0),
             sarko_forced_style_key: (0, 0),
             web_font_families: Vec::new(),
+            sarko_deferred_fonts: Vec::new(),
+            sarko_seen_chars: Default::default(),
             deferred_construction_nodes: Vec::new(),
             image_cache: HashMap::new(),
             pending_images: HashMap::new(),
@@ -1984,6 +1991,10 @@ impl BaseDocument {
     pub fn handle_message(&mut self, msg: DocumentEvent) {
         match msg {
             DocumentEvent::ResourceLoad(resource) => self.load_resource(resource),
+            DocumentEvent::FontForRange(font) => {
+                self.sarko_deferred_fonts.push(font);
+                self.sarko_fetch_needed_fonts();
+            }
             DocumentEvent::NavigateIframe { node_id, url } => self.navigate_iframe(node_id, url),
         }
     }

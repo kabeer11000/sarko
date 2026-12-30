@@ -454,25 +454,95 @@ pub(crate) fn fetch_font_face_rules<'a>(
                 let latin = descriptor.unicode_range.as_ref().is_none_or(|ranges| {
                     ranges.iter().any(|r| r.start <= 0x61 && r.end >= 0x7a)
                 });
-                Some((src, overrides, (descriptor.font_display, latin)))
+                // sarko patch: a face for characters outside ASCII only is fetched once the
+                // document has one of them (CSS Fonts 4 section 4.5), see `SeenChars`.
+                let only = descriptor.unicode_range.as_ref().filter(|ranges| ranges.iter().all(|r| r.start > 0x7f));
+                let only: Option<Vec<(u32, u32)>> = only.map(|ranges| ranges.iter().map(|r| (r.start, r.end)).collect());
+                Some((src, overrides, (descriptor.font_display, latin), only))
             }
             _ => None,
         })
-        .for_each(|(source_list, overrides, display)| {
+        .for_each(|(source_list, overrides, display, only)| {
             if let Some((url, format)) = preferred_font_source(source_list) {
-                network_provider.fetch(
+                let request = font_request(stamped_request(url, abort_signal), display);
+                let handler = ResourceHandler::boxed(
+                    tx.clone(),
                     doc_id,
-                    font_request(stamped_request(url, abort_signal), display),
-                    ResourceHandler::boxed(
-                        tx.clone(),
-                        doc_id,
-                        node_id,
-                        shell_provider.clone(),
-                        FontFaceHandler { format, overrides },
-                    ),
+                    node_id,
+                    shell_provider.clone(),
+                    FontFaceHandler { format, overrides },
                 );
+                match only {
+                    Some(ranges) => {
+                        let _ = tx.send(DocumentEvent::FontForRange(DeferredFont { ranges, request, handler }));
+                    }
+                    None => network_provider.fetch(doc_id, request, handler),
+                }
             }
         })
+}
+
+/// sarko patch: an `@font-face` whose `unicode-range` the document has not needed yet.
+pub struct DeferredFont {
+    ranges: Vec<(u32, u32)>,
+    request: Request,
+    handler: Box<dyn NetHandler>,
+}
+
+/// sarko patch: the non-ASCII characters the document has laid out, one bit each, grown to the
+/// highest one. Decides which faces with a `unicode-range` are fetched.
+/// ponytail: text drawn on a canvas or typed into a field does not count; add it here if a
+/// site's subset fonts are missed there.
+#[derive(Default)]
+pub(crate) struct SeenChars(Vec<u64>);
+
+impl SeenChars {
+    /// Note the characters of `text`; true when one of them is new.
+    pub(crate) fn add(&mut self, text: &str) -> bool {
+        let mut new = false;
+        if text.is_ascii() {
+            return new;
+        }
+        for c in text.chars().map(|c| c as usize).filter(|c| *c > 0x7f) {
+            let (word, bit) = (c / 64, 1u64 << (c % 64));
+            if word >= self.0.len() {
+                self.0.resize(word + 1, 0);
+            }
+            new |= self.0[word] & bit == 0;
+            self.0[word] |= bit;
+        }
+        new
+    }
+
+    fn any(&self, (start, end): (u32, u32)) -> bool {
+        let (start, end) = (start as usize, end as usize);
+        (start / 64..=end / 64).take_while(|word| *word < self.0.len()).any(|word| {
+            let low = if word == start / 64 { u64::MAX << (start % 64) } else { u64::MAX };
+            let high = if word == end / 64 { u64::MAX >> (63 - end % 64) } else { u64::MAX };
+            self.0[word] & low & high != 0
+        })
+    }
+}
+
+impl crate::BaseDocument {
+    /// sarko patch: fetch the held-back faces the document's text needs by now.
+    pub(crate) fn sarko_fetch_needed_fonts(&mut self) {
+        let seen = &self.sarko_seen_chars;
+        let needed = self.sarko_deferred_fonts.extract_if(.., |font| font.ranges.iter().any(|r| seen.any(*r)));
+        for font in needed.collect::<Vec<_>>() {
+            self.net_provider.fetch(self.id(), font.request, font.handler);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn seen_chars_ranges() {
+    let mut seen = SeenChars::default();
+    assert!(!seen.add("plain") && !seen.any((0x80, 0x10ffff)));
+    assert!(seen.add("don\u{2019}t") && !seen.add("\u{2019}"));
+    assert!(seen.any((0x2019, 0x2019)) && seen.any((0x100, 0x2fff)) && seen.any((0x2000, 0x2019)));
+    assert!(!seen.any((0x2020, 0x20ff)) && !seen.any((0x100, 0x2018)) && !seen.any((0x4e00, 0x9fff)));
 }
 
 /// The first source in an `@font-face` `src` list that is in a format we

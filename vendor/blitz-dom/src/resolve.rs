@@ -525,9 +525,11 @@ impl BaseDocument {
                 ConstructionTaskResultData::InlineLayout(layout) => !layout.has_inline_edges,
             });
 
+        let mut new_chars = false;
         for result in results {
             match result.data {
                 ConstructionTaskResultData::InlineLayout(layout) => {
+                    new_chars |= self.sarko_seen_chars.add(&layout.text);
                     self.nodes[result.node_id].clear_layout_cache();
                     self.nodes[result.node_id]
                         .element_data_mut()
@@ -535,6 +537,11 @@ impl BaseDocument {
                         .inline_layout_data = Some(layout);
                 }
             }
+        }
+
+        // sarko patch: `@font-face` rules held back until this text
+        if new_chars && !self.sarko_deferred_fonts.is_empty() {
+            self.sarko_fetch_needed_fonts();
         }
 
         // sarko patch: the contexts built with edges before the document's first bidi one are
