@@ -1,5 +1,15 @@
 # Lead handoff (resume point)
 
+## 2026-12-30 21:19: alpha-20261230-4 released (master, 67aef763)
+- Gemini: two vendor/blitz-dom fixes (`content: var(--x, none)` made a box; `attr(fontIcon)` missed
+  `fonticon`). Checked signed out only (`--probe` with PROBE_TYPE/PROBE_EVAL2/PROBE_WAIT): a "hi"
+  got a reply. The owner's signed-in screenshot showed no reply; not reproduced, ask.
+- WPT testharness about 94.16% (full local run 360231/382719 plus 143). Helper running on the next
+  cluster (no commits by helpers).
+- The first release run was reaped for low memory; a foreground run (10 min limit) went through.
+- Trap: `$env:SARKO_DATA=''` sets an empty value and test data lands in the current folder; use
+  `Remove-Item Env:SARKO_DATA`.
+
 ## 2026-12-30 16:38: alpha-20261230-3 released (master)
 - Budgets were compared after publishing (tasks/perf-load.md): no clear break against the 29 Dec
   bench-base.exe; Speedometer 5.39 -> 5.55.
