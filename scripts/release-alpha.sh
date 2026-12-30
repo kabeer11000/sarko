@@ -6,7 +6,7 @@
 # their builds are untouched; run it in the background. Builds browser.exe with
 # SARKO_RELEASE_TAG (release identity: self-install, self-update, telemetry; src/update.rs),
 # self-contained (SpiderMonkey layout embedded by scripts/embed-smlayout.py, DXC linked
-# statically), runs the headless gates on the packaged exe, and publishes as the latest
+# statically), runs the headless gates and the live smoke on the packaged exe, and publishes as the latest
 # release (the updater reads releases/latest):
 #   sarko-<tag>-windows-x64.zip       sarko.exe + README, for first installs
 #   sarko-windows-x64.exe.gz (+.sha256) what installed copies download to update
@@ -57,6 +57,13 @@ cp -p "$pkg/sarko.exe" "$data/sarko-moved.exe"
 SARKO_CHILD_EXE="$(cygpath -w "$data/sarko-moved.exe")" SARKO_TEST_DLL_SHIFT=1000000000 SARKO_DATA="$data/rb" "$pkg/sarko.exe" --selftest --jsrevive > "$data/rb.log" 2>&1 || true
 grep -q "JSREVIVE PASS" "$data/rb.log" || { echo "reboot revive failed: $data/rb.log"; exit 1; }
 rm -f "$data/sarko-moved.exe"
+# Real sites in the packaged exe (tasks/quality-gates.md, Live smoke): needs network and a
+# desktop session. SARKO_SKIP_LIVE=1 skips it.
+if [ "${SARKO_SKIP_LIVE:-}" = 1 ]; then
+  echo "live smoke SKIPPED (SARKO_SKIP_LIVE=1)"
+else
+  bash scripts/gate.sh --live "$pkg/sarko.exe" --work "$data/live" || { echo "live smoke failed: $data/live (SARKO_SKIP_LIVE=1 skips)"; exit 1; }
+fi
 
 (cd "$data" && powershell -NoProfile -Command "Compress-Archive -Path 'sarko-$tag-windows-x64' -DestinationPath 'sarko-$tag-windows-x64.zip'")
 zip="$data/sarko-$tag-windows-x64.zip"

@@ -1,7 +1,7 @@
 """Passive window reader for one PID: JSON lines on stdin, JSON lines on stdout. No input is sent.
 {"op":"shot","pid":N,"png":path|null} -> {"w","h","pts":[[r,g,b]..],"title","dialog"}
 {"op":"dialog","pid":N,"close":bool} -> {"text"}  (message boxes of that PID only)"""
-import ctypes as C, json, sys
+import base64, ctypes as C, json, sys
 from ctypes import wintypes as W
 from PIL import Image
 u, g = C.WinDLL("user32"), C.WinDLL("gdi32")
@@ -37,19 +37,27 @@ def dialog(pid, close):
             return " | ".join(x for x in parts if x) or text(h)
     return None
 
-def shot(pid, png):
+def shot(pid, png, thumb=None, content=None):
+    """thumb=[w,h]: capture the client area only (its bottom content=[w,h] pixels: the page, without
+    the browser chrome) and return it downscaled as base64 RGB in "thumb" (scripts/smoke/live.mjs)."""
     hs = [h for h in windows(pid) if cls(h) != "#32770"]
     best, area = None, 0
     for h in hs:
         r = W.RECT(); u.GetClientRect(h, C.byref(r))
         if r.right * r.bottom > area: best, area = h, r.right * r.bottom
     if not best: return {"error": "no window"}
-    r = W.RECT(); u.GetWindowRect(best, C.byref(r)); w, h = r.right - r.left, r.bottom - r.top
+    r = W.RECT(); (u.GetClientRect if thumb else u.GetWindowRect)(best, C.byref(r)); w, h = r.right - r.left, r.bottom - r.top
     dc = u.GetWindowDC(best); mem = g.CreateCompatibleDC(dc)
     hdr = (C.c_int32 * 11)(40, w, -h, 1 | (32 << 16)); bits = C.c_void_p()
     bmp = g.CreateDIBSection(dc, hdr, 0, C.byref(bits), None, 0); old = g.SelectObject(mem, bmp)
-    ok = u.PrintWindow(best, mem, 2); raw = C.string_at(bits, w * h * 4)
+    ok = u.PrintWindow(best, mem, 3 if thumb else 2); raw = C.string_at(bits, w * h * 4)
     g.SelectObject(mem, old); g.DeleteObject(bmp); g.DeleteDC(mem); u.ReleaseDC(best, dc)
+    if thumb:
+        img = Image.frombuffer("RGB", (w, h), raw, "raw", "BGRX", 0, 1)
+        cw, ch = content or (w, h)
+        img = img.crop((0, max(0, h - ch), min(w, cw), h))
+        if png: img.save(png)
+        return {"ok": bool(ok), "thumb": base64.b64encode(img.resize(tuple(thumb), Image.BOX).tobytes()).decode()}
     if png: Image.frombuffer("RGB", (w, h), raw, "raw", "BGRX", 0, 1).save(png)
     pts = []
     for fy in (.3, .4, .5, .6, .7):       # the pages keep these points free of moving content
@@ -72,6 +80,6 @@ def cap(pid, mb):
 
 for line in sys.stdin:
     q = json.loads(line)
-    try: r = cap(q["pid"], q["mb"]) if q["op"] == "cap" else shot(q["pid"], q.get("png")) if q["op"] == "shot" else {"text": dialog(q["pid"], q.get("close"))}
+    try: r = cap(q["pid"], q["mb"]) if q["op"] == "cap" else shot(q["pid"], q.get("png"), q.get("thumb"), q.get("content")) if q["op"] == "shot" else {"text": dialog(q["pid"], q.get("close"))}
     except Exception as e: r = {"error": repr(e)}
     print(json.dumps(r), flush=True)

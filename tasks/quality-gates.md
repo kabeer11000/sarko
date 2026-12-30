@@ -218,6 +218,34 @@ Archive hygiene (2026-12-15): all index.json headers and all 1931 bodies scanned
 account hosts, Authorization headers, MSA/AAD cookies (ESTSAUTH, MSPAuth, RPSSecAuth, _U) and
 the owner's addresses: none.
 
+## Live smoke (2026-12-31)
+
+`scripts/gate.sh --live <browser.exe> [--sites a,b] [--work dir]` (scripts/smoke/live.mjs): real
+sites, signed out, in the windowed browser off-screen, about 3 minutes, needs 2 GB free, network
+and a desktop session (node, python with Pillow). release-alpha.sh runs it on the packaged exe
+before it tags; `SARKO_SKIP_LIVE=1` skips it. Always SARKO_PORTABLE=1, SARKO_TELEMETRY=0 and a
+scratch profile per site, deleted afterwards unless the browser crashed.
+
+- Sites: gemini.google.com, the Instagram login page, a YouTube watch page (muted), maps.google.com,
+  wheeler.build/gnar. All but gnar also get a click and "smoke test" typed into an input over CDP;
+  nothing is submitted and nothing signs in.
+- FAIL: crash, panic, error dialog, hang, missing selector, click or typing that does not land,
+  blank page, flashing. BLOCKED (not a failure): captcha page. YouTube's bot check stopping
+  playback is printed (video position, player message), not failed. No retries.
+- Flashing: frames read from the window (scripts/stress/winshot.py) about every 150 ms. Either what
+  was drawn goes blank and comes back, or over a quarter of the page changes and returns within
+  about 1 s. The failing frames are saved as `<work>/<site>/flash-*.png`.
+- Every run first proves the detector on built-in `data:` pages: two that must pass (animation;
+  splash, blank, content) and three that must fail (blank, blanking, red overlay blinking).
+- Limits: a one-vsync flash can fall between samples. Light only: page viewports are always
+  `ColorScheme::Light` (engine.rs, chrome/mod.rs, devtools/domains.rs), whatever the browser's theme,
+  and there is no switch; dark runs would test the same pages again.
+
+Open (first runs, master 12edd5fd-era build of 2026-12-31 00:37): YouTube FAILS. The thumbnail
+appears, the player turns empty white with only the controls for a few frames (0.3-0.6 s), then
+video starts. Seen in the last 4 runs, not in the 2 before. Not compared with Edge. It blocks a
+release until fixed or skipped.
+
 ## Stability stress (2026-12-27)
 
 `node scripts/stress/stress.mjs --exe <browser.exe> --mode <mode> --seed <n> --secs <n> --tabs <n>` drives an off-screen
