@@ -1,5 +1,16 @@
 # Lead handoff (resume point)
 
+## 2026-12-30 midday (lead)
+- On master, pushed, NOT released (last release alpha-20261230-1): image maps, dialog forms,
+  select selectedness, form reset, image button coordinates, editing whitespace, window shown
+  before snapshots are opened. WPT testharness about 94.1% (VM, before the select review fixes).
+- Release blocked twice by low memory on the Windows PC (needs about 5 GB free commit, 11 min):
+  `NOTES_FILE=C:/sarko-build/notes8.md scripts/release-alpha.sh` as in the release notes above.
+- Linux VM unusable until `aws login` is run again; it is shut down.
+- Next: release; WPT canvas colour and editing; typing into iframe editors (automated keys never
+  reach an iframe document, unchecked with real input); panes layer preparation
+  (tasks/render-perf.md); owner to decide on showing a saved page picture at launch.
+
 ## 2026-12-30 (lead)
 - alpha-20261229-6 had a high-idle-CPU and scroll-jank regression: TabInfo measured arena memory
   (a VirtualQuery walk) on every loop turn. Fixed (22d42c79); memory is now App::arena_bytes(i).
