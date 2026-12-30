@@ -117,6 +117,9 @@ pub fn unloading(app: &mut App, i: usize, kept: bool) {
     log(&app.tabs[i], why.unwrap_or("kept"));
     if why.is_some() {
         lifecycle(a, p, &["pagehide", "unload"]);
+        if r.js.has_ctx() {
+            a.enter(|| crate::js::finish_scripts(r.js.ctx as *mut crate::js::Context));
+        }
         return;
     }
     lifecycle(a, p, &["pagehide-persisted"]);

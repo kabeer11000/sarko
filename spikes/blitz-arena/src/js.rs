@@ -266,6 +266,11 @@ pub fn revived(ctx: *mut Context) {
     Engine.revived(ctx)
 }
 
+/// The page is being left for good: save what its scripts compiled for the next visit.
+pub fn finish_scripts(ctx: *mut Context) {
+    Engine.finish_scripts(ctx)
+}
+
 /// The arena is about to be written to disk: quiesce background work.
 pub fn freeze(ctx: *mut Context) {
     Engine.freeze(ctx)

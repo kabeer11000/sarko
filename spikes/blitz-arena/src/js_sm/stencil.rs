@@ -45,13 +45,14 @@ const DISK_CAP: u64 = 256 << 20;
 /// Longer entries leave memory once their file is written (a page rarely decodes one twice).
 const DISK_ONLY: usize = 4 << 20;
 /// How long a script compiled on a miss collects delazifications before its entry is
-/// re-encoded (at the end of the first engine entry after that, or earlier at freeze).
-pub(crate) const COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
+/// re-encoded (at the end of the first engine entry after that, or earlier at freeze). Long
+/// enough for a big application to start: YouTube still runs new code after 4 s.
+pub(crate) const COLLECT: std::time::Duration = std::time::Duration::from_secs(8);
 /// Largest entry (XDR bytes as compiled) that collects: the re-encode runs on the page thread
-/// (~6 ms per MB it writes; a 4.7 MB entry took 27 ms).
-// ponytail: page-thread encode; encode on a worker (stencil refcounted, arena read-only
-// meanwhile) to lift this cap for big bundles.
-const COLLECT_MAX: usize = 2 << 20;
+/// (~6 ms per MB it writes; a 4.7 MB entry took 27 ms), once per script version, and saves
+/// hundreds of ms of parsing on every later visit.
+// ponytail: page-thread encode; a worker would need the ScriptSource pinned meanwhile.
+const COLLECT_MAX: usize = 24 << 20;
 
 /// `mozilla::Vector<uint8_t, 0, MallocAllocPolicy>` (JS::TranscodeBuffer). Empty state:
 /// begin = `sizeof(T)` (Vector.h CRAndStorage<0>::storage), no capacity. The trailing word is
@@ -155,6 +156,8 @@ fn valid(key: &Key, file: &[u8]) -> bool {
 struct Entry {
     bytes: Arc<Vec<u8>>,
     used: u64,
+    /// Read from disk ahead of its script (`read_ahead`), which has not run yet.
+    ahead: bool,
 }
 
 struct Cache {
@@ -265,7 +268,7 @@ impl Cache {
         }
         self.tick += 1;
         self.bytes += bytes.len();
-        if let Some(e) = self.map.insert(key, Entry { bytes, used: self.tick }) {
+        if let Some(e) = self.map.insert(key, Entry { bytes, used: self.tick, ahead: false }) {
             self.bytes -= e.bytes.len();
         }
     }
@@ -284,7 +287,14 @@ impl Cache {
 fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
     with_cache(|c| {
         if let Some(b) = c.get(key) {
-            return Some((b, 1));
+            if !c.map.get_mut(key).is_some_and(|e| std::mem::take(&mut e.ahead)) {
+                return Some((b, 1));
+            }
+            if b.len() > DISK_ONLY {
+                c.remove(key);
+            }
+            c.send(Job::Touch(*key));
+            return Some((b, 2));
         }
         let d = c.disk.as_mut().filter(|d| persist && d.index.contains(&(key.sip, key.crc)))?;
         // ponytail: read under the lock (one page thread per process today); move the read
@@ -301,6 +311,19 @@ fn lookup(key: &Key, persist: bool) -> Option<(Arc<Vec<u8>>, usize)> {
         c.send(Job::Touch(*key));
         Some((bytes, 2))
     })
+}
+
+/// Read a disk entry into memory on a helper thread: opening a file of some MB on the page
+/// thread waited ~90 ms for the virus scanner on a repeat visit of YouTube.
+fn read_ahead(key: Key, path: PathBuf) {
+    let file = std::fs::read(path).ok().filter(|f| valid(&key, f));
+    with_cache(|c| match file {
+        Some(f) => {
+            c.put(key, Arc::new(f));
+            c.map.get_mut(&key).unwrap().ahead = true;
+        }
+        None => drop(c.disk.as_mut().map(|d| d.index.remove(&(key.sip, key.crc)))),
+    });
 }
 
 /// Run a classic script in the current realm; false: its exception is pending. Boot and page
@@ -368,7 +391,7 @@ unsafe fn instantiate_options(opts: *const ReadOnlyCompileOptions) -> mozjs::jsa
 struct Miss {
     key: Key,
     persist: bool,
-    /// XDR bytes of the entry as compiled: a re-encoding no longer than this adds nothing.
+    /// XDR bytes of the entry so far: a re-encoding no longer than this adds nothing.
     xdr: usize,
 }
 
@@ -393,9 +416,11 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
             if let Some(xdr) = fresh {
                 return Some((s, Some(Miss { key, persist, xdr })));
             }
-            // ponytail: hits do not collect (the entry keeps what its first load called);
-            // collect on hits too if later visits call many functions the first did not.
-            return Some((s, None));
+            // A later page of the site calls functions the first did not (YouTube's home and
+            // watch pages share a bundle): the first hit per process collects too,
+            // and writes the entry again if that adds 2%.
+            let xdr = (bytes.len() - HDR) * 51 / 50;
+            return Some((s, (!boot && collects(module, xdr) && first_hit(&key)).then_some(Miss { key, persist, xdr })));
         }
     }
     if !boot {
@@ -403,6 +428,12 @@ unsafe fn stencil(cx: *mut JSContext, opts: *const ReadOnlyCompileOptions, src: 
     }
     let (s, xdr) = unsafe { compile(cx, opts, src, key, module, persist) }?;
     Some((s, collects(module, xdr).then_some(Miss { key, persist, xdr })))
+}
+
+/// The first cache hit of `key` in this process. System heap, one word per script.
+fn first_hit(key: &Key) -> bool {
+    static SEEN: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
+    arena::outside(|| SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(key.sip))
 }
 
 fn collects(module: bool, xdr: usize) -> bool {
@@ -545,9 +576,25 @@ pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: 
     if pending(key.sip) {
         return Some(key.sip);
     }
-    // A disk entry is read by `eval`.
-    if with_cache(|c| c.map.contains_key(&key) || c.disk.as_ref().is_some_and(|d| d.index.contains(&(key.sip, key.crc)))) {
+    let (cached, path) = with_cache(|c| {
+        let disk = c.disk.as_ref().filter(|d| d.index.contains(&(key.sip, key.crc)));
+        (c.map.contains_key(&key), disk.map(|d| d.dir.join(file_name(&key))))
+    });
+    if cached {
         return None;
+    }
+    if let Some(path) = path {
+        arena::outside(|| {
+            pending_list().push(key.sip);
+            world::push_job(
+                slot,
+                Box::new(move || {
+                    arena::outside(|| read_ahead(key, path));
+                    pending_list().retain(|&s| s != key.sip);
+                }),
+            );
+        });
+        return Some(key.sip);
     }
     unsafe {
         let opts = CompileOptionsWrapper::new(&wrap(cx), cstr(file), 1);
@@ -629,8 +676,10 @@ unsafe fn collect(cx: *mut JSContext, script: mozjs::jsapi::HandleScript, stenci
     current().collecting.borrow_mut().push(Collecting { script: h, miss, due: std::time::Instant::now() + COLLECT });
 }
 
-/// Re-encode `c`'s collections that are due (all of them with `all`) as their cache entries.
+/// Re-encode `c`'s collections that are due (all of them with `all`) as their cache entries:
+/// otherwise no further one after 10 ms, so several big ones do not add up to a stall.
 pub(super) unsafe fn finish(cx: *mut JSContext, c: &SmCtx, all: bool) {
+    let started = std::time::Instant::now();
     loop {
         // One at a time, rooted before anything can GC (the rest stay traced in the list).
         let p = {
@@ -661,6 +710,9 @@ pub(super) unsafe fn finish(cx: *mut JSContext, c: &SmCtx, all: bool) {
                 }
             }
             mozjs::jsapi::StencilRelease(out);
+        }
+        if !all && started.elapsed().as_millis() >= 10 {
+            return;
         }
     }
 }

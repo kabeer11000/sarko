@@ -980,6 +980,12 @@ impl SpiderMonkey {
         with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::ResetRealmMathRandomSeed(cx) })
     }
 
+    /// The page is going away before its scripts' collection time was over: keep what they
+    /// compiled for the next visit (stencil.rs).
+    pub fn finish_scripts(&self, ctx: *mut Context) {
+        with_cx(ctx, |cx, c| unsafe { stencil::finish(cx, c, true) });
+    }
+
     pub fn freeze(&self, ctx: *mut Context) {
         with_cx(ctx, |cx, c| unsafe {
             // ponytail: iframe realms' collections finish on their own entries, not here
