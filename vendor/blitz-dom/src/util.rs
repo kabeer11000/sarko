@@ -182,7 +182,7 @@ pub(crate) fn parse_svg(
         },
         font: &crate::text::svg_fonts::SvgFontResolver::new(font_ctx),
     };
-    crate::node::SvgImageData::from_data(source, &usvg::Options::default(), &resolvers)
+    crate::node::SvgImageData::from_data(source, &usvg::Options::default(), &resolvers, images.is_none())
 }
 
 /// sarko patch: an SVG image that uses filters, rasterized by resvg at its intrinsic size

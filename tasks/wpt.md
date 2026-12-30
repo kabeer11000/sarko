@@ -1,5 +1,33 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## SVG images without a natural size (2026-12-31, not committed)
+
+Windows, release, 1 job, before = tree at 67aef763 (20:45 build of 2026-12-30), after = the same
+tree with this change (and the other uncommitted work present at build time).
+
+- the-img-element testharness (118 files): naturalWidth-naturalHeight-width-height +63, 1704 ->
+  1708 overall; the lazy-loading tests flip in both directions on every run.
+- Reftests matching svg,image,img,replaced,object-fit: +3 (object-fit with sizeless SVG,
+  background-size-contain-svg-view), none lost.
+- An SVG image with no width, height or viewBox is 300x150, not usvg's 100x100 or content box,
+  and is painted in CSS px. usvg ignores `default_size` when the attributes are absent, so
+  `sarko_resized` (vendor/blitz-dom/src/node/svg.rs) adds them before parsing. Zero or negative
+  root width/height no longer makes the image broken.
+- Ceiling: such an image's `%` content follows 300x150 even when CSS sizes it otherwise.
+  Inline `<svg>` is unchanged.
+- Left in that file (18): a block image with only a viewBox ratio ignores its margins (730px,
+  should be 720).
+- css/css-backgrounds reftests (599): +1 (the one counted above), none lost.
+- Not run: the `--selftest` gates, `cargo test` (root and blitz-dom), bench, sarko-host.
+
+Failure ranking from this pass (no saved full run was on disk; dom, html/semantics, css/,
+html infrastructure/dom/syntax/webappapis were rerun on the 2026-12-30 build, JSON in
+C:/sarko-build/wpt-agent/out/base):
+template-for about 600+ (414 in one file), idlharness about 750 in three files, smooth
+scrolling about 110 (real sites), GeometryUtils getBoxQuads/convert* about 200 (Gecko only),
+namespaced attributes about 190, processing instructions from the HTML parser about 220,
+`:heading`/headingoffset about 170, `sizes=auto` and `sizes` 2d about 170, interestfor about 150.
+
 ## File URLs and cookie control characters (2026-12-30, not committed)
 
 Windows, full MANIFEST.txt run before: 360231 / 382719 (94.12%). Rerun of url, cookies and

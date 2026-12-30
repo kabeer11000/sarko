@@ -1786,7 +1786,14 @@ impl ElementCx<'_, '_> {
 
         // An SVG with an aspect ratio but no natural size is sized by the default sizing
         // algorithm, which for `none` and `scale-down` contains it within the content box.
+        // sarko patch: an image with no natural size at all has no ratio for `object-fit` to keep,
+        // and is painted below in CSS px.
+        let sizeless = !self.node.data.is_element_with_tag_name(&local_name!("svg"))
+            && svg.viewbox_aspect_ratio().is_none()
+            && svg.intrinsic_width().is_none()
+            && svg.intrinsic_height().is_none();
         let object_fit = match self.style.clone_object_fit() {
+            _ if sizeless => ObjectFit::Fill,
             ObjectFit::None | ObjectFit::ScaleDown
                 if svg.intrinsic_width().is_none()
                     && svg.intrinsic_height().is_none()
@@ -1818,11 +1825,12 @@ impl ElementCx<'_, '_> {
 
         // sarko patch: without a `viewBox` user units are CSS pixels whatever size CSS gives the
         // viewport; only an image that declares both dimensions is stretched as if they were its
-        // `viewBox`. ponytail: nor is an inline one that declares neither, whose percentages usvg
-        // resolves against its own default size.
+        // `viewBox`. ponytail: so is an inline one that declares neither, whose percentages usvg
+        // resolves against its own default size; an image's `%` content follows the default object
+        // size (300x150, `sarko_resized`) even when CSS sizes it otherwise.
         let inline = self.node.data.is_element_with_tag_name(&local_name!("svg"));
         let declared = svg.intrinsic_width().is_some() as u8 + svg.intrinsic_height().is_some() as u8;
-        let unscaled = svg.viewbox_aspect_ratio().is_none() && (declared == 1 || declared == 2 && inline);
+        let unscaled = sizeless || svg.viewbox_aspect_ratio().is_none() && (declared == 1 || declared == 2 && inline);
         let viewport = match unscaled {
             true => Affine::scale(self.scale * self.style.effective_zoom.value() as f64),
             false => svg_viewport_affine(svg, paint_size.width, paint_size.height),

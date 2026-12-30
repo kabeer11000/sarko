@@ -125,6 +125,34 @@ fn sarko_force_bounding_boxes(tree: &usvg::Tree) {
     tree.patterns().iter().for_each(|p| group(p.root()));
 }
 
+/// sarko patch: the source usvg gets for an SVG image whose root size it mishandles, else None.
+/// A zero or negative `width`/`height` is still an image (of natural size 0, or with no natural
+/// size) but usvg rejects it: blank it. With no `width`, `height` or `viewBox` usvg resolves
+/// percentages against 100x100 (whatever `default_size` says): give it the CSS default object
+/// size. The declared dimensions are read from the original.
+fn sarko_resized(text: &str, doc: &roxmltree::Document) -> Option<String> {
+    let root = doc.root_element();
+    let mut source = text.as_bytes().to_vec();
+    let (mut changed, mut sized) = (false, root.attribute("viewBox").is_some());
+    for name in ["width", "height"] {
+        let Some(attribute) = root.attribute_node(name) else { continue };
+        if attribute.value().parse::<svgtypes::Length>().is_ok_and(|l| l.number <= 0.0) {
+            source[attribute.range()].fill(b' ');
+            changed = true;
+        } else {
+            sized = true;
+        }
+    }
+    let mut source = String::from_utf8(source).ok()?;
+    if !sized {
+        // Right after the root's tag name.
+        let start = root.range().start;
+        let at = start + text[start..].find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')?;
+        source.insert_str(at, r#" width="300" height="150""#);
+    }
+    (changed || !sized).then_some(source)
+}
+
 impl SvgImageData {
     /// Parse an SVG image from raw data, capturing both the rendered
     /// [`usvg::Tree`] and the declared root dimensions from a single XML
@@ -136,6 +164,7 @@ impl SvgImageData {
         data: &[u8],
         options: &usvg::Options,
         resolvers: &usvg::Resolvers,
+        standalone: bool,
     ) -> Result<Self, usvg::Error> {
         // Gzip magic bytes, matching the SVGZ detection in `usvg::Tree::from_data`.
         let decompressed;
@@ -147,13 +176,22 @@ impl SvgImageData {
         };
 
         let text = std::str::from_utf8(data).map_err(|_| usvg::Error::NotAnUtf8Str)?;
-        let xml_options = roxmltree::ParsingOptions {
-            allow_dtd: true,
-            ..Default::default()
-        };
-        let doc = roxmltree::Document::parse_with_options(text, xml_options)
+        // A function, not a closure: the options' lifetime follows each parsed text.
+        fn xml_options<'a>() -> roxmltree::ParsingOptions<'a> {
+            roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }
+        }
+        let doc = roxmltree::Document::parse_with_options(text, xml_options())
             .map_err(usvg::Error::ParsingFailed)?;
-        let tree = usvg::Tree::from_xmltree(&doc, options, resolvers)?;
+        // Images only: an inline `<svg width="0">` sprite sheet has nothing to paint.
+        let tree = match standalone.then(|| sarko_resized(text, &doc)).flatten() {
+            Some(resized) => {
+                let resized = roxmltree::Document::parse_with_options(&resized, xml_options())
+                    .map_err(usvg::Error::ParsingFailed)?;
+                let tree = usvg::Tree::from_xmltree(&resized, options, resolvers)?;
+                tree
+            }
+            None => usvg::Tree::from_xmltree(&doc, options, resolvers)?,
+        };
         sarko_force_bounding_boxes(&tree);
         Ok(Self {
             tree: Arc::new(tree),
@@ -163,25 +201,21 @@ impl SvgImageData {
     }
 
     /// The intrinsic width in CSS px, present only when the root `<svg>`
-    /// declared an absolute (non-percentage) `width`.
+    /// declared an absolute (non-percentage, non-negative) `width`.
     pub fn intrinsic_width(&self) -> Option<f32> {
-        use svgtypes::LengthUnit;
-        let declared = self
-            .intrinsic_dimensions
-            .width
-            .is_some_and(|len| len.unit != LengthUnit::Percent);
-        declared.then(|| self.tree.size().width())
+        Self::absolute(self.intrinsic_dimensions.width, self.tree.size().width())
     }
 
     /// The intrinsic height in CSS px, present only when the root `<svg>`
-    /// declared an absolute (non-percentage) `height`.
+    /// declared an absolute (non-percentage, non-negative) `height`.
     pub fn intrinsic_height(&self) -> Option<f32> {
-        use svgtypes::LengthUnit;
-        let declared = self
-            .intrinsic_dimensions
-            .height
-            .is_some_and(|len| len.unit != LengthUnit::Percent);
-        declared.then(|| self.tree.size().height())
+        Self::absolute(self.intrinsic_dimensions.height, self.tree.size().height())
+    }
+
+    /// sarko patch: a negative length is no dimension, zero is one (usvg's size says neither).
+    fn absolute(declared: Option<svgtypes::Length>, resolved: f32) -> Option<f32> {
+        let len = declared.filter(|l| l.unit != svgtypes::LengthUnit::Percent && l.number >= 0.0)?;
+        Some(if len.number == 0.0 { 0.0 } else { resolved })
     }
 
     /// The aspect ratio of the root `<svg>`'s `viewBox`, if it declares one.
@@ -245,7 +279,7 @@ impl SvgImageData {
     /// [`usvg::Tree::size`] (which is always non-zero).
     pub fn aspect_ratio(&self) -> f32 {
         match (self.intrinsic_width(), self.intrinsic_height()) {
-            (Some(w), Some(h)) => w / h,
+            (Some(w), Some(h)) if w > 0.0 && h > 0.0 => w / h,
             _ => self.viewbox_aspect_ratio().unwrap_or_else(|| {
                 let size = self.tree.size();
                 size.width() / size.height()

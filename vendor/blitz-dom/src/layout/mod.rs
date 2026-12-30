@@ -538,10 +538,12 @@ impl LayoutPassState<'_> {
                             ImageData::Svg(svg) => {
                                 let mut width = svg.intrinsic_width();
                                 let mut height = svg.intrinsic_height();
-                                // An SVG with no declared dimensions and no viewBox has no
-                                // intrinsic dimensions per CSS, but usvg still resolves a
-                                // concrete size; use it in place of the default object size.
-                                if width.is_none()
+                                // An inline `<svg>` with no declared dimensions and no viewBox
+                                // is sized by usvg's resolved size, which its paint stretches to
+                                // the box. sarko patch: an image has no natural size then and
+                                // takes the default object size.
+                                if *element_data.name.local == local_name!("svg")
+                                    && width.is_none()
                                     && height.is_none()
                                     && svg.viewbox_aspect_ratio().is_none()
                                 {
