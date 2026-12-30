@@ -1,5 +1,16 @@
 # Lead handoff (resume point)
 
+## 2026-12-30 afternoon (speed and toolbar session, then lead)
+- YouTube load work (tasks/perf-load.md, last section) and the toolbar rework (tasks/chrome-ui.md,
+  last section). Gates and what was not run are listed there. Lead fixes on top from a review:
+  cache storage write order (index keeps its place, removals last) and a flush after pagehide.
+- Released since the midday note below: alpha-20261230-2 (its "not released" list is in it).
+- Open from the review: a missing cache body reads as an empty response (web/cache.js
+  toResponse); the load bar can freeze while a page animates on the GPU (engine.rs partial repaint
+  ignores ShellUi::load_moved); ScriptCache finish(all) has no time limit at the 24 MB cap.
+- Not on par with Edge yet: YouTube watch ready 3.1-3.2 s warm, Edge 2.3. The next real step is a
+  PGO/LTO SpiderMonkey, which needs the VM (stopped, AWS login expired) or about 40 GB of disk.
+
 ## 2026-12-30 midday (lead)
 - On master, pushed, NOT released (last release alpha-20261230-1): image maps, dialog forms,
   select selectedness, form reset, image button coordinates, editing whitespace, window shown

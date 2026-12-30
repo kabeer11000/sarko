@@ -245,3 +245,12 @@ chrome_tick, so no load bar, tooltips or update indicator there.
 - Open: the chrome runs on the thread that runs page script, so a busy page freezes it.
   The fix is a process per tab (SARKO_PROCESS=1 lacks layer transport, media, find, zoom,
   DevTools), not styling.
+
+## 2026-12-30: toolbar rework, load line
+- Toolbar 84 px (`CHROME_H`): 40 px strip (`frame::ROW_H`), 44 px bar. The active tab joins the
+  bar (curved corners), others are flat with separators; the address is a pill without
+  `https://`, `http://` and `www.` while it is not edited ("Not secure" still marks http).
+- The bar ends at the `load` event: requests a page makes later do not hold it (progress.rs).
+- It is a 2 px line on the toolbar's lower edge. On the GPU the line and the spinners are painted
+  over the built bar (`paint_loads`, `Shell::load_moved`): the bar was laid out again 20 times a
+  second (~5 ms each) on the thread that loads the page. CPU rendering still does that.

@@ -707,3 +707,59 @@ YouTube profile (`--probe`, fresh profile): `caches.match` was ~900 ms of page-t
   of cachestorage/ and serviceworkers/, which are folders, so they are not cleared.
 - otherdev.com 0.7 s script stall: not reproduced (windowed, GTX 1070: worst script turn 146 ms,
   second run none over 10 ms logged).
+
+## 2026-12-30: YouTube load, live sites against Edge
+`node scripts/perf/liveload.mjs <out> <runs> <sites> old=<exe> new=<exe> [--windowed]` times live
+loads (cold, then warm) with builds alternating; `edge` as a build runs headless Edge (a headed
+off-screen one throttles itself). fcp first contentful paint, ready content on screen, block time
+the page thread was late (50 ms+) in the first 8 s, cpu busiest thread.
+
+Old = 7bb4f46f, new = this change; windowed, medians of 5, ms. Edge: 3 runs in a separate batch.
+| page | ready old -> new (Edge) | block old -> new (Edge) | cpu old -> new |
+|---|---|---|---|
+| yt-watch cold | 4710 -> 4484 (2928) | 3796 -> 3246 (1825) | 5531 -> 4875 |
+| yt-watch warm | 3516 -> 3237 (2272) | 3101 -> 2591 (1232) | 4531 -> 3984 |
+| yt-home cold | 2825 -> 2780 (1541) | 3161 -> 2437 (1152) | 4297 -> 3609 |
+| yt-home warm | 1919 -> 1718 (1390) | 2179 -> 1705 (861) | 3000 -> 2641 |
+GitHub and Guardian: no difference beyond noise (Guardian warm block 175 -> 190, 7 runs; two
+shorter batches had read +120-180).
+First contentful paint: near Edge on YouTube, earlier than Edge on GitHub and Guardian.
+
+- Script cache (js_sm/stencil.rs): entries up to 24 MB collect lazily compiled functions (was 2,
+  so YouTube's 5 MB bundle never did), for 8 s (was 2), on the first hit per process too (written
+  again if 2% longer), and when a page is left for good earlier (bfcache.rs `unloading`). Lazy
+  compiles on a warm watch page: ~450 -> ~25 ms.
+- Disk entries of scripts big enough for off-thread compile are read by the helper
+  (`read_ahead`): the page thread waited ~90 ms opening one.
+- Cache API files are written by one thread, in order (web/cache.rs `Queue`); reads see what is
+  queued; flushed at exit and before clearing data. A full disk is now logged, not thrown.
+- `@font-face` rules for ranges outside ASCII are fetched once laid-out text needs them
+  (vendor/blitz-dom net.rs `SeenChars`). Not counted: canvas text, text typed into a field.
+- First forced full GC after a load at 512 MB of nodes instead of 256 (web/mod.rs `reap`).
+
+Gates: --selftest, --jstest, --jsrevive, --forms, --interaction, --anim, --pagestate, --iframes,
+--media, --chrome 86/0, `cargo test -p sarko`. WPT old vs new: 2113 testharness files (scripting,
+webappapis, dom, cssom, fetch, paint-timing, custom-elements) and 1153 reftests (fonts, i18n text,
+lists, counter styles), 0 losses. `--stencil` fails "compiled both scripts" as it did before.
+Not run: full WPT, `bench --quick`, Speedometer, `--process`, sarko-host.
+
+What is left on a warm watch page (~4.0 s of page thread): YouTube's own code in the interpreter
+and JIT is about half; IC attach and baseline compile ~10%; code page protection switches
+~175 ms; CSS parsing ~125 ms; forced layout ~160 ms. Next:
+- Not worth its security cost: JIT write protection off (`SARKO_SM_JIT=27=0`) gave 1-4% on the
+  new build (4 runs), not the ~11% an earlier 3-run batch on the old build showed.
+- A SpiderMonkey library built with PGO/LTO (needs the VM and disk space; gain not measured).
+- Decoding big cache entries on the helper thread (~50 ms).
+
+Bound on what sarko's own code can still give (3 profiles of a warm watch page, new build, loaded
+machine): busy 4.7-5.1 s, of which 1.2-1.3 s has sarko's Rust code innermost (forced style and
+layout ~290 ms, network, CSS parsing and fonts ~230 ms, DOM natives ~120 ms, then a flat tail).
+The rest is SpiderMonkey and JIT code running YouTube's script. So even free Rust code would not
+reach Edge's block time; parity needs a faster engine on cold code, and PGO/LTO speeds only its
+C++ part, not the JIT code. Its gain is unmeasured and may not be enough alone.
+
+Full WPT testharness run on this change (9854 files, 6 jobs, Windows): 359922 / 382672. The
+baselines listed 240 results in 85 files as worse; the same files (528 with variants) on
+alpha-20261230-2 and on this build differ in 5 files, and 6 repeats of those give the same
+mixed results on both. No loss found. Reftests: only the 1153 above. The run predates the cache
+write-order fix in web/cache.rs and the flush in session.rs.
