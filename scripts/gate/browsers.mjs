@@ -45,6 +45,8 @@ export async function launchSarko({ exe, cwd, data, proxyPort, fresh = true, low
   mkdirSync(tmp, { recursive: true });
   const env = {
     ...process.env, SARKO_DATA: data, TMP: tmp, TEMP: tmp,
+    // A release exe run from anywhere else installs itself over the user's copy.
+    SARKO_PORTABLE: '1', SARKO_TELEMETRY: '0',
     SARKO_EXTRA_CA: caPem, SARKO_NO_DISK_CACHE: '1', SARKO_SCALE: String(SCALE),
     SARKO_WINDOW_POS: '-20000,-20000',
   };
