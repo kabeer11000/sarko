@@ -256,10 +256,13 @@ impl App {
         // The tabs are known: the window shows them now, before any snapshot file is opened
         // (~40 ms each on a cold hard disk). Not counted in the restore time. `listed` must not
         // create an arena: the snapshots' slots are not claimed yet.
+        // "restore open" split: on one laptop it took 8 s and nothing said where.
+        crate::telemetry::stage("restore list", t0.elapsed());
         let shown = Instant::now();
         listed(host);
         let app: &mut App = host.borrow_mut();
         t0 += shown.elapsed();
+        let opening = Instant::now();
         for (i, slot, want) in snaps {
             let Ok(h) = Hibernated::open(&app.snap_path(slot)) else { continue };
             let got = h.user_word(SNAP_STAMP).ok();
@@ -269,7 +272,10 @@ impl App {
             }
             app.tabs[i].state = State::Asleep(h);
         }
+        crate::telemetry::stage("restore snapshots", opening.elapsed());
+        let opening = Instant::now();
         app.remove_orphan_snapshots();
+        crate::telemetry::stage("restore orphans", opening.elapsed());
         let was_asleep = matches!(app.tabs[app.active].state, State::Asleep(_));
         crate::telemetry::stage("restore open", t0.elapsed());
         // Held: the caller opens a new tab instead.
