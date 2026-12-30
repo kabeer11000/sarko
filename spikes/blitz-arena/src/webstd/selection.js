@@ -37,6 +37,8 @@
 
   // ------------------------------------------------------------------ ranges
   const RID = new WeakMap(); // Range -> native slot
+  const MOVED = new WeakMap(); // Range -> the other realm's range it was re-rooted as
+  const HOME = Symbol.for('sarko.range'); // the range that holds this one's boundaries
   const parseFragment = globalThis.__sarko_parse_fragment; // webstd/shadow.js
   delete globalThis.__sarko_parse_fragment;
   const gone = new FinalizationRegistry((id) => N(851, id));
@@ -92,6 +94,8 @@
     selectNodeContents(n) { need(arguments, 1, 'selectNodeContents'); chk(N(856, rid(this), node(n, 'selectNodeContents'), 1)); }
     compareBoundaryPoints(how, src) {
       need(arguments, 2, 'compareBoundaryPoints');
+      // A range rooted in another document: a different tree.
+      if (MOVED.has(src)) throw new DOMException('The ranges are in different trees.', 'WrongDocumentError');
       const other = rid(src);
       return chk(N(857, rid(this), u16(how), other));
     }
@@ -230,13 +234,16 @@
     }
     addRange(r) {
       need(arguments, 1, 'addRange');
+      r = r?.[HOME]?.() ?? r;
+      // Another realm's range: rooted in another document, so it is not added.
+      if (!RID.has(r) && typeof r?.[HOME] === 'function') return;
       const id = rid(r);
       if (N(873)[0] >= 0) return;
       N(874, id);
       if (N(873)[0] === id) cached = { id, obj: r };
       bump();
     }
-    removeRange(r) { need(arguments, 1, 'removeRange'); done(N(875, rid(r))); }
+    removeRange(r) { need(arguments, 1, 'removeRange'); r = r?.[HOME]?.() ?? r; done(N(875, rid(r))); }
     removeAllRanges() { N(876); bump(); }
     empty() { this.removeAllRanges(); }
     collapse(n, o) {
@@ -265,17 +272,37 @@
     modify(alter, dir, gran) { N(882, String(alter), String(dir), String(gran)); bump(); }
     toString() { return N(883); }
   }
-  // Another document's node: a range moved there leaves the selection; selection methods
-  // given one do nothing (its root is not this document).
-  // ponytail: the Range itself is not re-rooted (native ranges hold this document's nodes).
+  // Another realm's node (an iframe): native ranges hold one document's nodes, so a range
+  // given one is rooted there instead, as a range of that realm which this one forwards to.
   const foreignSafe = (proto, names, onForeign) => {
     for (const k of names) {
       const f = proto[k];
-      proto[k] = { [k](...a) { try { return f.apply(this, a); } catch (e) { if (e !== FOREIGN) throw e; return onForeign(this); } } }[k];
+      const safe = { [k](...a) { try { return f.apply(this, a); } catch (e) { if (e !== FOREIGN) throw e; return onForeign(this, k, a); } } }[k];
+      proto[k] = Object.defineProperty(safe, 'length', { value: f.length });
     }
   };
   foreignSafe(Range.prototype, ['setStart', 'setEnd', 'setStartBefore', 'setStartAfter', 'setEndBefore', 'setEndAfter', 'selectNode', 'selectNodeContents'],
-    (r) => { if (selRange() === r) { N(876); bump(); } });
+    (r, k, a) => {
+      rid(r);
+      const to = (a[0].ownerDocument || a[0]).createRange();
+      to[k](...a);
+      if (selRange() === r) { N(876); bump(); }
+      MOVED.set(r, to);
+    });
+  for (const k of Object.getOwnPropertyNames(Range.prototype)) {
+    if (k === 'constructor') continue;
+    const d = Object.getOwnPropertyDescriptor(Range.prototype, k);
+    // Accessor and method shorthands keep the interface's function names; lengths are copied.
+    if (d.get) {
+      const { get } = Object.getOwnPropertyDescriptor({ get [k]() { const to = MOVED.get(this); return to ? to[k] : d.get.call(this); } }, k);
+      Object.defineProperty(Range.prototype, k, { ...d, get });
+    } else if (typeof d.value === 'function') {
+      const f = d.value;
+      const forward = { [k](...a) { const to = MOVED.get(this); return to ? to[k](...a) : f.apply(this, a); } }[k];
+      Object.defineProperty(Range.prototype, k, { ...d, value: Object.defineProperty(forward, 'length', { value: f.length }) });
+    }
+  }
+  Object.defineProperty(Range.prototype, HOME, { value() { return MOVED.get(this)?.[HOME]() ?? this; } });
   foreignSafe(Selection.prototype, ['collapse', 'setPosition', 'extend', 'setBaseAndExtent', 'selectAllChildren'], () => undefined);
   const selection = Object.create(Selection.prototype);
   globalThis.getSelection = () => selection;
@@ -708,7 +735,9 @@
   // ponytail: one native document per tab; ownerDocument of their nodes stays `document`.
   const impl = document.implementation;
   const origHTML = impl.createHTMLDocument, origXML = impl.createDocument;
-  const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'getElementById', 'getElementsByTagName'];
+  const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'createNodeIterator', 'getElementById', 'getElementsByTagName'];
+  const owner = globalThis.__sarko_owner;
+  delete globalThis.__sarko_owner;
   const asDocument = (d, contentType, url = 'about:blank') => {
     const root = d.root;
     const HTML = 'http://www.w3.org/1999/xhtml';
@@ -750,7 +779,11 @@
       createProcessingInstruction: { value: document.createProcessingInstruction },
       implementation: { get() { return this.__impl || (this.__impl = Object.create(Object.getPrototypeOf(impl), { ...Object.getOwnPropertyDescriptors(impl), __doc: { value: this } })); } },
     };
-    for (const k of docMethods) if (typeof d[k] === 'function') props[k] = { value: d[k], writable: true, configurable: true };
+    // Nodes these make (or take) have this as their node document.
+    const made = (f) => (...a) => { const n = f.apply(d, a); if (n) owner.set(n, root); return n; };
+    for (const k of docMethods) if (typeof d[k] === 'function') props[k] = { value: /^(create(Element|TextNode|Comment|DocumentFragment)|importNode|adoptNode)/.test(k) ? made(d[k]) : d[k], writable: true, configurable: true };
+    props.createAttribute = { value: document.createAttribute, writable: true, configurable: true };
+    props.createEvent = { value: (type) => document.createEvent(type), writable: true, configurable: true };
     Object.defineProperties(root, props);
     return root;
   };
@@ -794,6 +827,8 @@
     const kind = { 'http://www.w3.org/1999/xhtml': 'application/xhtml+xml', 'http://www.w3.org/2000/svg': 'image/svg+xml' }[ns] || 'application/xml';
     const d = asDocument(origXML.call(this, ''), kind);
     Object.setPrototypeOf(d, XMLDocument.prototype);
+    // These are inherited from here on; an own copy would shadow the interface's.
+    delete d.createAttribute; delete d.createEvent; delete d.createNodeIterator;
     const create = d.createElement, createNS = d.createElementNS;
     // ponytail: a name with a colon takes the HTML path (createElement does not split it).
     d.createElement = (name) => (String(name).includes(':') ? create(name) : createNS(kind === 'application/xhtml+xml' ? ns : null, name));

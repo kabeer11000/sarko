@@ -835,6 +835,9 @@ impl BaseDocument {
         // taken off the target's position before the next box out is aligned.
         let root = self.try_root_element().map(|root| root.id);
         let mut next = node.containing_block();
+        // `vertical` and `horizontal` arrive as `block` and `inline`: each scrolling box maps
+        // them to its own axes.
+        let (block, inline) = (vertical, horizontal);
         while let Some(id) = next.filter(|id| Some(*id) != root) {
             let Some(a) = self.nodes.get(id) else {
                 break;
@@ -850,13 +853,14 @@ impl BaseDocument {
             let port_y = (l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height) as f64;
             let at = a.absolute_position(cur.x as f32, cur.y as f32);
             let [pt, pr, pb, pl] = sarko_scroll_padding(a, port_x, port_y);
+            let (horizontal, vertical) = sarko_physical(a, block, inline);
             let x = Self::sarko_padded_offset(
                 cur.x,
                 port_x,
                 (target.x - at.x - l.border.left) as f64 + cur.x - ml,
                 width,
                 (pl, pr),
-                sarko_inline_position(a, horizontal),
+                horizontal,
             )
             .clamp(min.x, max.x);
             let y = Self::sarko_padded_offset(
@@ -882,13 +886,14 @@ impl BaseDocument {
         let viewport_height = self.viewport.window_size.1 as f64 / scale;
         let root_node = &self.nodes[root_id];
         let [pt, pr, pb, pl] = sarko_scroll_padding(root_node, viewport_width, viewport_height);
+        let (horizontal, vertical) = sarko_physical(root_node, block, inline);
         let x = Self::sarko_padded_offset(
             self.viewport_scroll().x,
             viewport_width,
             target.x as f64 - ml,
             width,
             (pl, pr),
-            sarko_inline_position(root_node, horizontal),
+            horizontal,
         );
         let y = Self::sarko_padded_offset(
             self.viewport_scroll().y,
@@ -1034,14 +1039,23 @@ impl BaseDocument {
     }
 }
 
-/// sarko patch: `inline: start / end` follow the scrolling box's direction (CSSOM View "scroll
-/// an element into view").
-fn sarko_inline_position(container: &crate::node::Node, p: ScrollLogicalPosition) -> ScrollLogicalPosition {
-    let rtl = container.primary_styles().is_some_and(|s| s.clone_direction() == style::computed_values::direction::T::Rtl);
-    match p {
-        ScrollLogicalPosition::Start if rtl => ScrollLogicalPosition::End,
-        ScrollLogicalPosition::End if rtl => ScrollLogicalPosition::Start,
+/// sarko patch: the horizontal and vertical positions for `block` and `inline` in the scrolling
+/// box's writing mode and direction (CSSOM View "scroll an element into view").
+fn sarko_physical(
+    container: &crate::node::Node,
+    block: ScrollLogicalPosition,
+    inline: ScrollLogicalPosition,
+) -> (ScrollLogicalPosition, ScrollLogicalPosition) {
+    let flip = |p, reversed| match p {
+        ScrollLogicalPosition::Start if reversed => ScrollLogicalPosition::End,
+        ScrollLogicalPosition::End if reversed => ScrollLogicalPosition::Start,
         p => p,
+    };
+    let Some(wm) = container.primary_styles().map(|s| s.writing_mode) else { return (inline, block) };
+    if wm.is_vertical() {
+        (flip(block, !wm.is_vertical_lr()), flip(inline, !wm.is_inline_tb()))
+    } else {
+        (flip(inline, !wm.is_bidi_ltr()), block)
     }
 }
 

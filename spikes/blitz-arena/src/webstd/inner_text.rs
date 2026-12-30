@@ -13,7 +13,7 @@
 use super::{fresh, node, root};
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
-use blitz_dom::{BaseDocument, CopyStyleGetters, Node, NodeData, NodeId};
+use blitz_dom::{local_name, BaseDocument, CopyStyleGetters, Node, NodeData, NodeId};
 use style::computed_values::visibility::T as Visibility;
 use style::computed_values::white_space_collapse::T as WhiteSpaceCollapse;
 use style::values::computed::Display;
@@ -78,10 +78,29 @@ pub fn inner_text(doc: &BaseDocument, id: NodeId) -> String {
         return n.text_content();
     }
     let mut items = Vec::new();
-    for &c in n.children.iter() {
-        collect(doc, c, &mut items);
-    }
+    children(doc, n, &mut items);
     join(items)
+}
+
+/// What an element renders of its children: nothing for replaced elements and controls, the
+/// options of a select, the summary of a closed details.
+fn children(doc: &BaseDocument, n: &Node, out: &mut Vec<Item>) {
+    let is = |id: NodeId, name: &str| doc.get_node(id).is_some_and(|c| is_element(c, name));
+    let all = n.children.iter().copied();
+    if is_replaced(n) || (is_svg(n) && is_element(n, "defs")) {
+    } else if is_element(n, "select") {
+        all.filter(|&c| is(c, "option") || is(c, "optgroup")).for_each(|c| collect(doc, c, out));
+    } else if is_element(n, "optgroup") && n.parent.is_some_and(|p| is(p, "select")) {
+        all.filter(|&c| is(c, "option")).for_each(|c| collect(doc, c, out));
+    } else if is_element(n, "details") && n.attr(local_name!("open")).is_none() {
+        all.filter(|&c| is(c, "summary")).take(1).for_each(|c| collect(doc, c, out));
+    } else {
+        all.for_each(|c| collect(doc, c, out));
+    }
+}
+
+fn is_replaced(n: &Node) -> bool {
+    ["img", "input", "textarea", "canvas", "audio", "video", "iframe", "object", "br"].iter().any(|t| is_element(n, t))
 }
 
 fn is_element(n: &Node, name: &str) -> bool {
@@ -100,13 +119,24 @@ fn collect(doc: &BaseDocument, id: NodeId, out: &mut Vec<Item>) {
     match &n.data {
         NodeData::Text(t) => {
             // A text node takes its styles from its parent element.
-            let Some(s) = n.parent.and_then(|p| doc.get_node(p)).and_then(|p| p.primary_styles()) else { return };
+            let Some(parent) = n.parent.and_then(|p| doc.get_node(p)) else { return };
+            let Some(s) = parent.primary_styles() else { return };
             if s.clone_visibility() != Visibility::Visible {
+                return;
+            }
+            // White space between the parts of a table is not rendered.
+            let tabular = matches!(s.clone_display(), Display::Table | Display::InlineTable | Display::TableRowGroup | Display::TableHeaderGroup | Display::TableFooterGroup | Display::TableRow);
+            if tabular && t.content.chars().all(is_space) {
+                return;
+            }
+            // SVG renders character data in its text content elements only.
+            if is_svg(parent) && !["text", "tspan", "textPath", "a"].iter().any(|t| is_element(parent, t)) {
                 return;
             }
             let text = match s.clone_text_transform().case() {
                 TextTransformCase::Uppercase => t.content.to_uppercase(),
                 TextTransformCase::Lowercase => t.content.to_lowercase(),
+                TextTransformCase::Capitalize => capitalize(&t.content),
                 _ => t.content.clone(),
             };
             let space = match s.clone_white_space_collapse() {
@@ -117,9 +147,31 @@ fn collect(doc: &BaseDocument, id: NodeId, out: &mut Vec<Item>) {
             out.push(Item::Text(text, space));
         }
         NodeData::Element(_) => {
+            // The options of a select are its rendered text, each on a line of its own, whatever
+            // boxes the control draws them in.
+            if is_element(n, "option") || is_element(n, "optgroup") {
+                if is_element(n, "option") && n.primary_styles().is_some_and(|s| s.clone_visibility() != Visibility::Visible) {
+                    return;
+                }
+                out.push(Item::Break(1));
+                if is_element(n, "option") {
+                    out.push(Item::Text(n.text_content(), Space::Collapse));
+                } else {
+                    children(doc, n, out);
+                }
+                out.push(Item::Break(1));
+                return;
+            }
             let Some(d) = display(n) else { return };
             if d == Display::None {
                 return; // nothing below a display:none box is rendered
+            }
+            // An invisible box adds no line breaks or tabs; its descendants may be visible.
+            if n.primary_styles().is_some_and(|s| s.clone_visibility() != Visibility::Visible) {
+                for &c in n.children.iter() {
+                    collect(doc, c, out);
+                }
+                return;
             }
             let (p, block) = (is_element(n, "p"), d.outside() == DisplayOutside::Block || d == Display::TableCaption);
             let lines = if p { 2 } else if block && d != Display::TableCell && d != Display::TableRow { 1 } else { 0 };
@@ -132,16 +184,14 @@ fn collect(doc: &BaseDocument, id: NodeId, out: &mut Vec<Item>) {
                     out.push(Item::Text("\n".into(), Space::Preserve));
                 }
             }
-            if !block && ["img", "input", "canvas", "video", "iframe"].iter().any(|t| is_element(n, t)) {
+            if !block && is_replaced(n) && !is_element(n, "br") {
                 out.push(Item::Atom);
             }
             let atomic = d.outside() == DisplayOutside::Inline && d.inside() != DisplayInside::Flow;
             if atomic {
                 out.push(Item::Open);
             }
-            for &c in n.children.iter() {
-                collect(doc, c, out);
-            }
+            children(doc, n, out);
             if atomic {
                 out.push(Item::Close);
             }
@@ -157,6 +207,25 @@ fn collect(doc: &BaseDocument, id: NodeId, out: &mut Vec<Item>) {
         }
         _ => {}
     }
+}
+
+fn is_svg(n: &Node) -> bool {
+    n.element_data().is_some_and(|e| &*e.name.ns == "http://www.w3.org/2000/svg")
+}
+
+/// `text-transform: capitalize`: the first letter of each word.
+fn capitalize(s: &str) -> String {
+    let mut first = true;
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if first && c.is_alphanumeric() {
+            out.extend(c.to_uppercase());
+        } else {
+            out.push(c);
+        }
+        first = is_space(c) || (first && !c.is_alphanumeric());
+    }
+    out
 }
 
 fn is_space(c: char) -> bool {

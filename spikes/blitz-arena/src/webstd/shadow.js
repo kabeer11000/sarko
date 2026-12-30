@@ -325,7 +325,12 @@
   // outerHTML: the node itself, serialized natively (logical tree, spec escaping).
   const outer = Object.getOwnPropertyDescriptor(EP, 'outerHTML');
   Object.defineProperty(EP, 'outerHTML', {
-    get() { return N(900, this.__sarko_id, 1, ''); },
+    get() {
+      // In an XML document this is the XML serialization.
+      const d = this.ownerDocument;
+      if (d !== W.document && d && d.contentType && d.contentType !== 'text/html') return new W.XMLSerializer().serializeToString(this);
+      return N(900, this.__sarko_id, 1, '');
+    },
     set: outer && outer.set,
     enumerable: true,
     configurable: true,

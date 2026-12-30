@@ -3027,6 +3027,11 @@ impl BaseDocument {
                 return (Some(HitResult { node_id: modal, x, y, is_text: false }), scrollbar);
             }
         }
+        // sarko patch: a point on an image with a map hits the area under it.
+        let hit = hit.map(|h| match self.sarko_area_at(h.node_id, h.x, h.y) {
+            Some(area) => HitResult { node_id: area, ..h },
+            None => h,
+        });
         (hit, scrollbar)
     }
 
@@ -3831,6 +3836,21 @@ impl BaseDocument {
     /// their `offsetParent` is resolved from the containing inline root.
     pub fn offset_rect(&self, node_id: NodeId) -> Option<BoundingRect> {
         let node = self.get_node(node_id)?;
+
+        // sarko patch: against an inline offset parent, offsets are from the border edge of
+        // its first box.
+        // Not through a slot: an ancestor inside a shadow tree is hidden from slotted content.
+        let in_own_tree = |id| {
+            std::iter::successors(node.parent, |p| self.get_node(*p)?.parent)
+                .take_while(|p| !self.get_node(*p).is_some_and(|n| n.data.is_element_with_tag_name(&local_name!("slot"))))
+                .any(|p| p == id)
+        };
+        if let Some(parent) = node.offset_parent().filter(|p| p.is_non_atomic_inline() && in_own_tree(p.id)) {
+            let of = *self.node_client_rects(parent.id).first()?;
+            let all = self.node_client_rects(node_id);
+            let bounds = all.into_iter().reduce(BoundingRect::union)?;
+            return Some(BoundingRect { x: bounds.x - of.x, y: bounds.y - of.y, ..bounds });
+        }
 
         // Nodes with their own layout box: use it directly
         let Some(rects) = self.inline_fragment_rects(node_id) else {

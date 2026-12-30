@@ -122,7 +122,7 @@
   const kinds = [
     ['UIEvent', 'Event', { view: null, detail: 0, which: 0 }],
     ['MouseEvent', 'UIEvent', mouse],
-    ['PointerEvent', 'MouseEvent', { pointerId: 0, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: '', isPrimary: false }],
+    ['PointerEvent', 'MouseEvent', { pointerId: 0, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, altitudeAngle: Math.PI / 2, azimuthAngle: 0, pointerType: '', isPrimary: false }],
     ['WheelEvent', 'MouseEvent', { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 }],
     ['DragEvent', 'MouseEvent', { dataTransfer: null }],
     ['KeyboardEvent', 'UIEvent', Object.assign({ key: '', code: '', location: 0, repeat: false, isComposing: false, charCode: 0, keyCode: 0 }, mods)],
@@ -146,6 +146,32 @@
     ['BeforeUnloadEvent', 'Event', {}],
     ['SecurityPolicyViolationEvent', 'Event', { documentURI: '', referrer: '', blockedURI: '', violatedDirective: '', effectiveDirective: '', originalPolicy: '', sourceFile: '', sample: '', disposition: 'enforce', statusCode: 0, lineNumber: 0, columnNumber: 0 }],
   ];
+  // https://w3c.github.io/pointerevents/#converting-between-tiltx-tilty-and-altitudeangle-azimuthangle
+  // A dictionary giving only one of the two forms gets the other computed from it.
+  const orient = (f, init) => {
+    const tilt = init.tiltX !== undefined || init.tiltY !== undefined, angle = init.altitudeAngle !== undefined || init.azimuthAngle !== undefined;
+    const rad = Math.PI / 180;
+    if (tilt && !angle) {
+      const x = f.tiltX, y = f.tiltY, flat = Math.abs(x) === 90 || Math.abs(y) === 90;
+      const a = x === 0 ? (y > 0 ? Math.PI / 2 : y < 0 ? 3 * Math.PI / 2 : 0) : y === 0 ? (x < 0 ? Math.PI : 0) : flat ? 0 : Math.atan2(Math.tan(y * rad), Math.tan(x * rad));
+      f.azimuthAngle = a < 0 ? a + 2 * Math.PI : a;
+      f.altitudeAngle = flat ? 0 : x === 0 ? Math.PI / 2 - Math.abs(y * rad) : y === 0 ? Math.PI / 2 - Math.abs(x * rad) : Math.atan(1 / Math.hypot(Math.tan(x * rad), Math.tan(y * rad)));
+    } else if (angle && !tilt) {
+      const az = f.azimuthAngle, alt = f.altitudeAngle;
+      let x, y;
+      if (alt === 0) {
+        // Lying flat: the tilt is 90 degrees towards the side or quadrant it points to.
+        const c = Math.cos(az), s = Math.sin(az);
+        x = Math.abs(c) < 1e-9 ? 0 : Math.sign(c) * 90;
+        y = Math.abs(s) < 1e-9 ? 0 : Math.sign(s) * 90;
+      } else {
+        x = Math.atan(Math.cos(az) / Math.tan(alt)) / rad;
+        y = Math.atan(Math.sin(az) / Math.tan(alt)) / rad;
+      }
+      f.tiltX = Math.round(x) || 0;
+      f.tiltY = Math.round(y) || 0;
+    }
+  };
   // https://w3c.github.io/input-events/#dom-inputevent-gettargetranges
   const ranges = new WeakMap();
   // EventModifierInit's modifier* members (UI Events): states getModifierState() reports
@@ -163,6 +189,7 @@
         if (!this[EVF]) Object.defineProperty(this, EVF, { value: {} });
         const f = this[EVF];
         for (const k in defs) f[k] = init && init[k] !== undefined ? init[k] : defs[k];
+        if (name === 'PointerEvent' && init) orient(f, init);
         if (name === 'InputEvent') ranges.set(this, init && init.targetRanges ? Array.from(init.targetRanges) : []);
         if (init && (name === 'MouseEvent' || name === 'KeyboardEvent' || name === 'TouchEvent')) {
           const m = MODS.filter((k) => init['modifier' + k]);

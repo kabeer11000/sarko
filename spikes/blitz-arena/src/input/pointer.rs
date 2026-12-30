@@ -39,7 +39,7 @@ fn button_of(b: u8) -> (MouseEventButton, u8) {
 fn link_of(doc: &BaseDocument, mut n: NodeId) -> Option<String> {
     loop {
         let node = doc.get_node(n)?;
-        if node.element_data().is_some_and(|el| el.name.local == local_name!("a")) {
+        if node.element_data().is_some_and(|el| el.name.local == local_name!("a") || el.name.local == local_name!("area")) {
             if let Some(href) = node.attr(local_name!("href")) {
                 let href = href.trim();
                 if href.starts_with('#') || href.to_ascii_lowercase().starts_with("javascript:") {

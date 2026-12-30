@@ -2120,6 +2120,21 @@ impl Node {
     /// The nearest layout ancestor that is an offset parent, as in CSSOM View's
     /// `offsetParent`.
     pub fn offset_parent(&self) -> Option<&Node> {
+        // sarko patch: a positioned non-atomic inline between the node and its containing block
+        // is the offset parent, though it has no box of its own in the layout tree.
+        let block = self.containing_block();
+        // Fixed and unrendered elements take no offset parent from the DOM.
+        let fixed = self.primary_styles().is_some_and(|s| s.get_box().position == Position::Fixed);
+        let mut up = self.parent.filter(|_| block.is_some() && !fixed);
+        while let Some(node) = up.and_then(|id| self.tree().get(id)) {
+            if Some(node.id) == block {
+                break;
+            }
+            if node.is_non_atomic_inline() && node.is_offset_parent() {
+                return Some(node);
+            }
+            up = node.parent;
+        }
         let mut node = self;
         loop {
             // sarko patch: a layout parent removed from the DOM since the last layout.

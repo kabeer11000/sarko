@@ -196,8 +196,15 @@
   function dropHandler(el, name, set) {
     if (!set && typeof N(OP.getAttr, el.__sarko_id, String(name).toLowerCase()) !== 'string') return;
     const h = String(name).slice(2).toLowerCase();
-    // The body's handlers for window events are the window's.
-    for (const t of el === document.body && BODY_FWD.has(h) ? [el, window] : [el]) {
+    // The body's handlers for window events are the window's: a body (or frameset) element of
+    // this document sets them even while detached.
+    const forwards = BODY_FWD.has(h) && (el.localName === 'body' || el.localName === 'frameset') && el.ownerDocument === document;
+    if (forwards && set) {
+      window['on' + h] = window['on' + h] || (() => {});
+      const r = handlerMaps.get(window)?.get(h);
+      if (r) r.attrOf = el;
+    }
+    for (const t of forwards ? [el, window] : [el]) {
       const m = handlerMaps.get(t), r = m && m.get(h);
       if (!r) continue;
       if (set && r.fn) { r.attrOf = el; continue; }

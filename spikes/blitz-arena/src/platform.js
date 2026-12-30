@@ -544,6 +544,17 @@
     if (String(k >>> 0) === k) return list[k] ?? null;
     return oneOrList(byName(list, k)) || oneOrList(byName(form.querySelectorAll('img'), k));
   });
+  // [SameObject] and live, as select.options (https://html.spec.whatwg.org/#dom-select-selectedoptions).
+  const chosen = new WeakMap();
+  Object.defineProperty(globalThis.HTMLSelectElement.prototype, 'selectedOptions', {
+    get() {
+      let c = chosen.get(this);
+      // One native call for the whole list: `option.selected` walks the select each time.
+      if (!c) chosen.set(this, (c = collection(() => { const on = this.__sarko_chosen(); return Array.from(this.querySelectorAll('option')).filter((o) => on.has(o.__sarko_id)); })));
+      return c;
+    },
+    configurable: true,
+  });
   const options = (select) => once(select, () => {
     const c = collection(() => select.querySelectorAll('option'), HTMLOptionsCollection.prototype);
     Object.defineProperties(c, {
@@ -609,6 +620,24 @@
   // CSSOM View hit testing, native (op fromPoint; Blitz's element_from_point semantics).
   document.elementFromPoint = (x, y) => { const l = N(OP.fromPoint, Number(x), Number(y), 0); return l.length ? wrap(l[0]) : null; };
   document.elementsFromPoint = (x, y) => N(OP.fromPoint, Number(x), Number(y), 1).map(wrap);
+  // Both are retargeted against the document or shadow root asked
+  // (https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint,
+  // https://dom.spec.whatwg.org/#retarget). A hit on a shadow root itself, or on a slot showing
+  // assigned text, was on text whose parent is the host.
+  const retarget = (n, context) => {
+    if (n instanceof ShadowRoot) n = n.host;
+    else if (n.localName === 'slot' && n.getRootNode() instanceof ShadowRoot && n.assignedNodes().length) n = n.getRootNode().host;
+    const around = new Set();
+    for (let c = context; c; c = c.parentNode || c.host) around.add(c);
+    for (let root = n.getRootNode(); root instanceof ShadowRoot && !around.has(root); root = n.getRootNode()) n = root.host;
+    return n;
+  };
+  const elementFromPoint = document.elementFromPoint;
+  const elementsFromPoint = document.elementsFromPoint;
+  document.elementFromPoint = (x, y) => { const n = elementFromPoint(x, y); return n && retarget(n, document); };
+  document.elementsFromPoint = (x, y) => [...new Set(elementsFromPoint(x, y).map((n) => retarget(n, document)))];
+  ShadowRoot.prototype.elementFromPoint = function elementFromPoint_(x, y) { const n = elementFromPoint(x, y); return n && retarget(n, this); };
+  ShadowRoot.prototype.elementsFromPoint = function elementsFromPoint_(x, y) { return [...new Set(elementsFromPoint(x, y).map((n) => retarget(n, this)))]; };
   // CSSOM View caretPositionFromPoint (op 1107: the text boundary point under x, y) and
   // WebKit's caretRangeFromPoint, which editors use to place the caret on a click.
   // ponytail: points inside shadow trees resolve to the light-tree text only (no shadowRoots
@@ -773,7 +802,7 @@
   const simple = { HTMLDivElement: ['div'], HTMLSpanElement: ['span'], HTMLAnchorElement: ['a'], HTMLImageElement: ['img'], HTMLInputElement: ['input'], HTMLButtonElement: ['button'],
     HTMLFormElement: ['form'], HTMLScriptElement: ['script'], HTMLStyleElement: ['style'], HTMLLinkElement: ['link'], HTMLIFrameElement: ['iframe'], HTMLCanvasElement: ['canvas'],
     HTMLSelectElement: ['select'], HTMLOptionElement: ['option'], HTMLTextAreaElement: ['textarea'], HTMLUListElement: ['ul'], HTMLOListElement: ['ol'], HTMLLIElement: ['li'],
-    HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
+    HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLFrameSetElement: ['frameset'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
     HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre', 'listing', 'xmp'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
     HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'], HTMLMeterElement: ['meter'], HTMLLegendElement: ['legend'], HTMLOutputElement: ['output'] };
@@ -1041,6 +1070,8 @@
     const c = wrap(N(43, this.__sarko_id, deep ? 1 : 0));
     pendingIs = null;
     if (c && this.__ind) c.indeterminate = true; // HTML input cloning steps (the root only)
+    // A copy of a made document's node (DOMParser, createDocument) stays that document's.
+    if (c && inert) { const d = this.ownerDocument; if (d && d !== document && d !== templateDoc) owner.set(c, d); }
     if (c && !inert) {
       // A customized built-in copy has no is attribute to be found by: upgrade it directly.
       if (c.__is && !c.__ce) { const C = defFor(c.localName, c.__is); if (C) upgrade(c, C); }
@@ -1196,7 +1227,14 @@
   document.createComment = (t) => wrap(N(42, t == null ? '' : String(t)));
   // Importing into this document upgrades the copies (template stamping), even from inert contents.
   document.importNode = (n, deep) => { const c = wrap(N(43, n.__sarko_id, deep ? 1 : 0)); if (c) react([c.__sarko_id], false, true); return c; };
-  document.adoptNode = (n) => { if (n.parentNode) n.remove(); return n; };
+  document.adoptNode = (n) => {
+    if (n.parentNode) n.remove();
+    // A node adopted here no longer belongs to the document that made it.
+    const owner = madeOwner;
+    owner.delete(n);
+    if (n.querySelectorAll) n.querySelectorAll('*').forEach((e) => owner.delete(e));
+    return n;
+  };
   document.createRange = () => ({
     setStart() {}, setEnd() {}, setStartBefore() {}, setEndAfter() {}, selectNode() {}, selectNodeContents() {}, collapse() {}, deleteContents() {},
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }), getClientRects: () => [],
@@ -1261,11 +1299,23 @@
   // and copies the binding attributes onto it; with the main document as owner that element
   // was upgraded and decoded "[[...]]" as data (YouTube result lists).
   let templateDoc = null;
+  let madeOwner;
+  // Nodes made by a made document (webstd/selection.js fills this): their document while they
+  // are in no document's tree.
+  const owner = new WeakMap();
+  madeOwner = owner; // selection.js removes the global; adoptNode still needs the map
+  Object.defineProperty(globalThis, '__sarko_owner', { value: owner, configurable: true });
   Object.defineProperty(NP, 'ownerDocument', {
     get() {
       if (this.nodeType === 9) return null;
-      if (!N(50, this.__sarko_id)) return document;
-      return templateDoc || (templateDoc = inertDocument(''));
+      const made = owner.get(this);
+      if (!made && !N(50, this.__sarko_id)) return document;
+      const root = this.getRootNode({ composed: true });
+      if (root.nodeType === 9) {
+        if (made) owner.set(this, root); // moved: remembered once it leaves again
+        return root;
+      }
+      return made || templateDoc || (templateDoc = inertDocument(''));
     },
     configurable: true,
   });
@@ -1479,7 +1529,14 @@
     if (h) el.setAttribute('height', h);
     return el;
   };
-  globalThis.Audio = globalThis.Audio || function Audio() { return document.createElement('audio'); };
+  // https://html.spec.whatwg.org/multipage/media.html#dom-audio
+  globalThis.Audio = globalThis.Audio || function Audio(src) {
+    if (!new.target) throw new TypeError("Failed to construct 'Audio': Please use the 'new' operator.");
+    const a = document.createElement('audio');
+    a.setAttribute('preload', 'auto');
+    if (src !== undefined) a.setAttribute('src', String(src));
+    return a;
+  };
   globalThis.Option = globalThis.Option || function Option(text, value) { const o = document.createElement('option'); o.textContent = text || ''; if (value !== undefined) o.setAttribute('value', value); return o; };
   // Legacy factory functions share their interface's prototype.
   for (const [f, i] of [['Image', 'HTMLImageElement'], ['Audio', 'HTMLAudioElement'], ['Option', 'HTMLOptionElement']]) {
@@ -1694,6 +1751,12 @@
   refl('HTMLInputElement', Object.assign({ alpha: B('alpha'), colorSpace: { get() { return String(this.getAttribute('colorspace')).toLowerCase() === 'display-p3' ? 'display-p3' : 'limited-srgb'; }, set(v) { this.setAttribute('colorspace', v); } } }, field));
   refl('HTMLTextAreaElement', Object.assign({}, field, { rows: I('rows', 2), cols: I('cols', 20) }));
   refl('HTMLSelectElement', { required: B('required'), multiple: B('multiple'), size: I('size', 0) });
+  // https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
+  Object.defineProperty(globalThis.HTMLTitleElement.prototype, 'text', {
+    get() { return Array.from(this.childNodes).reduce((s, c) => (c.nodeType === 3 ? s + c.data : s), ''); },
+    set(v) { this.textContent = v; },
+    configurable: true,
+  });
   refl('HTMLButtonElement', { formNoValidate: B('formnovalidate') });
   refl('HTMLOptionElement', { selected: B('selected'), label: S('label') });
   refl('HTMLMediaElement', { controls: B('controls'), autoplay: B('autoplay'), loop: B('loop'), preload: S('preload'), crossOrigin: S('crossorigin') });

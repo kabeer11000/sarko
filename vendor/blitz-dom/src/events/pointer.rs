@@ -721,7 +721,8 @@ pub(crate) fn handle_click(
                         break 'matched;
                     }
                 }
-                local_name!("a") => {
+                // sarko patch: an image map area is a link too.
+                local_name!("a") | local_name!("area") => {
                     if let Some(href) = el.attr(local_name!("href")).map(str::to_string) {
                         if let Some(url) = doc.resolve_url(&href) { // sarko patch: against <base href>
                             // If the link only differs from the current document URL by its

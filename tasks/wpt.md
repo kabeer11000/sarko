@@ -1,5 +1,47 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## VM round 3: full run on 3b12b36e, web API fixes (2026-12-30, not committed)
+
+Linux VM, `--profile fast`, MANIFEST.txt (9854 files), 16 jobs, about 18 min a run. Flaky files
+(timeouts under load) rerun at 1 job on both binaries and merged.
+
+| run | subtests passing | rate |
+|---|---|---|
+| before (master 3b12b36e) | 359221 / 382840 | 93.83% |
+| after | 359900 / 382906 | 93.99% |
+
+95% needs about 3860 more. Against the round 2 figure, on the 9618 common files master itself
+went from 340508 / 364213 to 347240 / 370750; no real regression there except possibly
+web-animations/interfaces/KeyframeEffect/style-change-events.html (7 of 19 alone, was 9;
+timing dependent, maybe the loading-repaint perf change; not investigated).
+
+One file is below baseline in the merged run, dom/nodes/ParentNode-querySelectorAll-scope-change
+(a clone of an XML node serialized as HTML); fixed after the full run, checked on the dom,
+domparsing, shadow-dom and custom-elements subset (not another full run).
+
+Done:
+- Range accepts nodes of another document (it is re-rooted there and forwards).
+- Made documents: ownerDocument (also of clones), createAttribute, createEvent,
+  createNodeIterator; outerHTML in XML documents is the XML serialization.
+- Image maps: hit testing and activation of `area` (vendor/blitz-dom/src/node/image_map.rs).
+- elementFromPoint / elementsFromPoint retarget across shadow trees.
+- offsetParent / offsetLeft against a positioned inline; scrollIntoView follows the writing mode.
+- innerText (capitalize, tables, SVG, select, invisible boxes, replaced elements, details).
+- `<form method=dialog>` closes the dialog (it did nothing before).
+- PointerEvent altitude/azimuth, body/frameset window handlers, title.text, `new Audio(src)`,
+  select.selectedOptions, output, progress, meter.
+
+Checked: `--selftest` default, `--forms`, `--interaction`, `--anim`, `--jsrevive` pass;
+`--jstest` 1 FAIL "navigator device APIs" (as before); `cargo test -p sarko`, blitz-dom
+image_map and inner_text join tests pass.
+Not run: reftests, bench, `--media`, `--process`, sarko-host, Windows build.
+
+Left open: image submit buttons report 0,0 to a dialog; select reset (selectedness is stored in
+attributes); sideways-lr scrolling. Large areas outside the web API files: canvas display-p3
+(about 1400), editing and input-events (src/editing), iframe size not applied to the child
+viewport in the headless runner. Within them: template-for / streaming (about 950), scoped
+custom element registries (about 500), namespaced attributes.
+
 ## VM round 2: full run, batch3 leftovers, DOM/forms/scroll fixes (2026-12-29 night, not committed)
 
 Linux VM, `--profile fast`, bee995e2, testharness MANIFEST.txt (9618 files), 4 jobs.

@@ -127,6 +127,22 @@ for (const C of [Input, Button, Select, TextArea, globalThis.HTMLMeterElement, g
 }
 def(globalThis.HTMLOutputElement.prototype, 'form', function () { return formOf(this); });
 
+// https://html.spec.whatwg.org/#the-output-element: the default value is the text content until
+// a value is set over it (default mode), then it is kept apart.
+const outputDefault = new WeakMap();
+const Output = globalThis.HTMLOutputElement.prototype;
+def(Output, 'type', function () { return 'output'; });
+def(Output, 'value', function () { return this.textContent; }, function (v) {
+  if (!outputDefault.has(this)) outputDefault.set(this, this.textContent);
+  this.textContent = String(v);
+});
+def(Output, 'defaultValue', function () { return outputDefault.get(this) ?? this.textContent; }, function (v) {
+  if (outputDefault.has(this)) outputDefault.set(this, String(v));
+  else this.textContent = String(v);
+});
+// https://html.spec.whatwg.org/#dom-progress-position
+def(globalThis.HTMLProgressElement.prototype, 'position', function () { return this.hasAttribute('value') ? this.value / this.max : -1; });
+
 for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjectElement].filter(Boolean).map((C) => C.prototype)) {
   def(P, 'form', function () { return formOf(this); });
   def(P, 'name', function () { return attr(this, 'name') || ''; }, function (v) { this.setAttribute('name', v); });
@@ -359,10 +375,23 @@ def(Input.prototype, 'files', function () { return typeOf(this) === 'file' ? fil
 Input.prototype.stepUp = function stepUp(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 0)); };
 Input.prototype.stepDown = function stepDown(n) { asError(N(1194, this.__sarko_id, n === undefined ? 1 : Number(n) | 0, 1)); };
 
+// An attribute as HTML "rules for parsing floating-point number values" reads it, or null.
+const fl = (el, a) => { const v = attr(el, a); if (v === null) return null; const m = /^[\t\n\f\r ]*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(v); const x = m ? Number(m[1]) : NaN; return Number.isFinite(x) ? x : null; };
+
+// <progress> (https://html.spec.whatwg.org/#the-progress-element): max above 0 (else 1), value
+// within [0, max].
+const progressMax = (el) => { const m = fl(el, 'max'); return m > 0 ? m : 1; };
+for (const [k, read] of [['max', progressMax], ['value', (el) => Math.min(Math.max(fl(el, 'value') ?? 0, 0), progressMax(el))]]) {
+  def(globalThis.HTMLProgressElement.prototype, k, function () { return read(this); }, function (v) {
+    v = Number(v);
+    if (!Number.isFinite(v)) throw new TypeError("Failed to set the '" + k + "' property on 'HTMLProgressElement': The provided double value is non-finite.");
+    if (k === 'value' || v > 0) this.setAttribute(k, String(v));
+  });
+}
+
 // <meter> (https://html.spec.whatwg.org/#the-meter-element): the boundaries and actual value.
 const Meter = globalThis.HTMLMeterElement;
 if (Meter) {
-  const fl = (el, a) => { const v = attr(el, a); if (v === null) return null; const m = /^[\t\n\f\r ]*(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(v); const x = m ? Number(m[1]) : NaN; return Number.isFinite(x) ? x : null; };
   const bounds = (el) => {
     const min = fl(el, 'min') ?? 0;
     const max = Math.max(fl(el, 'max') ?? 1, min);
@@ -401,7 +430,7 @@ def(TextArea.prototype, 'textLength', function () { return this.value.length; })
 const optionsOf = (s) => s.querySelectorAll('option');
 def(Select.prototype, 'length', function () { return optionsOf(this).length; }, function (n) { this.options.length = n; });
 Select.prototype.namedItem = function (n) { return this.options.namedItem(n); };
-def(Select.prototype, 'selectedOptions', function () { const ids = N(OP.selected, this.__sarko_id); return optionsOf(this).filter((o) => ids.includes(o.__sarko_id)); });
+Object.defineProperty(Select.prototype, '__sarko_chosen', { value() { return new Set(N(OP.selected, this.__sarko_id)); } });
 def(Select.prototype, 'selectedIndex', function () {
   const ids = N(OP.selected, this.__sarko_id);
   return optionsOf(this).findIndex((o) => ids.includes(o.__sarko_id));
@@ -604,6 +633,16 @@ Form.prototype.reportValidity = function () { return check(this, true); };
 // `formdata` listener changed it.
 function sendForm(form, submitter) {
   if (form.__constructing || !form.isConnected) return;
+  const method = (submitter && attr(submitter, 'formmethod')) || attr(form, 'method') || '';
+  if (method.toLowerCase() === 'dialog') {
+    // HTML "submit dialog": close the nearest open dialog, no navigation.
+    const d = form.closest('dialog');
+    if (!d || !d.open) return;
+    // ponytail: an image button always reports 0,0; pass the click offset when a page needs it.
+    const result = submitter && submitter.localName === 'input' && typeOf(submitter) === 'image' ? '0,0' : submitter && attr(submitter, 'value');
+    d.close(result ?? undefined);
+    return;
+  }
   const fd = new FormData(form, submitter);
   const node = submitter ? submitter.__sarko_id : -1;
   const own = fd._own, list = [...fd];
@@ -625,6 +664,7 @@ Form.prototype.reset = function () {
     statesStale();
     if (c.localName === 'input' && typeOf(c) === 'file') c.value = '';
     else if (c.localName === 'input' || c.localName === 'textarea') N(1188, c.__sarko_id);
+    else if (c.localName === 'output' && outputDefault.has(c)) { c.textContent = outputDefault.get(c); outputDefault.delete(c); }
   }
 };
 def(Fieldset.prototype, 'elements', function () { return this.querySelectorAll(LISTED); });
