@@ -763,3 +763,23 @@ baselines listed 240 results in 85 files as worse; the same files (528 with vari
 alpha-20261230-2 and on this build differ in 5 files, and 6 repeats of those give the same
 mixed results on both. No loss found. Reftests: only the 1153 above. The run predates the cache
 write-order fix in web/cache.rs and the flush in session.rs.
+
+Engine settings on live yt-watch (15:05 build = b9933c70 but for a selftest line; windowed, medians
+of 5, ready / block ms, other builds running for part of it):
+| setting | cold | warm |
+|---|---|---|
+| default | 4499 / 3045 | 3039 / 2464 |
+| nursery 16 MiB (`SARKO_SM_GC=2=16777216`) | 4381 / 2983 | 3241 / 2518 |
+| nursery 64 MiB (`SARKO_SM_GC=2=67108864`) | 4606 / 3213 | 3416 / 2571 |
+| earlier JIT (`SARKO_SM_JIT=0=1,1=30`) | 4585 / 3158 | 3126 / 2507 |
+No setting wins; defaults stay.
+
+Full WPT reftests on the same build (3 jobs): 14769 / 18969, 25 worse than the baselines, 32 new
+passes. The 25, five times each on alpha-20261230-2 and this build: 17 fail every time on both, 2
+pass every time on this build, 6 are intermittent. The two that looked worse
+(css-backgrounds/animations: background-color-animation-custom-timing-function-reverse,
+two-background-color-animation-diff-length1) passed 56/60 old vs 47/60 new under the supervisor
+and 133/144 old vs 137/144 new in a directly run worker. There every failure on both builds was
+`getAnimations()[0] is undefined`: an existing race, not this change. Open bug: anim/waapi.js
+reads CSS animations from anim.js's list, which is filled by a frame's animation events, so a
+script that runs before that frame gets an empty list; getAnimations should flush style first.
