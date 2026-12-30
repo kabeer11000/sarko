@@ -116,6 +116,7 @@ impl App {
             self.tick_js();
             std::thread::sleep(Duration::from_millis(5));
         }
+        crate::web::flush_profile(); // what pagehide handlers stored
         let out = self.session_text(true);
         if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
             log::error!(target: "session", "cannot write session.txt: {e}");

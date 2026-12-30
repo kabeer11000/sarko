@@ -406,6 +406,7 @@ pub fn next_due(p: *mut Root) -> Option<f64> {
 /// App::save_session: write pending storage and cookies now.
 pub fn flush_profile() {
     store::flush();
+    cache::flush();
 }
 
 /// Take the tab's queued events that `want` picks. They stay on the system heap.
@@ -471,7 +472,9 @@ fn reap(p: *mut Root) {
     // Detached nodes: the slot's top grew (it stands still while freed nodes are reused).
     if let Some(slot) = arena::current_slot() {
         let top = arena::stats::used(slot);
-        if top > root(p).js.gc_top + NODE_GC_BYTES {
+        // The first step is twice as high: a big page that just loaded (YouTube: 300 MB) is
+        // live data, and collecting it cost 60-90 ms in the middle of every load.
+        if top > root(p).js.gc_top.max(NODE_GC_BYTES) + NODE_GC_BYTES {
             root(p).js.gc_top = top;
             collect = true;
         }
