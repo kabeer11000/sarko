@@ -171,7 +171,9 @@ pub const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 pub const DEFAULT_USER_AGENT: &str = concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/", chromium!(), ".0.0.0 Safari/537.36 sarko/0.1");
 
 /// Response bodies larger than this fail (pages are not a download manager).
-const MAX_BODY: u64 = 32 << 20;
+/// Chrome has no cap, and some pages are one very large HTML file (wheeler.build/gnar is over
+/// 32 MB); this only stops an endless body from taking all memory.
+const MAX_BODY: u64 = 256 << 20;
 
 /// Process-wide network settings (one sarko-host = one profile, so these are per profile).
 struct Settings {
