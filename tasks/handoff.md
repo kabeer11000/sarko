@@ -1,5 +1,15 @@
 # Lead handoff (resume point)
 
+## 2026-12-30 (lead)
+- alpha-20261229-6 had a high-idle-CPU and scroll-jank regression: TabInfo measured arena memory
+  (a VirtualQuery walk) on every loop turn. Fixed (22d42c79); memory is now App::arena_bytes(i).
+  alpha-20261230-1 (published) carries the fix plus WPT batch4, WebGPU/WebGL work and fewer repaints while loading.
+- A packaged exe run without SARKO_PORTABLE=1 installs itself over the owner's copy. It happened
+  once (-5 during a comparison); -6 was put back. The speed gate now forces portable mode.
+- Gap: no gate fails on a busy browser loop by itself. youtube and icon-kitchen idle CPU in
+  scripts/gate show it (normal: under about 40 ms/s).
+- panes idle CPU is 320-420 ms/s against Edge's 133: next performance item.
+
 ## 2026-12-29 night (lead)
 - Released alpha-20261229-5 and -6: sarko: pages closed to web pages; native function table no
   longer reachable from pages; CDP init scripts and bindings; embed stages 2 and 3 done; WPT
