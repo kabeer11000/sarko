@@ -6,6 +6,8 @@ Usage: python -I scripts/startup-measure.py <browser.exe> --work <scratch dir> [
 Serves a few local pages, saves a session with them in a private profile (SARKO_PORTABLE=1,
 SARKO_TELEMETRY=0, off-screen window), then measures launches of that profile:
 
+A scratch dir on a hard disk makes `cold` show what a restore costs there.
+
 `shown`: the first frame presented (tab strip and toolbar); `page`: the first with the restored
 page. Builds before that split have only `page`.
 
@@ -122,6 +124,10 @@ class Browser:
             hit = self.find(pat)
             if hit:
                 r[key] = int(hit[1][1])
+        for s in ["restore open", "wake tab"]:  # logged once the GPU is up
+            hit = self.find(rf"stage {s}: (\d+) ms")
+            if hit:
+                r[s] = int(hit[1][1])
         return r
 
 
@@ -206,7 +212,7 @@ def main():
         b.close()
         b.finish()
 
-    keys = STAGES + ["shown", "page", "gpu", "lock", "closed->shown", "closed->page", "closed->exit"]
+    keys = STAGES + ["restore open", "wake tab", "shown", "page", "gpu", "lock", "closed->shown", "closed->page", "closed->exit"]
     keys = [k for k in keys if any(r.get(k) is not None for rs in rows.values() for r in rs)]
     print("median of %d runs, ms" % a.runs)
     print("| launch | " + " | ".join(keys) + " |")

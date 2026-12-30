@@ -534,3 +534,30 @@ Measured on the Linux VM (release `bench --child-firstload`, CPU renderer, 4 cor
 
 Real pages with 1-3 ms frames barely change on that machine: the gain needs expensive frames.
 Remains: measure on the UHD laptop.
+
+## Launch: window before the snapshot opens (2026-12-30)
+
+Owner's laptop telemetry: `restore open` median 260 ms to 2.6 s, `window frame` up to 3.5 s. On
+the desktop SSD it is 1-6 ms; with the profile on its hard disk (E:) and dropped from the file
+cache it is 100-240 ms for 5 hibernated tabs (~25-40 ms per `Hibernated::open`: open, header,
+footer, table). The laptop's disk and tab count are not known here.
+
+Change (session.rs): the tabs are listed and painted first, the snapshot files opened after.
+`listed` must not create an arena (the slots are claimed by the opens). Same binary and same
+session, order switched by a temporary env var, medians of 9 cold launches:
+
+| profile on | shown before -> after | page before -> after |
+|---|---|---|
+| hard disk | 277 -> 167 | 1220 -> 1220 |
+| SSD | 86 -> 80 | 172 -> 167 |
+
+The first tab's page is not faster. `--selftest` and `--selftest --jsrevive` pass.
+
+Tried and dropped: a thread reading the snapshots into the file cache from the first
+instruction. No measurable difference on the hard disk (4 variants, 8 runs each).
+
+Where the time goes on a cold hard disk: `wake tab` ~700 ms for a 52 MB snapshot (the disk),
+`restore open` ~120 ms, GPU ready ~1.4 s (in parallel, CPU frames meanwhile). Next step if the
+laptop's `wake tab` is high: the last frame of the page saved at exit and shown in `show_window`
+(see "Remaining" above). Comparing two builds on a hard disk needs care: the same code gave
+`wake tab` 1.0 s and 1.5 s from two profiles (file placement on a full disk).

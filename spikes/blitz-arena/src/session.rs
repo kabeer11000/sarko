@@ -192,6 +192,7 @@ impl App {
         app.host_lines.clear();
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let mut snaps = Vec::new(); // (tab, slot, stamp), opened once the window has the tabs
         for line in lines {
             if line.starts_with("window ") {
                 // Written after the tabs.
@@ -207,18 +208,9 @@ impl App {
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
             let held = strikes >= FLIP_AT || (strikes >= HOLD_ACTIVE_AT && app.tabs.len() == active);
-            let state = parse_snap(snap)
-                .filter(|_| !held)
-                .and_then(|(slot, want)| {
-                    let h = Hibernated::open(&app.snap_path(slot)).ok()?;
-                    let got = h.user_word(SNAP_STAMP).ok();
-                    if got != Some(want) {
-                        log::info!(target: "session", "slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", history[hist]);
-                        return None;
-                    }
-                    Some(h)
-                })
-                .map_or(State::Blank, State::Asleep);
+            if let Some((slot, stamp)) = parse_snap(snap).filter(|_| !held) {
+                snaps.push((app.tabs.len(), slot, stamp));
+            }
             let remote = snap.strip_prefix('@').filter(|_| !held).and_then(|s| {
                 let (id, base) = s.split_once('.')?;
                 let (id, base) = (id.parse().ok()?, base.parse().ok()?);
@@ -230,7 +222,7 @@ impl App {
                     t.win = app.next_tab; // the id popups know it by
                 }
             }
-            let state = remote.unwrap_or(state);
+            let state = remote.unwrap_or(State::Blank);
             app.tabs.push(Tab {
                 id: app.next_tab,
                 state,
@@ -249,7 +241,6 @@ impl App {
             });
             app.next_tab += 1;
         }
-        app.remove_orphan_snapshots();
         if let Some(r) = app.remote.as_mut() {
             // Content tabs no entry took (closed, or held after a crash).
             let used: Vec<u64> = app.tabs.iter().filter_map(|t| if let State::Remote(r) = t.state { Some(r.id) } else { None }).collect();
@@ -261,13 +252,24 @@ impl App {
             return false;
         }
         app.active = active.min(app.tabs.len() - 1);
-        let was_asleep = matches!(app.tabs[app.active].state, State::Asleep(_));
-        // The tabs are known and none is woken yet: the window shows them now (not counted in
-        // the restore time).
+        // The tabs are known: the window shows them now, before any snapshot file is opened
+        // (~40 ms each on a cold hard disk). Not counted in the restore time. `listed` must not
+        // create an arena: the snapshots' slots are not claimed yet.
         let shown = Instant::now();
         listed(host);
         let app: &mut App = host.borrow_mut();
         t0 += shown.elapsed();
+        for (i, slot, want) in snaps {
+            let Ok(h) = Hibernated::open(&app.snap_path(slot)) else { continue };
+            let got = h.user_word(SNAP_STAMP).ok();
+            if got != Some(want) {
+                log::info!(target: "session", "slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", app.tabs[i].url());
+                continue;
+            }
+            app.tabs[i].state = State::Asleep(h);
+        }
+        app.remove_orphan_snapshots();
+        let was_asleep = matches!(app.tabs[app.active].state, State::Asleep(_));
         crate::telemetry::stage("restore open", t0.elapsed());
         // Held: the caller opens a new tab instead.
         if strikes < HOLD_ACTIVE_AT {
