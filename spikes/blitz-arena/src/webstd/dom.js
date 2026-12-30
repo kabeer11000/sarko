@@ -167,28 +167,6 @@
     const orientation = Object.create(ScreenOrientation.prototype);
     const screen = Object.create(Screen.prototype);
     Object.defineProperty(W, 'screen', { get: () => screen, set() {}, enumerable: true, configurable: true });
-
-    // navigator.userAgentData (UA Client Hints), consistent with the UA string's Chrome version:
-    // sites read `mobile` and `platform` from it before falling back to UA sniffing.
-    const nav = W.navigator;
-    if (nav && !('userAgentData' in nav)) {
-      const ver = (/Chrome\/(\d+)/.exec(nav.userAgent) || [, '159'])[1];
-      const platform = /Win/.test(nav.platform) ? 'Windows' : /Mac/.test(nav.platform) ? 'macOS' : /Linux/.test(nav.platform) ? 'Linux' : '';
-      // Must equal the sec-ch-ua request header (src/net.rs): sites compare the two.
-      const brands = Object.freeze([{ brand: 'Chromium', version: ver }, { brand: 'Not_A Brand', version: '24' }].map(Object.freeze));
-      const data = {
-        brands, mobile: false, platform,
-        getHighEntropyValues(hints) {
-          const all = { architecture: 'x86', bitness: '64', model: '', platformVersion: platform === 'Windows' ? '15.0.0' : '', uaFullVersion: ver + '.0.0.0', fullVersionList: brands.map((b) => ({ brand: b.brand, version: b.brand === 'Chromium' ? ver + '.0.0.0' : '24.0.0.0' })), wow64: false, formFactors: ['Desktop'] };
-          const out = { brands, mobile: false, platform };
-          for (const h of Array.from(hints || [])) if (h in all) out[h] = all[h];
-          return Promise.resolve(out);
-        },
-        toJSON() { return { brands, mobile: false, platform }; },
-      };
-      // conform.js turns this into an accessor on Navigator.prototype.
-      Object.defineProperty(nav, 'userAgentData', { value: data, enumerable: true, configurable: true });
-    }
   }
 
   // ------------------------------------------------------------------ CSSOM: declarations

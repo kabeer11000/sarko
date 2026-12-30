@@ -168,7 +168,9 @@ const CHROMIUM: &str = chromium!();
 
 /// Accept-Language sent with every request; navigator.languages lists the same tags.
 pub const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
-pub const DEFAULT_USER_AGENT: &str = concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/", chromium!(), ".0.0.0 Safari/537.36 sarko/0.1");
+/// The reduced Chromium form, with no product token of its own (as Brave sends): sites and bot
+/// checks treat an unknown token as an unsupported client (tasks/youtube.md).
+pub const DEFAULT_USER_AGENT: &str = concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/", chromium!(), ".0.0.0 Safari/537.36");
 
 /// Response bodies larger than this fail (pages are not a download manager).
 /// Chrome has no cap, and some pages are one very large HTML file (wheeler.build/gnar is over

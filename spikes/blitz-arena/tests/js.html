@@ -871,6 +871,16 @@ body { font-family: sans-serif; margin: 20px }
     return [c2, g, p].every((o) => Object.getOwnPropertyNames(o).length === 0) && glOk && !Object.getOwnPropertyNames(window).some((k) => /^\d+$/.test(k));
   })());
 
+  // A standard Chromium-form UA with the values that go with it: vendor, UA Client Hints as a
+  // real interface (secure contexts only), and WebGL extension objects with their own names.
+  check('UA string, vendor, userAgentData and WebGL extension names agree', (() => {
+    const ua = navigator.userAgent, d = navigator.userAgentData, gl = document.createElement('canvas').getContext('webgl');
+    const ver = /Chrome\/(\d+)\.0\.0\.0 Safari\/537\.36$/.exec(ua);
+    const hints = !d || (String(d) === '[object NavigatorUAData]' && d instanceof NavigatorUAData && d.brands[0].version === ver[1]);
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    return !!ver && navigator.vendor === 'Google Inc.' && hints && (!ext || String(ext) === '[object WEBGL_debug_renderer_info]');
+  })());
+
   (function () {
     // A drop-down <select> is a box showing its selected option (vendor blitz-dom
     // layout/select.rs): it has a height without an explicit one, also as a flex item with a

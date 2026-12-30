@@ -15,8 +15,11 @@
     // logical processors (both from jsdom.rs, like the UA).
     platform: g.__sarko_platform || old.platform, language: (g.__sarko_langs || [])[0] || old.language || 'en-US', languages: Object.freeze((g.__sarko_langs || old.languages || ['en-US']).slice()),
     onLine: old.onLine !== false, cookieEnabled: true, webdriver: false, hardwareConcurrency: g.__sarko_cores || old.hardwareConcurrency || 4, maxTouchPoints: 0,
-    vendor: '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,
+    // HTML's navigator compatibility mode follows the UA string: "Google Inc." in Chrome mode.
+    vendor: /Chrome\//.test(ua) ? 'Google Inc.' : '', vendorSub: '', productSub: '20030107', doNotTrack: null, pdfViewerEnabled: false,
   };
+  const uaData = g.__sarko_uadata;
+  delete g.__sarko_uadata;
   delete g.__sarko_ua;
   delete g.__sarko_langs;
   delete g.__sarko_cores;
@@ -25,7 +28,10 @@
   if (secure && g.__sarko_memory) values.deviceMemory = g.__sarko_memory;
   delete g.__sarko_memory;
   delete g.__sarko_platform;
-  if (old.userAgentData) values.userAgentData = old.userAgentData;
+  if (secure && uaData) {
+    values.userAgentData = uaData.data;
+    Object.defineProperty(g, 'NavigatorUAData', { value: uaData.NavigatorUAData, writable: true, configurable: true });
+  }
   function PluginArray() { throw new TypeError('Illegal constructor'); }
   Object.defineProperty(PluginArray.prototype, Symbol.toStringTag, { value: 'PluginArray' });
   Object.assign(PluginArray.prototype, { item() { return null; }, namedItem() { return null; }, refresh() {} });

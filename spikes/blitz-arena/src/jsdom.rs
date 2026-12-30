@@ -325,6 +325,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("webstd/xpath.js"), "sarko:xpath"); // DOM XPath (op 1240)
         js::eval(ctx, boot_js!("webstd/pagestate.js"), "sarko:pagestate"); // session: page state beside snapshots (op 1230)
         js::eval(ctx, &navigator_globals(), "sarko:ua");
+        js::eval(ctx, boot_js!("webstd/uadata.js"), "sarko:uadata"); // UA Client Hints (also in workers)
         js::eval(ctx, boot_js!("conform.js"), "sarko:conform"); // navigator, screen (tasks/youtube.md)
         js::eval(ctx, boot_js!("webstd/environment.js"), "sarko:environment"); // recaptcha: NetworkInformation, VisualViewport, Screen events
         js::eval(ctx, boot_js!("webstd/permissions.js"), "sarko:permissions"); // navigator.permissions, .storage (also in workers)

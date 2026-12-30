@@ -186,6 +186,7 @@ fn boot(p: *mut Root, w: usize, code: &str, mime: &str) {
     js::eval(ctx, boot_js!("webstd/xhr.js"), "sarko:xhr"); // XMLHttpRequest
     js::eval(ctx, boot_js!("webstd/perf.js"), "sarko:perf"); // Performance, User/Resource Timing
     js::eval(ctx, &crate::jsdom::navigator_globals(), "sarko:ua"); // WorkerNavigator = the window's values
+    js::eval(ctx, boot_js!("webstd/uadata.js"), "sarko:uadata"); // UA Client Hints
     js::eval(ctx, &format!("(function () {{ {}\nObject.defineProperty(globalThis, 'ImageData', {{ value: ImageData, writable: true, configurable: true }}); }})();", boot_js!("web/image_data.js")), "sarko:image-data");
     let service = s.workers[w].service;
     if service {

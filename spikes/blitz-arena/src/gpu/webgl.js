@@ -482,7 +482,9 @@ for (const src of [M, M2]) {
   }
 }
 function extension(ctx, name) {
-  const ext = (consts, fns = {}) => Object.assign(Object.create(Object.prototype), consts, fns);
+  // The registry gives each extension object its own interface, named like the extension.
+  const proto = Object.defineProperty({}, Symbol.toStringTag, { value: name, configurable: true });
+  const ext = (consts, fns = {}) => Object.assign(Object.create(proto), consts, fns);
   switch (name) {
     case 'ANGLE_instanced_arrays': return ext({ VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE: 0x88FE }, {
       drawArraysInstancedANGLE: (m, f, n, i) => M2.drawArraysInstanced.call(ctx, m, f, n, i),

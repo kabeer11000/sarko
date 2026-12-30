@@ -3,7 +3,8 @@
 Goal (owner, 2026-12-23): YouTube works as in Chrome/Edge: home, search and watch pages render
 (guide, icons, search placeholder); video plays smoothly at the right size; seeking, quality
 switching and fullscreen work; comments load; no "confirm you're not a bot" interstitial.
-Method: spec-correct native implementations, honest sarko UA, no spoofing or site hacks.
+Method: spec-correct native implementations, standard Chromium-form UA (owner, 2026-12-31), no
+forged tokens or environment values, no site hacks.
 
 ## How to reproduce
 - Build: `bash E:/Software/sarko/scripts/linux-vm/run.sh youtube 'cargo xwin build --target x86_64-pc-windows-msvc -p blitz-arena --release --bin browser --bin sarko_content'`
@@ -270,6 +271,28 @@ by the recaptcha stream now); once it reports smooth/powerEfficient honestly, th
 Selftest: MSE WebM VP9+Opus and MSE MP4 AV1+Opus (SARKO_MEDIA_AV1=1 without a GPU AV1 decoder).
 Also fixed: a closed tab's players kept running and a new tab in the same arena slot painted
 the old video frame.
+
+## Standard UA round (2026-12-31): still refused
+Changed (all ordinary conformance, none of it unblocks playback):
+- UA without the `sarko/0.1` token; navigator.vendor "Google Inc." under a Chrome UA (HTML
+  compatibility mode).
+- userAgentData is a real `NavigatorUAData` interface, secure contexts only, now also in
+  workers (webstd/uadata.js).
+- WebGL extension objects stringify with their extension name (were `[object Object]`).
+
+Live watch page aqz-KE-bpKQ, signed out, muted, `browser --probe` 90 s, before and after:
+UMP 58 `0802` -> `0803` at ~30 s, player error at ~50 s (media buffered to 60 s). Headless Edge
+with the same UA string and automation off, same hour: `0801` from ~15 s, playing at 60 s.
+
+Traced both again (same request set: /player, BotGuard script, att/log; neither calls
+GenerateIT today). bgtrace: BotGuard now completes its read sequence in sarko (112 distinct
+reads vs Edge 118; the IDL placement items in tasks/todo.md are done). Left that differs:
+no PDF viewer (`plugins` empty), no performance.memory / navigator.keyboard (Chrome-only; Edge
+passed with them deleted on 12-23), WebGL renderer string is wgpu's and not ANGLE's,
+SpiderMonkey's engine traits, and timing/screen values. Which one the server weighs cannot be
+observed. Real features that could be tried: a PDF viewer, WebGL over ANGLE, V8
+(spikes/v8-arena). Reporting any of them without having it would be spoofing: not done.
+Also missing, not a known signal: Accept-CH high-entropy client hint request headers.
 
 ## Coordination (2026-12-23)
 Already implemented on the youtube branch (recaptcha's "Shared findings" lists some of these; do

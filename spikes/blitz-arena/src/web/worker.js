@@ -80,6 +80,11 @@ own('crossOriginIsolated', false);
   const values = { userAgent: UA, appVersion: String(UA).replace(/^Mozilla\//, ''), appName: 'Netscape', appCodeName: 'Mozilla', product: 'Gecko',
     platform: g.__sarko_platform, language: langs[0], languages: langs, hardwareConcurrency: g.__sarko_cores || 4, onLine: true };
   if (g.isSecureContext && g.__sarko_memory) values.deviceMemory = g.__sarko_memory; // [SecureContext]
+  if (g.isSecureContext && g.__sarko_uadata) { // webstd/uadata.js, [SecureContext]
+    values.userAgentData = g.__sarko_uadata.data;
+    Object.defineProperty(g, 'NavigatorUAData', { value: g.__sarko_uadata.NavigatorUAData, writable: true, configurable: true });
+  }
+  delete g.__sarko_uadata;
   for (const k in values) Object.defineProperty(WorkerNavigator.prototype, k, { get: { [k]() { return values[k]; } }[k], enumerable: true, configurable: true });
   Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag, { value: 'WorkerNavigator', configurable: true });
   g.WorkerNavigator = WorkerNavigator;
