@@ -64,7 +64,6 @@ pub struct TabInfo<'a> {
     pub loading: bool,
     /// Memory slot of a live or hibernated tab.
     pub slot: Option<usize>,
-    pub arena_bytes: usize,
     pub last_active: Instant,
     pub timeline: &'a crate::loading::Timeline,
 }
@@ -92,11 +91,11 @@ impl App {
     }
 
     fn info<'a>(&'a self, i: usize, t: &'a Tab) -> TabInfo<'a> {
-        let (life, slot, arena_bytes) = match &t.state {
-            State::Blank => (Life::Blank, None, 0),
-            State::Live(a) => (Life::Live, Some(a.slot()), a.used()),
-            State::Asleep(h) => (Life::Asleep, Some(h.slot()), 0),
-            State::Remote(_) => (Life::Remote { asleep: self.remote_tab(i).is_some_and(|r| r.snapshot.is_some()) }, None, 0),
+        let (life, slot) = match &t.state {
+            State::Blank => (Life::Blank, None),
+            State::Live(a) => (Life::Live, Some(a.slot())),
+            State::Asleep(h) => (Life::Asleep, Some(h.slot())),
+            State::Remote(_) => (Life::Remote { asleep: self.remote_tab(i).is_some_and(|r| r.snapshot.is_some()) }, None),
         };
         TabInfo {
             id: t.id,
@@ -110,10 +109,15 @@ impl App {
             pending: t.pending,
             loading: t.doc_req.is_some() || t.pending > 0,
             slot,
-            arena_bytes,
             last_active: t.last_active,
             timeline: &t.load.t,
         }
+    }
+
+    /// Memory tab `i`'s live arena holds. Not part of TabInfo: it walks the arena's pages
+    /// (milliseconds on a large tab) and hosts read TabInfo on every loop turn.
+    pub fn arena_bytes(&self, i: usize) -> usize {
+        self.tabs.get(i).and_then(Tab::arena).map_or(0, |a| a.used())
     }
 
     /// Tab `i`'s history and the current entry.

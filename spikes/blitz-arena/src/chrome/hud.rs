@@ -24,7 +24,7 @@ pub fn html(app: &Browser) -> String {
     b += &row("Phases", format!("layout {:.1}  paint {:.1}  raster {:.1}", last.resolve, last.scene + last.effects, last.raster));
     b += &row("Present", format!("{:.1} ms, GPU {:.1} ms, chrome {:.1} ms", st.present_ms, gpu, st.chrome_ms));
     let tab = app.app.active_tab();
-    let arena = if tab.life == Life::Live { mb(tab.arena_bytes) } else { "-".into() };
+    let arena = if tab.life == Life::Live { mb(app.app.arena_bytes(app.app.active)) } else { "-".into() };
     let heap = app.app.js_stats(app.app.active).map_or("-".into(), |s| mb(s.heap));
     b += &row("Tab", format!("arena {arena}, JS heap {heap}"));
     let (private, ws) = process_memory();

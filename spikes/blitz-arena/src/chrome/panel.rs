@@ -58,7 +58,7 @@ pub fn html(app: &Browser, _wc: f32) -> String {
     let mut diag = String::new();
     let slot = tab.slot;
     let state = match tab.life {
-        Life::Live => format!("live, arena {} (slot {})", mb(tab.arena_bytes), slot.unwrap_or(0)),
+        Life::Live => format!("live, arena {} (slot {})", mb(app.app.arena_bytes(app.app.active)), slot.unwrap_or(0)),
         Life::Asleep => format!("hibernated (slot {})", slot.unwrap_or(0)),
         Life::Blank => "not loaded".into(),
         Life::Remote { .. } => "in its own process".into(),
@@ -81,7 +81,7 @@ pub fn html(app: &Browser, _wc: f32) -> String {
     let t = tab.timeline;
     diag += &row("Load", &format!("response {:.0} ms, first paint {}", t.response_ms, t.first_paint_ms.map_or("-".into(), |v| format!("{v:.0} ms"))));
     let (private, ws) = process_memory();
-    let live: usize = app.app.tab_infos().map(|t| t.arena_bytes).sum();
+    let live: usize = (0..app.app.tab_count()).map(|i| app.app.arena_bytes(i)).sum();
     let asleep = app.app.tab_infos().filter(|t| t.life == Life::Asleep).count();
     diag += &row("Process", &format!("pid {}, private {}, working set {}", std::process::id(), mb(private), mb(ws)));
     diag += &row("Tabs", &format!("{} ({} hibernated), live arenas {}", app.app.tab_count(), asleep, mb(live)));

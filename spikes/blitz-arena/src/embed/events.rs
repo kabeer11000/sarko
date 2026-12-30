@@ -240,7 +240,7 @@ impl Host {
             hibernated: t.life == Life::Asleep,
             crashed: view.crashed,
             visible: view.visible,
-            arena_bytes: t.arena_bytes,
+            arena_bytes: self.eng.app.arena_bytes(i),
             progress,
             zoom: view.zoom,
             favicon: view.favicon.clone(),
