@@ -826,6 +826,11 @@ impl BaseDocument {
         let mut target =
             node.absolute_position(node.scroll_offset().x as f32, node.scroll_offset().y as f32);
         let target_size = node.final_layout().size;
+        // sarko patch: the target is aligned with its scroll-margin, inside each scroller's
+        // scroll-padding (CSS Scroll Snap 1; anchors below sticky headers rely on both).
+        let [mt, mr, mb, ml] = sarko_scroll_margin(node);
+        let width = target_size.width as f64 + ml + mr;
+        let height = target_size.height as f64 + mt + mb;
         // sarko patch: nested scroll containers, innermost first. Each one's (clamped) move is
         // taken off the target's position before the next box out is aligned.
         let root = self.try_root_element().map(|root| root.id);
@@ -844,19 +849,22 @@ impl BaseDocument {
             let port_x = (l.size.width - l.border.left - l.border.right - l.scrollbar_size.width) as f64;
             let port_y = (l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height) as f64;
             let at = a.absolute_position(cur.x as f32, cur.y as f32);
-            let x = Self::aligned_scroll_offset(
+            let [pt, pr, pb, pl] = sarko_scroll_padding(a, port_x, port_y);
+            let x = Self::sarko_padded_offset(
                 cur.x,
                 port_x,
-                (target.x - at.x - l.border.left) as f64 + cur.x,
-                target_size.width as f64,
-                horizontal,
+                (target.x - at.x - l.border.left) as f64 + cur.x - ml,
+                width,
+                (pl, pr),
+                sarko_inline_position(a, horizontal),
             )
             .clamp(min.x, max.x);
-            let y = Self::aligned_scroll_offset(
+            let y = Self::sarko_padded_offset(
                 cur.y,
                 port_y,
-                (target.y - at.y - l.border.top) as f64 + cur.y,
-                target_size.height as f64,
+                (target.y - at.y - l.border.top) as f64 + cur.y - mt,
+                height,
+                (pt, pb),
                 vertical,
             )
             .clamp(min.y, max.y);
@@ -872,21 +880,37 @@ impl BaseDocument {
         let scale = self.viewport.scale() as f64;
         let viewport_width = self.viewport.window_size.0 as f64 / scale;
         let viewport_height = self.viewport.window_size.1 as f64 / scale;
-        let x = Self::aligned_scroll_offset(
+        let root_node = &self.nodes[root_id];
+        let [pt, pr, pb, pl] = sarko_scroll_padding(root_node, viewport_width, viewport_height);
+        let x = Self::sarko_padded_offset(
             self.viewport_scroll().x,
             viewport_width,
-            target.x as f64,
-            target_size.width as f64,
-            horizontal,
+            target.x as f64 - ml,
+            width,
+            (pl, pr),
+            sarko_inline_position(root_node, horizontal),
         );
-        let y = Self::aligned_scroll_offset(
+        let y = Self::sarko_padded_offset(
             self.viewport_scroll().y,
             viewport_height,
-            target.y as f64,
-            target_size.height as f64,
+            target.y as f64 - mt,
+            height,
+            (pt, pb),
             vertical,
         );
         self.scroll_to(root_id, x, y, behavior);
+    }
+
+    /// sarko patch: `aligned_scroll_offset` within the port minus its scroll-padding.
+    fn sarko_padded_offset(
+        current: f64,
+        port: f64,
+        target_start: f64,
+        target_size: f64,
+        (start, end): (f64, f64),
+        position: ScrollLogicalPosition,
+    ) -> f64 {
+        Self::aligned_scroll_offset(current + start, port - start - end, target_start, target_size, position) - start
     }
 
     /// Resolve a URL fragment (the `#...` part of a URL) to a scroll target.
@@ -1008,4 +1032,36 @@ impl BaseDocument {
             }
         }
     }
+}
+
+/// sarko patch: `inline: start / end` follow the scrolling box's direction (CSSOM View "scroll
+/// an element into view").
+fn sarko_inline_position(container: &crate::node::Node, p: ScrollLogicalPosition) -> ScrollLogicalPosition {
+    let rtl = container.primary_styles().is_some_and(|s| s.clone_direction() == style::computed_values::direction::T::Rtl);
+    match p {
+        ScrollLogicalPosition::Start if rtl => ScrollLogicalPosition::End,
+        ScrollLogicalPosition::End if rtl => ScrollLogicalPosition::Start,
+        p => p,
+    }
+}
+
+/// sarko patch: top, right, bottom, left.
+fn sarko_scroll_margin(node: &crate::node::Node) -> [f64; 4] {
+    node.primary_styles().map_or([0.0; 4], |s| {
+        let m = s.get_margin();
+        [&m.scroll_margin_top, &m.scroll_margin_right, &m.scroll_margin_bottom, &m.scroll_margin_left].map(|v| v.px() as f64)
+    })
+}
+
+/// sarko patch: top, right, bottom, left; percentages are of the scrollport. `auto` is 0.
+fn sarko_scroll_padding(node: &crate::node::Node, width: f64, height: f64) -> [f64; 4] {
+    use style::values::generics::length::GenericLengthPercentageOrAuto as Lpa;
+    node.primary_styles().map_or([0.0; 4], |s| {
+        let p = s.get_padding();
+        let px = |v: &style::values::computed::NonNegativeLengthPercentageOrAuto, basis: f64| match v {
+            Lpa::LengthPercentage(l) => l.0.resolve(style::values::computed::Length::new(basis as f32)).px() as f64,
+            Lpa::Auto => 0.0,
+        };
+        [px(&p.scroll_padding_top, height), px(&p.scroll_padding_right, width), px(&p.scroll_padding_bottom, height), px(&p.scroll_padding_left, width)]
+    })
 }

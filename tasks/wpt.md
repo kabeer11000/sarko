@@ -1,5 +1,28 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## VM round 2: full run, batch3 leftovers, DOM/forms/scroll fixes (2026-12-29 night, not committed)
+
+Linux VM, `--profile fast`, bee995e2, testharness MANIFEST.txt (9618 files), 4 jobs.
+Before (bee995e2 + the three batch3 extras): 335468 / 359659 (93.27%). After, with the files that
+lost subtests in the loaded run rerun and merged: 341205 / 364594 (93.58%). About 5400 of the
+gain is three shadow-dom/reference-target reflection files that timed out before and finished
+now (load dependent, not caused by these changes); the fixes themselves are about 250 subtests.
+
+Done: scroll-margin / scroll-padding (Stylo + scroll_into_view), label.control and .labels,
+output.form, form attribute only when connected, document.title per HTML, textContent = undefined,
+dataset dash names, summary.click(), got/lostpointercapture are PointerEvents, empty inline
+elements have a client rect, ARIA element reflection, classList[i], CustomElementRegistry
+prototype, inline start/end in rtl scrollIntoView.
+
+Not run: reftests (the scroll-* properties now parse), `bench`, `cargo test`, `--selftest`
+default / `--anim` / `--jsrevive` / `--media` / `--process`, sarko-host, Windows build,
+webidl-gen --check. `--jstest` (1 FAIL "navigator device APIs", as before), `--forms`,
+`--interaction` pass (forms/interaction before the last two small setter edits).
+
+Largest remaining (subtests): canvas 1670 (display-p3), editing/other 1350, editing/run 1230,
+scripting-1 950 (template-for), forms 920, dom/nodes 900 (namespaced attributes, createDocument),
+cssom-view 800 (smooth scroll, getBoxQuads), input-events 600, cssom 540 (@page).
+
 ## Modal dialogs make the rest inert (2026-12-29, NOT BUILT OR RUN, not committed)
 
 The VM was unreachable (AWS session expired; `aws login` needed), so nothing was compiled or

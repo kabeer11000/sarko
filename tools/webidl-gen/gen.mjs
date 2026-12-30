@@ -185,7 +185,7 @@ function emitRust(file, ifaces) {
   // String argument conversion: rooted, linear; `nullable` maps null to None.
   const strArg = (k, v, nullable) => {
     if (!nullable) return [`        rooted!(in(cx) let s${k} = rt::str_arg(cx, ${v}));`, `        if s${k}.get().is_null() { return false; }`];
-    return [`        let n${k} = ${v}.is_null();`, `        rooted!(in(cx) let s${k} = if n${k} { std::ptr::null_mut() } else { rt::str_arg(cx, ${v}) });`, `        if !n${k} && s${k}.get().is_null() { return false; }`];
+    return [`        let n${k} = ${v}.is_null_or_undefined();`, `        rooted!(in(cx) let s${k} = if n${k} { std::ptr::null_mut() } else { rt::str_arg(cx, ${v}) });`, `        if !n${k} && s${k}.get().is_null() { return false; }`];
   };
   const borrow = (k, name, nullable, body) => nullable
     ? `if n${k} { let ${name} = None; ${body} } else { rt::chars(cx, s${k}.get(), |${name}| { let ${name} = Some(${name}); ${body} }) }`

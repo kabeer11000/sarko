@@ -32,7 +32,7 @@ pub(super) const SHIM: &str = r#"(function () {
     C.prototype.getModifierState = function (k) { return !!({ Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey })[k]; };
   }
   // click, auxclick and contextmenu are PointerEvents (Pointer Events 3, 4.2).
-  const cls = (t) => t.startsWith('pointer') || t === 'click' || t === 'auxclick' || t === 'contextmenu' ? PE
+  const cls = (t) => t.startsWith('pointer') || t.endsWith('pointercapture') || t === 'click' || t === 'auxclick' || t === 'contextmenu' ? PE
     : t.startsWith('mouse') || t === 'dblclick' ? ME
     : t === 'wheel' ? WE : t.startsWith('key') ? KE
     : t.startsWith('focus') || t === 'blur' ? FE : t === 'input' ? IE : Ev;
@@ -114,7 +114,7 @@ pub(super) const SHIM: &str = r#"(function () {
     // legacy which is button + 1 (UI Events, "which" for MouseEvent).
     if (C === PE || C === ME) {
       p.which = p.button + 1;
-      if (C === PE && type.startsWith('pointer')) p.detail = 0;
+      if (C === PE && (type.startsWith('pointer') || type.endsWith('pointercapture'))) p.detail = 0;
       if (C === ME) { delete p.pointerId; delete p.pointerType; delete p.isPrimary; }
     }
     if (type === 'input') {

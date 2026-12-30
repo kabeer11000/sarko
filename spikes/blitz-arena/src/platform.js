@@ -776,7 +776,7 @@
     HTMLParagraphElement: ['p'], HTMLHeadingElement: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'], HTMLBodyElement: ['body'], HTMLHeadElement: ['head'], HTMLHtmlElement: ['html'],
     HTMLMetaElement: ['meta'], HTMLTableElement: ['table'], HTMLTableRowElement: ['tr'], HTMLTableCellElement: ['td', 'th'], HTMLLabelElement: ['label'], HTMLPreElement: ['pre', 'listing', 'xmp'],
     HTMLBRElement: ['br'], HTMLHRElement: ['hr'], HTMLDialogElement: ['dialog'], HTMLPictureElement: ['picture'], HTMLSourceElement: ['source'], HTMLTitleElement: ['title'],
-    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'], HTMLMeterElement: ['meter'], HTMLLegendElement: ['legend'] };
+    HTMLUnknownElement: [], HTMLFieldSetElement: ['fieldset'], HTMLDetailsElement: ['details'], HTMLProgressElement: ['progress'], HTMLObjectElement: ['object'], HTMLEmbedElement: ['embed'], HTMLBaseElement: ['base'], HTMLMeterElement: ['meter'], HTMLLegendElement: ['legend'], HTMLOutputElement: ['output'] };
   for (const [n, tags] of Object.entries(simple)) def(n, tags);
   // The tag -> interface map for bindings/reflect.js (adds the interfaces it lacks).
   formCollections();
@@ -1159,7 +1159,16 @@
     },
     upgrade(root) { if (root) react([root.__sarko_id], false, true); },
   };
-  globalThis.CustomElementRegistry = function CustomElementRegistry() {};
+  // The members belong to the interface's prototype; only the global registry exists.
+  {
+    const Registry = function CustomElementRegistry() { throw new TypeError('Scoped custom element registries are not supported'); };
+    const members = Object.getOwnPropertyDescriptors(globalThis.customElements);
+    for (const k in members) { members[k].enumerable = true; delete globalThis.customElements[k]; }
+    Object.defineProperties(Registry.prototype, members);
+    Object.defineProperty(Registry.prototype, Symbol.toStringTag, { value: 'CustomElementRegistry', configurable: true });
+    Object.setPrototypeOf(globalThis.customElements, Registry.prototype);
+    globalThis.CustomElementRegistry = Registry;
+  }
 
   EP.attachShadow = function (init) {
     const r = wrap(N(45, this.__sarko_id));
@@ -1678,7 +1687,7 @@
   } });
   // HTML 4.12.1: the script types this UA supports (exact, case-sensitive match).
   if (globalThis.HTMLScriptElement) globalThis.HTMLScriptElement.supports = (type) => type === 'classic' || type === 'module' || type === 'importmap';
-  refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = v; } } });
+  refl('HTMLScriptElement', { async: B('async'), defer: B('defer'), noModule: B('nomodule'), crossOrigin: S('crossorigin'), integrity: S('integrity'), referrerPolicy: S('referrerpolicy'), charset: S('charset'), text: { get() { return this.textContent; }, set(v) { this.textContent = String(v); } } });
   const field = { required: B('required'), readOnly: B('readonly'), multiple: B('multiple'), placeholder: S('placeholder'), pattern: S('pattern'), min: S('min'), max: S('max'), step: S('step'), accept: S('accept'),
     autocomplete: S('autocomplete'), inputMode: S('inputmode'), enterKeyHint: S('enterkeyhint'), maxLength: I('maxlength', -1), minLength: I('minlength', -1), size: I('size', 20), indeterminate: B('indeterminate'),
     defaultChecked: B('checked'), formNoValidate: B('formnovalidate'), alt: S('alt'), form: { get() { return this.closest('form'); } } };
@@ -1953,7 +1962,7 @@
   delete NP.data;
   Object.defineProperty(globalThis.CharacterData.prototype, 'data', {
     get() { return this.textContent; },
-    set(v) { this.textContent = v; },
+    set(v) { this.textContent = v === null ? '' : String(v); }, // [LegacyNullToEmptyString]
     configurable: true,
   });
   for (const key of ['nodeValue']) {

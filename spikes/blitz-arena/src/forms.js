@@ -97,12 +97,35 @@ const typeOf = (el) => {
 const isSubmitter = (el) => (el.localName === 'button' && typeOf(el) === 'submit') || (el.localName === 'input' && (typeOf(el) === 'submit' || typeOf(el) === 'image'));
 const isDisabled = (el) => { for (let e = el; e && e.nodeType === 1; e = e.parentNode) if (e.hasAttribute('disabled') && (e === el || e.localName === 'fieldset')) return true; return false; };
 function formOf(el) {
+  // The form attribute counts only while the element is connected (HTML "reset the form owner").
   const id = attr(el, 'form');
-  if (id !== null) { const f = document.getElementById(id); return f && f.localName === 'form' ? f : null; }
+  if (id !== null && el.isConnected) { const root = el.getRootNode(); const f = root.getElementById ? root.getElementById(id) : null; return f && f.localName === 'form' ? f : null; }
   for (let e = el.parentNode; e && e.nodeType === 1; e = e.parentNode) if (e.localName === 'form') return e;
   return null;
 }
 const LISTED = 'input,button,select,textarea,fieldset,output,object';
+
+// Labelable elements, label.control and .labels (https://html.spec.whatwg.org/#category-label).
+const labelable = (el) => {
+  const n = el.localName;
+  if (n === 'input') return typeOf(el) !== 'hidden';
+  return n === 'button' || n === 'meter' || n === 'output' || n === 'progress' || n === 'select' || n === 'textarea' || (n.includes('-') && !!el.constructor.formAssociated);
+};
+def(globalThis.HTMLLabelElement.prototype, 'control', function () {
+  const id = attr(this, 'for');
+  if (id === null) return Array.prototype.find.call(this.querySelectorAll('*'), labelable) || null;
+  const root = this.getRootNode();
+  const t = root.getElementById ? root.getElementById(id) : root.querySelector('[id="' + CSS.escape(id) + '"]');
+  return t && labelable(t) ? t : null;
+});
+for (const C of [Input, Button, Select, TextArea, globalThis.HTMLMeterElement, globalThis.HTMLOutputElement, globalThis.HTMLProgressElement]) {
+  def(C.prototype, 'labels', function () {
+    if (!labelable(this)) return null;
+    const root = this.getRootNode();
+    return root.querySelectorAll('label').filter((l) => l.control === this);
+  });
+}
+def(globalThis.HTMLOutputElement.prototype, 'form', function () { return formOf(this); });
 
 for (const P of [Input, Button, Select, TextArea, Fieldset, globalThis.HTMLObjectElement].filter(Boolean).map((C) => C.prototype)) {
   def(P, 'form', function () { return formOf(this); });
@@ -131,7 +154,7 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     N(OP.clearFiles, this.__sarko_id);
     fileCache.delete(this.__sarko_id);
   });
-  def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); });
+  def(P, 'defaultValue', function () { return this.localName === 'textarea' ? this.textContent : attr(this, 'value') || ''; }, function (v) { if (this.localName === 'textarea') this.textContent = String(v); else this.setAttribute('value', v); });
   for (const k of ['placeholder', 'pattern', 'min', 'max', 'step', 'accept', 'autocomplete', 'inputMode', 'dirName']) {
     def(P, k, function () { return attr(this, k.toLowerCase()) || ''; }, function (v) { this.setAttribute(k.toLowerCase(), v); });
   }
@@ -178,7 +201,6 @@ for (const P of [Input.prototype, TextArea.prototype]) {
     const s = selOf(this);
     setSel(this, s[0], s[1], String(v) === 'backward');
   });
-  def(P, 'labels', function () { const id = this.id; return document.querySelectorAll('label').filter((l) => (id && attr(l, 'for') === id) || l.contains(this)); });
 }
 // The selection API applies to textarea and these input types.
 const SEL_TYPES = ['text', 'search', 'url', 'tel', 'password'];
@@ -630,8 +652,14 @@ function onClick(ev) {
   if (ev.defaultPrevented || (ev.button && ev.button !== 0)) return;
   // closest(): Blitz renders parts of some controls (file inputs) as child elements.
   const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
-  let el = t && t.nodeType === 1 && typeof t.closest === 'function' ? t.closest('a,area,button,input') : null;
+  let el = t && t.nodeType === 1 && typeof t.closest === 'function' ? t.closest('a,area,button,input,summary') : null;
   if (!el) return;
+  // <summary> activation for script clicks (summary.click()); Blitz toggles on real ones.
+  if (el.localName === 'summary') {
+    const d = el.parentElement;
+    if (!ev.isTrusted && d && d.localName === 'details' && d.querySelector(':scope > summary') === el) d.toggleAttribute('open');
+    return;
+  }
   const outer = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode.closest('input') : null;
   if (outer) el = outer;
   if (el.localName === 'a' || el.localName === 'area') return anchor(el, ev);

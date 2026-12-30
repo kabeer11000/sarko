@@ -153,7 +153,7 @@ unsafe extern "C" fn node_text_content_set(cx: *mut JSContext, obj: HandleObject
     unsafe {
         let v = args.get(0);
         if let Some(ok) = rt::hooked_set(cx, obj, 0, rt::Hook::Text, v) { return ok; }
-        let n0 = v.get().is_null();
+        let n0 = v.get().is_null_or_undefined();
         rooted!(in(cx) let s0 = if n0 { std::ptr::null_mut() } else { rt::str_arg(cx, v.get()) });
         if !n0 && s0.get().is_null() { return false; }
         let r = if n0 { let value = None; rt::apply(obj, this, |d, id| NodeImpl::set_text_content(d, id, value)) } else { rt::chars(cx, s0.get(), |value| { let value = Some(value); rt::apply(obj, this, |d, id| NodeImpl::set_text_content(d, id, value)) }) };

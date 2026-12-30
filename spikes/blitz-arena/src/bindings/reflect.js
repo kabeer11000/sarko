@@ -170,6 +170,35 @@
   const nullable = (a, n) => Object.assign(Object.getOwnPropertyDescriptor({ get [n]() { return get(this, a); }, set [n](v) { if (v === null || v === undefined) del(this, a); else set(this, a, String(v)); } }, n), { enumerable: true });
   for (const k of aria) if (k !== 'ActiveDescendant' && !(('aria' + k) in EP)) Object.defineProperty(EP, 'aria' + k, nullable('aria-' + k.toLowerCase(), 'aria' + k));
   if (!('role' in EP)) Object.defineProperty(EP, 'role', nullable('role', 'role'));
+  // Element references (HTML "reflecting content attributes in IDL", ARIAMixin): a set element
+  // is kept beside the then empty attribute; else the attribute's ids are looked up.
+  const refs = new WeakMap(); // element -> { name: element | element[] } set by script
+  const lists = new WeakMap(); // element -> { name: last array returned } (same object if equal)
+  const reachable = (el, t) => { for (let r = el.getRootNode(); r; r = r.host && r.host.getRootNode()) if (r.contains(t)) return true; return false; };
+  const byId = (el, id) => { const r = el.getRootNode(); return r.getElementById ? r.getElementById(id) : null; };
+  const element = (v, n) => { if (!(v instanceof globalThis.Element)) throw new TypeError("Failed to set the '" + n + "' property on 'Element': Failed to convert value to 'Element'."); return v; };
+  for (const [suffix, many] of [['ActiveDescendant', false], ['Controls', true], ['DescribedBy', true], ['Details', true], ['ErrorMessage', true], ['FlowTo', true], ['LabelledBy', true], ['Owns', true]]) {
+    const n = 'aria' + suffix + (many ? 'Elements' : 'Element'), a = 'aria-' + suffix.toLowerCase();
+    if (n in EP) continue;
+    Object.defineProperty(EP, n, {
+      get() {
+        const at = this.getAttribute(a), set = at === '' ? refs.get(this)?.[n] : undefined;
+        if (!many) return set !== undefined ? (reachable(this, set) ? set : null) : at === null ? null : byId(this, at);
+        if (set === undefined && at === null) return null;
+        const now = set !== undefined ? set.filter((t) => reachable(this, t)) : at.split(/[\t\n\f\r ]+/).filter(Boolean).map((id) => byId(this, id)).filter(Boolean);
+        let m = lists.get(this); if (!m) lists.set(this, (m = {}));
+        const last = m[n];
+        return last && last.length === now.length && last.every((t, i) => t === now[i]) ? last : (m[n] = Object.freeze(now));
+      },
+      set(v) {
+        let m = refs.get(this); if (!m) refs.set(this, (m = {}));
+        if (v === null || v === undefined) { delete m[n]; del(this, a); return; }
+        m[n] = many ? Array.from(v, (t) => element(t, n)) : element(v, n);
+        set(this, a, '');
+      },
+      enumerable: true, configurable: true,
+    });
+  }
   // DOMTokenList attributes whose element interfaces only exist here (the rest: platform.js).
   for (const [P, name, ns] of [[classOf('area').prototype, 'relList', 'http://www.w3.org/1999/xhtml'], [classOf('link').prototype, 'sizes', 'http://www.w3.org/1999/xhtml'],
     [classOf('output').prototype, 'htmlFor', 'http://www.w3.org/1999/xhtml'], [globalThis.SVGAElement && globalThis.SVGAElement.prototype, 'relList', 'http://www.w3.org/2000/svg']]) {

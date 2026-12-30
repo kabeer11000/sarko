@@ -696,7 +696,9 @@
   class DOMRect extends DOMRectReadOnly {}
   const rectOf = (el) => { const [x, y, w, h] = N(OP.rect, el.__sarko_id); return new DOMRect(x, y, w, h); };
   EP.getBoundingClientRect = function () { return rectOf(this); };
-  EP.getClientRects = function () { const r = rectOf(this); const l = r.width || r.height ? [r] : []; l.item = (i) => l[i] || null; return l; };
+  // CSSOM View: every box has a rect, an empty inline included (jQuery's :visible relies on it).
+  // ponytail: a zero-size box is told from no box by checkVisibility (ancestor walk).
+  EP.getClientRects = function () { const r = rectOf(this); const l = r.width || r.height || (this.localName !== 'option' && this.localName !== 'optgroup' && this.checkVisibility()) ? [r] : []; l.item = (i) => l[i] || null; return l; };
   // https://drafts.fxtf.org/geometry/#DOMPoint: (x, y, z, w) with defaults 0, 0, 0, 1.
   class DOMPointReadOnly {
     constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }

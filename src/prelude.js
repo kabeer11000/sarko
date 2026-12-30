@@ -522,6 +522,8 @@
     entries() { return this.list.entries(); }
   }
   Object.defineProperty(ClassList.prototype, Symbol.toStringTag, { value: 'DOMTokenList', configurable: true });
+  // classList[i]. ponytail: getters for the first 64 tokens; more need a native exotic object.
+  for (let i = 0; i < 64; i++) Object.defineProperty(ClassList.prototype, i, { get() { return this.list[i]; }, configurable: true });
   // The interface object: pages patch DOMTokenList.prototype (DevTools' dom_extension).
   Object.defineProperty(globalThis, 'DOMTokenList', { configurable: true, writable: true, value: ClassList });
 
@@ -550,18 +552,19 @@
       if (d) return d;
       const el = this;
       const attr = (p) => 'data-' + kebab(p);
+      const named = (p) => typeof p === 'string' && !/-[a-z]/.test(p) && el.hasAttribute(attr(p));
       d = new Proxy(Object.create(DOMStringMap.prototype), {
-        get: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p)) ? el.getAttribute(attr(p)) : Reflect.get(t, p)),
+        get: (t, p) => (named(p) ? el.getAttribute(attr(p)) : Reflect.get(t, p)),
         set: (t, p, v) => {
           if (typeof p !== 'string') return Reflect.set(t, p, v);
           if (/-[a-z]/.test(p)) throw new DOMException("'" + p + "' is not a valid property name", 'SyntaxError');
           el.setAttribute(attr(p), String(v));
           return true;
         },
-        has: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p))) || p in t,
-        deleteProperty: (t, p) => { if (typeof p === 'string') el.removeAttribute(attr(p)); return true; },
+        has: (t, p) => named(p) || p in t,
+        deleteProperty: (t, p) => { if (named(p)) el.removeAttribute(attr(p)); return true; },
         ownKeys: () => el.getAttributeNames().filter((n) => n.startsWith('data-')).map((n) => n.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())),
-        getOwnPropertyDescriptor: (t, p) => (typeof p === 'string' && el.hasAttribute(attr(p)) ? { value: el.getAttribute(attr(p)), writable: true, enumerable: true, configurable: true } : undefined),
+        getOwnPropertyDescriptor: (t, p) => (named(p) ? { value: el.getAttribute(attr(p)), writable: true, enumerable: true, configurable: true } : undefined),
       });
       datasets.set(this, d);
       return d;
@@ -589,7 +592,7 @@
     }
     get style() { return styleOf(this.__sarko_id); }
     get value() { const t = this.localName; return t === 'textarea' ? this.textContent : this.getAttribute('value') || ''; }
-    set value(v) { if (this.localName === 'textarea') this.textContent = v; else this.setAttribute('value', v); }
+    set value(v) { if (this.localName === 'textarea') this.textContent = String(v); else this.setAttribute('value', v); }
     get checked() { return this.hasAttribute('checked'); }
     set checked(v) { this.toggleAttribute('checked', !!v); }
     get disabled() { return this.hasAttribute('disabled'); }

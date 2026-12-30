@@ -1327,6 +1327,28 @@ pub(crate) fn is_template(doc: &BaseDocument, n: NodeId) -> bool {
 /// Insert `child` (a fragment inserts its children) into `parent` before `before`, keeping
 /// shadow distribution, inserted-script starting and live ranges (src/editing) current.
 /// Refuses cycles (`child` an inclusive ancestor of `parent`); returns false then.
+/// HTML document.title: the first HTML `title` element (an SVG document: the root's first
+/// SVG `title` child), its child text with ASCII whitespace stripped and collapsed.
+fn document_title(doc: &BaseDocument) -> String {
+    const SVG: &str = "http://www.w3.org/2000/svg";
+    const HTML: &str = "http://www.w3.org/1999/xhtml";
+    let is_title = |n: NodeId, ns: &str| doc.get_node(n).and_then(|n| n.element_data()).is_some_and(|e| e.name.local.as_ref() as &str == "title" && e.name.ns.as_ref() as &str == ns);
+    let root = doc.try_root_element();
+    let svg = root.filter(|r| r.element_data().is_some_and(|e| e.name.ns.as_ref() as &str == SVG && e.name.local.as_ref() as &str == "svg"));
+    let title = match svg {
+        Some(r) => r.children.iter().copied().find(|&c| is_title(c, SVG)),
+        None => doc.query_selector_all("title").ok().and_then(|all| all.into_iter().find(|&n| is_title(n, HTML))),
+    };
+    let Some(title) = title.and_then(|t| doc.get_node(t)) else { return String::new() };
+    let mut text = String::new();
+    for &c in title.children.iter() {
+        if let Some(NodeData::Text(t)) = doc.get_node(c).map(|n| &n.data) {
+            text.push_str(&t.content);
+        }
+    }
+    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub(crate) fn insert_children(r: &mut Root, parent: NodeId, child: NodeId, before: Option<NodeId>) -> bool {
     let p = r as *mut Root;
     let doc: &mut BaseDocument = &mut r.doc;
@@ -1738,9 +1760,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             };
             num(id)
         }
-        23 => Ret::Str(
-            doc.query_selector("title").ok().flatten().and_then(|t| doc.get_node(t)).map(|n| n.text_content().trim().to_string()).unwrap_or_default(),
-        ),
+        23 => Ret::Str(document_title(doc)),
         24 => {
             // HTML document.title setter: with no title element, one is created in the head.
             let t = doc.query_selector("title").ok().flatten().or_else(|| {
