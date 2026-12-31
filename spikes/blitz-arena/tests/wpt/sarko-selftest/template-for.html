@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset=utf-8>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id=page><?start name="page">old<?end> tail</div>
+<template for=page>new</template>
+<?marker name="late">
+<div id=shadow><template shadowrootmode=open for=late><i>s</i></template></div>
+<script>
+const div = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d; };
+const patched = (html, want) => assert_equals(div(html).innerHTML, want, html);
+
+test(() => {
+  assert_equals(document.getElementById('page').innerHTML, 'new tail');
+  assert_equals(document.querySelector('template[for=page]'), null);
+  assert_not_equals(document.getElementById('shadow').shadowRoot, null, 'shadowrootmode wins over for');
+}, 'patched at load');
+
+test(() => {
+  patched('<?marker name="a"> b<template for="a">A</template>', 'A b');
+  patched('<?start name="a">x<template for="a">A</template>', 'A');
+  patched('<?start name="a">1<?start name="b">2<?end>3<?end>4<template for="a">A</template>', 'A4');
+  patched('<?start name="a">1<?start name="b">2<?end name="a">3<?end><template for="b">B</template>', '<?start name="a"?>1B3<?end ?>');
+  patched('<?marker name="b">.<template for="b">X<?marker name="b"></template><template for="b">Y</template>', 'XY.');
+  patched('<?marker name="a">.<?marker name="a"><template for="a"><?marker name="a"></template><template for="a">1</template>', '1.<?marker name="a"?>');
+  patched('<div><?marker name="o"></div><template for="o"><?marker name="i"><template for="i">in</template></template>', '<div>in</div>');
+}, 'ranges, nesting and markers moved in by a patch');
+
+test(() => {
+  patched('<template for="a">A</template><?marker name="a">', '<template for="a">A</template><?marker name="a"?>');
+  patched('<div><?marker name="a"></div><p><template for="a">A</template></p>', '<div><?marker name="a"?></div><p><template for="a">A</template></p>');
+  patched('<?marker name="a" junk><template for="a">A</template>', '<?marker name="a" junk?><template for="a">A</template>');
+}, 'templates that stay ordinary');
+
+test(() => {
+  patched('<?lit$123456789$><?>', '<!--?lit$123456789$--><!--?-->');
+  assert_equals(div('<?lit$123456789$>').firstChild.nodeType, Node.COMMENT_NODE);
+}, 'lit markers stay comments');
+
+test(() => {
+  const d = new DOMParser().parseFromString('<head><?marker name="h"></head><body><template for="h"><meta id=m></template>', 'text/html');
+  assert_not_equals(d.head.querySelector('#m'), null);
+  const b = document.createElement('div');
+  b.innerHTML = '<?marker name="x">';
+  b.insertAdjacentHTML('beforeend', '<template for="x">new</template>');
+  assert_equals(b.childNodes.length, 2);
+}, 'scopes');
+
+test(() => {
+  const host = div('<div></div>').firstChild;
+  host.attachShadow({ mode: 'open' }).innerHTML = '<slot></slot>';
+  host.innerHTML = '<?start name="a">old<?end><template for="a"><b>new</b></template>';
+  assert_equals(host.innerHTML, '<b>new</b>');
+}, 'innerHTML on a shadow host');
+</script>

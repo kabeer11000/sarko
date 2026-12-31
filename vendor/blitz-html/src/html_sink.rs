@@ -271,6 +271,12 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
     }
 
     fn create_comment(&self, text: StrTendril) -> Self::Handle {
+        // sarko patch: HTML processing instructions, see html_pi.
+        if !self.is_xml {
+            if let Some((target, data)) = html_pi(&text) {
+                return self.mutr().create_pi_node(target, data);
+            }
+        }
         self.mutr().create_comment_node(&text)
     }
 
@@ -376,6 +382,79 @@ impl<'m, 'doc> TreeSink for DocumentHtmlParser<'m, 'doc> {
     fn reparent_children(&self, old_parent_id: &Self::Handle, new_parent_id: &Self::Handle) {
         self.mutr()
             .reparent_children(*old_parent_id, *new_parent_id);
+    }
+}
+
+/// sarko patch: `<?target data?>` in HTML (the spec's "processing instruction" tokenizer states).
+/// html5ever 0.40 still reads `<?` as a bogus comment ending at the first `>`, so its text is
+/// split here: (target, data), or None where the spec keeps a comment. A target is ASCII only and
+/// ends at white space, `?` or the end, so lit's `<?lit$123$>` markers stay comments.
+// ponytail: a real `<!--?name-->` and `</?name>` become PIs too, and a PI cut off by EOF is kept;
+// html5ever with the real tokenizer states fixes all three.
+fn html_pi(comment: &str) -> Option<(&str, &str)> {
+    const WS: [char; 4] = ['\t', '\n', '\x0c', ' '];
+    let text = comment.strip_prefix('?')?;
+    if !text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        return None;
+    }
+    let end = text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(text.len());
+    let (target, rest) = text.split_at(end);
+    let ends = rest.is_empty() || rest.starts_with('?') || rest.starts_with(WS);
+    if !ends || target.eq_ignore_ascii_case("xml") || target.eq_ignore_ascii_case("xml-stylesheet") {
+        return None;
+    }
+    let data = rest.trim_start_matches(WS);
+    Some((target, data.strip_suffix('?').unwrap_or(data)))
+}
+
+/// The case table of WPT html/syntax/parsing/processing-instruction-parsing.html.
+#[test]
+fn processing_instructions() {
+    use blitz_dom::{BaseDocument, DocumentConfig, NodeData};
+
+    let config = DocumentConfig { html_parser_provider: Some(std::sync::Arc::new(HtmlProvider)), ..Default::default() };
+    let mut doc = BaseDocument::new(config);
+    let div = {
+        let mut m = doc.mutate();
+        let div = m.create_element(QualName::new(None, html5ever::ns!(html), html5ever::local_name!("div")), Vec::new());
+        let root = m.doc.root_node().id;
+        m.append_children(root, &[div]);
+        div
+    };
+    let cases = [
+        ("<?foo bar?>", "pi:foo:bar"),
+        ("<?foo  bar ?>", "pi:foo:bar "),
+        ("<?foo?>", "pi:foo:"),
+        ("<?foo bar>", "pi:foo:bar"),
+        ("<?foo>", "pi:foo:"),
+        ("<?foo??>", "pi:foo:?"),
+        ("<?foo a??>", "pi:foo:a?"),
+        ("<?FOO?>", "pi:FOO:"),
+        ("<?_foo?>", "pi:_foo:"),
+        ("<?foo-2_x y?>", "pi:foo-2_x:y"),
+        ("<?foo\nbar?>", "pi:foo:bar"),
+        ("<?foo bar\r\nbaz?>", "pi:foo:bar\nbaz"),
+        ("<?xmlfoo?>", "pi:xmlfoo:"),
+        ("<?xml version=\"1.0\"?>", "comment:?xml version=\"1.0\"?"),
+        ("<?XML?>", "comment:?XML?"),
+        ("<?Xml-StyleSheet?>", "comment:?Xml-StyleSheet?"),
+        ("<? foo?>", "comment:? foo?"),
+        ("<?-foo?>", "comment:?-foo?"),
+        ("<?f=oo?>", "comment:?f=oo?"),
+        ("<??>", "comment:??"),
+        ("<?>", "comment:?"),
+        ("<?lit$123456789$>", "comment:?lit$123456789$"),
+    ];
+    for (html, expected) in cases {
+        doc.mutate().remove_and_drop_all_children(div);
+        doc.mutate().set_inner_html(div, html);
+        let first = doc.get_node(div).unwrap().children[0];
+        let got = match &doc.get_node(first).unwrap().data {
+            NodeData::Comment { contents, pi: Some(target) } => format!("pi:{target}:{contents}"),
+            NodeData::Comment { contents, pi: None } => format!("comment:{contents}"),
+            _ => String::new(),
+        };
+        assert_eq!(got, expected, "{html:?}");
     }
 }
 

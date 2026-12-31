@@ -385,7 +385,7 @@ impl Node {
                     writer.push_str(target);
                     writer.push(' ');
                     writer.push_str(contents);
-                    writer.push_str(if opts.xml_namespaces { "?>" } else { ">" });
+                    writer.push_str("?>"); // sarko patch: HTML serializes `?>` too
                 } else if !opts.xml_namespaces && !matches!(style, OutputStyle::Pretty) {
                     writer.push_str("<!--");
                     writer.push_str(contents);
