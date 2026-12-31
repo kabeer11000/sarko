@@ -1617,7 +1617,7 @@ impl App {
             return true;
         }
         let p = root as *mut Root;
-        let (d, w, h) = a.enter(|| {
+        let (d, calm, w, h) = a.enter(|| {
             // SAFETY: p is the active tab's live root; page work runs inside its arena.
             let r = unsafe { &mut *p };
             r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
@@ -1626,8 +1626,10 @@ impl App {
             self.anim_frames.endless = crate::anim::damage::endless(&r.doc);
             let vp = r.doc.viewport();
             let k = vp.scale_f64();
-            (crate::anim::damage::frame_damage(&r.doc), vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k)
+            let d = crate::anim::damage::frame_damage(&r.doc);
+            (d, crate::anim::damage::calm(&r.doc, d), vp.window_size.0 as f64 / k, vp.window_size.1 as f64 / k)
         });
+        self.anim_frames.calm = calm;
         let last = std::mem::replace(&mut self.anim_frames.last, Some((tab_id, d)));
         // Not known where they painted last (another tab, an unmeasured paint): paint whole.
         let Some((_, last)) = last.filter(|(t, _)| *t == tab_id) else { return true };

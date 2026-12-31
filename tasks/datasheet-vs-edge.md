@@ -29,7 +29,8 @@ Behind Edge, largest first (numbers marked * are from 2026-12-31, not rerun):
 
 1. Speedometer 3.1: 5.5 against 19.4 *
 2. canvas -> WebGL texture: 3.1 ms against 0.07 *
-3. Idle CPU: wikipedia 299 ms/s against 17 *
+3. Idle CPU: wikipedia 118 ms/s against 17 * (was 280: its pulsing dot now runs at 20 fps,
+   anim/damage.rs `calm`), panes 350, reddit 71; bing, youtube, guardian, github, mdn, x 0-21
 4. Load: bing-images 2x, bing 1.4x, guardian 1.2x
 5. New shader program 11.5 ms against 5.0; 2D text 2.0 against 0.85; 2D rects 1.9 against 1.2 *
 6. Scrolling panes: 54 fps (both modes)

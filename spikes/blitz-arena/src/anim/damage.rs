@@ -47,6 +47,8 @@ pub struct Frames {
     pub due: bool,
     /// Every running animation loops forever and no transition runs (anim/throttle.rs).
     pub endless: bool,
+    /// They are small and slow too (`calm`).
+    pub calm: bool,
     /// Where the animations painted in the last frame, painted or skipped (tab id, damage);
     /// None: not known.
     pub(crate) last: Option<(u64, Damage)>,
@@ -112,6 +114,16 @@ pub(crate) fn endless(doc: &BaseDocument) -> bool {
     sets.values().filter(|set| set.needs_animation_ticks()).all(|set| {
         set.animations.iter().filter(|a| live(&a.state)).all(|a| matches!(a.iteration_state, KeyframesIterationState::Infinite(_))) && !set.transitions.iter().any(|t| live(&t.state))
     })
+}
+
+/// Frames per second of `calm` animations.
+pub const CALM_FPS: f64 = 20.0;
+
+/// Animations that look the same at `CALM_FPS`: endless, two seconds or longer a round, in one small
+/// box `d` (Wikipedia's pulsing dot redrew the page 60 times a second). A spinner is faster.
+pub(crate) fn calm(doc: &BaseDocument, d: Damage) -> bool {
+    let small = matches!(d, Damage::Rect(r) if r[2] - r[0] <= 64.0 && r[3] - r[1] <= 64.0);
+    small && endless(doc) && doc.sarko_animations().sets.read().values().all(|set| set.animations.iter().all(|a| a.duration >= 2.0))
 }
 
 /// The one element the compositor can animate by itself (render/anim_layer.rs): the only

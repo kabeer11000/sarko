@@ -1912,6 +1912,7 @@ fn run() {
                         let now = blitz_arena::jsdom::now_ms();
                         let (period, blank) = blitz_arena::vsync::timing(now);
                         let since_blank = blank.map_or(0.0, |v| now - v) - t_frame.elapsed().as_secs_f64() * 1e3;
+                        throttle.calm = app.app.anim_frames.calm;
                         throttle.frame(t_frame, motion, app.app.anim_frames.endless, saver, period, since_blank.rem_euclid(period));
                     } else {
                         throttle.reset(); // input, scroll, a DOM change: full rate

@@ -32,6 +32,8 @@ pub struct Throttle {
     last: Option<(Instant, Motion)>,
     next: Option<Instant>,
     divisor: u32,
+    /// The animations are small and slow (anim/damage.rs `calm`).
+    pub calm: bool,
     /// Since when a larger divisor has been wanted.
     slower_since: Option<Instant>,
     /// Energy saver and when it was read.
@@ -120,6 +122,7 @@ impl Throttle {
             _ => 1,
         };
         self.last = motion.map(|m| (at, m));
+        let slow = if self.calm { slow.max((1000.0 / super::damage::CALM_FPS / period).round() as u32) } else { slow };
         let want = if endless && !off() { endless_divisor(slow, saver, period) } else { 1 };
         // What the display and the user ask for applies at once; the measured part waits.
         let now = if endless && !off() { endless_divisor(1, saver, period) } else { 1 };
@@ -176,5 +179,10 @@ mod tests {
             t.frame(at(i), Some(m(100.0, 0.5)), false, true, period, 0.0);
         }
         assert!(t.next.is_none(), "finite animations are never slowed");
+        t.calm = true;
+        for i in 200..300 {
+            t.frame(at(i), Some(m(100.0, (i % 2) as f32)), true, false, period, 0.0);
+        }
+        assert_eq!(t.divisor, 3, "a small slow one: 20 fps");
     }
 }

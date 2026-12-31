@@ -368,13 +368,14 @@ pub fn main(a: &[String], top: usize) {
             seen = s;
             reply(Msg::State { url: seen.url.clone(), title: seen.title.clone(), loading: seen.loading, history: seen.history.clone(), hist: seen.hist as u32, hover: seen.hover.clone(), cursor: seen.cursor.clone() });
         }
-        // CSS animations. ponytail: always at the full rate; browser.rs slows endless ones that
-        // move less than can be seen (anim/throttle.rs), which needs the compositor's motion.
+        // CSS animations. ponytail: only `calm` ones run slower; browser.rs also slows endless ones
+        // that move less than can be seen (anim/throttle.rs), which needs the compositor's motion.
         let now = crate::jsdom::now_ms();
         if p.app.anim_frames.due && !p.app.content_dirty && !p.dirty_sent && p.app.visible && now >= next_anim {
             p.app.take_animation_frame();
             p.app.anim_frames.partial = None; // a scene is always whole
-            next_anim = now + crate::vsync::period_ms();
+            let period = crate::vsync::period_ms();
+            next_anim = now + if p.app.anim_frames.calm { period.max(1000.0 / crate::anim::damage::CALM_FPS) } else { period };
         }
         if p.app.content_dirty && !p.dirty_sent && !p.app.hold_paint() {
             p.dirty_sent = true;
