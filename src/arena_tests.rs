@@ -937,6 +937,31 @@ fn hibernate_later_writes_in_background() {
     let _ = std::fs::remove_file(snap_path("later2"));
 }
 
+/// `hibernate_later` of a revived arena rewrites in place on the thread: the next revive waits
+/// for it, the file alone holds the new data, and the footer ends where the kept table says.
+#[test]
+fn hibernate_later_in_place() {
+    let path = snap_path("later-inplace");
+    let a = Arena::create().unwrap();
+    a.enter(|| a.set_root(Box::into_raw(Box::new(vec![7u64; 2_000_000])) as usize));
+    let mut a = a.hibernate(&path).unwrap().revive(&path).unwrap();
+    for round in 1..=3u64 {
+        // Safety: the root is the vector made above, used only by this thread.
+        unsafe { (&mut *(a.root() as *mut Vec<u64>))[round as usize] = 100 + round };
+        let mut h = a.hibernate_later(&path).unwrap();
+        h.wait_written().unwrap();
+        assert_eq!(h.file_len(), Some(std::fs::metadata(&path).unwrap().len()));
+        if round == 2 {
+            h.close_file(); // read on its own, as another process would
+        }
+        a = h.revive(&path).unwrap();
+        let v = unsafe { &*(a.root() as *const Vec<u64>) };
+        assert!((1..=round).all(|r| v[r as usize] == 100 + r) && v[1_999_999] == 7);
+    }
+    drop(a);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Alloc/free throughput (`--ignored alloc_throughput --nocapture`): a mixed workload shaped
 /// like a tab's live blocks (mostly 16-256 B, some up to 4 KiB, a few 20-60 KiB), with a
 /// sliding window of 10k live blocks, then Vec growth by pushes. Prints ns per operation.

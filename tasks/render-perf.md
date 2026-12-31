@@ -135,6 +135,40 @@ an older CPU. Related: tasks/gpu-render.md (Renderer), tasks/render-memory.md, t
   and vello_cpu (fine stripes average a few % apart); panes still spends ~13 ms in non-blur
   filters on the CPU (port drop-shadow / colour matrices to the shader next).
 
+## Putting a tab to sleep blocked the window, 2026-12-31
+
+Owner logs: 240-380 ms worst cases. Measured with `browser --selftest --revive-probe <urls>`
+(it now prints the slow-frame steps of every sleep), release, local machine, YouTube watch page
+(arena 300-400 MB). Three costs on the window thread:
+
+1. Engine freeze finishing an incremental GC that happened to be running: 72-92 ms. Now
+   aborted (`trim_for_hibernation`): 0.2 ms; no collection is in progress when the freeze ends.
+2. Engine freeze re-encoding the script cache (`stencil::finish(all)`) for a page under 8 s old:
+   one 15 MB entry took 45 ms. Unfinished collections now sleep with the tab (they are arena
+   state) and restart their 8 s on revive; only due ones run.
+3. Re-hibernate writing in place synchronously: 9-22 ms here, up to 99 ms in one run. Now on
+   the `arena-write` thread (`Arena::write_behind`); the plan and the footer invalidation stay
+   on the window thread, so a crash part-way still leaves a file that fails to open.
+
+Numbers: first sleep, 8 alternating runs old/new (items 1 and 2 switched), median 120 -> 39 ms;
+long-sleep wake tick 120 -> 121 ms, child revive 4.9 -> 5.0 ms, short wake 241 -> 262 ms (+9%,
+within run noise of 210-320). Re-sleep 17-34 ms -> 15-21 ms. Snapshot size: aborted GC +1-3%
+when one was running; unfinished collections made it no larger. `bench --quick --only hib
+--no-net`: sizes and revive unchanged, re-hibernate 2.1-3.1 -> 1.3-2.0 ms. Idle CPU: no new
+periodic work (not measured).
+
+Remaining, window thread:
+- Page `freeze` handlers and the page-state capture: 10-15 ms on YouTube; first-sleep freeze
+  total still about 20-25 ms, last-frame capture 2 ms, in-place plan 3-14 ms.
+- One run of eight after change 3 and 2 (before 1) took 126 ms; it predates the trim log, so
+  its cause is assumed to be item 1, not shown.
+- Quit / `save_session` writes durably and synchronously: an in-place YouTube rewrite took
+  330-640 ms per tab (1.0-1.5 s for the session). Not the sleep path; would need the write jobs
+  plus one flush wait at the end.
+- Content processes (`hibernate_kept`, `SARKO_PROCESS=1`) still write in place synchronously
+  (off the window thread already).
+- Wake is now the larger stall on YouTube (tick 40-170 ms after a long sleep).
+
 ## panes idle CPU and scroll, 2026-12-30 (measured, no code change)
 
 GTX 1070, release exe at 3b12b36e, gate replay. Run-to-run noise about +-25% with other load.
@@ -176,3 +210,5 @@ node server that serves the page and never answers `/never` (restart it for ever
 SARKO_FRAME_TRACE=0 SARKO_LOG=render=info.
 Not fixed: an animating page can still freeze the load line (engine partial repaint ignores
 ShellUi::load_moved).
+
+- Flaky: `--selftest --chrome` newtab revive check failed once (same-process false) in 14 runs on 2026-12-31; cause not found.

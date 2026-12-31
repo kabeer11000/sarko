@@ -126,8 +126,18 @@ pub(crate) fn save_tab(app: &mut App, dir: &Path, key: &str, i: usize) -> Meta {
     // dropping it later deletes nothing.
     if let State::Asleep(h) = std::mem::replace(&mut app.tabs[i].state, State::Blank) {
         let src = app.snap_path(h.slot());
+        // The next process reads it: a background write must finish before this one exits.
+        let written = h.wait_written();
         drop(h);
-        let _ = std::fs::rename(&src, &snap_path);
+        // A failed write can leave the previous snapshot in place: keeping it would show the
+        // next process an old page. Without one the tab loads its URL.
+        let _ = match written {
+            Ok(()) => std::fs::rename(&src, &snap_path),
+            Err(e) => {
+                log::warn!("tab snapshot not saved: {e}");
+                std::fs::remove_file(&src)
+            }
+        };
     }
     let tab = &app.tabs[i];
     Meta { tab: tab.id, history: tab.history.clone(), hist: tab.hist, title: tab.title.clone(), ..Default::default() }

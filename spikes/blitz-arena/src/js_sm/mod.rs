@@ -810,6 +810,10 @@ unsafe fn finish_gc(cx: *mut JSContext) {
 
 /// Before a hibernation snapshot: drop memory the page cannot observe, so the snapshot
 /// (which skips free large blocks and unreadable or zero pages) is smaller.
+/// - An incremental GC in progress is aborted, not finished (a snapshot must not hold one):
+///   finishing marked and swept the rest of the heap on the window thread, 86-89 ms on
+///   YouTube against 0.2 ms to abort. Its garbage (1-3% of the snapshot) waits for the next
+///   GC after the wake (tasks/render-perf.md).
 /// - Off-thread Ion compiles that finished but were never linked keep their whole LifoAlloc
 ///   (MIR, LIR, code buffer) until the function runs again, up to 100 of them: 3-8 MB per tab
 ///   (tasks/caches.md). Cancelled; a function still hot after the revive compiles again.
@@ -827,7 +831,9 @@ unsafe fn trim_for_hibernation(cx: *mut JSContext) {
     let sel = CompilationSelector { storage: [rt as usize, 0], tag: 3 };
     let bits = knobs().trim;
     unsafe {
-        finish_gc(cx);
+        if mozjs::jsapi::IsIncrementalGCInProgress(cx) {
+            mozjs::jsapi::AbortIncrementalGC(cx);
+        }
         if bits & 1 != 0 {
             cancel_off_thread_ion_compile(&sel);
         }
@@ -977,7 +983,12 @@ impl SpiderMonkey {
 
     pub fn revived(&self, ctx: *mut Context) {
         // with_cx adopts the tab's world (world::enter takes the revive path once per slot).
-        with_cx(ctx, |cx, _| unsafe { mozjs::jsapi::ResetRealmMathRandomSeed(cx) })
+        with_cx(ctx, |cx, c| {
+            // Delazification collections that slept with the tab get their time again: a wake
+            // must not pay for the re-encode (stencil.rs).
+            stencil::restart(c);
+            unsafe { mozjs::jsapi::ResetRealmMathRandomSeed(cx) }
+        })
     }
 
     /// The page is going away before its scripts' collection time was over: keep what they
@@ -987,12 +998,15 @@ impl SpiderMonkey {
     }
 
     pub fn freeze(&self, ctx: *mut Context) {
-        with_cx(ctx, |cx, c| unsafe {
-            // ponytail: iframe realms' collections finish on their own entries, not here
-            // (snapshotted as they are, which is correct, only larger); keep a context
-            // list per slot if frames that compile big scripts are often frozen within COLLECT.
-            stencil::finish(cx, c, true);
-            trim_for_hibernation(cx)
+        // Delazification collections not due yet are snapshotted as they are (correct, only
+        // larger) and re-encoded after a wake: finishing them here blocked the window for
+        // 70-90 ms on YouTube (tasks/render-perf.md).
+        // ponytail: lost if the tab closes asleep (that visit's cache only parses again).
+        // `entry`, not `with_cx`, and due collections first: nothing may run after the trim
+        // aborts a GC (a long-task report is page JS, which could start another).
+        entry(ctx, |cx, c| unsafe {
+            stencil::finish(cx, c, false);
+            trim_for_hibernation(cx);
         });
         // Safety: as in with_cx.
         let c = unsafe { &*(ctx as *const SmCtx) };

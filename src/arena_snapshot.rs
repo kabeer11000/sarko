@@ -396,8 +396,8 @@ impl Arena {
         self.hibernate_inner(path, false, false)
     }
 
-    /// `hibernate` that returns before a full snapshot is written (`write_later`): for the
-    /// browser's tabs. Callers that hand the file to another process first call
+    /// `hibernate` that returns before the snapshot is written (`write_behind`), in full or in
+    /// place: for the browser's tabs. Callers that hand the file to another process first call
     /// `Hibernated::wait_written`.
     pub fn hibernate_later(self, path: &Path) -> io::Result<Hibernated> {
         self.hibernate_inner(path, false, true)
@@ -411,7 +411,7 @@ impl Arena {
 
     fn hibernate_inner(self, path: &Path, durable: bool, later: bool) -> io::Result<Hibernated> {
         let compacting = matches!(&self.backing, Backing::View { snap, .. } if snap.path.as_deref() == Some(path));
-        let this = match self.in_place(Some(path), durable)? {
+        let this = match self.in_place(Some(path), durable, later)? {
             Ok(h) => return Ok(h),
             Err(a) => a,
         };
@@ -431,8 +431,9 @@ impl Arena {
     /// Rewrite only what changed into the snapshot this arena was revived from: `path`, or for
     /// None the writable file of `Hibernated::revive_from_rw`. Err(self) when the arena was not
     /// revived from it, or garbage would outweigh the live data (compaction): the caller then
-    /// writes a full snapshot.
-    fn in_place(self, path: Option<&Path>, durable: bool) -> io::Result<Result<Hibernated, Arena>> {
+    /// writes a full snapshot. With `later` (and a `path`, not `durable`) only the plan and the
+    /// invalidation happen here; the pages are written by `write_behind`.
+    fn in_place(self, path: Option<&Path>, durable: bool, later: bool) -> io::Result<Result<Hibernated, Arena>> {
         let Backing::View { snap: old, file, .. } = &self.backing else { return Ok(Err(self)) };
         if old.path.as_deref() != path || (path.is_none() && !(old.writable && file.is_some())) {
             return Ok(Err(self));
@@ -452,34 +453,45 @@ impl Arena {
             }
             (_, None) => unreachable!("checked above"),
         };
+        let job_file = if later && !durable && path.is_some() { Some(f.try_clone()?) } else { None };
         // Invalidate first: a crash part-way must not leave a valid mix of two states.
         write_at(f, &[0; 16], old.file_len - 16)?;
         if durable {
             f.sync_data()?;
         }
-        // Safety: as for plan above.
-        let end = unsafe {
-            copy_dirty(f, base, &p, old.data_chunks, durable)?;
-            write(f, base, &p, Some(&old.layout), old.file_len)?
+        let file_len = if job_file.is_some() {
+            // Where `write` will end the footer (the sums do not change the table's length).
+            ((p.data_chunks * GRAN + encode_table(&p.layout, &p.modules).len() + 16) as u64).max(old.file_len)
+        } else {
+            // Safety: as for plan above.
+            let end = unsafe { write_dirty(f, base, &p, old, durable)? };
+            if durable {
+                f.sync_data()?;
+            }
+            end
         };
-        if durable {
-            f.sync_data()?;
-        }
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
             _ => None,
         };
-        Ok(Ok(Hibernated { claim: this.release_later(), kept }))
+        let claim = match job_file {
+            Some(file) => this.write_behind(base, p, file, None),
+            None => {
+                WRITE_FAILED[this.slot()].store(false, Ordering::Release); // written above
+                this.release_later()
+            }
+        };
+        Ok(Ok(Hibernated { claim, kept }))
     }
 
     /// `hibernate_to` for an arena revived with `Hibernated::revive_from_rw`: rewrites only
     /// what changed into the file it was revived from (true), or writes a full snapshot into
     /// `fresh` (false), as `hibernate` does for a path.
     pub fn hibernate_kept(self, fresh: File, durable: bool) -> io::Result<(Hibernated, bool)> {
-        match self.in_place(None, durable)? {
+        match self.in_place(None, durable, false)? {
             Ok(h) => Ok((h, true)),
             Err(a) => Ok((a.hibernate_to(fresh, durable)?, false)),
         }
@@ -507,14 +519,9 @@ impl Arena {
         Ok(Hibernated { claim: self.write_full(&f, durable)?.0, kept: None })
     }
 
-    /// `hibernate` of a full snapshot with the writing on the `arena-write` thread: the plan
-    /// (which pages to store) is made here, the arena then stays mapped, untouched, until the
-    /// job has written it into `tmp`, unmapped it and renamed `tmp` to `path`. Writing costs
-    /// about 1 ms per MB of snapshot (YouTube: 170-300 ms), which a hibernate need not wait for
-    /// (tasks/revive-quality.md). Mapping the slot again (`wait_released`) and reading the
-    /// file (`Hibernated::user_word`) wait for the job; if it failed, they report an error and
-    /// the tab reloads from its URL.
-    fn write_later(mut self, file: File, tmp: PathBuf, path: &Path) -> io::Result<Hibernated> {
+    /// `hibernate` of a full snapshot into `tmp`, renamed to `path`, with the writing on the
+    /// `arena-write` thread (`write_behind`); the plan (which pages to store) is made here.
+    fn write_later(self, file: File, tmp: PathBuf, path: &Path) -> io::Result<Hibernated> {
         let (h, base, len) = self.prepare();
         let slot = self.slot();
         // Safety: the slot is mapped and quiescent (module rules: between tasks).
@@ -522,12 +529,26 @@ impl Arena {
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
         let file_len = (p.data_chunks * GRAN + encode_table(&p.layout, &p.modules).len() + 16) as u64;
         let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
-        let job = WriteJob { slot, base, plan: p, file: file.try_clone()?, tmp, path: path.to_path_buf(), backing: std::mem::replace(&mut self.backing, Backing::Gone) };
+        let job_file = file.try_clone()?;
+        let claim = self.write_behind(base, p, job_file, Some((tmp, path.to_path_buf())));
+        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
+    }
+
+    /// Hand the planned writing to the `arena-write` thread: the arena stays mapped, untouched,
+    /// until the job has written it and unmapped it (`rename`: a full snapshot to move into
+    /// place; None: in place, into the file the arena was revived from). Writing costs about
+    /// 1 ms per MB written (YouTube in full: 170-300 ms), which a hibernate need not wait for
+    /// (tasks/revive-quality.md). Mapping the slot again (`wait_released`) and reading the
+    /// file (`Hibernated::user_word`) wait for the job; if it failed, they report an error and
+    /// the tab reloads from its URL.
+    fn write_behind(mut self, base: usize, plan: Plan, file: File, rename: Option<(PathBuf, PathBuf)>) -> Claim {
+        let slot = self.slot();
+        let job = WriteJob { slot, base, plan, file, rename, backing: std::mem::replace(&mut self.backing, Backing::Gone) };
         WRITE_FAILED[slot].store(false, Ordering::Release);
         releasing(slot);
         static WORKER: Worker<WriteJob> = std::sync::OnceLock::new();
         background(&WORKER, "arena-write", job);
-        Ok(Hibernated { claim: self.claim.take().unwrap(), kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
+        self.claim.take().unwrap()
     }
 
     /// Write the whole snapshot into an empty file and release the arena.
@@ -540,6 +561,8 @@ impl Arena {
             f.sync_all()?;
         }
         let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false };
+        // An earlier failed background write of this slot says nothing about this file.
+        WRITE_FAILED[self.slot()].store(false, Ordering::Release);
         Ok((self.release_later(), info))
     }
 }
@@ -640,15 +663,25 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
 /// Per slot: the last background write (`write_later`) failed.
 static WRITE_FAILED: [std::sync::atomic::AtomicBool; MAX_SLOTS] = [const { std::sync::atomic::AtomicBool::new(false) }; MAX_SLOTS];
 
-/// A full snapshot written on the `arena-write` thread (`Arena::write_later`); its work is
-/// its drop.
+/// The in-place rewrite: the dirty pages, then the new chunks, table and footer.
+///
+/// Safety: as for `plan`, which made `p` from `old`.
+unsafe fn write_dirty(f: &File, base: usize, p: &Plan, old: &Mapped, durable: bool) -> io::Result<u64> {
+    // Safety: forwarded.
+    unsafe {
+        copy_dirty(f, base, p, old.data_chunks, durable)?;
+        write(f, base, p, Some(&old.layout), old.file_len)
+    }
+}
+
+/// A snapshot written on the `arena-write` thread (`Arena::write_behind`); its work is its
+/// drop.
 struct WriteJob {
     slot: usize,
     base: usize,
     plan: Plan,
     file: File,
-    tmp: PathBuf,
-    path: PathBuf,
+    rename: Option<(PathBuf, PathBuf)>, // (tmp, path) of a full snapshot
     backing: Backing,
 }
 
@@ -659,10 +692,16 @@ unsafe impl Send for WriteJob {}
 impl Drop for WriteJob {
     fn drop(&mut self) {
         // Safety: the slot stays mapped and untouched until the unmap below.
-        let written = unsafe { write(&self.file, self.base, &self.plan, None, 0) };
+        let written = unsafe {
+            match (&self.rename, &self.backing) {
+                (Some(_), _) => write(&self.file, self.base, &self.plan, None, 0),
+                (None, Backing::View { snap, .. }) => write_dirty(&self.file, self.base, &self.plan, snap, false),
+                (None, _) => Err(io::ErrorKind::InvalidInput.into()), // in place is only for views
+            }
+        };
         let open = unmap_backing(self.slot, std::mem::replace(&mut self.backing, Backing::Gone));
         drop(open); // closes a file the arena was revived from: `path` can be replaced now
-        let renamed = written.and_then(|_| std::fs::rename(&self.tmp, &self.path));
+        let renamed = written.and_then(|_| self.rename.as_ref().map_or(Ok(()), |(tmp, path)| std::fs::rename(tmp, path)));
         if renamed.is_err() {
             WRITE_FAILED[self.slot].store(true, Ordering::Release);
         }

@@ -201,8 +201,12 @@ fn sleep(app: &mut App, i: usize) -> Result<(f64, f64), String> {
     let t0 = Instant::now();
     loop {
         let t = Instant::now();
+        crate::framelog::take_causes();
         match app.sleep(i) {
-            Ok((snap, _)) => return Ok((ms(t), snap)),
+            Ok((snap, bytes)) => {
+                let total = ms(t);
+                println!("  sleep steps: total {total:.1} ms, {} MB{}", bytes >> 20, crate::framelog::describe(&crate::framelog::take_causes()));                return Ok((total, snap));
+            }
             Err(e) if t0.elapsed() > Duration::from_secs(10) => return Err(e),
             Err(_) => pump(app, Duration::from_millis(20), false),
         }

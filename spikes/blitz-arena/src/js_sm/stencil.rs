@@ -45,7 +45,7 @@ const DISK_CAP: u64 = 256 << 20;
 /// Longer entries leave memory once their file is written (a page rarely decodes one twice).
 const DISK_ONLY: usize = 4 << 20;
 /// How long a script compiled on a miss collects delazifications before its entry is
-/// re-encoded (at the end of the first engine entry after that, or earlier at freeze). Long
+/// re-encoded (at the end of the first engine entry after that). Long
 /// enough for a big application to start: YouTube still runs new code after 4 s.
 pub(crate) const COLLECT: std::time::Duration = std::time::Duration::from_secs(8);
 /// Largest entry (XDR bytes as compiled) that collects: the re-encode runs on the page thread
@@ -642,7 +642,8 @@ pub(super) unsafe fn prefetch(cx: *mut JSContext, slot: usize, src: &str, file: 
 /// A classic script compiled on a miss whose ScriptSourceObject holds its stencil and adds
 /// every function compiled lazily from it (JS::StartCollectingDelazifications). `finish`
 /// re-encodes it as the entry (EncodeStencil merges the delazifications in) at the end of the
-/// first outermost entry after `due`, or at freeze; `abort` drops it when the realm goes away.
+/// first outermost entry after `due` (a hibernated tab keeps it and restarts it on revive), or
+/// when the page is left; `abort` drops it when the realm goes away.
 /// Lives in the tab's arena (SmCtx::collecting, traced by trace_ctx), like the stencil and
 /// delazifications it keeps alive; one per miss, so bounded by the scripts a page compiles.
 /// Modules do not collect: SpiderMonkey's full parser stops lazy parsing for the rest of a
@@ -674,6 +675,13 @@ unsafe fn collect(cx: *mut JSContext, script: mozjs::jsapi::HandleScript, stenci
     let h = Box::new(Heap::default());
     h.set(script.get());
     current().collecting.borrow_mut().push(Collecting { script: h, miss, due: std::time::Instant::now() + COLLECT });
+}
+
+/// Give `c`'s collections COLLECT from now (after a revive; an `Instant` may also be from an
+/// earlier boot).
+pub(super) fn restart(c: &SmCtx) {
+    let due = std::time::Instant::now() + COLLECT;
+    c.collecting.borrow_mut().iter_mut().for_each(|p| p.due = due);
 }
 
 /// Re-encode `c`'s collections that are due (all of them with `all`) as their cache entries:
