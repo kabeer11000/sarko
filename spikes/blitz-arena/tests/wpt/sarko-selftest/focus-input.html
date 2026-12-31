@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- Autofocus at load, focus() scrolling, the Tab order, keys with nothing focused, number
+     arrows and word deletion (src/input). -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<input id="skip" autofocus style="display:none">
+<input id="auto" autofocus>
+<input id="second" tabindex="2">
+<button id="hidden" style="visibility:hidden">h</button>
+<input id="first" tabindex="1">
+<input id="num" type="number" value="5">
+<textarea id="area">one two</textarea>
+<div style="height:3000px"></div>
+<button id="far">far</button>
+<script>
+const TAB = "\uE004";
+promise_test(async () => {
+  await new Promise(requestAnimationFrame);
+  assert_equals(document.activeElement.id, "auto");
+}, "the first rendered autofocus element is focused");
+promise_test(async () => {
+  document.activeElement.blur();
+  let target;
+  document.addEventListener("keydown", (e) => { target = e.target.localName; }, { once: true });
+  await test_driver.send_keys(document.body, TAB);
+  assert_equals(target, "body", "keydown with nothing focused");
+  assert_equals(document.activeElement.id, "first");
+  await test_driver.send_keys(document.body, TAB);
+  assert_equals(document.activeElement.id, "second");
+  await test_driver.send_keys(document.body, TAB);
+  assert_equals(document.activeElement.id, "auto");
+  await test_driver.send_keys(document.body, TAB);
+  assert_equals(document.activeElement.id, "num", "a hidden button is skipped");
+}, "Tab follows tabindex, then tree order");
+promise_test(async () => {
+  const seen = [];
+  for (const t of ["beforeinput", "input", "change"]) num.addEventListener(t, () => seen.push(t));
+  num.focus();
+  await test_driver.send_keys(num, "\uE013");
+  assert_equals(num.value, "6");
+  assert_array_equals(seen, ["beforeinput", "input", "change"]);
+}, "ArrowUp steps a number input");
+promise_test(async () => {
+  let type;
+  area.addEventListener("beforeinput", (e) => { type = e.inputType; });
+  area.focus();
+  area.select();
+  await test_driver.send_keys(area, "\uE009\uE003");
+  assert_in_array(type, ["deleteContentBackward"]);
+}, "Ctrl+Backspace over a selection deletes content");
+promise_test(async () => {
+  far.focus({ preventScroll: true });
+  assert_equals(scrollY, 0);
+  far.blur();
+  far.focus();
+  assert_greater_than(scrollY, 0);
+  scrollTo(0, 0);
+}, "focus() scrolls its element into view unless told not to");
+</script>

@@ -623,7 +623,7 @@
       const [x, y, w, h] = N(OP.rect, this.__sarko_id);
       return { x, y, width: w, height: h, left: x, top: y, right: x + w, bottom: y + h };
     }
-    focus(options) { const v = options?.focusVisible; N(1170, this.__sarko_id, v === undefined ? -1 : +!!v); } // input/focus.rs: the focusing steps, synchronously
+    focus(options) { const v = options?.focusVisible; N(1170, this.__sarko_id, v === undefined ? -1 : +!!v, +!!options?.preventScroll); } // input/focus.rs: the focusing steps, synchronously
     blur() { N(1171, this.__sarko_id); }
     // HTML click(): nothing on a disabled form control or during its own click.
     click() {

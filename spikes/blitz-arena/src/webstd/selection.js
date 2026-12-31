@@ -594,9 +594,9 @@
     const ranges = noBefore ? [] : targetRanges(inputType, gran);
     if (!noBefore && !fire(host, 'beforeinput', globalThis.InputEvent, Object.assign({ cancelable: true, targetRanges: ranges }, init))) return 1;
     if (before) before();
-    // A deletion with nothing to delete fires no input event.
+    // A deletion that changes nothing (at an edge, of non-editable content) fires no input event.
     let watch = null;
-    if (ranges.length === 1 && ranges[0].collapsed && inputType.startsWith('delete') && host.firstChild) {
+    if (inputType.startsWith('delete') && host.firstChild) {
       watch = new globalThis.MutationObserver(() => {});
       watch.observe(host, { subtree: true, childList: true, characterData: true, attributes: true });
     }
@@ -609,7 +609,11 @@
     if (!idle) fire(host, 'input', globalThis.InputEvent, init);
     return 1;
   }
-  const deleteKey = (inputType, cmd, ctrl, dir) => userEdit(inputType, cmd, null, null, () => { if (ctrl && selection.isCollapsed) selection.modify('extend', dir, 'word'); }, false, ctrl ? 'word' : 'character');
+  // Ctrl deletes a word, unless there is a selection to delete.
+  const deleteKey = (cmd, ctrl, back) => {
+    const word = !!ctrl && selection.isCollapsed;
+    return userEdit('delete' + (word ? 'Word' : 'Content') + (back ? 'Backward' : 'Forward'), cmd, null, null, () => { if (word) selection.modify('extend', back ? 'backward' : 'forward', 'word'); }, false, word ? 'word' : 'character');
+  };
   // Home / End. ponytail: the line is the run of text between <br>s in the caret's block,
   // not the laid-out line.
   function lineEdge(end, extend) {
@@ -643,8 +647,8 @@
         else selection.modify(shift ? 'extend' : 'move', fwd ? 'forward' : 'backward', ctrl ? 'word' : 'character');
         return 1;
       }
-      case 'Backspace': return deleteKey(ctrl ? 'deleteWordBackward' : 'deleteContentBackward', 'delete', ctrl, 'backward');
-      case 'Delete': return deleteKey(ctrl ? 'deleteWordForward' : 'deleteContentForward', 'forwarddelete', ctrl, 'forward');
+      case 'Backspace': return deleteKey('delete', ctrl, true);
+      case 'Delete': return deleteKey('forwarddelete', ctrl, false);
       // A plaintext-only host has no paragraphs: Enter inserts a line break (HTML 6.8.1).
       case 'Enter': return shift || (document.designMode !== 'on' && /^plaintext-only$/i.test((hostOf(selection.anchorNode) || document.body).getAttribute('contenteditable') || '')) ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
     }

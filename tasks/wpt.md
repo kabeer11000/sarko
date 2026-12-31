@@ -1,5 +1,49 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Focus and input events (2026-12-31, branch wpt-input)
+
+Linux VM, `--profile fast`, 4 jobs; before = /mnt/nvme/sarko/tf/full.json.
+
+| folder | before | after |
+|---|---|---|
+| input-events | 2758 / 3366 | 2767 / 3366 |
+| html/interaction/focus | 368 / 824 | 391 / 824 |
+| editing | 113908 / 117017 | 113918 / 117017 |
+| uievents | 409 / 485 | 409 / 485 |
+
+No passing subtest lost.
+
+Done (src/input unless said):
+- `autofocus` never ran (blitz-dom's feature is off). A rendering step of the top document.
+- `focus()` did not scroll; now does, `preventScroll` honoured. Two js.html checks that need the
+  page at the top pass `preventScroll`.
+- Tab: positive tabindex order, hidden / inert / disabled skipped, keydown dispatched on the
+  first Tab too (Blitz's tree-order default is cancelled in bridge.rs).
+- Keys with nothing focused target the body, not `<html>`.
+- ArrowUp/Down step `<input type=number>`; Ctrl+Backspace/Delete in text controls report
+  delete* input types; a contenteditable deletion that changes nothing fires no `input`.
+- `getTargetRanges()` hides ranges of a shadow tree from outside; `tabIndex` on SVG and frame.
+- Check: `SARKO_WPT_MANIFEST=sarko-input.txt` (5/5).
+
+Gates: `--selftest` default, `--jstest` (1 FAIL "navigator device APIs", as before),
+`--interaction` 47, `--forms` 53, `--jsrevive` pass. Not run: `bench`, `cargo test`, `--anim`,
+`--media`, `--process`, sarko-host, reftests, Windows build.
+
+Cost, not measured: `focus()` flushes layout; a page without `[autofocus]` is walked once per
+frame with DOM changes until something is focused.
+
+Skipped:
+- focusgroup (about 250) and focusreset (about 45): tentative proposals.
+- Undo/redo in contenteditable (Ctrl+Z does nothing): needs an undo stack. Highest real-site
+  value of what is left.
+- Rich cut/paste (no text/html from a contenteditable cut); `getSelection()` of a text control.
+- Target ranges and DOM results of deletions across blocks, lists and table cells (most of the
+  input-events rest): src/editing.
+- `getTargetRanges()` empty after dispatch: two WPT files ask for opposite things.
+- Focus fixup when the focused element is disabled or hidden; autofocus and keys inside frames;
+  autofocus tests using `window.open` (no other-window objects); `summary.tabIndex` (no own
+  interface class).
+
 ## idlharness: dom, cssom, cssom-view (2026-12-31)
 
 Windows, release, 1 job; before = the tree at 14:29, after = the tree with this change (other

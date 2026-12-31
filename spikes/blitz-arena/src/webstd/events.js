@@ -205,8 +205,15 @@
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     globalThis[name] = C;
   }
+  // A range is hidden from listeners outside the shadow tree it points into.
+  const sees = (from, node) => { const root = node.getRootNode(); for (let n = from; n;) { const r = n.getRootNode(); if (r === root) return true; n = r.host; } return false; };
   Object.defineProperty(globalThis.InputEvent.prototype, 'getTargetRanges', {
-    value: function getTargetRanges() { return (ranges.get(this) || []).slice(); },
+    value: function getTargetRanges() {
+      const list = ranges.get(this) || [], at = this.currentTarget;
+      if (!at) return list.slice();
+      const from = at.nodeType ? at : document;
+      return list.filter((r) => sees(from, r.startContainer) && sees(from, r.endContainer));
+    },
     writable: true, enumerable: true, configurable: true,
   });
   // HTML: BeforeUnloadEvent.returnValue is a DOMString ("" by default) shadowing the boolean

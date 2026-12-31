@@ -2,12 +2,12 @@
 //! objects (live .value/.checked, activeElement, focus()/blur(), change and keypress), and
 //! the `EventHandler` that forwards every event Blitz's driver dispatches.
 
-use super::{CONTEXT_MENU, KEY_PREVENTED, MOVE_TO_JS, rt};
+use super::{CONTEXT_MENU, KEY_PREVENTED, MOVE_TO_JS, TAB, rt};
 use crate::engine::Root;
 use crate::js;
 use blitz_dom::{Document, EventDriver, EventHandler, NodeId};
 use blitz_traits::events::{DomEvent, DomEventData as D, EventState, PointerCoords, UiEvent};
-use keyboard_types::Modifiers;
+use keyboard_types::{Key, Modifiers, NamedKey};
 use std::fmt::Write as _;
 
 // ---------------------------------------------------------------------------------------
@@ -147,9 +147,24 @@ pub(super) const SHIM: &str = r#"(function () {
         && fire(t, 'beforeinput', { inputType: 'deleteByCut', data: null, dataTransfer: null, isComposing: false }, IE, true);
       pendingInput = ok ? [t, 'deleteByCut', null] : null;
     }
-    if (ok && type === 'keydown' && !p.ctrlKey && !p.altKey && textControl(t)) {
-      const k = p.key;
-      const it = [...k].length === 1 ? 'insertText' : k === 'Backspace' ? 'deleteContentBackward' : k === 'Delete' ? 'deleteContentForward' : k === 'Enter' && t.localName === 'textarea' ? 'insertLineBreak' : null;
+    // ArrowUp / ArrowDown step a number input (HTML: beforeinput, input, change).
+    if (ok && type === 'keydown' && (p.key === 'ArrowUp' || p.key === 'ArrowDown') && !p.ctrlKey && !p.altKey && !p.shiftKey && textControl(t) && t.type === 'number') {
+      ok = false; // the caret stays
+      if (fire(t, 'beforeinput', { inputType: 'insertReplacementText', data: null, dataTransfer: null, isComposing: false }, IE, true)) {
+        const before = t.value;
+        try { if (p.key === 'ArrowUp') t.stepUp(); else t.stepDown(); } catch (e) {} // step=any
+        if (t.value !== before) {
+          fire(t, 'input', { inputType: 'insertReplacementText', data: null, dataTransfer: null, isComposing: false }, IE);
+          fire(t, 'change', {}, Ev);
+          if (focusValue && focusValue[0] === t) focusValue[1] = t.value;
+        }
+      }
+    }
+    const k = p.key, erase = k === 'Backspace' || k === 'Delete';
+    if (ok && type === 'keydown' && (!p.ctrlKey || erase) && !p.altKey && textControl(t)) {
+      // Ctrl deletes a word, unless there is a selection to delete.
+      const unit = p.ctrlKey && !d.textSel ? 'Word' : 'Content';
+      const it = [...k].length === 1 ? 'insertText' : k === 'Backspace' ? 'delete' + unit + 'Backward' : k === 'Delete' ? 'delete' + unit + 'Forward' : k === 'Enter' && t.localName === 'textarea' ? 'insertLineBreak' : null;
       if (it) {
         const data = it === 'insertText' ? k : null;
         pendingInput = [t, it, data];
@@ -209,6 +224,7 @@ impl EventHandler for Bridge {
             CONTEXT_MENU.set(true);
         }
         if !r.js.has_ctx() {
+            take_tab(self.0, event, doc, state);
             return;
         }
         match &event.data {
@@ -220,7 +236,17 @@ impl EventHandler for Bridge {
         if std::env::var_os("SARKO_INPUT_DEBUG").is_some() && matches!(event.data, D::Focus(_) | D::Blur(_)) {
             log::info!(target: "input", "{} {:?}", event.name(), target);
         }
-        let id = if target == doc.inner().root_node().id { 0.0 } else { target.as_u64() as f64 };
+        // With nothing focused Blitz targets keys at <html>; UI Events says the body.
+        let target_js = if matches!(event.data, D::KeyDown(_) | D::KeyUp(_)) {
+            let inner = doc.inner();
+            let body = inner.try_root_element().filter(|r| r.id == target).and_then(|r| {
+                r.children.iter().copied().find(|&c| inner.get_node(c).and_then(|n| n.element_data()).is_some_and(|e| e.name.local == blitz_dom::local_name!("body")))
+            });
+            body.unwrap_or(target)
+        } else {
+            target
+        };
+        let id = if target_js == doc.inner().root_node().id { 0.0 } else { target_js.as_u64() as f64 };
         let mut json = event_json(event);
         // Key events on a text control say whether its editor has a selection (the shim's cut
         // check; selectionStart/End are not wired to the editor yet).
@@ -250,7 +276,24 @@ impl EventHandler for Bridge {
         if doc.inner().get_node(target).is_none() {
             state.prevent_default();
         }
+        if !prevented {
+            take_tab(self.0, event, doc, state);
+        }
     }
+}
+
+/// Tab's default action is ours (focus.rs: tabindex order, rendered elements only), not Blitz's
+/// tree order. A frame's keydown passes its <iframe> first: that one is left to the frame.
+fn take_tab(p: *mut Root, event: &DomEvent, doc: &mut dyn Document, state: &mut EventState) {
+    let D::KeyDown(k) = &event.data else { return };
+    if !matches!(k.key, Key::Named(NamedKey::Tab)) || k.modifiers.ctrl() || k.modifiers.alt() {
+        return;
+    }
+    if doc.inner().get_node(event.target).and_then(|n| n.element_data()).is_some_and(|e| e.sub_doc_data().is_some()) {
+        return;
+    }
+    TAB.set(Some((p as usize, k.modifiers.shift())));
+    state.prevent_default();
 }
 
 fn jstr(out: &mut String, s: &str) {

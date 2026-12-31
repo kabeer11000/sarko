@@ -117,6 +117,9 @@ pub struct JsState {
     pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
+    /// HTML "autofocus processed flag", and the DOM generation last searched (input/focus.rs).
+    pub(crate) autofocus_done: bool,
+    pub(crate) autofocus_seen: u64,
     /// The viewport changed size: `resize` is due at the next rendering opportunity (run_frame).
     pub resized: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
@@ -979,6 +982,7 @@ fn scroll_waiting(doc: &mut BaseDocument) -> Ret {
 /// Both get the frame time: the display's latest vblank (src/vsync.rs), else `now`.
 pub fn run_frame(p: *mut Root, now: f64) {
     crate::input::scroll_steps(p, now); // also for pages without scripts
+    crate::input::autofocus(p); // likewise, and before rAF callbacks
     let r = root(p);
     if !r.js.has_ctx() {
         return;
