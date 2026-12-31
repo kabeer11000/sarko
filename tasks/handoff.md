@@ -1,5 +1,10 @@
 # Lead handoff (resume point)
 
+## 2026-12-31 10:55: alpha-20261231-4 released
+- Engine isolation phase 1 done (tasks/engine-isolation.md); next: phase 4 (process per tab), owner has not objected.
+- Load-bar fixes and `load: still waiting` log lines (tasks/first-load.md); Instagram case not reproduced, read owner's log.
+- Gemini serves a new signed-out message box; live check selector updated.
+
 ## 2026-12-31 08:26: alpha-20261231-3 released
 - Smooth scrolling and next-frame scroll events (tasks/wpt.md, +165 subtests in the touched folders).
 - Tab sleep blocks less (tasks/render-perf.md). One unexplained newtab revive failure in 14 --chrome runs.
