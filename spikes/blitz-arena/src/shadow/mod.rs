@@ -11,6 +11,8 @@ type HashSet<K> = std::collections::HashSet<K, foldhash::fast::FixedState>;
 mod html;
 mod slots;
 mod styles;
+mod template_for;
+pub(crate) use template_for::may_patch;
 pub use html::native;
 pub use slots::after_op;
 pub use styles::scope_css;

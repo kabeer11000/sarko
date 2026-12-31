@@ -348,3 +348,10 @@ strings under `arena::outside`; nothing keeps arena memory.
 ## engine stats hook (2026-12-31)
 `stats::SINK` (OnceLock of two exe function pointers, set by the browser before the engine
 starts, outside arenas). Nothing allocated, nothing arena data depends on.
+
+## 2026-12-31: Web Audio (src/webstd/webaudio)
+- Graphs live in the tab's JsState: plain Rust collections, no statics, hashes or handles.
+- symphonia (decodeAudioData) builds codec registries and Huffman tables lazily: it runs only
+  inside `arena::outside`, and its result is copied into the arena.
+- `output::STREAMS` (WASAPI clients) is a process global outside arenas, keyed by the graph's
+  address; nothing in an arena points to it and entries are reopened on demand.

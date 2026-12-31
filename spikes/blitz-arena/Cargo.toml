@@ -53,6 +53,9 @@ base64 = "0.22"
 # Root store of src/net.rs and WebSocket TLS (src/web/socket.rs).
 webpki-roots = "1"
 
+# Web Audio decodeAudioData (src/webstd/webaudio/decode.rs): pure Rust decoders, MPL-2.0.
+symphonia = { version = "0.6", default-features = false, features = ["aac", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+
 # SpiderMonkey, the JS engine (src/js_sm, tasks/js-engine.md). Prebuilt library: Windows needs the
 # MSVC toolchain (rust-toolchain.toml).
 mozjs = "=0.29.1"

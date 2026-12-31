@@ -110,6 +110,8 @@ pub struct JsState {
     pub text: crate::webstd::encoding::State,
     /// CompressionStream / DecompressionStream coders in progress (webstd/compress.rs).
     pub compress: crate::webstd::compress::State,
+    /// Web Audio graphs (webstd/webaudio).
+    pub audio: crate::webstd::webaudio::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -454,11 +456,16 @@ fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
     crate::modules::JS_MIME.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
-/// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
+/// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs), then
+/// `<template for>` patching (shadow/template_for.rs).
 pub(crate) fn declarative_shadow(p: *mut Root) {
     let r = root(p);
     let top = r.doc.root_node().id;
     r.js.shadow.declarative(&mut r.doc, top, false);
+    // ponytail: a template[for] that exists only inside another template's contents is not found.
+    if r.doc.query_selector("template[for]").is_ok_and(|t| t.is_some()) {
+        r.js.shadow.patch_templates(&mut r.doc, top, true);
+    }
 }
 
 /// Build the Script entry for a <script> element (None if it must not run).
@@ -1585,6 +1592,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     if dsd {
                         sh.declarative(doc, tmp, true);
                     }
+                    if crate::shadow::may_patch(arg(1).str()) {
+                        sh.patch_templates(doc, tmp, false);
+                    }
                     let kids = doc.get_node(tmp).unwrap().children.to_vec();
                     sh.clear(doc, n);
                     let dirty = sh.insert(doc, n, &kids, None);
@@ -1596,6 +1606,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     doc.mutate().set_inner_html(n, arg(1).str());
                     if dsd {
                         sh.declarative(doc, n, true);
+                    }
+                    if crate::shadow::may_patch(arg(1).str()) {
+                        sh.patch_templates(doc, n, false);
                     }
                 }
                 if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
@@ -2012,6 +2025,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1220..=1229 => crate::webstd::crypto::native(op, a), // instagram: Web Crypto ciphers (webstd/crypto.js)
         1230..=1239 => crate::session::native(op, a), // session: page state capture (webstd/pagestate.js)
         1240..=1249 => crate::webstd::xpath::native(p, op, a), // XPath 1.0 (webstd/xpath.js)
+        1250..=1269 => crate::webstd::webaudio::native(p, op, a), // Web Audio (webstd/webaudio.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }
