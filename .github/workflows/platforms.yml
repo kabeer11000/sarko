@@ -5,10 +5,7 @@
 name: platforms
 
 on:
-  push:
-    branches: [master]
-    paths-ignore: ["tasks/**", "**.md"]
-  workflow_dispatch:
+  workflow_dispatch: # by hand only (owner, 2026-12-31): no run on every push
 
 defaults:
   run:
