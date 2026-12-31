@@ -113,7 +113,7 @@ pub(crate) fn handle_of(out: &Arc<crate::render::video::Out>) -> f64 {
 /// Whether a player of the tab in arena `slot` is playing (keeps the tab unthrottled and live,
 /// engine.rs App::throttled / auto_sleep). ponytail: muted playback counts as audible.
 pub fn audible(slot: usize) -> bool {
-    arena::outside(|| PLAYERS.lock().is_ok_and(|all| all.iter().any(|e| e.slot == slot && e.player.shared.lock().is_ok_and(|s| s.playing))))
+    crate::webstd::webaudio::output::audible(slot) || arena::outside(|| PLAYERS.lock().is_ok_and(|all| all.iter().any(|e| e.slot == slot && e.player.shared.lock().is_ok_and(|s| s.playing))))
 }
 
 /// Per tick for each live tab (engine.rs tick_js): hidden tabs' players skip converting video
@@ -157,6 +157,7 @@ pub fn set_visibility(slot: usize, doc: &BaseDocument, hidden: bool) {
 /// them (no script runs at close), and a new tab reusing the arena slot would otherwise paint
 /// the old video's frame on a node with the same id.
 pub fn on_close(slot: usize) {
+    crate::webstd::webaudio::output::on_close(slot);
     arena::outside(|| {
         // A content process's players are in its broker.
         if proxy::remote().is_some() {

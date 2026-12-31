@@ -143,6 +143,9 @@ fn score(r: &Value) -> (usize, usize) {
 
 /// Runs the selected tests. Returns (passed, total) subtests.
 pub fn run(filter: Option<&str>) -> (usize, usize) {
+    // Tests start AudioContexts without a gesture (content processes inherit the variable).
+    // SAFETY: the runner sets it before it starts any thread.
+    unsafe { std::env::set_var("SARKO_AUTOPLAY", "1") };
     let shard = arg("--wpt-shard").and_then(|s| {
         let (i, n) = s.split_once('/')?;
         Some((i.parse().ok()?, n.parse().ok()?)).filter(|&(i, n): &(u64, u64)| i >= 1 && i <= n)

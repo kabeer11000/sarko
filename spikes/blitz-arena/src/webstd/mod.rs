@@ -18,6 +18,7 @@ pub mod import_map; // import maps (jsdom.rs resolve); no ops
 pub mod inner_text; // recaptcha stream: innerText, ops 1210..=1219
 pub mod observe; // observers stream: ops 820..=839
 pub mod svg;
+pub mod webaudio; // Web Audio (offline rendering): ops 1250..=1269
 pub mod wpt;
 pub mod xpath; // DOM XPath: ops 1240..=1249
 

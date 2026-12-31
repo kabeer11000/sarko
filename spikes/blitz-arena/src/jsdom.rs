@@ -110,6 +110,8 @@ pub struct JsState {
     pub text: crate::webstd::encoding::State,
     /// CompressionStream / DecompressionStream coders in progress (webstd/compress.rs).
     pub compress: crate::webstd::compress::State,
+    /// Web Audio graphs (webstd/webaudio).
+    pub audio: crate::webstd::webaudio::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -2023,6 +2025,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1220..=1229 => crate::webstd::crypto::native(op, a), // instagram: Web Crypto ciphers (webstd/crypto.js)
         1230..=1239 => crate::session::native(op, a), // session: page state capture (webstd/pagestate.js)
         1240..=1249 => crate::webstd::xpath::native(p, op, a), // XPath 1.0 (webstd/xpath.js)
+        1250..=1269 => crate::webstd::webaudio::native(p, op, a), // Web Audio (webstd/webaudio.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

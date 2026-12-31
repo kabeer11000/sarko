@@ -1,5 +1,35 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Web Audio: offline and real-time (2026-12-31)
+
+webaudio/ (240 files, Linux VM, 4 jobs): **694 / 1471 -> 4098 / 4220** subtests. 34 old
+"passes" changed name or now fail: ctor tests whose subtest names held the old error text, and
+audit summary lines that said "ran successfully" when nothing ran.
+
+- `src/webstd/webaudio.js` (lazy, on first use): interfaces and argument checks.
+  `src/webstd/webaudio/`: graph, AudioParam timelines, DSP, decodeAudioData (symphonia, run
+  outside the arena) and `output.rs`. Ops 1250..=1269.
+- Real time: the page thread renders 128-frame blocks on a 10 ms timer until 60 ms is queued
+  (up to 200 ms after underruns). The timer stops when nothing is scheduled or audible; the
+  clock then moves when read. A context is suspended until a user gesture
+  (`SARKO_AUTOPLAY=1`, set by the WPT runner, lifts that). Finished and dropped nodes are freed.
+  No allocation per block.
+- One output function, `webstd::webaudio::output::play(stream, rate, channels, interleaved)`:
+  Windows WASAPI in this process; **content processes have no device, so process-per-tab mode is
+  silent until the broker side is added at the top of `play`**. Linux and macOS have no backend.
+- Checks: `cargo test -p blitz-arena --lib webaudio`;
+  `SARKO_WPT_MANIFEST=sarko-webaudio.txt browser --selftest --wpt` (pumping, ended, idle clock,
+  suspend, decode). https://highpass.alexmichael.net loads with 0 JS errors (not heard or
+  clicked through).
+
+Not done: AudioWorklet, ScriptProcessorNode, media element/stream nodes, renderSizeHint
+(36 subtests), streaming offline rendering and OfflineAudioContext.close(), playbackStats,
+HRTF (rendered as equal-power), detached-frame behaviour. convolution-mono-mono: the error is
+now at the last sample where the reference is 0, so its ratio is infinite (3 subtests).
+Ceilings: a page task longer than the queue underruns; decodeAudioData blocks the page and
+resamples linearly; WaveShaper oversampling is linear. **Not heard on any device, and Windows
+output is only compile-checked.** `bench` not run.
+
 ## idlharness: dom, cssom, cssom-view (2026-12-31)
 
 Windows, release, 1 job; before = the tree at 14:29, after = the tree with this change (other

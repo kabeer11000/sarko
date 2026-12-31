@@ -96,6 +96,18 @@ for (const n of ['CanvasRenderingContext2D', 'ImageData', 'CanvasGradient', 'Can
 }
 globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise.resolve(src));
 
+// ---------------------------------------------------------------------------- Web Audio
+{
+  const names = ('BaseAudioContext AudioContext OfflineAudioContext OfflineAudioCompletionEvent AudioBuffer AudioNode AudioParam AudioDestinationNode AudioListener ' +
+    'AudioScheduledSourceNode OscillatorNode PeriodicWave AudioBufferSourceNode ConstantSourceNode GainNode DelayNode BiquadFilterNode IIRFilterNode ' +
+    'WaveShaperNode StereoPannerNode PannerNode ConvolverNode ChannelSplitterNode ChannelMergerNode DynamicsCompressorNode AnalyserNode').split(' ');
+  let audio = null;
+  const api = () => audio || (audio = tagged(new Function('N', N(OP.module, 'webaudio'))(N), names));
+  for (const n of names) {
+    Object.defineProperty(globalThis, n, { get: () => api()[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true });
+  }
+}
+
 // ---------------------------------------------------------------------------- SVG text measures
 // SVGTextContentElement (SVG 2 11.5) over the canvas text shaper: advance widths in the
 // element's font. ponytail: no dx/dy, textLength or per-character positions; tspans count

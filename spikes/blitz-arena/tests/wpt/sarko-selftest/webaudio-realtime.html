@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>AudioContext pumps, ends sources, idles and decodes</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script>
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// 16-bit mono PCM: `frames` samples of 0.5 at 8 kHz.
+function wav(frames) {
+  const b = new DataView(new ArrayBuffer(44 + 2 * frames));
+  const tag = (at, s) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
+  tag(0, 'RIFF'); b.setUint32(4, 36 + 2 * frames, true); tag(8, 'WAVEfmt ');
+  [[16, 4], [1, 2], [1, 2], [8000, 4], [16000, 4], [2, 2], [16, 2]].reduce((at, [v, n]) => { n === 4 ? b.setUint32(at, v, true) : b.setUint16(at, v, true); return at + n; }, 16);
+  tag(36, 'data'); b.setUint32(40, 2 * frames, true);
+  for (let i = 0; i < frames; i++) b.setInt16(44 + 2 * i, 16384, true);
+  return b.buffer;
+}
+
+promise_test(async () => {
+  const context = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  assert_equals(context.state, 'suspended');
+  await context.resume();
+  assert_equals(context.state, 'running');
+
+  const bytes = wav(800);
+  const buffer = await context.decodeAudioData(bytes);
+  assert_equals(bytes.byteLength, 0, 'the input is detached');
+  assert_equals(buffer.length, 4800, 'resampled to the context rate');
+  assert_approx_equals(buffer.getChannelData(0)[100], 0.5, 1e-4);
+
+  const gain = context.createGain();
+  gain.gain.setTargetAtTime(0.5, context.currentTime, 0.05);
+  gain.connect(context.createDynamicsCompressor()).connect(context.createStereoPanner()).connect(context.destination);
+  const start = context.currentTime;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.createBiquadFilter()).connect(gain);
+  const ended = new Promise((r) => { source.onended = r; });
+  source.start();
+  await ended;
+  assert_greater_than(context.currentTime, start + 0.09, 'the clock ran while playing');
+
+  // Past the tail the pump stops; the clock still follows real time.
+  await wait(1600);
+  const idle = context.currentTime;
+  await wait(200);
+  assert_greater_than(context.currentTime, idle + 0.1, 'the clock runs while idle');
+  assert_less_than(context.currentTime, idle + 1);
+
+  await context.suspend();
+  const held = context.currentTime;
+  await wait(100);
+  assert_equals(context.currentTime, held);
+  await context.close();
+  assert_equals(context.state, 'closed');
+}, 'real-time AudioContext');
+</script>
