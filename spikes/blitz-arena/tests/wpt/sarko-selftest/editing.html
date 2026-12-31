@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- designMode editing, keys in a frame, ranges from another document, undo/redo. -->
+<meta charset="utf-8">
+<title>sarko: designMode, frame typing and contenteditable undo</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<div contenteditable></div>
+<iframe srcdoc="<!doctype html><script>document.designMode='on';</script><script src='/resources/testdriver.js'></script><script src='/resources/testdriver-vendor.js'></script><script src='/resources/testdriver-actions.js'></script><body></body>"></iframe>
+<script>
+const host = document.querySelector("div");
+const accel = "\uE009";
+const press = (k, ...mods) => {
+  let a = new test_driver.Actions();
+  for (const m of mods) a = a.keyDown(m);
+  a = a.keyDown(k).keyUp(k);
+  for (const m of mods) a = a.keyUp(m);
+  return a.send();
+};
+
+promise_test(async () => {
+  await new Promise(r => addEventListener("load", r, { once: true }));
+  const frame = document.querySelector("iframe"), d = frame.contentDocument, body = d.body;
+  body.innerHTML = "<p>abc</p>";
+  const range = document.createRange(), text = body.firstChild.firstChild;
+  range.setStart(text, 3);
+  range.setEnd(text, 3);
+  assert_equals(range.startContainer, text, "a range given another document's node");
+  body.focus();
+  assert_equals(document.activeElement, frame, "the iframe has the focus");
+  d.getSelection().removeAllRanges();
+  d.getSelection().addRange(range);
+  await test_driver.send_keys(body, "XY");
+  assert_equals(body.innerHTML, "<p>abcXY</p>");
+  assert_true(d.execCommand("undo"));
+  assert_equals(body.innerHTML, "<p>abc</p>", "typed characters are one step");
+}, "designMode frame");
+
+promise_test(async () => {
+  const events = [];
+  host.innerHTML = "<p>one two</p>";
+  host.focus();
+  getSelection().collapse(host.firstChild.firstChild, 7);
+  assert_false(document.queryCommandEnabled("redo"));
+  await test_driver.send_keys(host, "ab");
+  document.execCommand("insertParagraph");
+  getSelection().setBaseAndExtent(host.firstChild.firstChild, 0, host.firstChild.firstChild, 3);
+  document.execCommand("bold");
+  const done = host.innerHTML;
+  assert_equals(done, "<p><b>one</b> twoab</p><p><br></p>");
+  host.addEventListener("input", e => events.push(e.inputType));
+  await press("z", accel);
+  assert_equals(host.innerHTML, "<p>one twoab</p><p><br></p>");
+  assert_equals(String(getSelection()), "one", "the selection comes back");
+  await press("z", accel);
+  assert_equals(host.innerHTML, "<p>one twoab</p>");
+  await press("z", accel);
+  assert_equals(host.innerHTML, "<p>one two</p>");
+  await press("z", accel);
+  assert_equals(host.innerHTML, "<p>one two</p>", "nothing left");
+  await press("y", accel);
+  await press("z", accel, "\uE008");
+  await press("y", accel);
+  assert_equals(host.innerHTML, done);
+  assert_array_equals(events, ["historyUndo", "historyUndo", "historyUndo", "historyRedo", "historyRedo", "historyRedo"]);
+}, "Ctrl+Z / Ctrl+Y in contenteditable");
+
+promise_test(async () => {
+  host.innerHTML = "<p>abc</p>";
+  getSelection().collapse(host.firstChild.firstChild, 3);
+  const records = [];
+  new MutationObserver(r => records.push(...r)).observe(host, { subtree: true, childList: true, characterData: true });
+  document.execCommand("insertText", false, "d");
+  document.execCommand("undo");
+  assert_equals(host.innerHTML, "<p>abc</p>");
+  await Promise.resolve();
+  assert_greater_than_equal(records.length, 2);
+  host.innerHTML = "";
+  document.execCommand("redo");
+  assert_equals(host.innerHTML, "", "a step whose nodes script replaced changes nothing");
+}, "undo with a MutationObserver, and after script replaced the content");
+</script>

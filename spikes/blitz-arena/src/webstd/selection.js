@@ -285,17 +285,20 @@
       if (selRange() === r) { N(876); bump(); }
       MOVED.set(r, to);
     });
-  for (const k of Object.getOwnPropertyNames(Range.prototype)) {
-    if (k === 'constructor') continue;
-    const d = Object.getOwnPropertyDescriptor(Range.prototype, k);
-    // Accessor and method shorthands keep the interface's function names; lengths are copied.
-    if (d.get) {
-      const { get } = Object.getOwnPropertyDescriptor({ get [k]() { const to = MOVED.get(this); return to ? to[k] : d.get.call(this); } }, k);
-      Object.defineProperty(Range.prototype, k, { ...d, get });
-    } else if (typeof d.value === 'function') {
-      const f = d.value;
-      const forward = { [k](...a) { const to = MOVED.get(this); return to ? to[k](...a) : f.apply(this, a); } }[k];
-      Object.defineProperty(Range.prototype, k, { ...d, value: Object.defineProperty(forward, 'length', { value: f.length }) });
+  // AbstractRange's too: startContainer and friends are a moved range's.
+  for (const proto of [AbstractRange.prototype, Range.prototype]) {
+    for (const k of Object.getOwnPropertyNames(proto)) {
+      if (k === 'constructor') continue;
+      const d = Object.getOwnPropertyDescriptor(proto, k);
+      // Accessor and method shorthands keep the interface's function names; lengths are copied.
+      if (d.get) {
+        const { get } = Object.getOwnPropertyDescriptor({ get [k]() { const to = MOVED.get(this); return to ? to[k] : d.get.call(this); } }, k);
+        Object.defineProperty(proto, k, { ...d, get });
+      } else if (typeof d.value === 'function') {
+        const f = d.value;
+        const forward = { [k](...a) { const to = MOVED.get(this); return to ? to[k](...a) : f.apply(this, a); } }[k];
+        Object.defineProperty(proto, k, { ...d, value: Object.defineProperty(forward, 'length', { value: f.length }) });
+      }
     }
   }
   Object.defineProperty(Range.prototype, HOME, { value() { return MOVED.get(this)?.[HOME]() ?? this; } });
@@ -307,6 +310,9 @@
   if (globalThis.ShadowRoot) globalThis.ShadowRoot.prototype.getSelection = () => selection;
 
   // ------------------------------------------------------------------ execCommand
+  // The native side needs designMode too (navigator.js keeps the value and runs first).
+  const design = Object.getOwnPropertyDescriptor(document, 'designMode');
+  if (design?.set) Object.defineProperty(document, 'designMode', { get: design.get, set(v) { design.set.call(this, v); N(899, this.designMode === 'on' ? 1 : 0); }, enumerable: design.enumerable, configurable: true });
   const ex = (op, cmd, v) => { const r = N(op, String(cmd), v === undefined ? '' : String(v)); return chk(r); };
   // The editing host of n: the outermost contenteditable ancestor below a "false" one.
   const ceState = (e) => {
@@ -336,7 +342,7 @@
     indent: 'formatIndent', outdent: 'formatOutdent', formatblock: 'formatBlock', inserttext: 'insertText', inserthtml: 'insertHTML',
     insertorderedlist: 'insertOrderedList', insertunorderedlist: 'insertUnorderedList', insertlinebreak: 'insertLineBreak',
     insertparagraph: 'insertParagraph', inserthorizontalrule: 'insertHorizontalRule', insertimage: 'insertImage', createlink: 'insertLink',
-    unlink: '', delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward',
+    unlink: '', delete: 'deleteContentBackward', forwarddelete: 'deleteContentForward', undo: 'historyUndo', redo: 'historyRedo',
   };
   const COLOR_KEYWORDS = /^(inherit|initial|reset|currentcolor|unset|revert)$/i;
   const colorData = (v) => {
@@ -400,7 +406,8 @@
     const enabled = host && c in INPUT_TYPE && N(891, String(cmd), '') === true;
     const r = logged(() => ex(890, cmd, value));
     bump();
-    if ((r || enabled) && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
+    // (A history step that no longer applies changed nothing.)
+    if ((r || (enabled && c !== 'undo' && c !== 'redo')) && host && c in INPUT_TYPE) fire(host, 'input', globalThis.InputEvent, { inputType: INPUT_TYPE[c], data: inputData(c, String(value)), dataTransfer: null });
     return r;
   };
 
@@ -566,7 +573,8 @@
     return new StaticRange({ startContainer: a, startOffset: ao, endContainer: b, endOffset: bo });
   }
   function targetRanges(inputType, gran) {
-    if (!selection.rangeCount) return [];
+    // History steps report no target ranges.
+    if (!selection.rangeCount || inputType.startsWith('history')) return [];
     const del = inputType.startsWith('delete'), back = inputType.endsWith('Backward');
     if (!selection.isCollapsed || !del) {
       const out = [];
@@ -636,6 +644,11 @@
         case 'b': return userEdit('formatBold', 'bold', null);
         case 'i': return userEdit('formatItalic', 'italic', null);
         case 'u': return userEdit('formatUnderline', 'underline', null);
+        case 'z': case 'y': {
+          const redo = shift || key.toLowerCase() === 'y';
+          // Nothing to step: no events.
+          return N(891, redo ? 'redo' : 'undo', '') === true ? userEdit(redo ? 'historyRedo' : 'historyUndo', redo ? 'redo' : 'undo', null) : 0;
+        }
         case 'c': case 'x': case 'v': return clipAction({ c: 'copy', x: 'cut', v: 'paste' }[key.toLowerCase()], 0) ? 1 : 0;
         case 'a': { const h = hostOf(selection.anchorNode); if (h) selection.selectAllChildren(h); return h ? 1 : 0; }
       }
@@ -653,7 +666,7 @@
       case 'Enter': return shift || (document.designMode !== 'on' && /^plaintext-only$/i.test((hostOf(selection.anchorNode) || document.body).getAttribute('contenteditable') || '')) ? userEdit('insertLineBreak', 'insertlinebreak', null) : userEdit('insertParagraph', 'insertparagraph', null);
     }
     if (key === 'Home' || key === 'End') return lineEdge(key === 'End', shift);
-    // ponytail: ArrowUp/Down and undo are not handled (they need line layout / an undo stack).
+    // ponytail: ArrowUp/Down are not handled (they need line layout).
     if (!ctrl && !alt && [...key].length === 1) return userEdit('insertText', 'inserttext', key);
     return 0;
   };

@@ -4,3 +4,5 @@
 # the JS engine interrupts endless scripts itself.)
 /sarko-selftest/hang.html
 /sarko-selftest/pass.html
+# Editing check (all 3 must pass): designMode, typing in a frame, contenteditable undo/redo.
+/sarko-selftest/editing.html

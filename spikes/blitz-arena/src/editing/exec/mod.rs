@@ -60,7 +60,7 @@ impl Default for ExecState {
 pub const COMMANDS: &[&str] = &[
     "backcolor", "bold", "createlink", "delete", "defaultparagraphseparator", "fontname", "fontsize", "forecolor", "formatblock", "forwarddelete", "hilitecolor", "indent",
     "inserthorizontalrule", "inserthtml", "insertimage", "insertlinebreak", "insertorderedlist", "insertparagraph", "inserttext", "insertunorderedlist", "italic", "justifycenter",
-    "justifyfull", "justifyleft", "justifyright", "outdent", "removeformat", "selectall", "strikethrough", "stylewithcss", "subscript", "superscript", "underline", "unlink", "usecss",
+    "justifyfull", "justifyleft", "justifyright", "outdent", "removeformat", "selectall", "strikethrough", "stylewithcss", "subscript", "superscript", "underline", "unlink", "usecss", "undo", "redo",
 ];
 
 fn canon(cmd: &str) -> Option<&'static str> {
@@ -199,6 +199,9 @@ fn enabled_inner(r: &mut Root, c: &str) -> bool {
     if ["copy", "defaultparagraphseparator", "selectall", "stylewithcss", "usecss"].contains(&c) {
         return true;
     }
+    if matches!(c, "undo" | "redo") {
+        return r.js.editing.history.can(c == "redo");
+    }
     let Some((s, e)) = active(r) else { return false };
     let ok = |r: &Root, n: N| util::is_editable(r, Some(n)) || util::is_editing_host(r, Some(n));
     if !ok(r, s.node) || !ok(r, e.node) {
@@ -246,7 +249,15 @@ pub fn exec(r: &mut Root, cmd: &str, value: &str) -> bool {
         if !enabled_inner(r, c) {
             return false;
         }
-        action(r, c, value)
+        match c {
+            "undo" | "redo" => super::history::step(r, c == "redo"),
+            // Settings are not edits.
+            "defaultparagraphseparator" | "selectall" | "stylewithcss" | "usecss" => action(r, c, value),
+            _ => {
+                let typing = c == "inserttext" && r.js.editing.exec.user && !value.trim().is_empty();
+                super::history::record(r, typing, |r| action(r, c, value))
+            }
+        }
     })
 }
 
@@ -352,6 +363,7 @@ pub fn value_inner(r: &mut Root, c: &str) -> String {
 pub fn native(r: &mut Root, op: i32, cmd: &str, v: &Arg) -> Ret {
     if r.js.editing.exec.depth != 0 {
         r.js.editing.exec.depth = 0;
+        r.js.editing.log = None;
         if let Some(a) = r.js.editing.exec.active.take() {
             range::drop_native(r, a);
         }

@@ -120,6 +120,19 @@ pub(super) fn move_tab(p: *mut Root, back: bool) {
     }
 }
 
+/// Focusing inside a frame focuses the `<iframe>`s above it, so keys reach the frame.
+/// https://html.spec.whatwg.org/multipage/interaction.html#focus-update-steps
+fn focus_containers(mut p: *mut Root) {
+    while rt(p).frame.parent != 0 {
+        let node = NodeId::from_u64(rt(p).frame.node);
+        p = rt(p).frame.parent as *mut Root;
+        if rt(p).doc.get_node(node).is_some() && rt(p).doc.set_focus_to(node) {
+            ensure_shim(rt(p));
+            EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+        }
+    }
+}
+
 /// The focusing steps' scroll: nothing when the element shows, centred when it is off screen.
 fn reveal(doc: &mut BaseDocument, id: NodeId) {
     use blitz_dom::{ScrollBehavior, ScrollLogicalPosition as P};
@@ -279,6 +292,10 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         // the document (Blitz's rules, as for clicks).
         // ponytail: "being rendered" (display:none) and delegatesFocus are not checked.
         let focusable = doc.get_node(id).is_some_and(|n| n.flags.is_in_document() && focusable_area(doc, id));
+        // In a designMode frame the body stands for the document, which takes focus.
+        if focusable || r.js.editing.exec.design_mode {
+            focus_containers(p);
+        }
         // Already focused: set_focus_to changes nothing and queues no events.
         if !focusable || !doc.set_focus_to(id) {
             return js::Ret::Undef;
