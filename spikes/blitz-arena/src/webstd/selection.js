@@ -802,14 +802,14 @@
     const validate = (nodes, child, replaced) => {
       if (child && child.parentNode !== root) return;
       const fail = () => { throw new DOMException('A document takes one element and one doctype, the doctype first.', 'HierarchyRequestError'); };
-      const kids = Array.from(root.childNodes).filter((c) => c !== replaced);
+      const kids = Array.from(root.childNodes).filter((c) => c !== replaced && !nodes.includes(c)); // (a move)
       let elements = kids.filter((c) => c.nodeType === 1).length, doctypes = kids.filter((c) => c.nodeType === 10).length;
       let doctypeAfter = false;
       for (let c = replaced ? child.nextSibling : child; c && !doctypeAfter; c = c.nextSibling) doctypeAfter = c.nodeType === 10;
       let elementBefore = false;
       for (let c = child ? child.previousSibling : root.lastChild; c && !elementBefore; c = c.previousSibling) elementBefore = c.nodeType === 1;
       for (const node of nodes) {
-        if (!(node instanceof NodeC) && node !== root) continue;
+        if (!isNode(node)) continue;
         const list = node.nodeType === 11 ? Array.from(node.childNodes) : [node];
         for (const n of list) {
           const t = n.nodeType;
@@ -819,22 +819,33 @@
         }
       }
     };
+    // (by shape: a frame's nodes have their own Node)
+    const isNode = (n) => !!n && typeof n.nodeType === 'number';
+    const asNode = (n) => (isNode(n) ? n : d.createTextNode(String(n)));
     const check = {
       insertBefore: (node, child) => validate([node], child),
       appendChild: (node) => validate([node], null),
       replaceChild: (node, child) => { if (child && child.parentNode === root) validate([node], child, child); },
-      append: (...nodes) => validate(nodes.map((n) => (n instanceof NodeC ? n : d.createTextNode(String(n)))), null),
-      prepend: (...nodes) => validate(nodes.map((n) => (n instanceof NodeC ? n : d.createTextNode(String(n)))), root.firstChild),
+      append: (...nodes) => validate(nodes.map(asNode), null),
+      prepend: (...nodes) => validate(nodes.map(asNode), root.firstChild),
       replaceChildren: (...nodes) => {
-        const list = nodes.flatMap((n) => (!(n instanceof NodeC) ? [d.createTextNode(String(n))] : n.nodeType === 11 ? Array.from(n.childNodes) : [n]));
+        const list = nodes.flatMap((n) => (!isNode(n) ? [asNode(n)] : n.nodeType === 11 ? Array.from(n.childNodes) : [n]));
         const types = list.map((n) => n.nodeType);
         const at = types.indexOf(10), el = types.indexOf(1);
         if (types.some((t) => t === 9 || t === 3 || t === 4) || types.filter((t) => t === 1).length > 1 || types.filter((t) => t === 10).length > 1 || (el >= 0 && at > el)) throw new DOMException('A document takes one element and one doctype, the doctype first.', 'HierarchyRequestError');
       },
     };
+    // Once per call: replaceChild and prepend go through insertBefore, mid-way.
+    let inside = false;
     for (const k in check) {
       const plain = root[k];
-      if (typeof plain === 'function') props[k] = { value(...a) { check[k](...a); return plain.apply(this, a); }, writable: true, configurable: true };
+      if (typeof plain !== 'function') continue;
+      props[k] = { value(...a) {
+        if (inside) return plain.apply(this, a);
+        check[k](...a);
+        inside = true;
+        try { return plain.apply(this, a); } finally { inside = false; }
+      }, writable: true, configurable: true };
     }
     Object.defineProperties(root, props);
     return root;

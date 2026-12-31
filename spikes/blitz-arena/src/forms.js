@@ -718,8 +718,8 @@ function onClick(ev) {
     const hit = t.closest(INTERACTIVE);
     if (hit && hit.localName === 'label' && hit.namespaceURI === 'http://www.w3.org/1999/xhtml') {
       const c = hit.control;
-      if (c) c.click();
-      return;
+      // (no control: the label is inert, and a link around it is followed)
+      if (c) return void c.click();
     }
   }
   let el = t && t.nodeType === 1 && typeof t.closest === 'function' ? t.closest('a,area,button,input,summary') : null;

@@ -243,7 +243,10 @@ pub unsafe fn needs(obj: HandleObject, h: Hook, arg: Value) -> bool {
                     return true;
                 }
                 let cid = id_of_this(cid);
-                w.custom && (w.unseen || dom.has_custom(cid)) || records(id, CHILDREN) || h == Hook::Insert && observers && dom.above(cid).is_some_and(|p| records(p, CHILDREN))
+                w.custom && (w.unseen || dom.has_custom(cid)) || records(id, CHILDREN)
+                    // A subtree observer of anything follows the removed node (transient observer).
+                    || h == Hook::Remove && records(id, ATTRS | DATA)
+                    || h == Hook::Insert && observers && dom.above(cid).is_some_and(|p| records(p, CHILDREN))
             }
         }
     }

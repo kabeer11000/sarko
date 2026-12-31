@@ -355,9 +355,17 @@
     if (!(attr instanceof Attr)) throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
     if (attr.__el && attr.__el !== this) throw new DOMException("Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", 'InUseAttributeError');
     if (attr.__el === this) return attr;
-    const old = this.hasAttribute(attr.__n) ? detachAttr(this, attr.__n) || makeAttr(attr.__n, null, this.getAttribute(attr.__n)) : null;
-    const p = attr.__ns;
-    if (p && p.ns) this.setAttributeNS(p.ns, attr.__n, attr.__v); else this.setAttribute(attr.__n, attr.__v);
+    // The attribute it replaces is the one with its namespace and local name.
+    const p = attrParts(attr), ns = p.ns || '';
+    const q = N(930, this.__sarko_id, 4, ns, p.local);
+    let old = null;
+    if (q !== undefined) {
+      const value = N(930, this.__sarko_id, 0, ns, p.local);
+      old = attrNode(this, q);
+      old.__ns = attrParts(old); old.__v = value; old.__el = null;
+      attrNodes.get(this).delete(q);
+    }
+    if (p.ns) this.setAttributeNS(p.ns, attr.__n, attr.__v); else this.setAttribute(attr.__n, attr.__v);
     attr.__el = this;
     let m = attrNodes.get(this);
     if (!m) attrNodes.set(this, (m = new Map()));
@@ -1984,7 +1992,7 @@
   // a mark covers every registration whose target has that id (one in a frame, say).
   const B = hooks.B;
   const maskOf = (rs) => { let m = 0; for (const { o } of rs) { const k = (o.attributes ? 1 : 0) | (o.childList ? 2 : 0) | (o.characterData ? 4 : 0); m |= o.subtree ? k | k << 3 : k; } return m; };
-  const mark = (id) => B.watch(id, maskOf(regs.filter((r) => r.target.__sarko_id === id)), maskOf(regs) & 56);
+  const mark = (id, more = []) => B.watch(id, maskOf(regs.filter((r) => r.target.__sarko_id === id).concat(more)), maskOf(regs) & 56);
   const wanted = (n, kinds) => regs.length > 0 && B.watched(n.__sarko_id, kinds);
   const NativePromise = Promise;
   const pending = new Set();
@@ -1992,7 +2000,9 @@
   const transient = new Map(); // removed node -> registrations following it
   const deliver = () => {
     scheduled = false;
+    const followed = Array.from(transient.keys());
     transient.clear();
+    for (const node of followed) mark(node.__sarko_id);
     for (const mo of Array.from(pending)) {
       pending.delete(mo);
       const recs = mo._q.splice(0);
@@ -2039,7 +2049,13 @@
     }
     // https://dom.spec.whatwg.org/#concept-node-remove: transient registered observers, until
     // the next delivery.
-    if (follow) for (const node of extra.removedNodes) transient.set(node, (transient.get(node) || []).concat(follow));
+    if (follow) {
+      for (const node of extra.removedNodes) {
+        const rs = (transient.get(node) || []).concat(follow);
+        transient.set(node, rs);
+        mark(node.__sarko_id, rs); // the natives report records only under a marked node
+      }
+    }
     if ((pending.size || follow) && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
   }
   class MutationObserver {
@@ -2051,7 +2067,10 @@
       if (o.attributeOldValue || o.attributeFilter) o.attributes = o.attributes !== false;
       if (o.characterDataOldValue) o.characterData = o.characterData !== false;
       const r = regs.find((x) => x.mo === this && x.target === target);
-      if (r) r.o = o;
+      if (r) {
+        r.o = o;
+        for (const [node, rs] of transient) transient.set(node, rs.filter((x) => x !== r)); // its transients go
+      }
       else {
         const nr = { mo: this, target, o };
         regs.push(nr);
