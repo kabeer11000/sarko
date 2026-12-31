@@ -736,7 +736,7 @@ body { font-family: sans-serif; margin: 20px }
     const host = document.createElement('div'); host.setAttribute('dir', 'LTR'); host.innerHTML = '<p>x</p><span data-k>y</span><a href=#q>l</a><a>n</a>';
     const other = document.createElement('div'); other.innerHTML = '<p>z</p><input>';
     document.body.append(host, other);
-    other.lastChild.focus();
+    other.lastChild.focus({ preventScroll: true });
     void host.offsetWidth; // styled before the sheets arrive
     const st = document.createElement('style');
     st.textContent = '[dir="ltr" i] { color: rgb(1, 1, 1) } [dir="ltr" i] p { color: rgb(2, 2, 2) } [data-k] { color: rgb(3, 3, 3) } [lang|=xx] { color: rgb(4, 4, 4) } :any-link { color: rgb(5, 5, 5) } :root { --gcs-root: 7 } :not(:root):focus { color: rgb(6, 6, 6) }';
@@ -1021,7 +1021,7 @@ body { font-family: sans-serif; margin: 20px }
       const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value');
       let tracked = null;
       Object.defineProperty(i, 'value', { configurable: true, get() { return d.get.call(this); }, set(v) { tracked = v; d.set.call(this, v); } });
-      i.focus();
+      i.focus({ preventScroll: true }); // the observer checks below need the top in view
       setTimeout(() => { i.value = 'x'; const ok = tracked === 'x' && i.value === 'x'; i.blur(); i.remove(); r(ok); }, 100);
     })),
     // Fragment navigation and pushState in a frame stay in its document (hash routers); the

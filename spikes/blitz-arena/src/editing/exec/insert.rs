@@ -196,6 +196,9 @@ fn insert_paragraph(r: &mut Root) -> bool {
     // Browsers insert a line break instead when the editing host cannot hold paragraphs: it
     // is inline, or its element cannot contain the paragraph separator (<span>, <p>).
     let (s, _) = active(r).unwrap();
+    if super::delete::is_head_metadata(r, s.node) {
+        return true; // a shown <script> or <title> of the head is not split
+    }
     let sep = r.js.editing.exec.sep;
     if let Some(h) = editing_host_of(r, Some(s.node)).filter(|&h| dom::is_element(r, h) && (matches!(display(r, h).as_str(), "inline" | "inline-block") || !is_allowed_child(r, C::Name(sep), C::Node(h)))) {
         // ... unless a block inside the host holds the insertion point.

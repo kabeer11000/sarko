@@ -294,7 +294,8 @@ pub fn is_visible(r: &mut Root, n: O) -> bool {
 }
 
 pub fn is_invisible(r: &mut Root, n: O) -> bool {
-    n.is_some() && !is_visible(r, n)
+    // <head> renders nothing but a deletion must not sweep it away (designMode).
+    n.is_some() && !is_tag(r, n, "head") && !is_visible(r, n)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-block-prop

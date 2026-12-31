@@ -31,7 +31,7 @@ mod pointer;
 mod selftest;
 
 pub(crate) use bridge::frame_event;
-pub(crate) use focus::native as focus_native;
+pub(crate) use focus::{autofocus, native as focus_native};
 use bridge::{Bridge, ensure_shim};
 pub use clipboard::{clip_get, clip_set, set_clipboard_owner, set_clipboard_remote, use_fake_clipboard};
 pub use selftest::selftest;
@@ -97,6 +97,8 @@ thread_local! {
     pub(super) static MOVE_TO_JS: Cell<bool> = const { Cell::new(true) };
     /// Set when page JS called preventDefault() on the keydown being dispatched.
     pub(super) static KEY_PREVENTED: Cell<bool> = const { Cell::new(false) };
+    /// A Tab keydown no listener cancelled: (the `Root` it reached, Shift). `key_down` moves focus.
+    pub(super) static TAB: Cell<Option<(usize, bool)>> = const { Cell::new(None) };
     /// A contextmenu event was dispatched and no listener cancelled it (`take_context_menu`).
     pub(super) static CONTEXT_MENU: Cell<bool> = const { Cell::new(false) };
 }

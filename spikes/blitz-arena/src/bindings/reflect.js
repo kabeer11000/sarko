@@ -158,9 +158,14 @@
   for (const tag of ['img', 'link', 'script']) if (!handled(classOf(tag).prototype, 'fetchPriority')) define(classOf(tag).prototype, 'fetchPriority', priority);
   for (const [name, d] of Object.entries(R.global)) define(HE.prototype, name, name === 'tabIndex' ? Object.assign({}, d, { defaultVal: -1 }) : d);
   // tabIndex default: 0 for elements that are focusable by default.
-  for (const tag of ['a', 'area', 'button', 'input', 'select', 'textarea', 'iframe', 'object']) {
+  for (const tag of ['a', 'area', 'button', 'input', 'select', 'textarea', 'iframe', 'frame', 'object']) {
     const P = classOf(tag).prototype;
     if (!Object.prototype.hasOwnProperty.call(P, 'tabIndex')) define(P, 'tabIndex', { type: 'long', defaultVal: 0, domAttrName: 'tabindex' });
+  }
+  // HTMLOrSVGElement: SVG elements have it too.
+  for (const [name, defaultVal] of [['SVGElement', -1], ['SVGAElement', 0]]) {
+    const C = globalThis[name];
+    if (C && !Object.prototype.hasOwnProperty.call(C.prototype, 'tabIndex')) define(C.prototype, 'tabIndex', { type: 'long', defaultVal, domAttrName: 'tabindex' });
   }
   // ARIA reflection (ARIAMixin on Element): nullable DOMString, attribute aria-*.
   const aria = ['ActiveDescendant', 'Atomic', 'AutoComplete', 'BrailleLabel', 'BrailleRoleDescription', 'Busy', 'Checked', 'ColCount', 'ColIndex', 'ColIndexText', 'ColSpan',

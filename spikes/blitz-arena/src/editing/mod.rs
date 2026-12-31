@@ -23,10 +23,12 @@
 //!   898 mutation log(mode, i): 0 start, 1 -> [kind,target,node,prev,next]*, 2 old value i,
 //!       3 attribute name i, 4 stop
 //!   896 clipboard read(script?, origin) -> text or null  897 clipboard write(script?, origin, text)
+//!   899 designMode(on?)
 
 pub mod caret;
 pub mod dom;
 pub mod exec;
+pub mod history;
 pub mod hooks;
 pub mod range;
 pub mod selection;
@@ -48,6 +50,7 @@ pub struct State {
     pub painted_focus: Option<NodeId>,
     /// Mutations of the native edit in progress, for MutationObservers (op 898).
     pub log: Option<Vec<hooks::Record>>,
+    pub history: history::History,
 }
 
 fn root<'a>(p: *mut Root) -> &'a mut Root {
@@ -267,6 +270,10 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         896 => clipboard_read(arg(0).num() == 1.0, arg(1).str()),
         897 => Ret::Bool(clipboard_write(arg(0).num() == 1.0, arg(1).str(), arg(2).str())),
         898 => hooks::log_op(r, arg(0).int() as i32, arg(1).int().max(0) as usize),
+        899 => {
+            r.js.editing.exec.design_mode = arg(0).num() == 1.0;
+            Ret::Num(0.0)
+        }
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

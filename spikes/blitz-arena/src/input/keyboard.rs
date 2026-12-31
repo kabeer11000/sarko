@@ -1,9 +1,9 @@
 //! Keyboard input: keydown/keyup through Blitz's driver (which edits <input>/<textarea> and
 //! handles clipboard shortcuts), Enter/Space activation of the focused element, typed text.
 
-use super::focus::focus_order;
+use super::focus::move_tab;
 use super::bridge::{ctx, ensure_shim};
-use super::{Bridge, KEY_PREVENTED, Mods, PASTE, clip_get, now, rt};
+use super::{Bridge, KEY_PREVENTED, Mods, PASTE, TAB, clip_get, now, rt};
 use crate::arena;
 use crate::engine::{App, Root};
 use crate::ipc::{mods_to_bits, Msg};
@@ -128,23 +128,16 @@ impl App {
             return true; // the process scrolls for keys its page does not take
         }
         KEY_PREVENTED.set(false);
+        TAB.set(None);
         let is_tab = key == "Tab";
-        let first_tab = is_tab && self.focused().is_none();
         let mut activated = false;
         let mut edited = false;
         self.with_page(|p| {
-            let doc = &mut rt(p).doc;
-            if first_tab {
-                // Blitz moves focus relative to the focused node: start from the first/last.
-                let order = focus_order(doc);
-                if let Some(&id) = if mods.shift { order.last() } else { order.first() } {
-                    doc.set_focus_to(id);
-                }
-                EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
-                return;
-            }
             let ev = UiEvent::new(UiEventData::KeyDown(key_event(key, code, mods, KeyState::Pressed)), now());
             EventDriver::new(&mut rt(p).doc, Bridge(p)).handle_ui_event(ev);
+            if let Some((root, back)) = TAB.take() {
+                move_tab(root as *mut Root, back);
+            }
             // The event reached a focused frame's document (frame_event); so do the default
             // actions: paste, Enter/Space activation and contenteditable editing.
             let focused = crate::frames::focused_document(p);
