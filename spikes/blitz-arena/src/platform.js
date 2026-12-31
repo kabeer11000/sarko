@@ -136,16 +136,39 @@
     },
     configurable: true,
   });
-  // Attribute namespaces are not stored (the local name is the name), except that a foreign
-  // namespace's on* attribute is kept apart: it is not an event handler.
-  const nsName = (ns, k) => {
-    const local = String(k).replace(/^.*:/, '');
-    return ns && !/^http:\/\/www\.w3\.org\//.test(ns) && /^on/i.test(local) ? 'ns:' + local : local;
+  // https://dom.spec.whatwg.org/#dom-element-setattributens (native op 930). A name without a
+  // namespace or capitals is the plain member's, with its observers and reactions.
+  const nsArg = (ns) => (ns == null ? '' : String(ns));
+  const nsOp = (el, mode, ns, local, v, prefix) => N(930, el.__sarko_id, mode, ns, local, v, prefix);
+  const plain = (ns, local) => !ns && !/[A-Z:]/.test(local);
+  // https://dom.spec.whatwg.org/#valid-attribute-local-name and #validate-and-extract
+  const ATTR_NAME = /^[^\0\t\n\f\r />=]+$/;
+  const extractAttr = (ns, name) => {
+    const colon = name.indexOf(':'), prefix = colon < 0 ? '' : name.slice(0, colon), local = name.slice(colon + 1);
+    if ((colon >= 0 && !/^[^\0\t\n\f\r />]+$/.test(prefix)) || !ATTR_NAME.test(local)) throw new DOMException("'" + name + "' is not a valid qualified name.", 'InvalidCharacterError');
+    const xmlns = prefix === 'xmlns' || name === 'xmlns';
+    if ((prefix && !ns) || (prefix === 'xml' && ns !== 'http://www.w3.org/XML/1998/namespace') || xmlns !== (ns === 'http://www.w3.org/2000/xmlns/')) throw new DOMException("'" + name + "' does not fit the namespace '" + ns + "'.", 'NamespaceError');
+    return { prefix, local };
   };
-  Element.prototype.getAttributeNS = function (ns, k) { return this.getAttribute(nsName(ns, k)); };
-  Element.prototype.setAttributeNS = function (ns, k, v) { this.setAttribute(nsName(ns, k), v); };
-  Element.prototype.removeAttributeNS = function (ns, k) { this.removeAttribute(nsName(ns, k)); };
-  Element.prototype.hasAttributeNS = function (ns, k) { return this.hasAttribute(nsName(ns, k)); };
+  Element.prototype.getAttributeNS = function (ns, k) { return nsOp(this, 0, nsArg(ns), String(k)) ?? null; };
+  Element.prototype.hasAttributeNS = function (ns, k) { return nsOp(this, 0, nsArg(ns), String(k)) !== undefined; };
+  Element.prototype.setAttributeNS = function (ns, qname, v) {
+    if (arguments.length < 3) throw new TypeError("Failed to execute 'setAttributeNS' on 'Element': 3 arguments required.");
+    ns = nsArg(ns); qname = String(qname); v = String(v);
+    const { prefix, local } = extractAttr(ns, qname);
+    if (plain(ns, local)) return void this.setAttribute(local, v);
+    const old = nsOp(this, 0, ns, local) ?? null;
+    nsOp(this, 1, ns, local, v, prefix);
+    hooks.attrNS?.(this, ns, local, old, v);
+  };
+  Element.prototype.removeAttributeNS = function (ns, k) {
+    ns = nsArg(ns); k = String(k);
+    const old = nsOp(this, 0, ns, k);
+    if (old === undefined) return;
+    if (plain(ns, k)) return void this.removeAttribute(k);
+    nsOp(this, 2, ns, k);
+    hooks.attrNS?.(this, ns, k, old, null);
+  };
   Element.prototype.animate = function () { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, addEventListener() {}, onfinish: null }; };
   Element.prototype.getAnimations = function () { return []; };
   Element.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
@@ -280,14 +303,20 @@
   // Attr (https://dom.spec.whatwg.org/#interface-attr): one object per element and name (cached,
   // so getAttributeNode and attributes[i] are the same node); its value reads and writes the
   // owner element's attribute. createAttribute / removed attributes keep their own value.
-  // ponytail: namespaced attributes use the local name, like getAttributeNS here.
+  // __n is the qualified name; __ns { ns, prefix, local } of one no element holds.
+  const attrParts = (a) => {
+    const s = a.__el && N(930, a.__el.__sarko_id, 3, '', a.__n);
+    if (!s) return a.__ns || { ns: null, prefix: null, local: a.__n };
+    const [ns, prefix, local] = s.split('\x1f');
+    return { ns: ns || null, prefix: prefix || null, local };
+  };
   class Attr extends Node {
     get nodeType() { return 2; }
     get name() { return this.__n; }
-    get localName() { return this.__n; }
+    get localName() { return attrParts(this).local; }
     get nodeName() { return this.__n; }
-    get namespaceURI() { return null; }
-    get prefix() { return null; }
+    get namespaceURI() { return attrParts(this).ns; }
+    get prefix() { return attrParts(this).prefix; }
     get specified() { return true; }
     get ownerElement() { return this.__el || null; }
     get value() { const el = this.__el; return el ? el.getAttribute(this.__n) ?? '' : this.__v; }
@@ -298,12 +327,12 @@
     set textContent(v) { this.value = v; }
     get childNodes() { return []; }
     hasChildNodes() { return false; }
-    cloneNode() { return makeAttr(this.__n, null, this.value); }
+    cloneNode() { const a = makeAttr(this.__n, null, this.value); a.__ns = attrParts(this); return a; }
   }
   const attrNodes = new WeakMap(); // element -> Map(name -> Attr)
   function makeAttr(name, el, v) {
     const a = Object.create(Attr.prototype);
-    Object.defineProperties(a, { __n: { value: name }, __el: { value: el, writable: true }, __v: { value: v, writable: true } });
+    Object.defineProperties(a, { __n: { value: name }, __el: { value: el, writable: true }, __v: { value: v, writable: true }, __ns: { value: null, writable: true } });
     return a;
   }
   function attrNode(el, name) {
@@ -316,18 +345,19 @@
   // The node leaves its element, keeping the value it had.
   function detachAttr(el, name) {
     const m = attrNodes.get(el), a = m && m.get(name);
-    if (a) { a.__v = el.getAttribute(name) ?? a.__v; a.__el = null; m.delete(name); }
+    if (a) { a.__v = el.getAttribute(name) ?? a.__v; a.__ns = attrParts(a); a.__el = null; m.delete(name); }
     return a;
   }
   const attrName = (el, n) => { n = String(n); return el.namespaceURI === 'http://www.w3.org/1999/xhtml' || el.namespaceURI === undefined ? n.toLowerCase() : n; };
   Element.prototype.getAttributeNode = function (name) { const n = attrName(this, name); return this.hasAttribute(n) ? attrNode(this, n) : null; };
-  Element.prototype.getAttributeNodeNS = function (_, local) { return this.getAttributeNode(local); };
+  Element.prototype.getAttributeNodeNS = function (ns, local) { const n = N(930, this.__sarko_id, 4, ns == null ? '' : String(ns), String(local)); return n === undefined ? null : attrNode(this, n); };
   Element.prototype.setAttributeNode = function (attr) {
     if (!(attr instanceof Attr)) throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
     if (attr.__el && attr.__el !== this) throw new DOMException("Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", 'InUseAttributeError');
     if (attr.__el === this) return attr;
     const old = this.hasAttribute(attr.__n) ? detachAttr(this, attr.__n) || makeAttr(attr.__n, null, this.getAttribute(attr.__n)) : null;
-    this.setAttribute(attr.__n, attr.__v);
+    const p = attr.__ns;
+    if (p && p.ns) this.setAttributeNS(p.ns, attr.__n, attr.__v); else this.setAttribute(attr.__n, attr.__v);
     attr.__el = this;
     let m = attrNodes.get(this);
     if (!m) attrNodes.set(this, (m = new Map()));
@@ -678,7 +708,7 @@
   document.createProcessingInstruction = function (target, data) {
     if (arguments.length < 2) throw new TypeError("Failed to execute 'createProcessingInstruction' on 'Document': 2 arguments required, but only " + arguments.length + " present.");
     target = String(target); data = String(data);
-    if (!/^[:A-Z_a-zÀ-￿][:A-Z_a-zÀ-￿.0-9·-]*$/.test(target) || data.includes("?>")) throw new DOMException("The target or data is not valid.", "InvalidCharacterError");
+    if (!NAME_RE.test(target) || data.includes("?>")) throw new DOMException("The target or data is not valid.", "InvalidCharacterError");
     return wrap(N(42, data, target));
   };
   // https://dom.spec.whatwg.org/#concept-getelementsbytagnamens: "*" matches any namespace/name.
@@ -701,10 +731,16 @@
   // Attr factories (Attr: near the other node classes above).
   Document.prototype.createAttribute = function (name) {
     name = String(name);
-    if (!/^[A-Za-z_:\u00C0-\uFFFF][\w.:\-\u00B7\u00C0-\uFFFF]*$/.test(name)) throw new DOMException(`Failed to execute 'createAttribute' on 'Document': The localName provided ('${name}') contains an invalid character.`, 'InvalidCharacterError');
+    if (!ATTR_NAME.test(name)) throw new DOMException(`Failed to execute 'createAttribute' on 'Document': The localName provided ('${name}') contains an invalid character.`, 'InvalidCharacterError');
     return makeAttr(this.contentType === 'text/html' || this.contentType === undefined ? name.toLowerCase() : name, null, '');
   };
-  Document.prototype.createAttributeNS = function (ns, qname) { return this.createAttribute(nsName(ns, qname)); };
+  Document.prototype.createAttributeNS = function (ns, qname) {
+    ns = nsArg(ns); qname = String(qname);
+    const { prefix, local } = extractAttr(ns, qname);
+    const a = makeAttr(qname, null, '');
+    a.__ns = { ns: ns || null, prefix: prefix || null, local };
+    return a;
+  };
 
   // --- Custom elements -------------------------------------------------------------------
   const registry = new Map(); // name -> constructor
@@ -977,6 +1013,7 @@
   }
   hooks.wrap = (key, f) => { const e = table.get(key); e.chain = f(e.chain); if (hookOn && !e.native && current(e) === e.live) install(e, e.chain); };
   hooks.B = B;
+  hooks.ceCall = (el, cb, ...args) => call(el, cb, ...args);
   hooks.observers = () => 0; // MutationObserver registrations (set below)
   const chains = () => { const o = {}; for (const [k, e] of table) o[k] = e.chain; return o; };
   // After the last hooks.wrap (end of boot): the natives also need the hooks while unobserved,
@@ -1952,8 +1989,10 @@
   const NativePromise = Promise;
   const pending = new Set();
   let scheduled = false;
+  const transient = new Map(); // removed node -> registrations following it
   const deliver = () => {
     scheduled = false;
+    transient.clear();
     for (const mo of Array.from(pending)) {
       pending.delete(mo);
       const recs = mo._q.splice(0);
@@ -1982,13 +2021,15 @@
   // subtree) an ancestor, shadow hosts included, gets one record.
   function queue(type, target, extra, check) {
     if (!regs.length) return;
-    let seen = null;
+    let seen = null, follow = null;
     for (let n = target; n; n = n.parentNode || n.host) {
-      const rs = byTarget.get(n);
-      if (!rs) continue;
-      for (const r of rs) {
+      const own = byTarget.get(n), trans = transient.get(n);
+      if (!own && !trans) continue;
+      for (const r of trans ? (own ? own.concat(trans) : trans) : own) {
         const o = r.o;
-        if ((n !== target && !o.subtree) || !check(o) || (seen && seen.has(r.mo))) continue;
+        if (n !== target && !o.subtree) continue;
+        if (o.subtree && extra.removedNodes) (follow || (follow = [])).push(r);
+        if (!check(o) || (seen && seen.has(r.mo))) continue;
         (seen || (seen = new Set())).add(r.mo);
         const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
         if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
@@ -1996,7 +2037,10 @@
         pending.add(r.mo);
       }
     }
-    if (pending.size && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
+    // https://dom.spec.whatwg.org/#concept-node-remove: transient registered observers, until
+    // the next delivery.
+    if (follow) for (const node of extra.removedNodes) transient.set(node, (transient.get(node) || []).concat(follow));
+    if ((pending.size || follow) && !scheduled) { scheduled = true; NativePromise.resolve().then(deliver); }
   }
   class MutationObserver {
     constructor(cb) { this._cb = cb; this._q = []; }
@@ -2029,6 +2073,7 @@
         if (rs && !rs.length) byTarget.delete(r.target);
         mark(r.target.__sarko_id);
       }
+      for (const [node, rs] of transient) transient.set(node, rs.filter((r) => r.mo !== this));
       this._q = []; pending.delete(this); hooks.sync();
     }
     takeRecords() { return this._q.splice(0); }
@@ -2052,13 +2097,20 @@
     return out;
   });
   wrapMethod('Node.removeChild', function (orig, c) {
-    if (!wanted(this, 2)) return orig.call(this, c);
+    // (any kind: a subtree observer of only attributes still follows the removed node)
+    if (!wanted(this, 7)) return orig.call(this, c);
     const prev = c.previousSibling, next = c.nextSibling;
     const out = orig.call(this, c);
     queue('childList', this, { removedNodes: [c], previousSibling: prev, nextSibling: next }, child);
     return out;
   });
   const attr = (name) => (o) => o.attributes && (!o.attributeFilter || o.attributeFilter.includes(name));
+  // Records and reactions of a namespaced attribute change (setAttributeNS above).
+  hooks.attrNS = (el, ns, local, old, v) => {
+    // (a filtered observer never gets namespaced attributes)
+    if (wanted(el, 1)) queue('attributes', el, { attributeName: local, attributeNamespace: ns || null, oldValue: old }, ns ? (o) => o.attributes && !o.attributeFilter : attr(local));
+    if (el.__ce === 'custom' && el.constructor.__observed?.has(local)) hooks.ceCall(el, 'attributeChangedCallback', local, old, v, ns || null);
+  };
   wrapMethod('Element.setAttribute', function (orig, k, v) {
     if (!wanted(this, 1)) return orig.call(this, k, v);
     const name = Element.__attrKey(this, k), old = this.getAttribute(name);

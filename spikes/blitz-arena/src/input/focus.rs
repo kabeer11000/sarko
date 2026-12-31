@@ -283,6 +283,11 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         let root = doc.try_root_element().map(|n| n.id);
         return js::Ret::Num(doc.get_focussed_node_id().filter(|&id| Some(id) != root && doc.get_node(id).is_some_and(|n| n.flags.is_in_document())).map_or(0.0, |id| id.as_u64() as f64));
     }
+    // Op 1173: the dialog focusing steps set the autofocus processed flag, focused or not.
+    if op == 1173 {
+        rt(crate::frames::top_of(p)).js.autofocus_done = true;
+        return js::Ret::Undef;
+    }
     ensure_shim(r); // the Bridge mirrors the events through the shim
     let doc = &mut r.doc;
     let Some(id) = a.first().and_then(crate::jsdom::id_of).filter(|&n| doc.get_node(n).is_some()) else { return js::Ret::Undef };
