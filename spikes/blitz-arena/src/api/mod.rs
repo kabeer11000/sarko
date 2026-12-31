@@ -20,6 +20,7 @@
 
 pub mod canvas;
 pub mod events;
+pub mod host;
 pub mod input;
 pub mod policy;
 pub mod tabs;
@@ -34,8 +35,7 @@ pub use view::{Geometry, InputEvent, Outcome, Overrides, send};
 use crate::arena::{self, Arena};
 use crate::engine::*;
 use crate::render::{Renderer, Want};
-use crate::{common, net};
-use std::collections::HashMap;
+use crate::common;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -59,38 +59,8 @@ impl Engine {
         }
         let files = common::pack::map();
         let statics = prewarm(&files);
-        let app = App {
-            tabs: Vec::new(),
-            active: 0,
-            next_tab: 1,
-            next_req: 1,
-            fetcher: net::Fetcher::new(),
-            handlers: HashMap::new(),
-            doc_reqs: HashMap::new(),
-            script_reqs: HashMap::new(),
-            js_fetch_reqs: HashMap::new(),
-            js_enabled: true,
-            renderer: None,
-            files,
-            statics_fp: crate::common::statics_fp(&statics),
-            chrome_dirty: false,
-            content_dirty: false,
-            anim_frames: Default::default(),
-            w: 1024,
-            h: 768 + CHROME_H,
-            status: String::new(),
-            dir,
-            idle_after,
-            visible: true,
-            shown_views: Vec::new(),
-            waking: None,
-            exiting: false,
-            overrides: Default::default(),
-            remote: None,
-            insets: Default::default(),
-            events: None,
-            host_lines: Vec::new(),
-        };
+        let mut app = App::new(files, crate::common::statics_fp(&statics), dir, 1024, 768);
+        app.set_idle_after(idle_after);
         Ok(Engine { app, gpu, press: (0, Default::default(), false), _statics: statics })
     }
 

@@ -4,7 +4,8 @@
 
 use blitz_arena::chrome::Browser;
 use blitz_arena::chrome::pages::NEWTAB;
-use blitz_arena::engine::{App, CHROME_H};
+use blitz_arena::chrome::CHROME_H;
+use blitz_arena::engine::App;
 use blitz_arena::input::Mods;
 use blitz_arena::remote::new_tabs;
 use blitz_arena::render::{Renderer, Want};
@@ -33,7 +34,7 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     // SAFETY: no other thread of this process reads the environment yet (no tabs started).
     unsafe { std::env::set_var("SARKO_DOWNLOADS", scratch.join("downloads")) };
     blitz_arena::web::store::frame(&scratch);
-    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
+    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800 - CHROME_H);
     let sites = ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
     for s in sites {
         tabs.open(s);
@@ -72,7 +73,7 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     // Session: hibernate everything durably, then a second broker restores and revives.
     tabs.save_session();
     drop(tabs);
-    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800);
+    let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800 - CHROME_H);
     check("session restored", tabs.restore_session() && tabs.tabs.len() == sites.len());
     for i in 0..sites.len().min(tabs.tabs.len()) {
         tabs.activate(i);
@@ -118,7 +119,7 @@ fn stuck(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, bo
             std::thread::spawn(move || serve(s));
         }
     });
-    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&scratch.join("stuck")), 800, 600);
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&scratch.join("stuck")), 800, 600 - CHROME_H);
     let spin = tabs.open(&format!("{base}/spin"));
     let title = wait_title(&mut tabs, spin, "spin|");
     let tall = tabs.open(&format!("{base}/tall"));
@@ -196,7 +197,7 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
         }
     });
     let base = format!("http://127.0.0.1:{port}");
-    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), 800, 600);
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), 800, 600 - CHROME_H);
     features(&mut tabs, &base, scratch, check);
     let w = tabs.open(&format!("{base}/w"));
     let wt = wait_title(&mut tabs, w, "w|");
@@ -256,7 +257,7 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
 /// GPU presentation: the content process sends scenes, this process rasters them; the result
 /// matches the content process's own CPU raster (up to GPU vs CPU anti-aliasing).
 fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::Files, check: &mut impl FnMut(&str, bool)) {
-    use blitz_arena::engine::CHROME_H;
+    use blitz_arena::chrome::CHROME_H;
     use blitz_arena::render::{Renderer, Want};
     let (w, h) = (800u32, 600u32);
     let mut r = Renderer::offscreen(Want::Gpu, w, h + CHROME_H as u32);
@@ -264,7 +265,7 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
         println!("  gpu: no GPU adapter here; scene presentation not checked");
         return;
     }
-    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), w as usize, h as usize + CHROME_H);
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), w as usize, h as usize);
     tabs.pack = std::sync::Arc::new(files.iter().map(|f| f.1).collect());
     for (i, url) in ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"].into_iter().enumerate() {
         tabs.open(url);
@@ -504,7 +505,7 @@ fn kept_engine(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&s
         return check(&format!("kept engine: an older build to hibernate with ({old_id:?} vs {new_id:?})"), false);
     }
     let tabs_dir = scratch.join("kept");
-    let mut tabs = new_tabs(old.clone(), dir, Some(&tabs_dir), 1100, 800);
+    let mut tabs = new_tabs(old.clone(), dir, Some(&tabs_dir), 1100, 800 - CHROME_H);
     tabs.open("https://example.com/");
     tabs.active = 0;
     let Some(h) = settle(&mut tabs, 0) else { return check(&format!("kept engine: tab settles in the older build ({})", tabs.tabs[0].note), false) };
@@ -515,7 +516,7 @@ fn kept_engine(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&s
     while engines::find(&store, old_id.unwrap_or(0)).is_none() && t0.elapsed() < Duration::from_secs(20) {
         std::thread::sleep(Duration::from_millis(50));
     }
-    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&tabs_dir), 1100, 800);
+    let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(&tabs_dir), 1100, 800 - CHROME_H);
     let restored = tabs.restore_session() && tabs.tabs.len() == 1;
     // The user switches to the tab a moment later: the kept engine's spare has started.
     std::thread::sleep(Duration::from_millis(1500));

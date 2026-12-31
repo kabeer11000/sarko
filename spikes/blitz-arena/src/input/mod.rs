@@ -8,7 +8,7 @@
 //! read clientX, key, value and call preventDefault().
 //!
 //! Embedder API (all on `App`, coordinates are window pixels with the content area starting
-//! at y = CHROME_H, like `App::click`):
+//! at y = the top inset, like `App::click`):
 //!   pointer_move(x, y, mods)          pointer_down(x, y, button, mods)
 //!   pointer_up(x, y, button, mods)    pointer_leave()
 //!   wheel(x, y, dx, dy)               key_down(key, code, mods) -> bool
@@ -104,7 +104,7 @@ thread_local! {
 pub(super) const MOVE_JS_INTERVAL: Duration = Duration::from_millis(16);
 
 /// The host toolbar's height, for `screenY` (`App::set_insets`).
-static SCREEN_TOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(crate::engine::CHROME_H);
+static SCREEN_TOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(crate) fn set_screen_top(top: usize) {
     SCREEN_TOP.store(top, std::sync::atomic::Ordering::Relaxed);

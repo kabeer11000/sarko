@@ -102,6 +102,7 @@ mod render_list;
 pub mod web;
 pub mod sw; // service workers (SARKO_SW=1)
 pub mod install; // per-user self-install (Windows)
+pub mod stats;
 pub mod telemetry;
 pub mod update; // release tag, self-update
 pub mod crash_loop; // repeated start-up crashes

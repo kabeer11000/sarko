@@ -11,7 +11,8 @@
 //! PROBE_OUT=<dir> keeps before/after PNGs of frames that differ.
 
 use crate::chrome::Browser;
-use crate::engine::{App, CHROME_H, QUEUE};
+use crate::chrome::CHROME_H;
+use crate::engine::{App, QUEUE};
 use crate::js;
 use std::time::{Duration, Instant};
 

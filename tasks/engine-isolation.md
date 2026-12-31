@@ -10,6 +10,30 @@ The chrome is its own struct but drives `engine::App`, whose fields are all publ
 internal modules; browser.rs 79; sarko_host.rs and embed/ 62. The gate in check.sh only rejects
 `.tabs`, `.root()`, `.arena()`, `State::` in chrome/.
 
+## Phase 1 "Seal": done 2026-12-31
+
+- One constructor, `App::new(files, statics_fp, dir, w, h)` (src/api/host.rs); browser, API,
+  content process, bench and corpus use it.
+- The chrome and bin/browser.rs set App values through methods (src/api/host.rs).
+- Telemetry is a hook (src/stats.rs); only the browser installs a sink.
+- `CHROME_H` is in chrome/; `Insets` default to zero and whoever has a toolbar sets them.
+  `ipc::content::main` takes the toolbar height from its binary.
+- Behaviour: one intended change for embedders (sarko-host, canvas host): no 84 px phantom
+  toolbar, so page `screenY` and the dnd/inspect offsets no longer add it.
+- Gate (scripts/check.sh): no field writes; no `crate::chrome` or `crate::telemetry` in engine
+  code; raw reads are counted and may only go down.
+
+| In chrome/ and bin/browser.rs (selftest files excluded) | Before | After |
+|---|---|---|
+| Lines writing App fields (chrome) | 73 | 0 |
+| Lines writing App fields (browser.rs) | 51 | 0 |
+| Tab state in browser.rs (`tabs`, `root()`, `arena()`, `State::`) | 56 | 56 |
+| `app.renderer` in browser.rs | 29 | 25 |
+| `app.renderer` in chrome/ | 11 | 11 |
+
+Left, not gated: the raw reads above (most `tabs` uses are in browser.rs's inline selftest, so
+moving that out is the cheap next step); reads of other fields (`active`, `w`, `h`, `dir`);
+writes in browser_parts/ selftests, sarko_host.rs and embed/; App fields are still `pub`.
 ## Blockers to a library
 - One crate holds engine, chrome, updater, installer, telemetry and selftests.
 - Path patches, `/MAP`, `--wrap`, `-no-pie` and delay-load flags do not reach an outside crate.

@@ -7,7 +7,7 @@
 //! The process table is `App::remote` (None: every tab in this process).
 
 use crate::api::{events, TabEvent};
-use crate::engine::{App, State, CHROME_H};
+use crate::engine::{App, State};
 use crate::ipc::os::Sandbox;
 use crate::ipc::tabs::{RemoteTab, Tabs};
 use crate::ipc::{page_op, Msg};
@@ -43,7 +43,7 @@ fn frame_cap() -> usize {
 }
 
 /// `dir` = the profile folder (hash seed); `tabs_dir` = where tab snapshots and the session
-/// go (None: the profile). `w, h` = the window in CSS px.
+/// go (None: the profile). `w, h` = the page area in CSS px.
 pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: usize) -> Tabs {
     // tasks/sandbox.md: AppContainer (Windows) / namespaces + Landlock + seccomp (Linux).
     let sandbox = std::env::var("SARKO_SANDBOX").ok().and_then(|s| Sandbox::parse(&s)).unwrap_or(Sandbox::AppContainer);
@@ -56,14 +56,14 @@ pub fn new_tabs(exe: PathBuf, dir: &Path, tabs_dir: Option<&Path>, w: usize, h: 
     let t0 = std::time::Instant::now();
     PINNED.call_once(|| crate::ipc::os::pin_image(&exe));
     let pinned = t0.elapsed();
-    let tabs = Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.saturating_sub(CHROME_H).max(1) as u32, frame_cap());
+    let tabs = Tabs::new(exe, sandbox, crate::engine::profile_seed(dir), &tabs_dir, w as u32, h.max(1) as u32, frame_cap());
     log::debug!(target: "startup", "process mode: pin {pinned:?}, engine id {:?}", t0.elapsed() - pinned);
     tabs
 }
 
 /// Process mode for `app` from now on (before its first page loads).
 pub fn install(app: &mut App, exe: PathBuf, tabs_dir: Option<&Path>) {
-    let mut tabs = new_tabs(exe, &app.dir, tabs_dir, app.w, app.h);
+    let mut tabs = new_tabs(exe, &app.dir, tabs_dir, app.w, app.view().1 as usize);
     // Scenes name the font pack's mapping by address: set before any process is made ready.
     tabs.pack = std::sync::Arc::new(app.files.iter().map(|f| f.1).collect());
     tabs.defer = true;

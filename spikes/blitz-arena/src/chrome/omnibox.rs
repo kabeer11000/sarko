@@ -286,7 +286,7 @@ impl Browser {
         }
         if changed && self.edit.is_some() {
             self.omni_merge();
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         changed
     }
@@ -351,7 +351,7 @@ impl Browser {
         let Some(it) = self.shell.omni.items.get(k).cloned() else { return };
         self.edit = None;
         self.shell.omni.clear();
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         if it.kind == Kind::Tab {
             let shown = self.app.tab_infos().position(|t| t.url == it.url);
             if let Some(j) = shown {

@@ -7,7 +7,8 @@
 //! without JS, and a cross-process revive keeping typed values, chosen files and history.
 //! `--forms-live` adds real sites (network required).
 
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use crate::input::Mods;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

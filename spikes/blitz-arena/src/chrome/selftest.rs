@@ -7,7 +7,8 @@
 
 use super::Browser;
 use crate::api::Life;
-use crate::engine::{CHROME_H, State, normalize_url};
+use super::CHROME_H;
+use crate::engine::{State, normalize_url};
 use crate::input::Mods;
 use crate::render::{Renderer, Want};
 use std::time::{Duration, Instant};

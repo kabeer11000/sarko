@@ -188,7 +188,7 @@ impl Browser {
     /// Show `sarko://settings`: the tab already on it, the new tab page in place, else a new tab.
     pub fn open_settings(&mut self) {
         self.shell.menu = None;
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         let shown = self.app.tab_infos().position(|t| t.url.starts_with(SETTINGS));
         if let Some(k) = shown {
             self.switch_tab(k);
@@ -225,7 +225,8 @@ impl Browser {
                 s.zoom = ZOOMS[k.clamp(0, ZOOMS.len() as isize - 1) as usize];
             }
             "s-clear" => {
-                self.app.status = clear_browsing_data(self);
+                let cleared = clear_browsing_data(self);
+                self.app.set_status(cleared);
                 self.shell.closed.clear();
             }
             _ => {
@@ -252,11 +253,11 @@ impl Browser {
         crate::engine::set_search(ENGINES[s.search.min(ENGINES.len() - 1)].1);
         if s.bookmarks_bar != self.shell.settings.bookmarks_bar {
             super::set_bookmarks_bar(s.bookmarks_bar);
-            self.app.content_dirty = true; // the page area moves and resizes
+            self.app.invalidate_content(); // the page area moves and resizes
         }
         crate::update::set_auto(s.updates);
         self.shell.pages_stale = true;
-        self.app.idle_after = idle_after(&s);
+        self.app.set_idle_after(idle_after(&s));
         if s.theme != self.shell.settings.theme {
             self.shell.dark = match s.theme {
                 "dark" => true,
@@ -266,13 +267,13 @@ impl Browser {
             win::title_bar(super::frame::window(), self.shell.dark);
         }
         if s.zoom != self.shell.settings.zoom {
-            self.app.content_dirty = true; // tabs without their own zoom follow the default
+            self.app.invalidate_content(); // tabs without their own zoom follow the default
         }
         self.shell.settings = s;
         self.sync_insets();
         self.sync_zoom();
         self.enforce_live_limit();
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 }
 

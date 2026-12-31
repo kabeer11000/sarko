@@ -11,17 +11,11 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 /// Page area a host's own UI takes from the window, above and below the page (CSS px). The
-/// default top is the browser toolbar's height (`CHROME_H`): selftests index frames with it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// default is none.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Insets {
     pub top: usize,
     pub bottom: usize,
-}
-
-impl Default for Insets {
-    fn default() -> Self {
-        Insets { top: crate::engine::CHROME_H, bottom: 0 }
-    }
 }
 
 /// Per-tab layout an embedder (or DevTools emulation) set, by tab id; it may be set before the

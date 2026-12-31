@@ -31,7 +31,6 @@ use ui_window::Window;
 #[cfg(windows)]
 #[path = "browser_parts/ui_window.rs"]
 mod ui_window;
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 // Process per tab checks (--selftest --process; the mode itself: src/remote.rs).
@@ -160,7 +159,7 @@ fn wait_loaded(app: &mut Browser, secs: u64) {
 
 fn render_hash(app: &mut Browser, i: usize) -> u64 {
     use std::hash::{Hash, Hasher};
-    app.app.active = i;
+    app.app.set_active(i);
     let mut buf = vec![0u32; app.app.w * app.app.h];
     let t0 = Instant::now();
     app.app.render_content(&mut buf);
@@ -241,7 +240,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         // what the GPU path draws (filters on the GPU, render_fx.rs).
         let gpu = std::env::var_os("PROBE_GPU").is_some();
         if gpu {
-            app.app.renderer = Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.app.w as u32, app.app.h as u32));
+            app.app.set_renderer(Some(blitz_arena::render::Renderer::offscreen(blitz_arena::render::Want::Gpu, app.app.w as u32, app.app.h as u32)));
         }
         let t0 = Instant::now();
         let secs = std::env::var("PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
@@ -266,7 +265,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
             }
             // Paint like the browser loop does (first-paint gate, animations advance per frame).
             if app.app.content_dirty {
-                app.app.content_dirty = false;
+                app.app.content_painted();
                 app.app.render_content(&mut buf);
                 // Like the browser: every painted frame is presented (on the GPU a paint adds to
                 // the frame's scene until present() submits it).
@@ -276,13 +275,13 @@ fn selftest_run(app: &mut Browser, child: bool) {
         }
         // PROBE_RESIZE=WxH: resize the window after loading (resize events, canvas sizes).
         if let Some((w, h)) = std::env::var("PROBE_RESIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
-            (app.app.w, app.app.h) = (w, h);
+            app.app.set_window_size(w, h);
             buf = vec![0; app.app.w * app.app.h];
             if let Some(r) = app.app.renderer.as_mut() {
                 r.resize(app.app.w as u32, app.app.h as u32);
             }
             for _ in 0..100 {
-                app.app.content_dirty = true;
+                app.app.invalidate_content();
                 app.app.render_content(&mut buf);
                 app.app.pump_network();
                 app.app.tick_js();
@@ -342,11 +341,11 @@ fn selftest_run(app: &mut Browser, child: bool) {
         while t1.elapsed() < Duration::from_secs(wait) {
             app.app.pump_network();
             app.app.tick_js();
-            app.app.content_dirty = true;
+            app.app.invalidate_content();
             app.app.render_content(&mut buf);
             std::thread::sleep(Duration::from_millis(5));
         }
-        app.app.content_dirty = true;
+        app.app.invalidate_content();
         app.app.render_content(&mut buf);
         let tab = &app.app.tabs[0];
         let root = tab.root().expect("tab live");
@@ -421,7 +420,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
                 }
                 // A frame that overflowed vello's (small, growing) buffers is not shown: paint again.
                 for attempt in 0..6 {
-                    app.app.content_dirty = true;
+                    app.app.invalidate_content();
                     app.app.render_content(&mut buf);
                     if chrome {
                         app.paint_scrollbar();
@@ -483,7 +482,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
             if app.app.tabs[0].title.starts_with("JS DONE") {
                 break;
             }
-            app.app.content_dirty = true;
+            app.app.invalidate_content();
             let mut buf = vec![0u32; app.app.w * app.app.h];
             app.app.render_content(&mut buf);
             std::thread::sleep(Duration::from_millis(10));
@@ -515,7 +514,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         // The page also logs its visibility: the state it booted with, then each visibilitychange.
         app.app.new_tab("data:text/html,<script>let n=0,v=[document.visibilityState];document.onvisibilitychange=()=>v.push(document.visibilityState+document.hidden);setInterval(()=>{document.title='n'+(++n)+' '+v},10)</script>");
         let k = app.app.tabs.len() - 1;
-        app.app.active = 0;
+        app.app.set_active(0);
         let ticks = |app: &mut Browser, secs: f64| {
             let count = |app: &mut Browser| {
                 app.app.refresh_title(k);
@@ -531,7 +530,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         };
         ticks(app, 1.5); // load, then HIDDEN_AFTER
         let hidden = ticks(app, 2.0);
-        app.app.active = k;
+        app.app.set_active(k);
         let shown = ticks(app, 1.0);
         let ok = hidden <= 3 && shown >= 30;
         println!("  {} hidden tab timers throttled to 1/s: {hidden} ticks in 2 s hidden, {shown} in 1 s shown", if ok { "PASS" } else { "FAIL" });
@@ -550,7 +549,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         let mut buf = vec![0u32; app.app.w * app.app.h];
         // Non-white pixels where the image lands after scrolling it to y = 100 (CSS px).
         let ink = |app: &mut Browser, buf: &mut Vec<u32>| {
-            app.app.content_dirty = true;
+            app.app.invalidate_content();
             app.app.render_content(buf);
             let w = app.app.w;
             (100..220).flat_map(|y| (0..160).map(move |x| (chrome_h() + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
@@ -591,7 +590,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         println!("  {} drawImage of an undecoded image draws it: {drawn}", if drawn == "drawn" { "PASS" } else { "FAIL" });
         blitz_arena::imagecodec::clear_pixels();
         let img_ink = |app: &mut Browser, buf: &mut Vec<u32>| {
-            app.app.content_dirty = true;
+            app.app.invalidate_content();
             app.app.render_content(buf);
             let w = app.app.w;
             (0..240).flat_map(|y| (0..320).map(move |x| (chrome_h() + y) * w + x)).filter(|&i| buf[i] & 0xffffff != 0xffffff).count()
@@ -599,7 +598,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         let placeholder = img_ink(app, &mut buf);
         let queued = blitz_arena::imagecodec::pending();
         let t0 = Instant::now();
-        app.app.content_dirty = false;
+        app.app.content_painted();
         while !app.app.content_dirty && t0.elapsed() < Duration::from_secs(5) {
             app.app.tick_js();
             std::thread::sleep(Duration::from_millis(2));
@@ -617,16 +616,16 @@ fn selftest_run(app: &mut Browser, child: bool) {
             let old = app.app.renderer.replace(gpu);
             app.app.new_tab("data:text/html,<body style='background:linear-gradient(90deg,red,blue)'><h1>last frame</h1>");
             let k = app.app.tabs.len() - 1;
-            app.app.active = k;
+            app.app.set_active(k);
             wait_loaded(app, 10);
             let px = |app: &mut Browser| {
                 let mut buf = vec![0u32; app.app.w * app.app.h];
-                app.app.content_dirty = true;
+                app.app.invalidate_content();
                 app.app.render_content(&mut buf);
                 app.app.renderer.as_mut().and_then(|r| r.present().map(|p| p[chrome_h() * app.app.w..app.app.w * app.app.h].to_vec())).unwrap_or_default()
             };
             let before = px(app);
-            app.app.active = 0;
+            app.app.set_active(0);
             app.app.sleep(k).expect("sleep");
             app.app.activate(k);
             app.app.tick_js();
@@ -637,7 +636,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
             let ok = !before.is_empty() && shown == before && asleep && live;
             println!("  {} last frame on wake: shown before the revive {}, tab asleep then {asleep}, live and identical after the next tick {live}", if ok { "PASS" } else { "FAIL" }, shown == before);
             // The kept frame gone before it was drawn (four other tabs hibernated in that turn).
-            app.app.active = 0;
+            app.app.set_active(0);
             app.app.sleep(k).expect("sleep");
             app.app.activate(k);
             let waits = app.app.tabs[k].arena().is_none();
@@ -646,7 +645,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
             app.app.tick_js();
             let live = app.app.tabs[k].arena().is_some();
             println!("  {} a tab whose last frame was dropped before it was shown wakes too (asleep at first {waits}, live after a tick {live})", if waits && live { "PASS" } else { "FAIL" });
-            app.app.renderer = old;
+            app.app.set_renderer(old);
         } else {
             println!("  (last frame on wake: no GPU adapter, skipped)");
         }
@@ -659,7 +658,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         let revived = app.app.tabs[app.app.active].note.contains("revived");
         let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.app.dir.join(format!("slot-{s}.snap")).exists());
         let h2 = std::env::var("EXPECT").unwrap().parse::<u64>().unwrap();
-        app.app.active = 2;
+        app.app.set_active(2);
         app.app.ensure_live();
         let tab2 = asleep[2] && app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
         let ok = !asleep[0] && !asleep[1] && !revived && gone && tab2;
@@ -682,7 +681,7 @@ fn selftest_run(app: &mut Browser, child: bool) {
         assert!(app.restore_browser_session(0, |_| {}), "no session");
         let expect: Vec<u64> = std::env::var("EXPECT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
         for i in 0..app.app.tabs.len() {
-            app.app.active = i;
+            app.app.set_active(i);
             app.app.ensure_live();
             println!("  tab {i}: {}", app.app.tabs[i].note);
             let h = render_hash(app, i);
@@ -881,38 +880,9 @@ fn new_app(files: blitz_arena::engine::Files, statics_fp: usize, chrome: Arena, 
     shell.profile = blitz_arena::chrome::profile::Profile::load(&dir);
     shell.icons.set_dir(&dir);
     blitz_arena::downloads::load(&dir);
-    let app = App {
-        tabs: Vec::new(),
-        active: 0,
-        next_tab: 1,
-        next_req: 1,
-        fetcher: net::Fetcher::new(),
-        handlers: HashMap::new(),
-        doc_reqs: HashMap::new(),
-        script_reqs: HashMap::new(),
-        js_fetch_reqs: HashMap::new(),
-        js_enabled: true,
-        renderer: None,
-        files,
-        statics_fp,
-        chrome_dirty: true,
-        content_dirty: true,
-        anim_frames: Default::default(),
-        w,
-        h,
-        status: String::new(),
-        exiting: false,
-        overrides: Default::default(),
-        remote: None,
-        insets: Default::default(),
-        events: None,
-        host_lines: Vec::new(),
-        idle_after,
-        visible: true,
-        shown_views: Vec::new(),
-        waking: None,
-        dir,
-    };
+    let mut app = App::new(files, statics_fp, dir, w, h);
+    app.set_idle_after(idle_after);
+    app.invalidate();
     let mut app = Browser::new(app, Some(chrome));
     app.shell = shell;
     app.sync_insets(); // the bookmarks bar (apply_env)
@@ -940,7 +910,7 @@ fn show_window(app: &mut Browser, window: &mut Window) {
             blitz_arena::telemetry::stage("window frame", Duration::from_secs_f64(ms / 1e3));
         }
     }
-    (app.app.chrome_dirty, app.app.content_dirty) = (true, true);
+    app.app.invalidate();
 }
 
 /// Drag from the middle of the page for `frames` frames, a circle so the map keeps loading new
@@ -961,7 +931,7 @@ fn probe_drag(app: &mut Browser, buf: &mut [u32], frames: u32) {
         app.app.tick_js();
         let t1 = Instant::now();
         if app.app.content_dirty {
-            app.app.content_dirty = false;
+            app.app.content_painted();
             app.app.render_content(buf);
             let _ = app.app.renderer.as_mut().map(|r| r.present());
         }
@@ -1203,8 +1173,10 @@ fn run() {
     if args.get(1).is_some_and(|a| a == "--content") {
         blitz_arena::logging::init(None, false); // no profile access
         blitz_arena::vsync::disable_display_timing(); // no DWM under win32k lockdown
-        return blitz_arena::ipc::content::main(&args[2..]);
+        return blitz_arena::ipc::content::main(&args[2..], blitz_arena::chrome::CHROME_H);
     }
+    // The engine's timings and counts go to the browser's telemetry (off until telemetry::init).
+    blitz_arena::stats::install(blitz_arena::stats::Sink { stage: blitz_arena::telemetry::stage, event: blitz_arena::telemetry::event });
     string_cache::set_dynamic_set_locator(atom_locator);
     // Test and probe runs never touch the user's profile: without SARKO_DATA they get a fresh
     // folder (children inherit it through the environment). A test run once rewrote the
@@ -1377,7 +1349,7 @@ fn run() {
     let (w0, h0) = window.get_size();
     let css = |v: usize| (v as f64 / scale).ceil() as usize;
     let mut app = new_app(files, statics_fp, chrome, dir.clone(), (css(w0).max(1), css(h0).max(chrome_h() + 1)), idle);
-    app.app.anim_frames.split = true; // frames due only to CSS animations: none while out of view
+    app.app.split_animation_frames(); // frames due only to CSS animations: none while out of view
     app.shell.dark = dark;
     let home = blitz_arena::chrome::settings::home_url(&settings);
     let restore = settings.restore;
@@ -1412,7 +1384,7 @@ fn run() {
         }
         scale = os_win::dpi_scale(hwnd as isize);
         r.set_scale(scale);
-        app.app.renderer = Some(r);
+        app.app.set_renderer(Some(r));
     }
     log::debug!(target: "startup", "renderer at {:.0} ms", common::since_process_start_ms());
     let hold = strikes >= blitz_arena::crash_loop::HOLD_ACTIVE_AT;
@@ -1422,7 +1394,7 @@ fn run() {
         app.open_tab_url(if hold { "about:blank" } else { &home });
     }
     if hold {
-        app.app.status = format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try).");
+        app.app.set_status(format!("sarko closed unexpectedly {strikes} times in a row. Your tabs are kept; the last one was not reopened (click it to try)."));
     }
     for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
         app.open_tab_url(&normalize_url(&arg));
@@ -1481,7 +1453,7 @@ fn run() {
             match res {
                 Ok(r) => {
                     window.sarko_forget_buffer(); // the CPU frame it points into is freed next
-                    app.app.renderer = Some(r);
+                    app.app.set_renderer(Some(r));
                     device = (0, 0); // scale and size applied below; everything repaints
                     log::info!(target: "startup", "GPU renderer ready at {:.0} ms ({})", common::since_process_start_ms(), app.app.renderer.as_ref().map_or("", |r| r.backend()));
                     // Which GPU, how many threads, what screen: what a slow report needs.
@@ -1513,19 +1485,18 @@ fn run() {
         let (pw, ph) = window.get_size();
         if (pw, ph) != device || s != scale || buf.is_empty() {
             (device, scale) = ((pw.max(1), ph.max(1)), s);
-            app.app.w = (device.0 as f64 / scale).ceil() as usize;
-            app.app.h = ((device.1 as f64 / scale).ceil() as usize).max(chrome_h() + 1);
+            app.app.set_window_size((device.0 as f64 / scale).ceil() as usize, ((device.1 as f64 / scale).ceil() as usize).max(chrome_h() + 1));
             buf = vec![0; app.app.w * app.app.h];
             if let Some(r) = app.app.renderer.as_mut() {
                 r.set_scale(scale);
                 r.resize(device.0 as u32, device.1 as u32);
             }
-            app.app.chrome_dirty = true;
-            app.app.content_dirty = true;
+            app.app.invalidate_chrome();
+            app.app.invalidate_content();
         }
         // Caret blink (src/caret.rs): repaint only on a phase flip while a text control has focus.
         if blitz_arena::caret::tick(&app.app, window.is_active()) {
-            app.app.content_dirty = true;
+            app.app.invalidate_content();
         }
         // False while a frame still waits for the render thread: nothing is painted this turn
         // (dirty state stays), and input, JS and network carry on.
@@ -1539,7 +1510,7 @@ fn run() {
         let mut page_took_text = false;
         if auth.is_none() {
             if let Some((tab, ch)) = blitz_arena::forms::take_auth_prompt() {
-                app.app.status = format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm);
+                app.app.set_status(format!("{} sign-in for \"{}\": type user:password and press Enter (Esc cancels)", ch.scheme, ch.realm));
                 app.edit = Some(String::new());
                 auth = Some((tab, ch, String::new()));
             }
@@ -1565,7 +1536,7 @@ fn run() {
                         app.shell.select_all = false;
                         app.shell.anchor = None;
                         app.edit = Some(shown);
-                        app.app.chrome_dirty = true;
+                        app.app.invalidate_chrome();
                     } else if ctrl == alt && !app.shell_text(&typed) {
                         // Ctrl+Alt is AltGr on Windows: its characters (@, {, euro on many
                         // layouts) are text.
@@ -1604,13 +1575,13 @@ fn run() {
                 }
                 auth = None;
                 app.edit = None;
-                app.app.status.clear();
-                app.app.chrome_dirty = true;
+                app.app.clear_status();
+                app.app.invalidate_chrome();
                 continue;
             }
             if !app.app.status.is_empty() {
-                app.app.status.clear();
-                app.app.chrome_dirty = true;
+                app.app.clear_status();
+                app.app.invalidate_chrome();
             }
             // Browser shortcuts, the address bar and the find field (src/chrome/commands.rs).
             if app.shell_key(&format!("{key:?}"), mods) {
@@ -1682,8 +1653,8 @@ fn run() {
                 continue;
             }
             if !app.app.status.is_empty() {
-                app.app.status.clear();
-                app.app.chrome_dirty = true;
+                app.app.clear_status();
+                app.app.invalidate_chrome();
             }
             if !in_page {
                 app.chrome_down(mouse.0, mouse.1, b as u8);
@@ -1751,7 +1722,7 @@ fn run() {
                 }
             }
             (scrolled_alone, viewed_alone) = (alone, view);
-            app.app.content_dirty = true; // a frame must say it is applied, whether or not it moved
+            app.app.invalidate_content(); // a frame must say it is applied, whether or not it moved
         }
         blitz_arena::framelog::lap(Cause::Wheel, &mut step);
         app.app.tick_input();
@@ -1771,7 +1742,7 @@ fn run() {
         let link = if in_page { app.app.hover_link() } else { None };
         if link != app.hover {
             app.hover = link;
-            app.app.chrome_dirty = true;
+            app.app.invalidate_chrome();
         }
         let c = if in_page {
             app.app.cursor()
@@ -1798,7 +1769,7 @@ fn run() {
         // F12 / Inspect: the server starts on first use, for the embedded front end only.
         if let Some(req) = app.shell.inspect.take() {
             if devtools.is_none() {
-                devtools = blitz_arena::devtools::Devtools::start(&mut app.app, 0, true, false, blitz_arena::chrome::win::wake_window).map_err(|e| app.app.status = e).ok();
+                devtools = blitz_arena::devtools::Devtools::start(&mut app.app, 0, true, false, blitz_arena::chrome::win::wake_window).map_err(|e| app.app.set_status(e)).ok();
             }
             if let Some(d) = devtools.as_mut() {
                 d.open_ui(&mut app.app, req);
@@ -1818,9 +1789,9 @@ fn run() {
         let was_covered = covered;
         covered = !minimized && devtools.is_none() && throttle.covered(|| blitz_arena::anim::presence::hidden(hwnd as usize));
         if was_covered && !covered {
-            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
+            app.app.invalidate();
         }
-        app.app.visible = !minimized && !covered;
+        app.app.set_visible(!minimized && !covered);
         let saver = throttle.saver(blitz_arena::anim::presence::energy_saver);
         blitz_arena::vsync::ENERGY_SAVER.store(saver, std::sync::atomic::Ordering::Relaxed);
         match (minimized, minimized_at) {
@@ -1834,7 +1805,7 @@ fn run() {
             (false, Some(_)) => {
                 restored = Some(Instant::now());
                 (minimized_at, trimmed) = (None, false);
-                (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
+                app.app.invalidate();
             }
             _ => {}
         }
@@ -1859,13 +1830,13 @@ fn run() {
 
         // A GPU frame held back for overflowing vello's buffers (render_guard.rs): paint again.
         if app.app.renderer.as_mut().is_some_and(|r| r.take_repaint()) {
-            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
+            app.app.invalidate();
         }
         // Whatever made another tab active: the window must not keep the last one's page (a
         // renderer that retains regions repaints only what is dirty).
         let tab = app.app.active_tab().id;
         if std::mem::replace(&mut painted_tab, tab) != tab {
-            (app.app.content_dirty, app.app.chrome_dirty) = (true, true);
+            app.app.invalidate();
         }
         // A frame due only to running CSS animations: nothing to paint while they are out of
         // view (they still run and fire events; blitz_arena::anim::damage).
@@ -1873,8 +1844,7 @@ fn run() {
         let mut anim_only = false;
         if ready && app.app.anim_frames.due && !app.app.content_dirty && throttle.wait().is_none() {
             anim_only = true;
-            app.app.anim_frames.due = false;
-            app.app.content_dirty = app.app.animation_frame_visible();
+            app.app.take_animation_frame();
         }
         if anim_only && !app.app.content_dirty {
             throttle.idle(); // outside the viewport: no frame, events at the usual rate
@@ -1916,7 +1886,7 @@ fn run() {
                     app.render_chrome(); // rebuilds the chrome documents only
                 }
                 if app.app.content_dirty || all {
-                    app.app.content_dirty = false;
+                    app.app.content_painted();
                     app.app.render_content(&mut buf);
                     app.paint_scrollbar(); // drawn over the content region
                     // Windows: the window thread takes wheel turns for the render thread.
@@ -2056,7 +2026,7 @@ fn run() {
             continue;
         }
         if app.app.content_dirty && !hold {
-            app.app.content_dirty = false;
+            app.app.content_painted();
             app.app.render_content(&mut buf);
         }
         if app.app.chrome_dirty {

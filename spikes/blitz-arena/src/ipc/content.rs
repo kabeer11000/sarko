@@ -150,7 +150,7 @@ struct Proc {
 }
 
 /// `sarko_content --content <pipe-in> <pipe-out> <section> <w> <h> <seed> <section bytes> <decoders>`
-pub fn main(a: &[String]) {
+pub fn main(a: &[String], top: usize) {
     let t0 = Instant::now();
     os::quiet_crashes();
     let num = |i: usize| {
@@ -187,40 +187,15 @@ pub fn main(a: &[String]) {
     // the broker's clipboard is used (ipc/services.rs; the process-local one until then).
     crate::input::use_fake_clipboard();
     let want = if std::env::var("SARKO_RENDER").is_ok_and(|v| v == "gpu") { Want::Gpu } else { Want::Cpu };
-    let renderer = Renderer::offscreen(want, w, h + CHROME_H as u32);
+    let renderer = Renderer::offscreen(want, w, h + top as u32);
     let backend = renderer.backend().to_string();
-    let mut app = App {
-        tabs: Vec::new(),
-        active: 0,
-        next_tab: TAB,
-        next_req: 1,
-        fetcher: net::Fetcher::new(),
-        handlers: HashMap::new(),
-        doc_reqs: HashMap::new(),
-        script_reqs: HashMap::new(),
-        js_fetch_reqs: HashMap::new(),
-        js_enabled: true,
-        renderer: Some(renderer),
-        files,
-        statics_fp: crate::common::statics_fp(&statics),
-        chrome_dirty: false,
-        content_dirty: true,
-        anim_frames: Default::default(),
-        w: w as usize,
-        h: h as usize + CHROME_H,
-        status: String::new(),
-        dir: Default::default(),
-        idle_after: Duration::from_secs(u64::MAX / 4),
-        visible: true,
-        shown_views: Vec::new(),
-        waking: None,
-        exiting: false,
-        overrides: Default::default(),
-        remote: None,
-        insets: Default::default(),
-        events: None,
-        host_lines: Vec::new(),
-    };
+    let mut app = App::new(files, crate::common::statics_fp(&statics), Default::default(), w as usize, h as usize + top);
+    app.set_insets(crate::api::Insets { top, bottom: 0 });
+    app.chrome_painted(); // no host UI in this process to repaint
+    app.invalidate_content();
+    app.next_tab = TAB;
+    app.set_renderer(Some(renderer));
+    app.set_idle_after(Duration::from_secs(u64::MAX / 4));
     // Storage, clipboard and file picks go to the broker (ipc/services.rs).
     let calls = super::services::Calls::new(tx.clone());
     calls.install();
@@ -269,7 +244,7 @@ pub fn main(a: &[String]) {
     reply(Msg::Hello { proto: super::IPC_PROTO, engine: crate::arena::build_id(), features: super::FEATURES.iter().map(|f| f.to_string()).collect() });
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
-    let scratch = vec![0u32; app.w * CHROME_H];
+    let scratch = vec![0u32; app.w * app.insets.top];
     let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
     let mut seen = Seen::default();
     loop {
@@ -487,8 +462,8 @@ impl Proc {
                     return err(format!("resize {w}x{h}: larger than the frame section"));
                 }
                 app.w = w as usize;
-                app.h = h as usize + CHROME_H;
-                self.scratch = vec![0; app.w * CHROME_H];
+                app.h = h as usize + app.insets.top;
+                self.scratch = vec![0; app.w * app.insets.top];
                 if let Some(r) = app.renderer.as_mut() {
                     let s = r.scale();
                     r.resize((w as f64 * s).round() as u32, (app.h as f64 * s).round() as u32);
@@ -564,7 +539,7 @@ impl Proc {
                 app.render_content(&mut self.scratch);
                 app.content_dirty = false;
                 self.dirty_sent = false;
-                let (w, h) = (app.w, app.h - CHROME_H);
+                let (w, h) = (app.w, app.h - app.insets.top);
                 if scene {
                     let r = app.renderer.as_mut().expect("recorder");
                     // Safety: the section stays mapped while self lives, and the broker reads it
@@ -616,7 +591,7 @@ impl Proc {
                 let Some(frame) = app.renderer.as_mut().and_then(|r| r.present()) else { return err("no frame".into()) };
                 // Safety: Resize keeps w * h within the section, which holds section.len bytes.
                 let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr as *mut u32, w * h) };
-                out.copy_from_slice(&frame[CHROME_H * w..CHROME_H * w + w * h]);
+                out.copy_from_slice(&frame[app.insets.top * w..app.insets.top * w + w * h]);
                 reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: 0 });
             }
             Msg::Hibernate { durable, file } if live => {

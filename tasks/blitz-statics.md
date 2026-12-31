@@ -341,3 +341,7 @@ Safe only because GPU vello scenes are built by renderer code, outside tab arena
 `popups::REMOTE` (OnceLock hook, set at content start, outside arenas), `popups::WINDOWS` and
 `devtools::PAGES` (system-heap queues, const-initialised). Calls made from page code build their
 strings under `arena::outside`; nothing keeps arena memory.
+
+## engine stats hook (2026-12-31)
+`stats::SINK` (OnceLock of two exe function pointers, set by the browser before the engine
+starts, outside arenas). Nothing allocated, nothing arena data depends on.

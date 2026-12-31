@@ -73,7 +73,7 @@ pub fn intercept(app: &mut Browser, url: &str) -> Option<(String, bool)> {
         }
         "history/clear" => {
             let n = app.shell.profile.clear_history();
-            app.app.status = format!("cleared {n} history entries");
+            app.app.set_status(format!("cleared {n} history entries"));
             Some((HISTORY.into(), true))
         }
         "bookmarks/delete" => {
@@ -480,7 +480,7 @@ impl Browser {
         if !is_host_url(url) {
             return self.app.new_tab(url);
         }
-        self.app.active = self.app.push_tab(vec![url.to_string()], 0);
+        self.app.push_active_tab(vec![url.to_string()], 0);
         self.visit(self.app.active, url.to_string(), false);
     }
 

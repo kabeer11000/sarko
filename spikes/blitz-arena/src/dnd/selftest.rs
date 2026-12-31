@@ -4,7 +4,8 @@
 //! and a cross-process revive of the page followed by another drag (tests/dnd.html).
 
 use super::{OS_OP, OsEvent, os_push};
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use crate::input::Mods;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};

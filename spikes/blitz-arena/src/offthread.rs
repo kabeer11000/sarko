@@ -165,7 +165,7 @@ pub fn refused(why: &'static str) {
     if !why.is_empty() && why != "nothing-to-scroll" && !seen.contains(&why) {
         seen.push(why);
         log::info!(target: "ui", "busy page not scrolled off the main thread: {why}");
-        crate::telemetry::event("session", None, None, Some(&format!("noscroll {why}")));
+        crate::stats::event("session", None, None, Some(&format!("noscroll {why}")));
     }
 }
 

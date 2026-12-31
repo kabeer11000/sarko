@@ -19,7 +19,7 @@ impl Browser {
     /// Mouse button pressed over the chrome (window pixels).
     pub fn chrome_down(&mut self, x: f32, y: f32, button: u8) {
         let id = self.chrome_hit(x, y);
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         let in_menu = id.as_deref().is_some_and(|d| d.starts_with("m-") || d.starts_with("off-"));
         if self.shell.menu.is_some() && !in_menu && id.as_deref() != Some("menu") {
             self.shell.menu = None; // a click outside an open menu only closes it
@@ -81,14 +81,14 @@ impl Browser {
                 let per_px = max / (track_h - thumb_h).max(1.0) as f64;
                 let to = (s0 + (y - y0) as f64 * per_px).clamp(0.0, max);
                 self.app.scroll_to(to);
-                self.app.content_dirty = true;
+                self.app.invalidate_content();
             }
             return;
         }
         if self.shell.url_drag && left {
             if let Some(c) = self.url_index(x).filter(|&c| c != self.shell.caret) {
                 self.shell.caret = c;
-                self.app.chrome_dirty = true;
+                self.app.invalidate_chrome();
             }
             return;
         }
@@ -103,10 +103,10 @@ impl Browser {
                 let to = if d.tab < p { to.min(p - 1) } else { to.max(p) };
                 if to != d.tab {
                     self.app.move_tab(d.tab, to);
-                    self.app.active = to;
+                    self.app.set_active(to);
                     d.tab = to;
                 }
-                self.app.chrome_dirty = true;
+                self.app.invalidate_chrome();
             }
             self.shell.drag = Some(d);
         }
@@ -114,15 +114,15 @@ impl Browser {
         if id != self.shell.hover {
             self.shell.hover = id;
             self.shell.hover_since = Some(Instant::now());
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
     }
 
     pub fn chrome_up(&mut self) {
         self.shell.url_drag = false;
         if self.shell.drag.take().is_some_and(|d| d.moved) || self.shell.sb_drag.take().is_some() {
-            self.app.chrome_dirty = true;
-            self.app.content_dirty = true;
+            self.app.invalidate_chrome();
+            self.app.invalidate_content();
         }
     }
 
@@ -138,7 +138,7 @@ impl Browser {
             let page = self.app.view().1 as f64 / self.app.zoom() as f64 * 0.9;
             self.app.scroll_by(if y < ty { -page } else { page });
         }
-        self.app.content_dirty = true;
+        self.app.invalidate_content();
         true
     }
 
@@ -148,7 +148,7 @@ impl Browser {
         if self.shell.panel && y >= (chrome_h() + self.app.view().1 as usize) as f32 {
             let max = crate::console::console_len().saturating_sub(1);
             self.shell.console_scroll = if dy > 0.0 { (self.shell.console_scroll + 3).min(max) } else { self.shell.console_scroll.saturating_sub(3) };
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
             return true;
         }
         if y >= super::frame::ROW_H {
@@ -160,7 +160,7 @@ impl Browser {
         } else if dy < 0.0 {
             self.shell.tab_scroll += 1;
         }
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         true
     }
 }

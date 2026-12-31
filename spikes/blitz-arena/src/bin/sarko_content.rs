@@ -35,7 +35,7 @@ fn main() {
 fn run() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "--content") {
-        return blitz_arena::ipc::content::main(&args[2..]);
+        return blitz_arena::ipc::content::main(&args[2..], blitz_arena::chrome::CHROME_H);
     }
     if args.iter().any(|a| a == "--selftest") {
         let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();

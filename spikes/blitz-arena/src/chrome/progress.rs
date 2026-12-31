@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// The bar's row (CSS px: top, height): the toolbar's lower edge.
-pub const LINE: (f32, f32) = (crate::engine::CHROME_H as f32 - 2.0, 2.0);
+pub const LINE: (f32, f32) = (super::CHROME_H as f32 - 2.0, 2.0);
 /// How long the full bar stays before it fades, and the fade.
 const HOLD: Duration = Duration::from_millis(150);
 const FADE: Duration = Duration::from_millis(250);

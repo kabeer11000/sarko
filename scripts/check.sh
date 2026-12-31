@@ -16,12 +16,29 @@ export SARKO_DATA="$(cygpath -w "$(cd "$scratch" && pwd)" 2>/dev/null || (cd "$s
 # The engine knows nothing of the browser around it, and the browser reads tabs through
 # App::tab_info and changes them through App's verbs (tasks/embed.md). Tests are exempt.
 src=spikes/blitz-arena/src
-bad=$(grep -rnE 'crate::chrome|\.shell\b' "$src" --include='*.rs' | grep -vE "^$src/(chrome|bin)/|^$src/blocked\.rs:|selftest[a-z_]*\.rs:|/revive_probe\.rs:")
+bad=$(grep -rnE 'crate::chrome|crate::telemetry|\.shell\b' "$src" --include='*.rs' | grep -vE "^$src/(chrome|bin|webstd/wpt)/|^$src/blocked\.rs:|selftest[a-z_]*\.rs:|/revive_probe\.rs:")
 [ -z "$bad" ] || fail "engine code reaches into the chrome:
 $bad"
 bad=$(grep -rnE '\b(app|self)\.tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/chrome" --include='*.rs' | grep -vE "^$src/chrome/selftest|\b(chrome|c)\.root\(\)")
 [ -z "$bad" ] || fail "chrome code reaches into tab state:
 $bad"
+# The browser (chrome/ and bin/browser.rs) sets App's values through its methods
+# (src/api/host.rs), never by writing the fields.
+host=$(ls "$src"/chrome/*.rs "$src"/bin/browser.rs | grep -v '/selftest')
+fields='chrome_dirty|content_dirty|status|w|h|overrides|idle_after|active|insets|visible|anim_frames|renderer'
+bad=$(grep -nE "\bapp\.(app\.)?($fields)(\.[a-z_]+)*[[:space:]]*(=[^=>]|\|=|\+=)|\bapp\.(app\.)?(content|chrome)_dirty,|\.status\.(clear|push|push_str)\(|\.overrides\.[a-z_]+\.(insert|remove|clear|clone_from)\(" $host)
+[ -z "$bad" ] || fail "the browser writes App fields:
+$bad"
+# What it still reads raw. These numbers only go down (tasks/engine-isolation.md).
+allow() { # <max> <what> <regex> <file>...
+  local max=$1 what=$2 re=$3; shift 3
+  local n; n=$(grep -ohE "$re" "$@" | wc -l)
+  [ "$n" -le "$max" ] || fail "$what: $n raw accesses, $max allowed (use or add an App method)"
+  [ "$n" -eq "$max" ] || echo "note: $what is down to $n: lower its number in scripts/check.sh"
+}
+allow 56 "browser.rs tab state" '\b(app|self)\.(app\.)?tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/bin/browser.rs"
+allow 25 "browser.rs app.renderer" '\bapp\.(app\.)?renderer\b' "$src/bin/browser.rs"
+allow 11 "chrome app.renderer" '\bapp\.(app\.)?renderer\b' $(echo "$host" | grep '/chrome/')
 ok "engine / chrome boundary"
 
 node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"

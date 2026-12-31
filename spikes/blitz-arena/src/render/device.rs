@@ -159,7 +159,7 @@ impl Gpu {
                 backend_options,
             });
             trace("instance", t0);
-            crate::telemetry::stage("instance", t0.elapsed());
+            crate::stats::stage("instance", t0.elapsed());
             let surf = match surface.map(|f| f(&instance)).transpose() {
                 Ok(s) => s,
                 Err(e) => {
@@ -194,7 +194,7 @@ impl Gpu {
                 }
             };
             trace("adapter + device", t0);
-            crate::telemetry::stage("adapter and device", t0.elapsed());
+            crate::stats::stage("adapter and device", t0.elapsed());
             return Ok((GpuDevice { instance, adapter, device, queue }, surf));
         }
         Err(err)
@@ -250,7 +250,7 @@ impl Gpu {
             vello.dynamic_sizes = Some(vello::low_level::vello_encoding::BumpAllocators { failed: 0, binning: k, ptcl: 8 * k, tile: k, seg_counts: k, segments: k, blend: k, lines: k });
         }
         trace("vello pipelines", t0);
-        crate::telemetry::stage("vello pipelines", t0.elapsed());
+        crate::stats::stage("vello pipelines", t0.elapsed());
         let info = adapter.get_info();
         let mode = match target {
             Target::Surface { .. } => "",

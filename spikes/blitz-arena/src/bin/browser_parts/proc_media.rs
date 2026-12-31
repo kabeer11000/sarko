@@ -4,7 +4,8 @@
 
 use super::proc_selftest::{serve, turn, until};
 use blitz_arena::chrome::Browser;
-use blitz_arena::engine::{App, CHROME_H};
+use blitz_arena::chrome::CHROME_H;
+use blitz_arena::engine::App;
 use blitz_arena::input::Mods;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};

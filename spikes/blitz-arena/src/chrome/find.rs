@@ -22,7 +22,7 @@ impl Browser {
     pub fn find_open(&mut self) {
         let f = self.shell.find.get_or_insert_with(Find::default);
         f.focused = true;
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 
     pub fn find_close(&mut self) {
@@ -56,13 +56,13 @@ impl Browser {
         let Some(f) = self.shell.find.clone() else { return };
         // A tab in its own process searches there; the count comes back as `Found`.
         if self.app.remote_input(|| Msg::Page { op: page_op::FIND, n: step as f32, text: f.query.clone() }) {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
             return;
         }
         let (count, index) = self.app.find(self.app.active, &f.query, f.index, step);
         if let Some(f) = &mut self.shell.find {
             (f.count, f.index) = (count, index);
         }
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 }

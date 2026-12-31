@@ -3,7 +3,8 @@
 //! middle of an animation. Deterministic: a manual clock moves only when the test says so.
 //! `ANIM_BENCH=1` adds frame-time and CPU numbers (tests/anim-bench.html, CPU renderer).
 
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use std::time::{Duration, Instant};
 
 fn page(name: &str) -> String {

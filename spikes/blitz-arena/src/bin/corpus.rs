@@ -17,6 +17,8 @@
 //! before rendering. Exit code 0 unless the crash rate is above CORPUS_MAX_CRASH_PCT (if set).
 
 use blitz_arena::arena::{self, Arena};
+use blitz_arena::api::Insets;
+use blitz_arena::chrome::CHROME_H;
 use blitz_arena::common;
 use blitz_arena::engine::*;
 use blitz_arena::net;
@@ -88,38 +90,10 @@ fn new_app(dir: PathBuf) -> (App, Arena) {
     let statics = prewarm(&files);
     let statics_fp = blitz_arena::common::statics_fp(&statics);
     let _chrome = Arena::create().expect("chrome arena");
-    let app = App {
-        tabs: Vec::new(),
-        active: 0,
-        next_tab: 1,
-        next_req: 1,
-        fetcher: net::Fetcher::new(),
-        handlers: HashMap::new(),
-        doc_reqs: HashMap::new(),
-        script_reqs: HashMap::new(),
-        js_fetch_reqs: HashMap::new(),
-        js_enabled: std::env::var_os("CORPUS_NOJS").is_none(),
-        renderer: None,
-        files,
-        statics_fp,
-        chrome_dirty: true,
-        content_dirty: true,
-        anim_frames: Default::default(),
-        w: W,
-        h: H + CHROME_H,
-        status: String::new(),
-        exiting: false,
-        overrides: Default::default(),
-        remote: None,
-        insets: Default::default(),
-        events: None,
-        host_lines: Vec::new(),
-        idle_after: Duration::from_secs(3600),
-        visible: true,
-        shown_views: Vec::new(),
-        waking: None,
-        dir,
-    };
+    let mut app = App::new(files, statics_fp, dir, W, H + CHROME_H);
+    app.js_enabled = std::env::var_os("CORPUS_NOJS").is_none();
+    app.set_insets(Insets { top: CHROME_H, bottom: 0 });
+    app.invalidate();
     (app, statics)
 }
 

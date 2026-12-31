@@ -3,7 +3,7 @@
 
 use super::Browser;
 use super::selftest::{CTRL, Checks, click, find, frame, page_click, page_click_start, settle, shot};
-use crate::engine::{CHROME_H};
+use super::CHROME_H;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 

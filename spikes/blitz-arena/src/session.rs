@@ -257,7 +257,7 @@ impl App {
         // (~40 ms each on a cold hard disk). Not counted in the restore time. `listed` must not
         // create an arena: the snapshots' slots are not claimed yet.
         // "restore open" split: on one laptop it took 8 s and nothing said where.
-        crate::telemetry::stage("restore list", t0.elapsed());
+        crate::stats::stage("restore list", t0.elapsed());
         let shown = Instant::now();
         listed(host);
         let app: &mut App = host.borrow_mut();
@@ -272,17 +272,17 @@ impl App {
             }
             app.tabs[i].state = State::Asleep(h);
         }
-        crate::telemetry::stage("restore snapshots", opening.elapsed());
+        crate::stats::stage("restore snapshots", opening.elapsed());
         let opening = Instant::now();
         app.remove_orphan_snapshots();
-        crate::telemetry::stage("restore orphans", opening.elapsed());
+        crate::stats::stage("restore orphans", opening.elapsed());
         let was_asleep = matches!(app.tabs[app.active].state, State::Asleep(_));
-        crate::telemetry::stage("restore open", t0.elapsed());
+        crate::stats::stage("restore open", t0.elapsed());
         // Held: the caller opens a new tab instead.
         if strikes < HOLD_ACTIVE_AT {
             let t = Instant::now();
             app.ensure_live();
-            crate::telemetry::stage("wake tab", t.elapsed());
+            crate::stats::stage("wake tab", t.elapsed());
         }
         // After a reboot the exe and DLLs sit elsewhere: rebase the other tabs' files now, on
         // helper threads, so waking them later costs a normal revive (arena_rebase.rs). Only
@@ -299,7 +299,7 @@ impl App {
         let asleep = app.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         log::info!(target: "session", "restored {} tabs ({asleep} hibernated) in {ms:.1} ms", app.tabs.len());
-        crate::telemetry::event("restore", Some(ms), Some(app.tabs.len() as u64), None);
+        crate::stats::event("restore", Some(ms), Some(app.tabs.len() as u64), None);
         true
     }
 

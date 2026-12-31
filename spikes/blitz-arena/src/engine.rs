@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 
-pub const CHROME_H: usize = 84;
 pub const HOME: &str = "about:blitz";
 /// A tab not visible for this long is throttled as hidden (App::throttled). Slack for embedders
 /// that mark visible views once per turn.
@@ -367,7 +366,7 @@ impl App {
     }
 
     /// Device pixels per CSS pixel: the renderer's (monitor DPI / 96), 1 without one.
-    /// `w`, `h`, `CHROME_H`, pointer and scroll coordinates are CSS pixels throughout.
+    /// `w`, `h`, insets, pointer and scroll coordinates are CSS pixels throughout.
     pub fn scale(&self) -> f64 {
         self.renderer.as_ref().map_or(1.0, |r| r.scale())
     }
@@ -859,9 +858,9 @@ impl App {
         let path = self.snap_path(h.slot());
         let t0 = Instant::now();
         let a = h.revive(&path).map_err(|e| e.to_string())?;
-        // The first wake of the run, split for telemetry: mapping (read, verify, rebase) here,
+        // The first wake of the run, split for the host's stats: mapping (read, verify, rebase) here,
         // the page's resume hooks in "wake tab".
-        crate::telemetry::stage("revive map", t0.elapsed());
+        crate::stats::stage("revive map", t0.elapsed());
         let res = self.adopt(i, a, t0);
         crate::framelog::lap(crate::framelog::Cause::Wake, &mut { t0 });
         res

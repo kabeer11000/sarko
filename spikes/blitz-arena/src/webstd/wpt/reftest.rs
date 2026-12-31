@@ -12,7 +12,8 @@
 //! `reftest-wait` class, and two more frames have painted (wptrunner waits for two animation
 //! frames). `SARKO_WPT_PNG=<dir>` writes test and reference PNGs of failures.
 
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

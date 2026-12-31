@@ -3,7 +3,8 @@
 use super::bridge::ctx;
 use super::clipboard::FAKE_CLIP;
 use super::{MOVE_JS_INTERVAL, Mods, use_fake_clipboard};
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use crate::js;
 use blitz_dom::{BaseDocument, NodeId};
 use cursor_icon::CursorIcon;

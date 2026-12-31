@@ -30,7 +30,7 @@ impl Browser {
         if id != "menu" {
             self.shell.menu = None;
         }
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         let n = |p: &str| id.strip_prefix(p).and_then(|v| v.parse::<usize>().ok()).filter(|&k| k < self.app.tab_count());
         match id {
             "new" | "m-new" => {
@@ -138,13 +138,13 @@ impl Browser {
                     self.toggle_pin(k);
                 } else if let Some(k) = n("m-wake-") {
                     match self.app.wake(k) {
-                        Ok(ms) => self.app.status = format!("tab revived in {ms:.2} ms"),
-                        Err(e) => self.app.status = e,
+                        Ok(ms) => self.app.set_status(format!("tab revived in {ms:.2} ms")),
+                        Err(e) => self.app.set_status(e),
                     }
                 } else if let Some(k) = n("m-sleep-") {
                     match self.app.sleep(k) {
-                        Ok((ms, b)) => self.app.status = format!("tab hibernated: {} in {ms:.1} ms", mb(b)),
-                        Err(e) => self.app.status = e,
+                        Ok((ms, b)) => self.app.set_status(format!("tab hibernated: {} in {ms:.1} ms", mb(b))),
+                        Err(e) => self.app.set_status(e),
                     }
                 } else if let Some(k) = n("m-close-").or_else(|| n("close-")) {
                     self.close_tab_remembered(k);
@@ -186,7 +186,7 @@ impl Browser {
                 self.shell.closed.push((history, hist));
             }
         }
-        self.app.overrides.zoom.remove(&id);
+        self.app.reset_tab_zoom(id);
         self.shell.pinned.remove(&id);
         self.app.close_tab(i);
         self.edit = None;
@@ -240,7 +240,7 @@ impl Browser {
         }
         self.app.move_tab(k, if pin { n } else { n - 1 });
         self.sync_pins();
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 
     /// Switch to the tab showing internal page `url`, else open it in a new tab.
@@ -263,13 +263,13 @@ impl Browser {
         }
         let (url, title) = (t.url.to_string(), t.title.to_string());
         let on = self.shell.profile.toggle_bookmark(&url, &title);
-        self.app.status = if on { format!("bookmarked {title}") } else { "bookmark removed".into() };
+        self.app.set_status(if on { format!("bookmarked {title}") } else { "bookmark removed".into() });
     }
 
     pub fn reopen_tab(&mut self) {
         let Some((history, hist)) = self.shell.closed.pop() else { return };
         let url = history[hist].clone();
-        self.app.active = self.app.push_tab(history, hist);
+        self.app.push_active_tab(history, hist);
         self.visit(self.app.active, url, false);
     }
 
@@ -289,8 +289,8 @@ impl Browser {
         }
         let busy = if busy > 0 { format!(", {busy} still loading") } else { String::new() };
         log::info!(target: "chrome", "hibernated {n} background tabs ({}) in {:.1} ms{busy}", mb(bytes), t0.elapsed().as_secs_f64() * 1000.0);
-        self.app.status = format!("{n} background tab{} put to sleep{busy}", if n == 1 { "" } else { "s" });
-        self.app.chrome_dirty = true;
+        self.app.set_status(format!("{n} background tab{} put to sleep{busy}", if n == 1 { "" } else { "s" }));
+        self.app.invalidate_chrome();
     }
 
     /// DevTools for the active tab: the browser loop starts the server on demand and opens
@@ -308,27 +308,27 @@ impl Browser {
         // A page in its own process answers later (remote.rs `remote_tick` fills the menu).
         self.app.remote_input(|| crate::ipc::Msg::Page { op: crate::ipc::page_op::CONTEXT, n: 0.0, text: String::new() });
         self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x, y: y });
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 
     pub fn toggle_panel(&mut self) {
         self.shell.panel = !self.shell.panel;
         self.sync_insets();
-        self.app.content_dirty = true;
-        self.app.chrome_dirty = true;
+        self.app.invalidate_content();
+        self.app.invalidate_chrome();
     }
 
     /// Zoom the active tab's site (remembered per site in the profile, as Chromium does).
     pub fn set_zoom(&mut self, z: f32) {
         let t = self.app.active_tab();
         let (id, url) = (t.id, t.url.to_string());
-        self.app.overrides.zoom.remove(&id); // an embedder's per-tab zoom gives way
+        self.app.reset_tab_zoom(id); // an embedder's per-tab zoom gives way
         let default = (z - self.shell.settings.zoom).abs() < 0.001;
         self.shell.profile.set_site_zoom(&url, (!default).then_some(z));
         self.sync_zoom();
-        self.app.status = format!("zoom {:.0}%", z * 100.0);
-        self.app.content_dirty = true;
-        self.app.chrome_dirty = true;
+        self.app.set_status(format!("zoom {:.0}%", z * 100.0));
+        self.app.invalidate_content();
+        self.app.invalidate_chrome();
     }
 
     pub fn zoom_step(&mut self, dir: isize) {
@@ -349,13 +349,13 @@ impl Browser {
         if let Some(f) = &mut self.shell.find {
             f.focused = false;
         }
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
     }
 
     /// A press on the page: chrome fields lose focus, menus close.
     pub fn page_pressed(&mut self) {
         if self.edit.is_some() || self.shell.menu.is_some() || self.shell.find.as_ref().is_some_and(|f| f.focused) {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         self.edit = None;
         self.shell.menu = None;

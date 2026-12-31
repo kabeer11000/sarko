@@ -60,7 +60,7 @@ pub fn main(app: &mut App) {
     // Reftests: an 800x600 viewport painted by an offscreen renderer (reftest.rs).
     let mut reftests = super::reftest_mode().then(|| {
         use super::reftest::{H, W};
-        (app.w, app.h) = (W, H + crate::engine::CHROME_H);
+        (app.w, app.h) = (W, H + crate::chrome::CHROME_H);
         let want = if std::env::var_os("SARKO_WPT_GPU").is_some() { crate::render::Want::Gpu } else { crate::render::Want::Cpu };
         app.renderer = Some(crate::render::Renderer::offscreen(want, app.w as u32, app.h as u32));
         super::reftest::Reftests::load()

@@ -3,7 +3,8 @@
 //! cross-process hibernate/revive that reuses the page's buffers and pipelines; the same for a
 //! WebGL 2 textured quad. Fixtures: tests/gpu/webgpu.html, tests/gpu/webgl.html.
 
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use std::time::{Duration, Instant};
 
 /// Run JS in tab `i` and return `String(expr)` (through document.title; as media/selftest.rs,

@@ -3,7 +3,8 @@
 //! tests/media (audio muted).
 
 use super::Req;
-use crate::engine::{App, CHROME_H};
+use crate::chrome::CHROME_H;
+use crate::engine::App;
 use std::time::{Duration, Instant};
 
 fn page(name: &str) -> String {

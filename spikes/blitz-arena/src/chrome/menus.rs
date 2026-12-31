@@ -45,14 +45,14 @@ impl Browser {
             }
             "Escape" => {
                 self.shell.menu = None;
-                self.app.chrome_dirty = true;
+                self.app.invalidate_chrome();
                 return true;
             }
             _ => return false,
         };
         self.shell.hover = ids.get(to).cloned();
         self.shell.hover_since = None;
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         true
     }
 }

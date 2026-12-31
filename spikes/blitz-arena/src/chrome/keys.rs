@@ -37,7 +37,7 @@ impl Browser {
         let at = byte_at(e, self.shell.caret);
         e.insert_str(at, &text);
         self.shell.caret += text.chars().count();
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         self.omni_changed(true);
     }
 
@@ -261,7 +261,7 @@ impl Browser {
             _ => false,
         };
         if taken {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
             let wc = self.wc();
             scroll_to_active(self, wc);
             return true;
@@ -279,12 +279,12 @@ impl Browser {
 
     pub(super) fn address_key(&mut self, key: &str, m: Mods) {
         if self.omni_key(key, m) {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
             return;
         }
         let Some(e) = self.edit.clone() else { return };
         let len = e.chars().count();
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         match key {
             "Enter" | "NumPadEnter" => {
                 self.edit = None;
@@ -338,7 +338,7 @@ impl Browser {
 
     fn find_key(&mut self, key: &str, m: Mods) {
         let Some(f) = self.shell.find.as_mut() else { return };
-        self.app.chrome_dirty = true;
+        self.app.invalidate_chrome();
         match key {
             "Enter" | "NumPadEnter" => self.find_step(if m.shift { -1 } else { 1 }),
             "Escape" => self.find_close(),

@@ -29,12 +29,12 @@ impl Browser {
             TabEvent::Woke { tab, ms } => self.shell.note_wake(tab, ms),
             TabEvent::Selection { tab, text, editable } if active == Some(tab) => {
                 (self.shell.ctx_text, self.shell.ctx_editable) = (text, editable);
-                self.app.chrome_dirty = true;
+                self.app.invalidate_chrome();
             }
             TabEvent::Found { tab, count, index } if active == Some(tab) => {
                 if let Some(f) = self.shell.find.as_mut() {
                     (f.count, f.index) = (count, index);
-                    self.app.chrome_dirty = true;
+                    self.app.invalidate_chrome();
                 }
             }
             TabEvent::Selection { .. } | TabEvent::Found { .. } => {}

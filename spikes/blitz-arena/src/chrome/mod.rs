@@ -38,7 +38,7 @@ pub mod win;
 use crate::arena::Arena;
 use crate::common;
 use crate::downloads;
-use crate::engine::{App, CHROME_H, outside_copy};
+use crate::engine::{App, outside_copy};
 use blitz_dom::{DocumentConfig, local_name};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -46,6 +46,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// The browser's toolbar (tab strip and address bar) above the page, CSS px.
+pub const CHROME_H: usize = 84;
 /// Diagnostics panel height (CSS px), taken from the bottom of the content area.
 pub const PANEL_H: f32 = 250.0;
 /// The bookmarks bar, a row under the toolbar when shown.
@@ -256,8 +258,7 @@ impl Browser {
     /// Hand the engine the zoom settings; call when the default or a site's zoom changes,
     /// and before the session restore.
     pub fn sync_zoom(&mut self) {
-        self.app.overrides.default_zoom = self.shell.settings.zoom;
-        self.app.overrides.site_zoom.clone_from(&self.shell.profile.zoom);
+        self.app.set_zoom_prefs(self.shell.settings.zoom, &self.shell.profile.zoom);
     }
 
     /// Per-frame chrome upkeep: spinner, tooltip delay, favicons, panel refresh. Sets
@@ -282,14 +283,16 @@ impl Browser {
         pages::DARK.store(self.shell.dark, std::sync::atomic::Ordering::Relaxed);
         self.apply_tab_events();
         let now = Instant::now();
-        self.app.chrome_dirty |= self.progress_tick();
+        if self.progress_tick() {
+            self.app.invalidate_chrome();
+        }
         // A status message is a passing note; a sign-in prompt stays until answered.
         match &self.shell.status_since {
             Some((text, at)) if *text == self.app.status => {
                 if now.duration_since(*at).as_secs() >= 4 && !self.app.status.contains("sign-in") {
-                    self.app.status.clear();
+                    self.app.clear_status();
                     self.shell.status_since = None;
-                    self.app.chrome_dirty = true;
+                    self.app.invalidate_chrome();
                 }
             }
             _ => self.shell.status_since = (!self.app.status.is_empty()).then(|| (self.app.status.clone(), now)),
@@ -305,7 +308,9 @@ impl Browser {
                 self.shell.last_spin = Some(now);
                 self.shell.spin = self.shell.spin.wrapping_add(1);
                 self.shell.load_moved = html::loads_painted(self);
-                self.app.chrome_dirty |= !self.shell.load_moved;
+                if !self.shell.load_moved {
+                    self.app.invalidate_chrome();
+                }
             }
         }
         // Tooltip after the pointer rests 600 ms on a tab or a toolbar button.
@@ -313,30 +318,32 @@ impl Browser {
         let want = want.filter(|_| self.shell.hover_since.is_some_and(|t| now.duration_since(t).as_millis() >= 600));
         if want != self.shell.tip {
             self.shell.tip = want;
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         if self.shell.panel && self.shell.panel_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
             self.shell.panel_at = Some(now);
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         if favicon::tick(self) {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         if crate::console::console_changed() && self.shell.panel {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         if self.shell.settings.hud && self.shell.hud_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
             self.shell.hud_at = Some(now);
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         if frame::take_changed() {
-            self.app.chrome_dirty = true; // window button hover (frameless window)
+            self.app.invalidate_chrome(); // window button hover (frameless window)
         }
         self.shell.profile.flush();
         self.find_follow();
         // The update button, the menu entry and sarko://settings/about follow the updater.
         let update = crate::update::take_changed();
-        self.app.chrome_dirty |= update;
+        if update {
+            self.app.invalidate_chrome();
+        }
         let stale = std::mem::take(&mut self.shell.pages_stale);
         if stale || update {
             for i in 0..self.app.tab_count() {
@@ -348,13 +355,13 @@ impl Browser {
             }
         }
         if self.shell.omni.pending() && self.omni_tick() {
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
         }
         // Downloads: the toolbar button and an open sarko://downloads follow progress, at most
         // twice a second.
         if self.shell.downloads_at.is_none_or(|t| now.duration_since(t).as_millis() >= 500) && downloads::take_changed() {
             self.shell.downloads_at = Some(now);
-            self.app.chrome_dirty = true;
+            self.app.invalidate_chrome();
             for i in 0..self.app.tab_count() {
                 if self.app.tab_info(i).is_some_and(|t| t.url == pages::DOWNLOADS && !t.loading) && self.app.shown(i) {
                     self.app.reload(i);
@@ -427,7 +434,7 @@ impl Browser {
         let t0 = Instant::now();
         // The legacy path rasters into chrome_buf here, so it always builds.
         if gpu && built == self.shell.built && self.chrome.as_ref().is_some_and(|c| c.root() != 0) {
-            self.app.chrome_dirty = false;
+            self.app.chrome_painted();
             return;
         }
         self.shell.built = built;
@@ -441,7 +448,7 @@ impl Browser {
             Err(e) => {
                 // Out of memory: no toolbar this frame, not an exit. The next change builds it.
                 log::error!(target: "chrome", "no memory to redraw the toolbar: {e}");
-                self.app.chrome_dirty = false;
+                self.app.chrome_painted();
                 return;
             }
         };
@@ -498,7 +505,7 @@ impl Browser {
         crate::press::publish(hits, (8.0 * dpi).round() as u32, accent);
         self.shell.stats.chrome_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.chrome = Some(chrome);
-        self.app.chrome_dirty = false;
+        self.app.chrome_painted();
     }
 
     fn docs(&self) -> Option<(&Arena, &mut Docs)> {
