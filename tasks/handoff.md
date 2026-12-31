@@ -1,5 +1,11 @@
 # Lead handoff (resume point)
 
+## 2026-12-31 08:26: alpha-20261231-3 released
+- Smooth scrolling and next-frame scroll events (tasks/wpt.md, +165 subtests in the touched folders).
+- Tab sleep blocks less (tasks/render-perf.md). One unexplained newtab revive failure in 14 --chrome runs.
+- Waiting on owner: Instagram flash confirmation, engine-isolation order, YouTube parking.
+- Next: wake stall (40-170 ms), slow quit (1-1.5 s), why some loads never finish, WPT to 95%.
+
 ## 2026-12-31 03:17: alpha-20261231-2 released
 - YouTube white player before first frame fixed (tasks/media.md); load bar repaints only the toolbar;
   slow-frame log ends with `why:` causes. Live smoke ran inside the release and passed.
