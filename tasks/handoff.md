@@ -1,5 +1,11 @@
 # Lead handoff (resume point)
 
+## 2026-12-31 18:20: alpha-20261231-5 released (hotfix off the release branch)
+- Built from 447e03d3: alpha-20261231-4 plus only the process-per-tab video flash fix (also in master, 07bfd6dd). Reachable by its tag only.
+- master (07bfd6dd, 609e5b5f) is NOT released: gnar-process hangs in the live check; sarko-54 has the fix uncommitted and is running gates.
+- release-alpha.sh takes `[--dry-run] [commit]` by position: to publish a given commit pass `'' <commit>`.
+- WPT: template-for plan in tasks/wpt-template-for.md, being coded in E:/Software/sarko-wt/templatefor.
+
 ## 2026-12-31 10:55: alpha-20261231-4 released
 - Engine isolation phase 1 done (tasks/engine-isolation.md); next: phase 4 (process per tab), owner has not objected.
 - Load-bar fixes and `load: still waiting` log lines (tasks/first-load.md); Instagram case not reproduced, read owner's log.
