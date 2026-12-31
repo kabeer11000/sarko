@@ -10,6 +10,7 @@
 //! 204 seek(h, t)  205 volume(h, v)  206 rate(h, r)  207 close(h)
 //! 208 canPlayType(mime) -> ""|"maybe"|"probably"  209 stats(h) -> [frames, dropped, us, hw]
 //! 210 controlsHit(w, h, x, y) -> -2 toggle, 0..1 seek fraction, -1 nothing
+//!     (the url: web, file:, or data: and blob:, whose bytes this process hands over)
 //! 211 poster(node, url)  212 clearPosters() (new document in this tab)
 //! 220 mseOpen(node) -> handle  221 addSourceBuffer(h, mime) -> index or -1
 //! 222 append(h, sb, bytes, timestampOffset)  223 buffered(h, sb) -> [s0, e0, s1, e1, ...]
@@ -195,13 +196,17 @@ fn add(slot: usize, handle: f64, node: u64, player: Player) {
     PLAYERS.lock().unwrap().push(Entry { handle, slot, node, player, feeds: Vec::new(), seen: 0, drawn: (0, 0, 0, false), told: (false, false) });
 }
 
-/// A new player of the tab `slot` for `node`: `url` (file: or web) or, without one, MSE.
-fn open(slot: usize, node: u64, url: Option<&url::Url>) -> Reply {
-    let src = match url {
+/// The source behind a file: or web `url`; without one, MSE.
+fn source(url: Option<&url::Url>) -> Src {
+    match url {
         None => Src::Mse,
         Some(u) if u.scheme() == "file" => Src::Url(u.to_file_path().map(|p| p.display().to_string()).unwrap_or_default()),
         Some(u) => Src::Url(u.to_string()),
-    };
+    }
+}
+
+/// A new player of the tab `slot` for `node`.
+fn open(slot: usize, node: u64, src: Src) -> Reply {
     let h = new_handle();
     add(slot, h, node, Player::spawn(src));
     Reply::Nums(vec![h])
@@ -305,25 +310,30 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let r = unsafe { &*p };
             let slot = arena::slot_of(p as usize).unwrap_or(usize::MAX);
             let url = (op == 200).then(|| r.doc.url().join(arg(1).str()).ok()).flatten();
-            if op == 200 && !url.as_ref().is_some_and(|u| matches!(u.scheme(), "file" | "http" | "https")) {
+            // The bytes behind a data: or blob: URL, on the system heap.
+            let held = url.as_ref().and_then(|u| match u.scheme() {
+                "blob" => crate::web::blob(p, u.as_str()).map(|b| b.1),
+                "data" => arena::outside(|| crate::net::fetch(&u.as_str().to_string()).ok().map(|r| r.body)),
+                _ => None,
+            });
+            if op == 200 && held.is_none() && !url.as_ref().is_some_and(|u| matches!(u.scheme(), "file" | "http" | "https")) {
                 return Ret::Num(0.0);
             }
             let node = arg(0).num() as u64;
             Ret::Num(arena::outside(|| {
                 let url = url.as_ref().map(|u| u.as_str().to_string());
-                if proxy::remote().is_none() {
-                    let url = url.and_then(|u| url::Url::parse(&u).ok());
-                    return match open(slot, node, url.as_ref()) {
-                        Reply::Nums(v) => v[0],
-                        _ => 0.0,
-                    };
-                }
-                let data = url.as_deref().unwrap_or("").as_bytes();
-                let h = match proxy::run(Req { op: op as u16, h: 0.0, sb: 0, a: node as f64, b: 0.0, data }) {
+                let here = proxy::remote().is_none();
+                let reply = match held {
+                    Some(bytes) if here => open(slot, node, Src::Bytes(bytes)),
+                    Some(bytes) => proxy::open_bytes(node, &bytes),
+                    None if here => open(slot, node, source(url.and_then(|u| url::Url::parse(&u).ok()).as_ref())),
+                    None => proxy::run(Req { op: op as u16, h: 0.0, sb: 0, a: node as f64, b: 0.0, data: url.as_deref().unwrap_or("").as_bytes() }),
+                };
+                let h = match reply {
                     Reply::Nums(v) => v.first().copied().unwrap_or(0.0),
                     _ => 0.0,
                 };
-                if h != 0.0 {
+                if h != 0.0 && !here {
                     add(slot, h, node, Player::proxy());
                 }
                 h

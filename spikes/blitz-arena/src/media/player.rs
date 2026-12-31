@@ -26,7 +26,8 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IStream, CLSCTX_ALL, COINIT_MULTITHREADED, STREAM_SEEK_SET};
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::System::Variant::VT_I8;
 
 /// HTMLMediaElement.readyState values.
@@ -44,6 +45,8 @@ const AUDIO_AHEAD: f64 = 0.2;
 
 pub enum Src {
     Url(String),
+    /// The whole file (data: and blob: URLs).
+    Bytes(Vec<u8>),
     /// Media Source: SourceBuffers arrive later as `Cmd::Feed`.
     Mse,
 }
@@ -128,7 +131,15 @@ impl Player {
                     return;
                 }
                 let mut d = Decoder::new(sh, rx, o);
-                if let Src::Url(u) = src {
+                let url = match src {
+                    Src::Url(u) => Some(u),
+                    Src::Bytes(b) => {
+                        d.held = held(&b);
+                        Some(String::new())
+                    }
+                    Src::Mse => None,
+                };
+                if let Some(u) = url {
                     d.url = Some(u.clone());
                     d.open_url(&u);
                 }
@@ -148,6 +159,39 @@ impl Player {
 
     pub fn send(&self, c: Cmd) {
         let _ = self.tx.send(c);
+    }
+}
+
+/// `bytes` as a stream Media Foundation reads, with the type its first bytes say.
+/// ponytail: a transparent WebM plays opaque from here (alpha.rs loads by address).
+fn held(bytes: &[u8]) -> Option<(IStream, &'static str)> {
+    let mime = match bytes {
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => "video/mp4",
+        [0x1A, 0x45, 0xDF, 0xA3, ..] => "video/webm",
+        [b'O', b'g', b'g', b'S', ..] => "audio/ogg",
+        [b'R', b'I', b'F', b'F', ..] => "audio/wav",
+        [b'f', b'L', b'a', b'C', ..] => "audio/flac",
+        [0xFF, x, ..] if x & 0xF6 == 0xF0 => "audio/aac",
+        [b'I', b'D', b'3', ..] | [0xFF, 0xE0..=0xFF, ..] => "audio/mpeg",
+        _ => return None,
+    };
+    if u32::try_from(bytes.len()).is_err() {
+        return None;
+    }
+    // SAFETY: copies the bytes into a stream of its own.
+    unsafe { SHCreateMemStream(Some(bytes)) }.map(|s| (s, mime))
+}
+
+/// A source reader over `s` from its start (the reader before it is gone).
+fn held_reader(s: &IStream, mime: &str, attrs: Option<&IMFAttributes>) -> windows::core::Result<IMFSourceReader> {
+    // SAFETY: plain calls on live objects; the byte stream keeps the stream alive.
+    unsafe {
+        s.Seek(0, STREAM_SEEK_SET, None)?;
+        let b = MFCreateMFByteStreamOnStream(s)?;
+        if let Ok(a) = b.cast::<IMFAttributes>() {
+            let _ = a.SetString(&MF_BYTESTREAM_CONTENT_TYPE, &HSTRING::from(mime));
+        }
+        MFCreateSourceReaderFromByteStream(&b, attrs)
     }
 }
 
@@ -204,6 +248,8 @@ struct Decoder {
     dxgi: Option<Arc<Device>>,
     /// What a suspended player reopens: the URL, or the SourceBuffers (is video, bytes).
     url: Option<String>,
+    /// The media itself and its type, for a source with no address (`url` is empty then).
+    held: Option<(IStream, &'static str)>,
     parked: Vec<(bool, Arc<Feed>)>,
     suspended: bool,
     /// The suspended player had an audio track (an unmuted one that plays is reopened).
@@ -240,7 +286,7 @@ struct Decoder {
 
 impl Decoder {
     fn new(sh: Arc<Mutex<Shared>>, rx: Receiver<Cmd>, frames: Arc<Out>) -> Decoder {
-        Decoder { alpha: None, producer: None, frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
+        Decoder { alpha: None, producer: None, frames, sh, pending: Vec::new(), rx, video: None, audio: None, out: None, dxgi: None, url: None, held: None, parked: Vec::new(), suspended: false, had_audio: false, unwanted_since: None, vp: None, opaque: false, staging: None, w: 0, h: 0, playing: false, volume: 1.0, rate: 1.0, base: 0.0, wall: Instant::now(), mark: 0, audio_clock: false, skip_until: 0.0, stalled: false, next: None, video_idle: false }
     }
 
     /// Reader attributes: D3D11 hardware decode + GPU conversion if a device can be made.
@@ -265,7 +311,11 @@ impl Decoder {
 
     fn open_url(&mut self, url: &str) {
         let attrs = self.attrs();
-        let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(url), attrs.as_ref()) };
+        let reader = match &self.held {
+            Some((s, mime)) => held_reader(s, mime, attrs.as_ref()),
+            None if url.is_empty() => return self.fail(),
+            None => unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(url), attrs.as_ref()) },
+        };
         let Ok(reader) = reader else { return self.fail() };
         let dur = unsafe { reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }
             .map_or(f64::NAN, |v| unsafe { v.Anonymous.Anonymous.Anonymous.uhVal } as f64 / 1e7);
@@ -284,6 +334,11 @@ impl Decoder {
             return self.fail();
         }
         self.after_open();
+        // Not one picture in the whole file (Windows decodes no H.264 under 48x48): an error, or
+        // the element would wait for ever.
+        if self.video.as_ref().is_some_and(|v| v.eos) && self.sh.lock().unwrap().frame.is_none() && self.base == 0.0 {
+            self.fail();
+        }
     }
 
     /// Open an MSE SourceBuffer's bytes. Blocks until the init segment has arrived.

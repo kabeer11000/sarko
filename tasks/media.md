@@ -208,3 +208,12 @@ Added log lines to read from the laptop (warn and error ones also reach telemetr
 `GPU device lost`, `layer without a texture left out of the page`, and (info, local log)
 `window surface resized`. A flash with none of them points at the presentation path or driver;
 next steps there: try `SARKO_DCOMP=1`, or sample the shown frame on the render side.
+
+## data: and blob: videos (2027-01-01)
+
+They failed with error 4 in both modes. The page's process reads the bytes (web::blob, net) and
+the player opens them as a stream (`Src::Bytes`); a tab process sends them to the broker in
+pieces (proxy.rs ops 231, 232). A file without one decodable picture is now an error instead of
+an element that never gets ready: Windows decodes no H.264 under 48x48 (WPT's 20x20 pattern.mp4).
+Not done: transparency for WebM from bytes; a blob URL revoked before hibernation does not play
+again after a revive. Check: `--media` "blob: and data: URLs play".

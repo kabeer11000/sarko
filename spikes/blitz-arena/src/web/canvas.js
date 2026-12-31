@@ -316,7 +316,8 @@ class CanvasRenderingContext2D {
           if (k === 'font') { v = parseFont(v); if (v === null) return; }
           if (ENUMS[k] && !ENUMS[k].includes(String(v))) return;
           if (typeof DEFAULTS[k] === 'boolean') v = !!v;
-          if (k.endsWith('Style') && typeof v === 'string') {
+          if (k === 'shadowColor') v = String(v);
+          if ((k.endsWith('Style') || k === 'shadowColor') && typeof v === 'string') {
             if (/^currentcolor$/i.test(v)) v = this.#el.isConnected ? getComputedStyle(this.#el).color : '#000000';
             if ((v = color(v)) === null) return;
           }

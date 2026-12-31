@@ -478,7 +478,10 @@ impl Tabs {
     pub fn close(&mut self, i: usize) {
         let t = self.tabs.remove(i);
         drop(t.proc); // ends the process (job closed or killed)
-        let _ = std::fs::remove_dir_all(self.dir(t.id));
+        // Off this thread: a cold or busy disk takes seconds. No later tab gets this id, and what
+        // an exit cuts short goes at the next start (`restore_session`).
+        let dir = self.dir(t.id);
+        std::thread::spawn(move || std::fs::remove_dir_all(dir));
         if i < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
@@ -814,6 +817,16 @@ impl Tabs {
             return false;
         }
         self.active = active.min(self.tabs.len() - 1);
+        // Folders no tab holds (a crash, an unfinished `close`). Ids from `next_id` on are left
+        // to `start`: new tabs take them while this runs.
+        let (data, next, used) = (self.data.clone(), self.next_id, self.tabs.iter().map(|t| t.id).collect::<Vec<_>>());
+        std::thread::spawn(move || {
+            for e in std::fs::read_dir(data).into_iter().flatten().flatten() {
+                if e.file_name().to_str().and_then(|n| n.parse::<u64>().ok()).is_some_and(|id| id < next && !used.contains(&id)) {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        });
         // Kept engines start when a tab of theirs wakes (`process_for`): this runs before the
         // window shows, and starting one (a virus scan of its exe) takes seconds.
         true

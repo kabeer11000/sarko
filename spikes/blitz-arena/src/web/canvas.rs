@@ -973,12 +973,21 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let wn = c.path.winding(pt);
             Ret::Bool(if arg(5).str() == "evenodd" { wn % 2 != 0 } else { wn != 0 })
         }
-        327 => color(arg(0).str()).map_or(Ret::Null, |c| Ret::Str(color_text(c))),
+        327 => canvas_color(arg(0).str()).map_or(Ret::Null, Ret::Str),
         _ => Ret::Throw(format!("unknown canvas op {op}")),
     }
 }
 
-/// A color as fillStyle gives it back (HTML "serialization of a color"). ponytail: sRGB only.
+/// A color as fillStyle gives it back: the functions of CSS Color 4 keep their form.
+fn canvas_color(s: &str) -> Option<String> {
+    let name = s.trim_start().split('(').next().unwrap_or("").to_ascii_lowercase();
+    if ["color", "lab", "lch", "oklab", "oklch"].contains(&name.as_str()) {
+        return peniko::color::parse_color(s.trim()).ok().map(|c| c.to_string());
+    }
+    color(s).map(color_text)
+}
+
+/// The others (HTML "serialization of a color").
 fn color_text(c: Color) -> String {
     let [r, g, b, a] = c.to_rgba8().to_u8_array();
     if a == 255 {
@@ -998,6 +1007,9 @@ fn colors_as_text() {
     assert_eq!(t("rgba(1, 2, 3, 0.5)").as_deref(), Some("rgba(1, 2, 3, 0.5)"));
     assert_eq!(t("transparent").as_deref(), Some("rgba(0, 0, 0, 0)"));
     assert_eq!(t("no color"), None);
+    for (from, to) in [("color(srgb 1 0 1 / 1)", "color(srgb 1 0 1)"), ("color(srgb none -1 2 / 3)", "color(srgb none -1 2)"), ("lab(29% 39 20)", "lab(29 39 20)"), ("rgb(300 none 400)", "#ff00ff")] {
+        assert_eq!(canvas_color(from).as_deref(), Some(to));
+    }
 }
 
 fn png_data_url(w: u32, h: u32, rgba: &[u8]) -> String {

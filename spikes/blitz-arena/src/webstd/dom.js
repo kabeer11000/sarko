@@ -709,7 +709,7 @@
     static fromRect(r) { return new this(r && r.x, r && r.y, r && r.width, r && r.height); }
   }
   class DOMRect extends DOMRectReadOnly {}
-  const rectOf = (el) => { const [x, y, w, h] = N(OP.rect, el.__sarko_id); return new DOMRect(x, y, w, h); };
+  const rectOf = (el) => { const r = N(OP.rect, el.__sarko_id); return new DOMRect(r[0], r[1], r[2], r[3]); };
   EP.getBoundingClientRect = function () { return rectOf(this); };
   // CSSOM View: every box has a rect, an empty inline included (jQuery's :visible relies on it).
   // ponytail: a zero-size box is told from no box by checkVisibility (ancestor walk).

@@ -77,12 +77,16 @@ if (!g.ImageBitmap && g.document) {
     p[0](bitmap(dv.getUint32(0, true), dv.getUint32(4, true), new Uint8Array(buffer, 8)));
   };
   const make = async (src, rest) => {
-    const crop = rest.length >= 4 ? rest.slice(0, 4).map((v) => Math.trunc(Number(v)) || 0) : null;
+    const crop = rest.length >= 4 ? rest.slice(0, 4).map((v) => Number(v) | 0) : null; // WebIDL long: wraps
     const o = (crop ? rest[4] : rest[0]) || {};
     if (crop && (!crop[2] || !crop[3])) throw new RangeError('The crop rect width or height is 0.');
-    if ((o.resizeWidth !== undefined && !Number(o.resizeWidth)) || (o.resizeHeight !== undefined && !Number(o.resizeHeight))) throw new DOMException('The resize width or height is 0.', 'InvalidStateError');
-    const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : ArrayBuffer.isView(src) ? px(src) : g.Blob && src instanceof g.Blob ? src._b : null;
-    const size = crop || o.resizeWidth !== undefined || o.resizeHeight !== undefined;
+    const side = (v) => (v === undefined ? v : Number(v) >>> 0); // unsigned long
+    const rw = side(o.resizeWidth), rh = side(o.resizeHeight);
+    if (rw === 0 || rh === 0) throw new DOMException('The resize width or height is 0.', 'InvalidStateError');
+    // More than a tab can hold must be refused: running out of memory ends the process.
+    const fits = (w, h) => { if (!(w * h <= 1 << 28)) throw new DOMException('The image is too large.', 'InvalidStateError'); };
+    const bytes = g.Blob && src instanceof g.Blob ? src._b : null;
+    const size = crop || rw !== undefined || rh !== undefined;
     let b, flip = o.imageOrientation === 'flipY';
     if (g.ImageData && src instanceof g.ImageData) b = bitmap(src.width, src.height, px(src.data).slice());
     else if (src instanceof ImageBitmap) {
@@ -94,11 +98,12 @@ if (!g.ImageBitmap && g.document) {
     } else if (src && (src.__sarko_el || src.__sarko_id !== undefined)) {
       const w = src.naturalWidth ?? src.videoWidth ?? src.width, h = src.naturalHeight ?? src.videoHeight ?? src.height;
       if (!(w > 0 && h > 0)) throw new DOMException('The image source has no pixels.', 'InvalidStateError');
+      fits(w, h);
       b = cut(src, 0, 0, w, h);
     } else throw new TypeError("Failed to execute 'createImageBitmap' on 'Window': The provided value is not an image source.");
     const [x, y, w, h] = crop ? [Math.min(crop[0], crop[0] + crop[2]), Math.min(crop[1], crop[1] + crop[3]), Math.abs(crop[2]), Math.abs(crop[3])] : [0, 0, b.width, b.height];
-    const rw = o.resizeWidth, rh = o.resizeHeight;
     const W = Math.trunc(rw ?? (rh ? Math.ceil(w * rh / h) : w)), H = Math.trunc(rh ?? (rw ? Math.ceil(h * rw / w) : h));
+    fits(W, H);
     if (crop || W !== w || H !== h) b = cut(b, x, y, w, h, W, H, o.resizeQuality !== 'pixelated');
     if (flip) {
       const row = W * 4, from = b._rgba, to = new Uint8Array(from.length);

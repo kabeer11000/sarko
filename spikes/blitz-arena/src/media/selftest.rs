@@ -240,6 +240,13 @@ pub fn run(app: &mut App, child: bool) -> bool {
 
     c.check("<source media>: a source whose condition does not match is skipped", eval(app, 0, "(() => { const x = document.createElement('video'); x.innerHTML = '<source src=\\'a.mp4\\' media=\\'(max-width: 1px)\\'><source src=\\'b.mp4\\' media=\\'(min-width: 1px)\\'>'; x.load(); return x.currentSrc.endsWith('/b.mp4'); })()") == "true", String::new());
 
+    // A clip of one frame from bytes the page holds; one of 20x20, which Windows cannot decode.
+    let clip = std::fs::read(crate::tests_dir().join("media/one-frame.mp4")).unwrap_or_default();
+    eval(app, 0, &format!("(window.__b = new Uint8Array({clip:?}), window.__held = [URL.createObjectURL(new Blob([__b], {{ type: 'video/mp4' }})), 'data:video/mp4;base64,' + btoa(String.fromCharCode(...__b)), 'tiny.mp4'].map((u) => {{ const x = document.createElement('video'); x.muted = true; x.src = u; return x; }}), 1)"));
+    let held = wait(app, 0, "__held[0].readyState === 4 && __held[1].readyState === 4 && !!__held[2].error", 10);
+    c.check("blob: and data: URLs play, one without a picture is an error", held, eval(app, 0, "__held.map((x) => [x.readyState, x.videoWidth, x.error && x.error.code]).join(' ')"));
+    eval(app, 0, "(__held.forEach((x) => { x.removeAttribute('src'); x.load(); }), 1)");
+
     match super::player::share_selfcheck() {
         Some(r) => c.check("zero-copy: a shared frame reaches the D3D12 device", r.is_ok(), r.err().unwrap_or_default()),
         None => println!("  (zero-copy skipped: no D3D12 adapter)"),

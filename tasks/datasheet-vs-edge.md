@@ -33,7 +33,7 @@ Behind Edge, largest first (numbers marked * are from 2026-12-31, not rerun):
    anim/damage.rs `calm`), panes 350, reddit 71; bing, youtube, guardian, github, mdn, x 0-21
 4. Load: bing-images 2x, bing 1.4x, guardian 1.2x
 5. New shader program 11.5 ms against 5.0; 2D text 2.0 against 0.85; 2D rects 1.9 against 1.2 *
-6. Scrolling panes: 54 fps (both modes)
+6. Scrolling panes: 57 fps, late 17% (both modes)
 7. Memory after scrolling (below): panes, youtube
 8. WebGL: MAX_TEXTURE_SIZE 8192, missing extensions; no sound from Web Audio in tab processes
 ## Memory, private working set in MB (Task Manager "Memory")
@@ -69,3 +69,16 @@ The after-scroll column above is inflated for github, guardian and youtube: the 
 screenshot kept about 80 MB alive (fixed, the screenshot renderer is now dropped). After the video
 suspend and image fixes (tasks/memory.md), after-scroll / Edge: panes 473 (355 after 10 s) / 317,
 youtube 350 / 289, github 262 / 277, guardian 297 / 346. Full 11-site rerun still to do.
+
+## A new document's script set-up (2027-01-01)
+
+`bench --quick --only boot`: 55-65 ms of boot scripts for every document with script, and for
+every frame (13 frames: 700-750 ms). It was ~17 ms on 2026-12-14 (tasks/boot-fast.md). Largest
+steps: conform-last 14, webstd 11, platform 7, frames 4, conform 3.6.
+
+## DOM call overhead (2027-01-01)
+
+The brand checks of 609e5b5f put a second frame with Reflect.apply around every scripted DOM
+member. conform-last.js now calls through (`f.call`, `f.apply(this, arguments)`), which the JIT
+inlines. `bench --quick --only dom`, best of 4, ms: before 609e5b5f / with it / now:
+class_list 13 / 23 / 15, rect 9.9 / 13 / 11.7, style_write 46 / - / 38. The rest is level.

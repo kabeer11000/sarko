@@ -171,6 +171,12 @@ struct Proc {
     /// Last pointer position (window coordinates), for hover after scrolling.
     pointer: Option<(f32, f32)>,
     scroll: f64,
+    /// Pointer moves and wheel turns (a `PointerMove`, then a `Wheel`) not given to the page yet, and
+    /// when it last got some: like other browsers, about one of each per frame, however fast the
+    /// mouse reports. Each runs the page's handlers, a hit test and often layout.
+    moved: Option<Msg>,
+    turned: Option<Msg>,
+    merged: Instant,
     dirty_sent: bool,
     /// The renderer not in use: the CPU one while the broker asks for scenes, or the recorder.
     other: Option<Renderer>,
@@ -299,7 +305,7 @@ pub fn main(a: &[String], top: usize) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * app.insets.top];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
     p.app.split_animation_frames(); // paced below, as browser.rs does
     let mut next_anim = 0.0;
     let mut seen = Seen::default();
@@ -309,6 +315,7 @@ pub fn main(a: &[String], top: usize) {
         // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
         let anim = (app.anim_frames.due && !app.content_dirty && app.visible).then_some(next_anim);
         let due = app.next_js_due().into_iter().chain(anim).reduce(f64::min).map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
+        let due = p.input_due().into_iter().chain(due).min();
         let mut next = mrx.try_recv().ok();
         if next.is_none() {
             match (busy, due) {
@@ -323,7 +330,7 @@ pub fn main(a: &[String], top: usize) {
         loop {
             if let Some(m) = next.take() {
                 let input = matches!(m, Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. });
-                p.handle(m, &reply);
+                p.take(m, &reply);
                 if input {
                     break;
                 }
@@ -332,6 +339,9 @@ pub fn main(a: &[String], top: usize) {
                 Ok(m) => next = Some(m),
                 Err(_) => break,
             }
+        }
+        if p.input_due() == Some(Duration::ZERO) {
+            p.flush_input(&reply);
         }
         if p.app.tabs.is_empty() {
             continue;
@@ -387,6 +397,39 @@ pub fn main(a: &[String], top: usize) {
 }
 
 impl Proc {
+    /// `handle`, but for the input that is merged.
+    fn take(&mut self, m: Msg, reply: &impl Fn(Msg)) {
+        match (m, &mut self.turned) {
+            (m @ Msg::PointerMove { .. }, _) => self.moved = Some(m),
+            (Msg::Wheel { x, y, dy }, Some(Msg::Wheel { x: x0, y: y0, dy: sum })) if (x, y) == (*x0, *y0) => *sum += dy,
+            (m, _) => {
+                // The rest finds the page as the user left it; a frame need not wait for that.
+                if !matches!(m, Msg::Render { .. }) {
+                    self.flush_input(reply);
+                }
+                match m {
+                    Msg::Wheel { .. } => self.turned = Some(m),
+                    m => self.handle(m, reply),
+                }
+            }
+        }
+    }
+
+    /// How long the merged input still waits. Less than a frame, so that every frame has some.
+    fn input_due(&self) -> Option<Duration> {
+        let every = Duration::from_secs_f64(crate::vsync::period_ms() * 0.75 / 1000.0);
+        (self.moved.is_some() || self.turned.is_some()).then(|| every.saturating_sub(self.merged.elapsed()))
+    }
+
+    fn flush_input(&mut self, reply: &impl Fn(Msg)) {
+        if self.input_due().is_some() {
+            self.merged = Instant::now(); // before: the page's own time counts
+        }
+        for m in [self.moved.take(), self.turned.take()].into_iter().flatten() {
+            self.handle(m, reply);
+        }
+    }
+
     fn deliver_posts(&mut self) {
         let app = &mut self.app;
         // In order: a later message waits behind one that cannot go yet.

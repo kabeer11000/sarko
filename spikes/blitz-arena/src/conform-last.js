@@ -73,7 +73,7 @@
   // into the generated bindings removes it.
   // An operation returning a Promise rejects instead (WebIDL: its exceptions become rejections).
   // Operations that check inline (prelude.js argChecked: the hottest ones) are left alone.
-  const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = g.__sarko_argchecked || new WeakSet();
+  const reject = Promise.reject.bind(Promise), checked = g.__sarko_argchecked || new WeakSet();
   delete g.__sarko_argchecked;
   // Brand checks (WebIDL 3.7.6) for the boot-script members of the interfaces in `attrs`.
   // ponytail: only what can never be a platform object is refused (no `this`, the prototype
@@ -84,11 +84,18 @@
   const gp = Object.getPrototypeOf, OP = Object.prototype;
   const alien = (t, P) => t === null || t === undefined || t === P || gp(t) === OP;
   const illegal = () => new TypeError('Illegal invocation');
+  // The wrappers below run on nearly every DOM access. `f.call(this)` and
+  // `f.apply(this, arguments)` compile to plain calls and inline; Reflect.apply makes an array
+  // and a native call each time (measured: classList 2x, getBoundingClientRect 1.45x). Pages
+  // may patch Function.prototype, so the hidden inner functions carry the originals.
+  const callF = Function.prototype.call, applyF = Function.prototype.apply;
+  const direct = (f) => Object.defineProperties(f, { call: { value: callF }, apply: { value: applyF } });
   const required = (o, k, d, n, iface, bad) => {
     const f = d.value;
     // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
     if (!(n > 0 || bad) || typeof f !== 'function' || !d.configurable || checked.has(f) || isNative(f)) return f;
     const async = (promised[iface] || []).includes(k);
+    direct(f);
     const w = { [k]() {
       if (bad && bad(this)) {
         if (async) return reject(illegal());
@@ -99,7 +106,7 @@
         if (async) return reject(e);
         throw e;
       }
-      return apply(f, this, arguments);
+      return f.apply(this, arguments);
     } }[k];
     Object.defineProperty(w, 'length', { value: n, configurable: true });
     checked.add(w);
@@ -113,8 +120,12 @@
       const d = Object.getOwnPropertyDescriptor(o, k);
       if (!d || !d.configurable || !d.get || isNative(d.get)) continue;
       const get = d.get, set = d.set;
-      d.get = Object.getOwnPropertyDescriptor({ get [k]() { if (bad(this)) throw illegal(); return apply(get, this, []); } }, k).get;
-      if (set && !isNative(set)) d.set = Object.getOwnPropertyDescriptor({ set [k](v) { if (bad(this)) throw illegal(); apply(set, this, [v]); } }, k).set;
+      direct(get);
+      d.get = Object.getOwnPropertyDescriptor({ get [k]() { if (bad(this)) throw illegal(); return get.call(this); } }, k).get;
+      if (set && !isNative(set)) {
+        direct(set);
+        d.set = Object.getOwnPropertyDescriptor({ set [k](v) { if (bad(this)) throw illegal(); set.call(this, v); } }, k).set;
+      }
       Object.defineProperty(o, k, d);
     }
   };

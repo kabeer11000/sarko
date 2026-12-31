@@ -562,6 +562,10 @@ process until its content process is tested; macOS has no sandbox.
   VP9, AV1 and Opus while the probe runs (`media::installed_mask`): 10-26 ms.
 - **"Loading" ended with the last script**, not at the load event as in one process, so the tab
   looked busy for longer (bing 864 -> 342 ms).
+- **Every wheel and mouse move ran the page's handlers** (icon-kitchen: 37 fps, late 66%). The tab
+  process merges them to about one per frame (`ipc/content.rs` `input_due`): 58 fps, late 0.7%.
+- **Closing a tab and start-up waited for the disk** to delete tab folders. It now happens on a
+  thread (`ipc/tabs.rs` `close`); `restore_session` sweeps what a crash or an exit left.
 - Still missing in a content process: WebGPU, video as a WebGL texture, video with the CPU renderer.
 - Open: gnar is ready in 18.0 s against 14.4 s in one process (medians of 3, live). A DevTools
   evaluate sent right after Page.navigate from the new-tab page is never answered.

@@ -5,15 +5,23 @@
 //! compositor knows where the video goes (render_layers.rs `video_parts`). Frames and audio
 //! never cross processes.
 
+use super::player::Src;
 use super::{execute, on_close, set_poster_bytes, Entry, PLAYERS};
 use crate::arena;
 use crate::render::video::{Out, Picture};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use vello::peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 
 /// Ops beyond the ones media.js calls: proxy to broker only.
 pub(super) const OP_VISIBILITY: u16 = 229;
 pub const OP_FETCH: u16 = 230;
+/// A player of the bytes sent (data: and blob: URLs): all but the last piece go ahead of it.
+const OP_PART: u16 = 231;
+const OP_OPEN_BYTES: u16 = 232;
+/// Pieces a content process may have waiting in the broker.
+const MAX_PARTS: usize = 1 << 30;
+/// Broker side: the pieces that arrived, by owner.
+static PARTS: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
 /// Largest `data` of one message (a pipe frame holds 40 MiB).
 pub(super) const CHUNK: usize = 16 << 20;
 /// Players one content process may hold in the broker (threads, decoders, buffered media).
@@ -65,7 +73,7 @@ pub(super) fn remote() -> Option<&'static Remote> {
 /// Run `req` here, or in the broker when this is a content process.
 pub(super) fn run(req: Req) -> Reply {
     let Some(f) = remote() else { return execute(req) };
-    let reply = !matches!(req.op, 202..=207 | 222 | 224..=226 | 228 | OP_VISIBILITY);
+    let reply = !matches!(req.op, 202..=207 | 222 | 224..=226 | 228 | OP_VISIBILITY | OP_PART);
     match req.op {
         // A segment may be larger than a pipe frame; the feed parses a byte stream.
         222 if req.data.len() > CHUNK => {
@@ -97,6 +105,16 @@ pub(super) fn run(req: Req) -> Reply {
     }
 }
 
+/// Content side: a player in the broker for media this process holds.
+pub(super) fn open_bytes(node: u64, bytes: &[u8]) -> Reply {
+    let mut parts = bytes.chunks(CHUNK);
+    let last = parts.next_back().unwrap_or(&[]);
+    for data in parts {
+        run(Req { op: OP_PART, h: 0.0, sb: 0, a: 0.0, b: 0.0, data });
+    }
+    run(Req { op: OP_OPEN_BYTES, h: 0.0, sb: 0, a: node as f64, b: 0.0, data: last })
+}
+
 /// Content side, op 201: the broker's state into the proxy's `Shared`, and the stand-in frame
 /// once the broker has one (or its size changed). True if the stand-in changed (repaint).
 pub(super) fn mirror(e: &mut Entry, v: &[f64]) -> bool {
@@ -126,13 +144,43 @@ pub fn serve(pid: u32, req: Req) -> Option<Vec<u8>> {
     let slot = owner(pid);
     let (mine, count) = arena::outside(|| {
         let mut all = PLAYERS.lock().unwrap();
-        if matches!(req.op, 200 | 220) {
+        if matches!(req.op, 200 | 220 | OP_OPEN_BYTES) {
             // A document left without releasing its players (their threads have ended).
             all.retain(|e| e.slot != slot || e.player.shared.lock().is_ok_and(|s| s.last_poll.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(20))));
         }
         (all.iter().any(|e| e.slot == slot && e.handle == req.h), all.iter().filter(|e| e.slot == slot).count())
     });
+    let parts = |take: bool| {
+        let mut all = PARTS.lock().unwrap();
+        let i = all.iter().position(|p| p.0 == slot);
+        match i {
+            Some(i) if take => all.swap_remove(i).1,
+            Some(i) => {
+                if all[i].1.len() + req.data.len() <= MAX_PARTS {
+                    all[i].1.extend_from_slice(req.data);
+                }
+                Vec::new()
+            }
+            None if take => Vec::new(),
+            None => {
+                all.push((slot, req.data.to_vec()));
+                Vec::new()
+            }
+        }
+    };
     match req.op {
+        OP_PART => {
+            parts(false);
+            None
+        }
+        OP_OPEN_BYTES => {
+            let mut bytes = parts(true);
+            if count >= MAX_PLAYERS {
+                return Some(0f64.to_le_bytes().to_vec());
+            }
+            bytes.extend_from_slice(req.data);
+            super::open(slot, req.a as u64, Src::Bytes(bytes)).encode()
+        }
         200 | 220 if count >= MAX_PLAYERS => Some(0f64.to_le_bytes().to_vec()),
         200 => {
             let url = url::Url::parse(std::str::from_utf8(req.data).ok()?).ok()?;
@@ -141,9 +189,9 @@ pub fn serve(pid: u32, req: Req) -> Option<Vec<u8>> {
             if !ok {
                 return Some(0f64.to_le_bytes().to_vec());
             }
-            super::open(slot, req.a as u64, Some(&url)).encode()
+            super::open(slot, req.a as u64, super::source(Some(&url))).encode()
         }
-        220 => super::open(slot, req.a as u64, None).encode(),
+        220 => super::open(slot, req.a as u64, Src::Mse).encode(),
         OP_FETCH => {
             let url = std::str::from_utf8(req.data).ok().filter(|u| u.starts_with("http://") || u.starts_with("https://"))?;
             crate::net::fetch(url).ok().map(|r| r.body).filter(|b| b.len() <= CHUNK)
@@ -164,6 +212,7 @@ pub fn serve(pid: u32, req: Req) -> Option<Vec<u8>> {
 
 /// Broker side: content process `pid` is gone.
 pub fn gone(pid: u32) {
+    PARTS.lock().unwrap().retain(|p| p.0 != owner(pid));
     on_close(owner(pid));
 }
 
