@@ -598,6 +598,7 @@ pub fn native(p: *mut Root, op_: i32, a: &[Arg]) -> Ret {
             "canvas" => Ret::Str(format!("{}{}", boot_js!("web/image_data.js"), boot_js!("web/canvas.js"))),
             "idb" => Ret::Str(boot_js!("web/idb.js").into()),
             "cache" => Ret::Str(boot_js!("web/cache.js").into()),
+            "webaudio" => Ret::Str(boot_js!("webstd/webaudio.js").into()),
             _ => Ret::Null,
         },
         320..=329 => canvas::native(p, op_, a),

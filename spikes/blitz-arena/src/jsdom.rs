@@ -110,6 +110,8 @@ pub struct JsState {
     pub text: crate::webstd::encoding::State,
     /// CompressionStream / DecompressionStream coders in progress (webstd/compress.rs).
     pub compress: crate::webstd::compress::State,
+    /// Web Audio graphs (webstd/webaudio).
+    pub audio: crate::webstd::webaudio::State,
     /// Navigation Timing of this document (observers stream, webstd/perf.js `__sarko_nav`):
     /// [navigation start, response start, response end, body bytes, status], wall ms.
     pub nav_timing: Option<[f64; 5]>,
@@ -117,6 +119,10 @@ pub struct JsState {
     pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
+    /// HTML "autofocus processed flag", and whether no new candidate can have appeared since
+    /// the last search (input/focus.rs).
+    pub(crate) autofocus_done: bool,
+    pub(crate) autofocus_idle: bool,
     /// The viewport changed size: `resize` is due at the next rendering opportunity (run_frame).
     pub resized: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
@@ -454,11 +460,16 @@ fn script_kind(ty: Option<&str>, language: Option<&str>) -> Option<Kind> {
     crate::modules::JS_MIME.iter().any(|j| j.eq_ignore_ascii_case(essence)).then_some(Kind::Classic)
 }
 
-/// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs).
+/// Declarative shadow roots of the parsed document (shadow-dom: shadow/html.rs), then
+/// `<template for>` patching (shadow/template_for.rs).
 pub(crate) fn declarative_shadow(p: *mut Root) {
     let r = root(p);
     let top = r.doc.root_node().id;
     r.js.shadow.declarative(&mut r.doc, top, false);
+    // ponytail: a template[for] that exists only inside another template's contents is not found.
+    if r.doc.query_selector("template[for]").is_ok_and(|t| t.is_some()) {
+        r.js.shadow.patch_templates(&mut r.doc, top, true);
+    }
 }
 
 /// Build the Script entry for a <script> element (None if it must not run).
@@ -974,6 +985,7 @@ fn scroll_waiting(doc: &mut BaseDocument) -> Ret {
 /// Both get the frame time: the display's latest vblank (src/vsync.rs), else `now`.
 pub fn run_frame(p: *mut Root, now: f64) {
     crate::input::scroll_steps(p, now); // also for pages without scripts
+    crate::input::autofocus(p); // likewise, and before rAF callbacks
     let r = root(p);
     if !r.js.has_ctx() {
         return;
@@ -1331,6 +1343,9 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
     let (doc, sh): (&mut BaseDocument, _) = (&mut r.doc, &mut r.js.shadow);
     doc.mutate().set_attribute(n, qn, value);
     r.js.dirty = true;
+    if name.eq_ignore_ascii_case("autofocus") {
+        r.js.autofocus_idle = false;
+    }
     if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
         // The host whose light child `n` is (slot=), and the host of the tree `n` is in
         // (name= of a slot, which may itself be another host's light child).
@@ -1576,6 +1591,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let run_scripts = std::mem::take(&mut r.js.html.run_scripts);
                 let mark_started = !is_template(doc, n) && !r.js.html.writing && !run_scripts;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
+                if !r.js.autofocus_done && arg(1).str().contains("autofocus") {
+                    r.js.autofocus_idle = false;
+                }
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
                 let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);
@@ -1585,6 +1603,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     doc.mutate().set_inner_html(tmp, arg(1).str());
                     if dsd {
                         sh.declarative(doc, tmp, true);
+                    }
+                    if crate::shadow::may_patch(arg(1).str()) {
+                        sh.patch_templates(doc, tmp, false);
                     }
                     let kids = doc.get_node(tmp).unwrap().children.to_vec();
                     sh.clear(doc, n);
@@ -1597,6 +1618,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                     doc.mutate().set_inner_html(n, arg(1).str());
                     if dsd {
                         sh.declarative(doc, n, true);
+                    }
+                    if crate::shadow::may_patch(arg(1).str()) {
+                        sh.patch_templates(doc, n, false);
                     }
                 }
                 if let Some(h) = sh.active().then(|| sh.host_of_tree(doc, n)).flatten() {
@@ -2013,6 +2037,7 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         1220..=1229 => crate::webstd::crypto::native(op, a), // instagram: Web Crypto ciphers (webstd/crypto.js)
         1230..=1239 => crate::session::native(op, a), // session: page state capture (webstd/pagestate.js)
         1240..=1249 => crate::webstd::xpath::native(p, op, a), // XPath 1.0 (webstd/xpath.js)
+        1250..=1269 => crate::webstd::webaudio::native(p, op, a), // Web Audio (webstd/webaudio.js)
         _ => Ret::Throw(format!("unknown native op {op}")),
     }
 }

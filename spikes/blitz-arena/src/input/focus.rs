@@ -51,21 +51,152 @@ fn focusable_area(doc: &BaseDocument, id: NodeId) -> bool {
     }
 }
 
-/// Focusable elements in tree order (tabindex >= 0, not disabled).
-pub(super) fn focus_order(doc: &BaseDocument) -> Vec<NodeId> {
-    let mut out = Vec::new();
+/// HTML "being rendered", as far as focus cares: styled, no `display: none` on it or an
+/// ancestor, and visible. Styles must be flushed (`webstd::fresh`).
+fn rendered(doc: &BaseDocument, id: NodeId) -> bool {
+    use style::values::computed::Display;
+    let Some(n) = doc.get_node(id) else { return false };
+    if n.primary_styles().is_none_or(|s| s.get_inherited_box().visibility != style::computed_values::visibility::T::Visible) {
+        return false;
+    }
+    let mut a = Some(id);
+    while let Some(x) = a.and_then(|x| doc.get_node(x)) {
+        if x.primary_styles().is_some_and(|s| s.get_box().display == Display::None) {
+            return false;
+        }
+        a = x.parent;
+    }
+    true
+}
+
+/// Where Tab (`back`: Shift+Tab) goes from `from`: positive tabindex first in ascending order,
+/// then the rest in tree order, wrapping. From an element that is not a stop (nothing focused,
+/// tabindex=-1, a clicked paragraph) it is the next stop in tree order.
+/// ponytail: one scope per document; shadow roots and radio groups do not order separately.
+fn next_in_tab_order(doc: &BaseDocument, from: Option<NodeId>, back: bool) -> Option<NodeId> {
+    let mut stops: Vec<(i32, usize, NodeId)> = Vec::new(); // (tabindex key, tree position, node)
+    let mut at = 0;
     let mut stack = vec![doc.root_node().id];
+    let mut pos = 0;
     while let Some(id) = stack.pop() {
         let Some(n) = doc.get_node(id) else { continue };
+        pos += 1;
+        if from == Some(id) {
+            at = pos;
+        }
         if let Some(el) = n.element_data() {
-            let tab_ok = el.attr(local_name!("tabindex")).and_then(|v| v.trim().parse::<i32>().ok()).is_none_or(|t| t >= 0);
-            if n.is_focussable() && tab_ok && el.attr(local_name!("disabled")).is_none() && !doc.sarko_blocked_by_modal(id) {
-                out.push(id);
+            let index = el.attr(local_name!("tabindex")).and_then(|v| v.trim().parse::<i32>().ok());
+            if index.is_none_or(|t| t >= 0) && n.is_focussable() && focusable_area(doc, id) && rendered(doc, id) {
+                stops.push((index.filter(|&t| t > 0).unwrap_or(i32::MAX), pos, id));
             }
         }
         stack.extend(n.children.iter().rev());
     }
-    out
+    stops.sort_unstable_by_key(|s| (s.0, s.1));
+    let len = stops.len();
+    let next = match stops.iter().position(|s| Some(s.2) == from) {
+        Some(i) => Some((i + if back { len - 1 } else { 1 }) % len),
+        None if at == 0 => len.checked_sub(1).map(|last| if back { last } else { 0 }),
+        None => {
+            let normal = stops.partition_point(|s| s.0 != i32::MAX);
+            let tail = &stops[normal..];
+            if back { tail.iter().rposition(|s| s.1 < at) } else { tail.iter().position(|s| s.1 > at) }
+                .map(|i| i + normal)
+                .or_else(|| len.checked_sub(1).map(|last| if back { last } else { 0 }))
+        }
+    };
+    next.map(|i| stops[i].2)
+}
+
+/// The Tab key's default action.
+pub(super) fn move_tab(p: *mut Root, back: bool) {
+    let doc = &mut rt(p).doc;
+    crate::webstd::fresh(doc);
+    let root = doc.try_root_element().map(|n| n.id);
+    let from = doc.get_focussed_node_id().filter(|&id| Some(id) != root);
+    if let Some(id) = next_in_tab_order(doc, from, back) {
+        doc.set_focus_to(id);
+        EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+    }
+}
+
+/// Focusing inside a frame focuses the `<iframe>`s above it, so keys reach the frame.
+/// https://html.spec.whatwg.org/multipage/interaction.html#focus-update-steps
+fn focus_containers(mut p: *mut Root) {
+    while rt(p).frame.parent != 0 {
+        let node = NodeId::from_u64(rt(p).frame.node);
+        p = rt(p).frame.parent as *mut Root;
+        if rt(p).doc.get_node(node).is_some() && rt(p).doc.set_focus_to(node) {
+            ensure_shim(rt(p));
+            EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+        }
+    }
+}
+
+/// The focusing steps' scroll: nothing when the element shows, centred when it is off screen.
+fn reveal(doc: &mut BaseDocument, id: NodeId) {
+    use blitz_dom::{ScrollBehavior, ScrollLogicalPosition as P};
+    crate::webstd::fresh(doc);
+    let Some(rect) = doc.get_client_bounding_rect(id) else { return };
+    let height = doc.viewport().logical_size().1 as f64;
+    let block = if rect.y + rect.height <= 0.0 || rect.y >= height { P::Center } else { P::Nearest };
+    doc.scroll_into_view(id, ScrollBehavior::Auto, block, P::Nearest);
+}
+
+/// HTML "flush autofocus candidates", a rendering step of the top document: the first rendered,
+/// focusable `[autofocus]` element takes the focus, unless the URL points at an element. The
+/// tree is searched only when there is a reason: once after load, then after script sets the
+/// attribute or parses markup naming it (`autofocus_idle`, jsdom.rs). Any focus ends it for
+/// good (bridge.rs).
+/// ponytail: tree order, not insertion order; frames do not autofocus; an element that got the
+/// attribute while detached and is inserted a frame later, or comes from a cloned template, is
+/// missed (needs an insertion hook in blitz-dom's mutator).
+pub(crate) fn autofocus(p: *mut Root) {
+    if crate::frames::top_of(p) != p {
+        return;
+    }
+    let r = rt(p);
+    if r.js.autofocus_done || r.js.autofocus_idle || !r.js.loaded() {
+        return;
+    }
+    r.js.autofocus_idle = true;
+    let doc = &mut r.doc;
+    let root = doc.try_root_element().map(|n| n.id);
+    if doc.get_focussed_node_id().is_some_and(|id| Some(id) != root) {
+        r.js.autofocus_done = true;
+        return;
+    }
+    let target = doc.url().fragment().filter(|f| !f.is_empty()).map(str::to_owned);
+    let mut candidates = Vec::new();
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(n) = doc.get_node(id) else { continue };
+        if let Some(el) = n.element_data() {
+            if target.is_some() && el.attr(local_name!("id")) == target.as_deref() {
+                r.js.autofocus_done = true;
+                return;
+            }
+            if el.attr(local_name!("autofocus")).is_some() {
+                candidates.push(id);
+            }
+        }
+        stack.extend(n.children.iter().rev());
+    }
+    if candidates.is_empty() {
+        return;
+    }
+    crate::webstd::fresh(doc);
+    let Some(id) = candidates.into_iter().find(|&id| focusable_area(doc, id) && rendered(doc, id)) else { return };
+    r.js.autofocus_done = true;
+    if r.js.has_ctx() {
+        ensure_shim(r); // before the focus events, which go to the page
+    }
+    if r.doc.set_focus_to(id) {
+        reveal(&mut r.doc, id);
+        r.scroll = r.doc.viewport_scroll().y;
+        r.js.dirty = true;
+        EventDriver::new(&mut rt(p).doc, Bridge(p)).flush_pending_events();
+    }
 }
 
 impl App {
@@ -161,6 +292,10 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         // the document (Blitz's rules, as for clicks).
         // ponytail: "being rendered" (display:none) and delegatesFocus are not checked.
         let focusable = doc.get_node(id).is_some_and(|n| n.flags.is_in_document() && focusable_area(doc, id));
+        // In a designMode frame the body stands for the document, which takes focus.
+        if focusable || r.js.editing.exec.design_mode {
+            focus_containers(p);
+        }
         // Already focused: set_focus_to changes nothing and queues no events.
         if !focusable || !doc.set_focus_to(id) {
             return js::Ret::Undef;
@@ -168,6 +303,12 @@ pub(crate) fn native(p: *mut Root, op: i32, a: &[js::Arg]) -> js::Ret {
         // FocusOptions.focusVisible overrides the heuristic when focus moves.
         if let Some(&js::Arg::Num(v @ (0.0 | 1.0))) = a.get(1) {
             doc.sarko_set_focus_ring(id, v == 1.0);
+        }
+        // Third argument: FocusOptions.preventScroll.
+        if !matches!(a.get(2), Some(&js::Arg::Num(v)) if v == 1.0) {
+            reveal(doc, id);
+            r.scroll = r.doc.viewport_scroll().y;
+            r.js.dirty = true;
         }
     } else {
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-blur: only the focused

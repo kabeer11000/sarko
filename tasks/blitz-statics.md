@@ -357,3 +357,10 @@ drained at freeze and revives at the same address.
 
 wgpu object ids are unique per `wgpu::Instance` only, and `==` compares ids: a static that keeps a
 device, pipeline or layout must be keyed by the instance too (gpu/compose.rs `blit`).
+
+## 2026-12-31: Web Audio (src/webstd/webaudio)
+- Graphs live in the tab's JsState: plain Rust collections, no statics, hashes or handles.
+- symphonia (decodeAudioData) builds codec registries and Huffman tables lazily: it runs only
+  inside `arena::outside`, and its result is copied into the arena.
+- `output::STREAMS` (WASAPI clients) is a process global outside arenas, keyed by the graph's
+  address; nothing in an arena points to it and entries are reopened on demand.

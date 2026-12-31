@@ -1,6 +1,11 @@
 # Plan: template-for (declarative partial updates)
 
-Status 2026-12-31: plan only. Nothing built or run. Subtest counts come from
+Status 2026-12-31: steps 1 and 2 are written, not yet compiled or run. Code: `html_pi`
+(blitz-html `html_sink.rs`), `shadow/template_for.rs`, check page
+`tests/wpt/sarko-selftest/template-for.html`. PI targets follow the spec's tokenizer (ASCII
+letter or `_`, then ASCII alphanumerics, `-`, `_`), not XML Name as step 1 says below, so lit's
+`<?lit$123$>` stays a comment (lit-html.ts expects a comment there). Open: no patched page in
+`--jstest` yet; `bench --quick` for innerHTML. Subtest counts come from
 `C:/sarko-build/wpt-agent/out/base/htmlsem.json`, `domnodes.json`, `htmlinfra.json`; the "wins"
 are estimates from reading the tests.
 

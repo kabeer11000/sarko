@@ -177,6 +177,17 @@ fn outside_select(r: &Root, b: range::Bp, start: bool) -> range::Bp {
     b
 }
 
+/// Whether `n` is, or is inside, a metadata element that is a child of `<head>`.
+pub(super) fn is_head_metadata(r: &Root, mut n: N) -> bool {
+    loop {
+        let Some(p) = dom::parent(r, n) else { return false };
+        if is_tag(r, Some(p), "head") {
+            return is_html_in(r, Some(n), &["base", "link", "meta", "script", "style", "template", "title"]);
+        }
+        n = p;
+    }
+}
+
 /// https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
 pub fn delete_selection(r: &mut Root, f: Flags) {
     let Some((s, e)) = active(r) else { return };
@@ -225,7 +236,8 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
         let _ = dom::replace_data(r, sn, so, len - so, "");
     }
     let (s, e) = active(r).unwrap();
-    let list = contained_nodes(r, s, e, &mut |r, n| is_editable(r, Some(n)) && !is_html_in(r, Some(n), &["thead", "tbody", "tfoot", "tr", "th", "td"]));
+    // A deletion that reaches across <head> (designMode) keeps it and its metadata.
+    let list = contained_nodes(r, s, e, &mut |r, n| is_editable(r, Some(n)) && !is_html_in(r, Some(n), &["head", "thead", "tbody", "tfoot", "tr", "th", "td"]) && !is_head_metadata(r, n));
     removed_content |= dom::is_text(r, en) && eo > 0;
     for &n in &list {
         removed_content = removed_content || is_visible(r, Some(n));
@@ -259,7 +271,8 @@ pub fn delete_selection(r: &mut Root, f: Flags) {
         restore_states_and_values(r, overrides);
         return;
     };
-    if !f.block_merging || !in_same_editing_host(r, Some(sb), Some(eb)) || sb == eb {
+    // A shown <title>, <style> or <script> of the head joins nothing.
+    if !f.block_merging || !in_same_editing_host(r, Some(sb), Some(eb)) || sb == eb || is_head_metadata(r, sb) || is_head_metadata(r, eb) {
         collapse_dir(r, f.forward);
         restore_states_and_values(r, overrides);
         return;
@@ -536,6 +549,8 @@ fn delete_backward(r: &mut Root) -> bool {
         } else if b.is_some() && is_editable(r, b) && is_invisible(r, b) {
             dom::remove(r, b.unwrap());
             so -= 1;
+        } else if is_tag(r, b, "head") {
+            return true; // designMode: nothing joins <head>
         } else {
             break;
         }

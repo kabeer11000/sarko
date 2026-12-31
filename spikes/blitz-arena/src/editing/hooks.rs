@@ -7,6 +7,7 @@ use crate::js::Ret;
 
 /// A mutation record of a native edit. `kind`: 0 removed, 1 added, 2 character data,
 /// 3 attribute. `text`: the attribute name; `old`: the old data or value.
+#[derive(Clone)]
 pub struct Record {
     pub kind: u8,
     pub target: N,

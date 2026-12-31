@@ -306,7 +306,7 @@ impl Shadow {
             }
             NodeData::Comment { contents, pi } => match pi {
                 Some(target) => {
-                    out.extend(["<?", target, " ", contents, ">"]);
+                    out.extend(["<?", target, " ", contents, "?>"]);
                 }
                 None => {
                     out.extend(["<!--", contents, "-->"]);
@@ -435,6 +435,9 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             drop(m);
             if how == 0 {
                 sh.declarative(doc, root, false);
+            }
+            if how != 2 && super::may_patch(arg(0).str()) {
+                sh.patch_templates(doc, root, true);
             }
             Ret::List(vec![root.as_u64() as f64, quirks as i32 as f64])
         }

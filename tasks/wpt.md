@@ -1,5 +1,121 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Web Audio: offline and real-time (2026-12-31)
+
+webaudio/ (240 files, Linux VM, 4 jobs): **694 / 1471 -> 4098 / 4220** subtests. 34 old
+"passes" changed name or now fail: ctor tests whose subtest names held the old error text, and
+audit summary lines that said "ran successfully" when nothing ran.
+
+- `src/webstd/webaudio.js` (lazy, on first use): interfaces and argument checks.
+  `src/webstd/webaudio/`: graph, AudioParam timelines, DSP, decodeAudioData (symphonia, run
+  outside the arena) and `output.rs`. Ops 1250..=1269.
+- Real time: the page thread renders 128-frame blocks on a 10 ms timer until 60 ms is queued
+  (up to 200 ms after underruns). The timer stops when nothing is scheduled or audible; the
+  clock then moves when read. A context is suspended until a user gesture
+  (`SARKO_AUTOPLAY=1`, set by the WPT runner, lifts that). Finished and dropped nodes are freed.
+  No allocation per block.
+- One output function, `webstd::webaudio::output::play(stream, rate, channels, interleaved)`:
+  Windows WASAPI in this process; **content processes have no device, so process-per-tab mode is
+  silent until the broker side is added at the top of `play`**. Linux and macOS have no backend.
+- Checks: `cargo test -p blitz-arena --lib webaudio`;
+  `SARKO_WPT_MANIFEST=sarko-webaudio.txt browser --selftest --wpt` (pumping, ended, idle clock,
+  suspend, decode). https://highpass.alexmichael.net loads with 0 JS errors (not heard or
+  clicked through).
+
+Not done: AudioWorklet, ScriptProcessorNode, media element/stream nodes, renderSizeHint
+(36 subtests), streaming offline rendering and OfflineAudioContext.close(), playbackStats,
+HRTF (rendered as equal-power), detached-frame behaviour. convolution-mono-mono: the error is
+now at the last sample where the reference is 0, so its ratio is infinite (3 subtests).
+Ceilings: a page task longer than the queue underruns; decodeAudioData blocks the page and
+resamples linearly; WaveShaper oversampling is linear. **Not heard on any device, and Windows
+output is only compile-checked.** `bench` not run.
+
+## Editing: designMode, frames, undo/redo (2026-12-31, branch wpt-editing-2)
+
+Linux VM, `--profile fast`, 8 jobs; before = ab056e2c. No passing subtest lost.
+
+| folder | before | after |
+|---|---|---|
+| editing | 114613 / 117882 | 114896 / 117933 |
+| - editing/other | 15410 / 16760 | 15633 / 16760 |
+| - editing/run | 95533 / 96758 | 95591 / 96809 |
+| selection | 36053 / 36795 | 36184 / 36795 |
+| input-events | 2769 / 3368 | 2770 / 3368 |
+| uievents | 409 / 485 | 409 / 485 |
+
+Root causes:
+- `document.designMode = 'on'` never reached the native editing side (`design_mode` had no
+  writer): no command or key edited a designMode document (op 899).
+- A top-document `Range` given an iframe's node kept reporting (document, 0): the forwarding
+  missed AbstractRange's getters.
+- `focus()` inside a frame did not focus the `<iframe>`, so keys never reached iframe editors.
+- With those fixed, deletions reached `<head>` for the first time: `<head>` and its metadata are
+  now left alone.
+- Undo/redo for contenteditable and designMode (src/editing/history.rs): one step per command,
+  typed runs merge (a space starts a new step), Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z,
+  `execCommand('undo'/'redo')`, historyUndo / historyRedo events. A step whose nodes script
+  replaced does nothing. 200 steps, kept in the tab arena.
+
+Check: `sarko-selftest/editing.html` (3/3; listed in sarko-selftest.txt).
+Gates: `--selftest` default, `--jstest` (1 FAIL "navigator device APIs", as before),
+`--interaction`, `--forms`, `--jsrevive` pass. Not run: `bench`, `cargo test`, `--anim`,
+`--media`, `--process`, sarko-host, reftests, Windows build.
+
+Left (largest first, src/editing/exec unless said):
+- insertParagraph inside inline `white-space` blocks (about 190), typing around links: the
+  style of the link must not carry over, and new text goes outside it (about 250 with the
+  DesignMode variants), trailing line break of inline hosts (123).
+- editing/run: adjacent `<b>`/`<i>` merge with `<strong>`/`<em>`, typed text gets `<span style>`
+  where tests want `<b>`/`<font>` (multitest), contenteditable=false handling in delete.
+- designMode: `hostOf` (selection.js) reports body, the spec's host is the root element.
+- Undo entries for edits made by drag and drop; `beforeinput` for script `execCommand('undo')`.
+
+## Focus and input events (2026-12-31, branch wpt-input)
+
+Linux VM, `--profile fast`, 4 jobs; before = /mnt/nvme/sarko/tf/full.json.
+
+| folder | before | after |
+|---|---|---|
+| input-events | 2758 / 3366 | 2767 / 3366 |
+| html/interaction/focus | 368 / 824 | 391 / 824 |
+| editing | 113908 / 117017 | 113918 / 117017 |
+| uievents | 409 / 485 | 409 / 485 |
+
+No passing subtest lost.
+
+Done (src/input unless said):
+- `autofocus` never ran (blitz-dom's feature is off). A rendering step of the top document.
+- `focus()` did not scroll; now does, `preventScroll` honoured. Two js.html checks that need the
+  page at the top pass `preventScroll`.
+- Tab: positive tabindex order, hidden / inert / disabled skipped, keydown dispatched on the
+  first Tab too (Blitz's tree-order default is cancelled in bridge.rs).
+- Keys with nothing focused target the body, not `<html>`.
+- ArrowUp/Down step `<input type=number>`; Ctrl+Backspace/Delete in text controls report
+  delete* input types; a contenteditable deletion that changes nothing fires no `input`.
+- `getTargetRanges()` hides ranges of a shadow tree from outside; `tabIndex` on SVG and frame.
+- Check: `SARKO_WPT_MANIFEST=sarko-input.txt` (5/5).
+
+Gates: `--selftest` default, `--jstest` (1 FAIL "navigator device APIs", as before),
+`--interaction` 47, `--forms` 53, `--jsrevive` pass. Not run: `bench`, `cargo test`, `--anim`,
+`--media`, `--process`, sarko-host, reftests, Windows build.
+
+Cost: the autofocus search is one tree walk after load, and one after script sets the attribute
+or parses markup naming it; none after the first focus. `focus()` flushes layout (not measured).
+Missed by that: the attribute on a detached element inserted a frame or more later, and cloned
+templates; closing it needs an insertion flag in blitz-dom's mutator.
+
+Skipped:
+- focusgroup (about 250) and focusreset (about 45): tentative proposals.
+- Undo/redo in contenteditable (Ctrl+Z does nothing): needs an undo stack. Highest real-site
+  value of what is left.
+- Rich cut/paste (no text/html from a contenteditable cut); `getSelection()` of a text control.
+- Target ranges and DOM results of deletions across blocks, lists and table cells (most of the
+  input-events rest): src/editing.
+- `getTargetRanges()` empty after dispatch: two WPT files ask for opposite things.
+- Focus fixup when the focused element is disabled or hidden; autofocus and keys inside frames;
+  autofocus tests using `window.open` (no other-window objects); `summary.tabIndex` (no own
+  interface class).
+
 ## idlharness: dom, cssom, cssom-view (2026-12-31)
 
 Windows, release, 1 job; before = the tree at 14:29, after = the tree with this change (other
