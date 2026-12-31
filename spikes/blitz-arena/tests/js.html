@@ -268,7 +268,7 @@ body { font-family: sans-serif; margin: 20px }
     const e = document.createElement('div'), h = () => {}, ns = 'https://example.com/attributes';
     e.onclick = h; e.setAttributeNS(ns, 'onclick', 'after');
     const attr = document.createAttributeNS(ns, 'onclick'); attr.value = 'after'; e.setAttributeNodeNS(attr);
-    check('a foreign-namespace on* attribute is not an event handler', e.onclick === h && e.getAttributeNS(ns, 'onclick') === 'after' && !e.hasAttribute('onclick'));
+    check('a foreign-namespace on* attribute is not an event handler', e.onclick === h && e.getAttributeNS(ns, 'onclick') === 'after' && e.getAttributeNodeNS(ns, 'onclick').namespaceURI === ns);
     check('setting or removing an on* attribute replaces the handler set from script', (() => {
       const b = document.createElement('button'); let own = 0; window.__attrRuns = 0;
       const click = () => { own = 0; window.__attrRuns = 0; b.dispatchEvent(new Event('click')); return own + ',' + window.__attrRuns; };

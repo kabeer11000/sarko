@@ -275,7 +275,7 @@
       // The IDL attribute, once set, replaces the content attribute's handler.
       const set = handlerMaps.get(target);
       const name = WEBKIT_NAME[ev.type] || ev.type;
-      const code = typeof key === 'number' && set && set.has(name) ? null : N(OP.getAttr, typeof key === 'number' ? key : document.body.__sarko_id, 'on' + name);
+      const code = typeof key === 'number' && set && set.has(name) ? null : N(930, typeof key === 'number' ? key : document.body.__sarko_id, 0, '', 'on' + name); // (no namespace: an on* attribute of one is not a handler)
       if (code) {
         try { if (new Function('event', code).call(target, ev) === false) ev.preventDefault(); }
         catch (e) { report(e); }
