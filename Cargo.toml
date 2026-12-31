@@ -43,6 +43,8 @@ debug = false
 
 # sarko patches to third-party crates (see tasks/blitz-statics.md).
 [patch.crates-io]
+# usvg's CSS parser: no line/column scan at the end of every declaration.
+simplecss = { path = "vendor/simplecss" }
 # Compiled D3D12 shaders cached on disk (src/dx12/sarko_cache.rs): no recompile at every launch.
 wgpu-hal = { path = "vendor/wgpu-hal" }
 # The parking hash table never regrows: a regrowth could land in a tab arena (crash on Maps).
