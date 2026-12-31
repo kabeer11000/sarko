@@ -412,8 +412,9 @@ impl Proc {
             url: t.url().to_string(),
             title: t.title.clone(),
             // What the shell shows as loading, as for a local tab. Not the page's own fetch()es
-            // (`busy`): a polling page never ends those, and would never load or hibernate.
-            loading: t.doc_req.is_some() || t.pending > 0 || self.app.script_reqs.values().any(|s| s.0 == t.id),
+            // (`busy`): a polling page never ends those, and would never load or hibernate. Nor
+            // what a page goes on to load after its load event (devtools/cdp.rs `lifecycle`).
+            loading: t.doc_req.is_some() || ((t.pending > 0 || self.app.script_reqs.values().any(|s| s.0 == t.id)) && !t.root().is_some_and(|r| r.js.load_fired())),
             history: t.history.clone(),
             hist: t.hist,
             hover: self.app.hover_link().unwrap_or_default(),
@@ -651,6 +652,9 @@ impl Proc {
                     let (jobs, keeps) = r.take_filters();
                     let n = self.scene_tx.encode_filters(&jobs, &keeps, out).and_then(|at| {
                         let out = &mut out[at..];
+                        if let Some(page) = r.take_page() {
+                            return Some(at + self.scene_tx.encode_page(&page, w as u32, h as u32, out)?);
+                        }
                         let n = match r.take_video_parts() {
                         Some((base, mut overs)) => {
                             for o in &mut overs {

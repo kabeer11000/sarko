@@ -59,6 +59,29 @@ pub fn run(app: &mut Browser, base: &str, tall: &str, check: &mut impl FnMut(&st
     app.app.activate(0);
     until(app, settled);
 
+    // A page that changes all the time makes one frame per painted one, not as many as it can.
+    app.navigate_user("data:text/html,<title>busy</title><body><script>setInterval(() => { document.body.textContent = performance.now() }, 1)</script>", false);
+    until(app, |a| settled(a) && a.app.tabs[a.app.active].title == "busy");
+    let frame = |a: &Browser| a.app.remote_tab(a.app.active).map_or(0, |t| t.frame_id);
+    let turns = |a: &mut Browser, paint: bool| {
+        let (mut frames, mut paints, mut last) = (0, 0, frame(a));
+        for _ in 0..100 {
+            a.app.pump_network();
+            a.app.tick_js();
+            frames += (std::mem::replace(&mut last, frame(a)) != last) as u32;
+            if paint && a.app.content_dirty {
+                paints += 1;
+                turn(a);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        (frames, paints)
+    };
+    let (idle, (shown, paints)) = (turns(app, false).0, turns(app, true));
+    check(&format!("shell: a changing page makes a frame per painted one ({idle} unpainted, then {shown} for {paints} paints)"), idle <= 1 && shown > 5 && shown <= paints + 1);
+    app.navigate_user(tall, false);
+    until(app, settled);
+
     // "Tabs kept in memory at most" counts process tabs.
     for _ in 0..3 {
         app.app.new_tab(tall);

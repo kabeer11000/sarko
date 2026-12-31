@@ -14,8 +14,13 @@
 //! - a CSS filter is a scene and a list of operations with an id (`encode_filters`), sent once;
 //!   the broker runs it on its GPU (render_fx.rs) and later scenes name the image by that id.
 //!
+//! A page usually goes as retained layers instead of one scene (scene/layers.rs).
+//!
 //! The content process is untrusted: decoding never panics, and resource indices and ranges
 //! are checked against the decoded streams (vello indexes with them on the broker's CPU side).
+
+#[path = "scene/layers.rs"]
+pub mod layers;
 
 use crate::common::pack::{self, Bytes};
 use crate::render_fx::FxJob;
@@ -138,6 +143,25 @@ impl Out<'_> {
     fn range(&mut self, r: &std::ops::Range<usize>) {
         self.u64(r.start as u64);
         self.u64(r.end as u64);
+    }
+    fn ops(&mut self, ops: &[FilterOp]) {
+        self.u32(ops.len() as u32);
+        for op in ops {
+            match op {
+                FilterOp::Blur(s) => {
+                    self.u8(0);
+                    self.f32(*s);
+                }
+                FilterOp::Shadow(dx, dy, s, c) => {
+                    self.u8(1);
+                    [*dx, *dy, *s].iter().chain(c).for_each(|v| self.f32(*v));
+                }
+                FilterOp::Color(m, a) => {
+                    self.u8(2);
+                    m.iter().flatten().chain([a]).for_each(|v| self.f32(*v));
+                }
+            }
+        }
     }
     fn blob(&mut self, b: &Blob<u8>) {
         let d = b.data();
@@ -356,23 +380,7 @@ impl Tx {
             o.u32(j.w);
             o.u32(j.h);
             o.u8(j.clamp_edges as u8);
-            o.u32(j.ops.len() as u32);
-            for op in &j.ops {
-                match op {
-                    FilterOp::Blur(s) => {
-                        o.u8(0);
-                        o.f32(*s);
-                    }
-                    FilterOp::Shadow(dx, dy, s, c) => {
-                        o.u8(1);
-                        [*dx, *dy, *s].iter().chain(c).for_each(|v| o.f32(*v));
-                    }
-                    FilterOp::Color(m, a) => {
-                        o.u8(2);
-                        m.iter().flatten().chain([a]).for_each(|v| o.f32(*v));
-                    }
-                }
-            }
+            o.ops(&j.ops);
             at += o.ok.then_some(o.n)?;
             let len = self.encode(&j.scene, j.w, j.h, out.get_mut(at + 4..)?)?;
             out[at..at + 4].copy_from_slice(&(len as u32).to_le_bytes());
@@ -414,6 +422,13 @@ impl<'a> In<'a> {
     }
     fn f64(&mut self) -> io::Result<f64> {
         Ok(f64::from_bits(self.u64()?))
+    }
+    fn ops(&mut self) -> io::Result<Vec<FilterOp>> {
+        let n = self.count(5)?;
+        if n > MAX_OPS {
+            return Err(bad());
+        }
+        (0..n).map(|_| self.filter_op()).collect()
     }
     fn filter_op(&mut self) -> io::Result<FilterOp> {
         let kind = self.u8()?;
@@ -586,11 +601,20 @@ impl Rx {
 
     /// Decode a frame of either kind: `scene` is what is under the first video, `overs` the
     /// videos, `filters` the filtered images both draw. Returns the frame size.
-    pub(crate) fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>, filters: &mut Vec<Arc<FxJob>>) -> io::Result<(u32, u32)> {
+    pub(crate) fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>, filters: &mut Vec<Arc<FxJob>>, page: &mut Option<layers::Page>) -> io::Result<(u32, u32)> {
         self.frame += 1;
         let b = self.decode_filters(b)?;
         self.uses.clear();
-        let size = self.decode_parts(b, scene, overs)?;
+        let old = page.take();
+        let size = if In(b).u32()? == layers::PAGE {
+            scene.reset();
+            overs.clear();
+            let (new, size) = self.decode_page(b, old.unwrap_or_default())?;
+            *page = Some(new);
+            size
+        } else {
+            self.decode_parts(b, scene, overs)?
+        };
         *filters = std::mem::take(&mut self.uses);
         let f = self.frame;
         self.filters.retain(|_, (_, used)| f - *used <= KEEP_FILTER);
@@ -615,11 +639,10 @@ impl Rx {
         }
         for _ in 0..n {
             let (id, w, h, clamp_edges) = (i.u64()?, i.u32()?, i.u32()?, i.u8()? != 0);
-            let ops = i.count(5)?;
-            if w.min(h) == 0 || w.max(h) > MAX_SIDE || ops > MAX_OPS {
+            if w.min(h) == 0 || w.max(h) > MAX_SIDE {
                 return Err(bad());
             }
-            let ops = (0..ops).map(|_| i.filter_op()).collect::<io::Result<_>>()?;
+            let ops = i.ops()?;
             let mut scene = vello::Scene::new();
             self.uses.clear();
             self.decode(i.bytes()?, &mut scene)?;
@@ -799,28 +822,28 @@ mod tests {
             at + tx.encode(&page, 10, 20, &mut buf[at..]).unwrap()
         };
         let n = frame(std::slice::from_ref(&job), &mut buf);
-        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got, &mut None).unwrap();
         assert_eq!((got.len(), got[0].ops.clone(), got[0].clamp_edges), (1, job.ops.clone(), true));
         for k in 0..n {
-            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got).is_err());
+            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got, &mut None).is_err());
         }
         let first = rx.filters[&keeps[0]].0.image.data.id();
         let n = frame(&[], &mut buf);
-        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got, &mut None).unwrap();
         assert_eq!((got.len(), got[0].image.data.id()), (1, first));
         // A frame cut at a video, and its truncations.
         let n = tx.encode(&s, 10, 20, &mut buf).unwrap();
         for _ in 0..=KEEP_FILTER {
-            rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+            rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got, &mut None).unwrap();
         }
         assert!(rx.filters.is_empty() && got.is_empty());
         let over = Over { handle: 5.0, rect: Rect::new(1.0, 2.0, 3.0, 4.0), cov: s.clone(), above: vello::Scene::new() };
         let c = tx.encode_cut(&s, &[over], 10, 20, &mut buf).unwrap();
-        assert_eq!(rx.decode_frame(&buf[..c], &mut out, &mut overs, &mut got).unwrap(), (10, 20));
+        assert_eq!(rx.decode_frame(&buf[..c], &mut out, &mut overs, &mut got, &mut None).unwrap(), (10, 20));
         assert_eq!((overs.len(), overs[0].handle, overs[0].rect), (1, 5.0, Rect::new(1.0, 2.0, 3.0, 4.0)));
         assert!(overs[0].above.encoding().is_empty() && !overs[0].cov.encoding().is_empty());
         for k in 0..c {
-            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got).is_err());
+            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got, &mut None).is_err());
         }
     }
 }

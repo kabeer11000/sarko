@@ -65,6 +65,9 @@ pub enum Want {
     GpuNoReadback,
 }
 
+/// The recorder paints pages as layers (SARKO_LAYERS=0, SARKO_GPU_FX=0: as one scene, A/B).
+static PAGE_LAYERS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| crate::render_fx::on() && std::env::var("SARKO_LAYERS").as_deref() != Ok("0"));
+
 pub struct Renderer {
     /// The frame being built (`resolve` is added by the caller); moved to `last` by present().
     pub stats: FrameStats,
@@ -103,13 +106,16 @@ pub struct Renderer {
     video_cut: Option<(vello::Scene, Vec<crate::ipc::scene::Over>)>,
     /// The recorder's filter regions, new ones and cached ones drawn again (`take_filters`).
     filters: (Vec<crate::render_fx::FxJob>, Vec<u64>),
+    /// The recorder's page as layers, with its place in the window (render/remote.rs `take_page`).
+    page: Option<(render_layers::LayerFrame, (u32, u32))>,
+    page_state: render_layers::State,
 }
 
 enum Backend {
     Gpu(Box<Gpu>),
     Cpu(Cpu),
     /// Process mode: only records the vello scene (no device); the broker rasters it on its GPU
-    /// (ipc/scene.rs, tasks/process2.md), which also runs the filters. No retained layers.
+    /// (ipc/scene.rs, tasks/process2.md), which also runs the filters and holds the retained layers.
     Scene(vello::Scene),
 }
 
@@ -234,7 +240,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None, filters: Default::default() };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None, filters: Default::default(), page: None, page_state: Default::default() };
         r.frame = r.new_frame();
         r
     }
@@ -442,7 +448,7 @@ impl Renderer {
                     let layered = g.layers_on
                         && h >= render_layers::MIN_HEIGHT
                         && g.frame.layers.is_none()
-                        && match render_layers::paint(&mut g.layer_state, doc, scale, (w, h), &self.mirror, &self.fx, &mut g.frame.keeps, &mut g.frame.jobs) {
+                        && match render_layers::paint(&mut g.layer_state, doc, scale, (w, h), &self.mirror, &self.fx, &mut g.frame.keeps, &mut g.frame.jobs, false) {
                             Some(lf) => {
                                 g.frame.list.page((x, y, w, h));
                                 g.frame.layers = Some(lf);
@@ -467,6 +473,16 @@ impl Renderer {
                 }
             }
             Backend::Scene(scene) => {
+                if self.page.take().is_some() {
+                    self.page_state.reset(); // never sent
+                }
+                if *PAGE_LAYERS && h >= render_layers::MIN_HEIGHT {
+                    let (jobs, keeps) = &mut self.filters;
+                    self.page = render_layers::paint(&mut self.page_state, doc, scale, (w, h), &self.mirror, &self.fx, keeps, jobs, true).map(|p| (p, (x, y)));
+                    if self.page.is_some() {
+                        return;
+                    }
+                }
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
                 let video_cut = &mut self.video_cut;
                 let mut paint = || {
@@ -777,6 +793,9 @@ impl Renderer {
                 s.reset();
                 self.video_cut = None;
                 self.filters = Default::default();
+                if self.page.take().is_some() {
+                    self.page_state.reset();
+                }
                 false
             }
         });

@@ -298,13 +298,18 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
                 std::thread::sleep(Duration::from_micros(200));
             }
             times.push(t0.elapsed().as_secs_f64() * 1e3);
-            bytes = tabs.tabs[i].scene.as_ref().map_or(0, |s| s.encoding().path_data.len() * 4 + s.encoding().draw_data.len() * 4);
+            bytes = tabs.tabs[i].page.iter().flat_map(|p| &p.strips).map(|s| s.scene.encoding().path_data.len() * 4 + s.scene.encoding().draw_data.len() * 4).sum::<usize>();
         }
         times.sort_by(f64::total_cmp);
         let Some(scene) = tabs.tabs[i].scene.as_ref() else { return check(&format!("gpu: tab {i} sent no scene ({})", tabs.tabs[i].note), false) };
         let t0 = Instant::now();
-        r.use_filters(&tabs.tabs[i].filters);
-        r.paint_scene(scene, (0, CHROME_H as u32, w, h));
+        match &tabs.tabs[i].page {
+            Some(page) => r.paint_page((0, CHROME_H as u32, w, h), page, 0),
+            None => {
+                r.use_filters(&tabs.tabs[i].filters);
+                r.paint_scene(scene, (0, CHROME_H as u32, w, h));
+            }
+        }
         let px = r.present().map(|f| f[CHROME_H * w as usize..].to_vec()).unwrap_or_default();
         let raster = t0.elapsed().as_secs_f64() * 1e3;
         let far = px.iter().zip(&cpu).filter(|(a, b)| (0..3).any(|k| ((**a >> (8 * k)) & 255).abs_diff((**b >> (8 * k)) & 255) > 48)).count();
@@ -312,7 +317,7 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
         println!("  gpu tab {i}: scene {:.1} KB, Render -> decoded scene median {:.1} ms, broker GPU raster + readback {raster:.1} ms, {:.2}% pixels differ from the CPU raster", bytes as f64 / 1024.0, times[times.len() / 2], share * 100.0);
         check(&format!("gpu: tab {i} scene rastered by the broker matches the content process's raster"), px.len() == cpu.len() && share < 0.03);
     }
-    check("gpu: the page's filters came as operations", tabs.tabs[2].filters.len() >= 5);
+    check("gpu: the page's filters came as operations", tabs.tabs[2].page.as_ref().is_some_and(|p| p.strips.iter().any(|s| matches!(s.what, blitz_arena::ipc::scene::layers::What::Backdrop { .. })) && p.strips.iter().any(|s| s.filters.len() >= 3)));
     let i = tabs.open(&page("checks.html"));
     tabs.active = i;
     let t = wait_title(&mut tabs, i, "checks|");

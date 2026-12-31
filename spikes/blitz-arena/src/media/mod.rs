@@ -35,16 +35,21 @@ pub use proxy::{gone, owner, remote_out, serve, set_remote, Remote, Req, OP_FETC
 /// Probe the installed decoders off the page thread: the first canPlayType otherwise blocks it
 /// while Media Foundation starts (~90 ms measured on Wikipedia's load).
 pub fn warm() {
+    WARMING.store(true, Ordering::Relaxed);
     std::thread::spawn(probe_mask);
 }
+
+/// [`warm`] ran: [`installed_mask`] does not wait for a probe.
+static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// [`mft::installed`] as bits, for the content processes' command line (ipc/broker.rs).
 ///
 /// The last run's answer, kept in the profile, while this run's probe ([`warm`]) is still
 /// going: the first content process would otherwise wait ~300 ms for Media Foundation. A
-/// decoder installed since shows one start later.
+/// decoder installed since shows one start later. The first run of a profile has no answer: its
+/// first processes do without the optional decoders (H.264 and AAC need none of this).
 pub fn installed_mask() -> u64 {
-    std::fs::read_to_string(mask_file()).ok().and_then(|s| s.parse().ok()).unwrap_or_else(probe_mask)
+    std::fs::read_to_string(mask_file()).ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| if WARMING.load(Ordering::Relaxed) { 0 } else { probe_mask() })
 }
 
 fn mask_file() -> std::path::PathBuf {

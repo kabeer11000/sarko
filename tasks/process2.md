@@ -550,9 +550,18 @@ process until its content process is tested; macOS has no sandbox.
   while panes scrolled (25-54 fps). The filter regions now go over as a scene and a list of
   operations (`ipc/scene.rs` `encode_filters`) and the broker's GPU runs them once
   (`render_fx.rs` `ensure`): 60 fps. Checks: `--process` "gpu: tab 2" (`tests/gpu/filters.html`).
-- **Scrolling costs a core** in process mode (1.2 against 0.15 in one process, plain text): the
-  page is recorded whole and rastered whole each frame. Next: run `render_layers::paint` in the
-  content process and send its `LayerFrame`.
+- **Scrolling cost a core** (2027-01-01, fixed): the tab process was asked for its next frame as soon
+  as the last had arrived, not when it was shown. A scroll recorded 14,526 frames for 457 on screen.
+  A taken frame now holds the next one until it is painted (`Tabs::painted`). Plain text: tab 830
+  -> 87 ms/s, window process 245 -> 104; one process: 170-220. Check: `--process` "a changing page
+  makes a frame per painted one".
+- **Retained layers across the pipe** (`ipc/scene/layers.rs`): the page goes over as items, each only
+  when it changed. ponytail: a changed item is sent and rastered whole; send its dirty rows
+  (`Draw::Rows`) if a page needs it (panes: one full-size item changes every frame).
+- **The first tab of a new profile waited 310-385 ms** for the decoder probe. It now starts without
+  VP9, AV1 and Opus while the probe runs (`media::installed_mask`): 10-26 ms.
+- **"Loading" ended with the last script**, not at the load event as in one process, so the tab
+  looked busy for longer (bing 864 -> 342 ms).
 - Still missing in a content process: WebGPU, video as a WebGL texture, video with the CPU renderer.
 - Open: gnar is ready in 18.0 s against 14.4 s in one process (medians of 3, live). A DevTools
   evaluate sent right after Page.navigate from the new-tab page is never answered.

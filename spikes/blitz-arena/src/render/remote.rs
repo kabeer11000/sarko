@@ -7,10 +7,29 @@
 use super::{arena, Backend, Renderer};
 use crate::ipc::scene::Over;
 use crate::render::video::Out;
-use crate::render_layers;
+use crate::ipc::scene::layers::{Page, What};
+use crate::render_gpu::Frame;
+use crate::render_layers::{self, Body, Draw, Item, LayerFrame};
 use std::sync::Arc;
 use vello::kurbo::{Affine, Rect};
 use vello::peniko::Fill;
+
+/// `State::remote` while the render side holds a page sent as layers.
+const PAGE: u64 = u64::MAX;
+
+/// A page's layers as part of the frame's scene, where they cannot be composited (split views,
+/// layers off). ponytail: without its backdrop filters and videos.
+fn paint_flat(f: &mut Frame, (x, y, w, h): (u32, u32, u32, u32), page: &Page) {
+    f.list.solid((x, y, w, h), 0xffffff);
+    let into = f.list.scene((x, y, w, h));
+    into.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
+    for s in page.strips.iter().filter(|s| matches!(s.what, What::Run)) {
+        let up = if s.band { page.shift } else { 0 };
+        into.append(&s.scene, Some(Affine::translate(((x + s.origin[0]) as f64, (y + s.origin[1]) as f64 - up as f64))));
+        f.filters.extend_from_slice(&s.filters);
+    }
+    into.pop_layer();
+}
 
 impl Renderer {
     /// `paint_scene` works here (GPU and recorder).
@@ -80,6 +99,84 @@ impl Renderer {
             g.frame.layers = Some(lf);
         });
         true
+    }
+
+    /// The recorder: the page as layers, with what was painted after it on top. None: it could not
+    /// be layered (`take_video_parts`, `scene`).
+    pub(crate) fn take_page(&mut self) -> Option<render_layers::LayerFrame> {
+        let (mut page, (x, y)) = self.page.take()?;
+        let Backend::Scene(after) = &self.backend else { return None };
+        if !after.encoding().is_empty() {
+            let (w, h) = page.size;
+            let mut s = vello::Scene::new();
+            s.append(after, Some(Affine::translate((-(x as f64), -(y as f64)))));
+            page.items.push(Item { band: false, cols: w, rows: h, origin: [0, 0], bounds: [0, 0, w, h], offset: 0, draw: Draw::Full(s), body: Body::Run });
+        }
+        Some(page)
+    }
+
+    /// The broker: draw the page of content process `pid` into `region`, as layers where there is
+    /// a compositor for them.
+    pub fn paint_page(&mut self, region: (u32, u32, u32, u32), page: &Page, pid: u32) {
+        let (x, y, w, h) = self.device(region);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let Backend::Gpu(g) = &mut self.backend else { return };
+        arena::outside(|| {
+            if g.painted.contains(&(x, y, w, h)) {
+                // The same region again before present(), as in `paint_document`.
+                if g.frame.layers.take().is_some() {
+                    g.layer_state.reset();
+                }
+                g.frame.clear();
+                g.painted.clear();
+            }
+            g.painted.push((x, y, w, h));
+            g.anim_rect = None;
+            if !g.layers_on || !g.fx || g.frame.layers.is_some() {
+                return paint_flat(&mut g.frame, (x, y, w, h), page);
+            }
+            // The page is of the last size it was told: the rest shows white.
+            let (pw, ph) = (w.min(page.size.0), h.min(page.size.1));
+            for rest in [(x + pw, y, w - pw, h), (x, y + ph, pw, h - ph)] {
+                if rest.2 > 0 && rest.3 > 0 {
+                    g.frame.list.solid(rest, 0xffffff);
+                }
+            }
+            if pw == 0 || ph == 0 {
+                return;
+            }
+            let state = &mut g.layer_state;
+            if state.remote != Some(PAGE) {
+                state.reset(); // the render side's items become this page's
+                state.remote = Some(PAGE);
+            }
+            let old = std::mem::take(&mut state.strips);
+            let mut items = Vec::with_capacity(page.strips.len());
+            for s in &page.strips {
+                let body = match &s.what {
+                    What::Run => Body::Run,
+                    What::Backdrop { region, w, h, k, ops } => Body::Backdrop { region: *region, w: *w, h: *h, k: *k, ops: ops.clone() },
+                    What::Video { handle, rect } => {
+                        let want = (rect.width().round() as u32, rect.height().round() as u32);
+                        let Some(out) = crate::media::remote_out(pid, *handle, want) else { continue };
+                        Body::Video { out, rect: *rect }
+                    }
+                };
+                let draw = if old.get(items.len()) == Some(&s.version) {
+                    Draw::Keep
+                } else {
+                    g.frame.filters.extend_from_slice(&s.filters);
+                    Draw::Full((*s.scene).clone())
+                };
+                state.strips.push(s.version);
+                items.push(Item { band: s.band, cols: s.cols, rows: s.rows, origin: s.origin, bounds: s.bounds, offset: s.offset, draw, body });
+            }
+            let image = render_layers::page_image(state, page.size);
+            g.frame.list.page((x, y, pw, ph));
+            g.frame.layers = Some(LayerFrame { shift: page.shift, band: page.band, items, size: page.size, image });
+        });
     }
 
     /// Tests: the frame painted and not yet presented holds a compositor page that goes to the

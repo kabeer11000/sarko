@@ -107,7 +107,10 @@ fn proc_frame(tabs: &mut Tabs, i: usize, r: &mut Renderer) -> bool {
         tabs.pump();
         std::hint::spin_loop();
     }
-    if let Some(s) = &tabs.tabs[i].scene {
+    if let Some(p) = &tabs.tabs[i].page {
+        r.paint_page((0, CHROME_H as u32, W as u32, (H - CHROME_H) as u32), p, 0);
+        r.present();
+    } else if let Some(s) = &tabs.tabs[i].scene {
         r.paint_scene(s, (0, CHROME_H as u32, W as u32, (H - CHROME_H) as u32));
         r.present();
     }

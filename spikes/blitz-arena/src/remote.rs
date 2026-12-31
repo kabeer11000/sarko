@@ -347,6 +347,7 @@ impl App {
             return false;
         }
         let id = self.tabs[i].id;
+        self.remote_with(i, |tabs, j| tabs.painted(j));
         let Some(mut r) = self.renderer.take() else {
             // Legacy in-arena raster (no renderer): pixels only.
             if let Some(t) = self.remote_tab(i) {
@@ -366,9 +367,14 @@ impl App {
         match self.remote_tab(i) {
             Some(t) if t.scene.is_some() => {
                 let scene = t.scene.as_ref().expect("scene");
+                let pid = t.proc.as_ref().map_or(0, |c| c.child.pid);
+                if let Some(page) = &t.page {
+                    r.paint_page(region, page, pid);
+                    self.renderer = Some(r);
+                    return true;
+                }
                 r.use_filters(&t.filters);
                 // The videos whose players here have them, at the size they are shown.
-                let pid = t.proc.as_ref().map_or(0, |c| c.child.pid);
                 let videos: Vec<_> = t.videos.iter().filter_map(|o| {
                     let want = ((o.rect.width() * s).round() as u32, (o.rect.height() * s).round() as u32);
                     Some((o, crate::media::remote_out(pid, o.handle, want)?))

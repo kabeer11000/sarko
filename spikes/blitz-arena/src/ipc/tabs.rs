@@ -47,6 +47,8 @@ pub struct RemoteTab {
     pub videos: Vec<super::scene::Over>,
     /// The filtered images it draws (`Renderer::use_filters`).
     pub filters: Vec<std::sync::Arc<crate::render_fx::FxJob>>,
+    /// Or the page as layers (`scene` is then empty).
+    pub page: Option<super::scene::layers::Page>,
     /// Names the last scene frame (render/remote.rs `paint_remote`).
     pub frame_id: u64,
     /// The process reported changes since the last frame; a `Render` is outstanding.
@@ -119,7 +121,8 @@ pub struct Tabs {
     starting: Option<std::sync::mpsc::Receiver<std::io::Result<Content>>>,
     waiting: Vec<u64>,
     /// A window loop drives `pump`: tabs wait for that spare there instead of blocking the
-    /// caller (the shell; off for callers that need the process when `open` returns).
+    /// caller (the shell; off for callers that need the process when `open` returns). It also
+    /// paints the active tab's frames (`painted`).
     pub defer: bool,
     exe: PathBuf,
     sandbox: Sandbox,
@@ -296,7 +299,7 @@ impl Tabs {
             frame_w: 0,
             frame_h: 0,
             scene: None,
-            videos: Vec::new(), filters: Vec::new(),
+            videos: Vec::new(), filters: Vec::new(), page: None,
             frame_id: 0,
             dirty: true,
             rendering: false,
@@ -511,6 +514,17 @@ impl Tabs {
         }
     }
 
+    /// Tab i's last frame is being painted: its process may make the next one. Asking for it as
+    /// soon as the last had arrived made a scrolled page record 1500 frames a second, of which the
+    /// display showed 60.
+    pub(crate) fn painted(&mut self, i: usize) {
+        if let Some(c) = self.tabs[i].proc.as_mut().filter(|c| c.unpainted) {
+            c.unpainted = false;
+            c.flight.busy.store(false, SeqCst);
+            self.request_frame(i);
+        }
+    }
+
     /// Send tab i's process a DevTools command, once there is one that can answer.
     pub fn command(&mut self, i: usize, m: Msg) {
         self.tabs[i].commands.push(m);
@@ -567,15 +581,17 @@ impl Tabs {
                         t.scene = None;
                         t.videos.clear();
                         t.filters.clear();
+                        t.page = None;
                         (t.frame_w, t.frame_h) = (w, h);
-                        c.flight.busy.store(false, SeqCst);
+                        c.unpainted = self.defer && i == self.active;
+                        c.flight.busy.store(c.unpainted, SeqCst);
                         frame |= i == self.active;
                     }
                     Msg::Frame { scene: bytes, .. } => {
                         let mut s = t.scene.take().unwrap_or_default();
                         static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                         t.frame_id = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        match c.scene(bytes, &mut s, &mut t.videos, &mut t.filters) {
+                        match c.scene(bytes, &mut s, &mut t.videos, &mut t.filters, &mut t.page) {
                             Ok((w, h)) => {
                                 t.scene = Some(s);
                                 t.frame.clear();
@@ -583,7 +599,8 @@ impl Tabs {
                             }
                             Err(e) => t.note = format!("bad frame from the content process: {e}"),
                         }
-                        c.flight.busy.store(false, SeqCst);
+                        c.unpainted = self.defer && i == self.active;
+                        c.flight.busy.store(c.unpainted, SeqCst);
                         frame |= i == self.active;
                     }
                     Msg::OpenTab { url } if may_open(&t.url, &url) => self.opened.push((url, false)),
@@ -615,7 +632,7 @@ impl Tabs {
                     _ => {}
                 }
             }
-            t.rendering = t.proc.as_ref().is_some_and(|c| c.flight.busy.load(SeqCst));
+            t.rendering = t.proc.as_ref().is_some_and(|c| !c.unpainted && c.flight.busy.load(SeqCst));
         }
         for (i, history, hist, bytes, us, in_place) in slept {
             let path = self.snap(self.tabs[i].id);
@@ -780,7 +797,7 @@ impl Tabs {
                 frame_w: 0,
                 frame_h: 0,
                 scene: None,
-                videos: Vec::new(), filters: Vec::new(),
+                videos: Vec::new(), filters: Vec::new(), page: None,
                 frame_id: 0,
                 dirty: true,
                 rendering: false,

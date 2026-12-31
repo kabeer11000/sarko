@@ -183,7 +183,7 @@ pub fn run(app: &mut Browser, check: &mut impl FnMut(&str, bool)) {
         // without a new frame from the tab's process between them.
         let a = grab(app);
         let id = app.app.remote_tab(i).map_or(0, |t| t.frame_id);
-        let videos = app.app.remote_tab(i).map_or(0, |t| t.videos.len());
+        let videos = app.app.remote_tab(i).map_or(0, |t| t.videos.len() + t.page.as_ref().map_or(0, |p| p.videos()));
         std::thread::sleep(Duration::from_millis(400));
         let b = grab(app);
         let same_scene = app.app.remote_tab(i).map_or(1, |t| t.frame_id) == id;

@@ -130,8 +130,10 @@ pub(crate) struct State {
     /// What the render side holds, by index.
     held: Vec<Kept>,
     image: Option<ImageData>,
-    /// The content process frame the render side holds the items of (`remote_frame`).
+    /// The content process frame the render side holds the items of (`remote_frame`), and the
+    /// scenes it holds of a page sent as layers (ipc/scene/layers.rs `Strip::version`).
     pub(crate) remote: Option<u64>,
+    pub(crate) strips: Vec<u64>,
     /// Rows rendered for the last frame, all items (trace, tests).
     pub(crate) drawn: u32,
 }
@@ -141,6 +143,7 @@ impl State {
     pub(crate) fn reset(&mut self) {
         self.held.clear();
         self.remote = None;
+        self.strips.clear();
     }
 }
 
@@ -603,7 +606,8 @@ pub(crate) fn with_filter_jobs<R>(mirror: &RefCell<Mirror>, jobs: &mut Vec<FxJob
 }
 
 /// Paint `doc` as layers for a content region of `size` (device px). None: the frame could
-/// not be layered (see module doc); paint it as one scene instead.
+/// not be layered (see module doc); paint it as one scene instead. `remote`: for another process,
+/// which gets changed items whole and has the videos' pixels.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint(
     state: &mut State,
@@ -614,6 +618,7 @@ pub(crate) fn paint(
     fx: &RefCell<blitz_paint::EffectsCache>,
     keeps: &mut Vec<u64>,
     jobs: &mut Vec<FxJob>,
+    remote: bool,
 ) -> Option<LayerFrame> {
     let (w, h) = size;
     if state.size != size {
@@ -660,7 +665,7 @@ pub(crate) fn paint(
     let top = (state.origin * scale).round() as i64;
     let shift = s_dev as i64 - top;
 
-    let shared = RefCell::new(Shared::default());
+    let shared = RefCell::new(Shared { cut_videos: remote, ..Default::default() });
     let t_rec = std::time::Instant::now();
     let (recs, lost_video) = video::capture(|| {
         let mut lp = LayerPainter::new(&shared);
@@ -692,9 +697,10 @@ pub(crate) fn paint(
 
     // SARKO_LAYERS_PARTIAL=0: render changed items whole (A/B, pixel comparisons).
     static PARTIAL: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0"));
-    let partial = *PARTIAL;
+    let partial = *PARTIAL && !remote;
     let t_diff = std::time::Instant::now();
     state.remote = None; // the render side's items are replaced
+    state.strips.clear();
     let mut old = std::mem::take(&mut state.held).into_iter();
     let mut items = Vec::with_capacity(recs.len());
     let mut drawn = Vec::new();
@@ -895,11 +901,16 @@ pub(crate) fn remote_frame(state: &mut State, size: (u32, u32), base: &vello::Sc
             items.push(run(&o.above));
         }
     }
-    let image = match &state.image {
-        Some(i) if (i.width, i.height) == size => i.clone(),
-        _ => state.image.insert(placeholder(w, h)).clone(),
-    };
+    let image = page_image(state, size);
     LayerFrame { shift: 0, band: h, items, size, image }
+}
+
+/// The image the composite of a page of `size` is drawn as.
+pub(crate) fn page_image(state: &mut State, size: (u32, u32)) -> ImageData {
+    match &state.image {
+        Some(i) if (i.width, i.height) == size => i.clone(),
+        _ => state.image.insert(placeholder(size.0, size.1)).clone(),
+    }
 }
 
 /// The frame's draw of the composited page: the layer image at the content region.

@@ -6,6 +6,35 @@ median of at least 3 runs on a quiet machine. Not met.
 Source: gate runs of 2026-12-25 (commit 5fc128e3 plus uncommitted work), GTX 1070, one run each,
 other builds running. Edge is headless; sarko is windowed.
 
+## Gaps, 2027-01-01 (process per tab, uncommitted tree on 46938b34)
+
+Cold load from `node scripts/gate/run.mjs --load 3` (`SARKO_PROCESS=1`, replayed sites, medians, ms;
+bing, bing-images, github, guardian and mdn: 5 runs, after the last fix). Edge reports first paint on some runs only.
+
+| site | sarko load | Edge load | sarko first paint | Edge first paint |
+|---|---|---|---|---|
+| youtube | 463 | 2231 | 181 | 228 |
+| icon-kitchen | 259 | 1401 | 401 | 852 |
+| reddit | 561 | 1687 | 120 | 1048 |
+| panes | 715 | 1194 | 168 | 2128 |
+| x | 344 | 369 | 155 | - |
+| wikipedia | 328 | 331 | 197 | - |
+| mdn | 370 | 366 | 183 | - |
+| github | 625 | 595 | 372 | 992 |
+| guardian | 760 | 644 | 252 | 1088 |
+| bing | 342 | 238 | 184 | 592 |
+| bing-images | 1050 | 535 | 215 | - |
+
+Behind Edge, largest first (numbers marked * are from 2026-12-31, not rerun):
+
+1. Speedometer 3.1: 5.5 against 19.4 *
+2. canvas -> WebGL texture: 3.1 ms against 0.07 *
+3. Idle CPU: wikipedia 299 ms/s against 17 *
+4. Load: bing-images 2x, bing 1.4x, guardian 1.2x
+5. New shader program 11.5 ms against 5.0; 2D text 2.0 against 0.85; 2D rects 1.9 against 1.2 *
+6. Scrolling panes: 54 fps (both modes)
+7. Memory after scrolling (below): panes, youtube
+8. WebGL: MAX_TEXTURE_SIZE 8192, missing extensions; no sound from Web Audio in tab processes
 ## Memory, private working set in MB (Task Manager "Memory")
 
 | site | sarko idle | edge idle | ratio | sarko after scroll | edge after scroll | ratio |

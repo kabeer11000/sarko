@@ -49,6 +49,8 @@ pub struct Content {
     /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
     pub proto: u32,
     pub flight: Arc<Flight>,
+    /// Its last frame is taken but not painted yet (`Tabs::painted`): the next one waits.
+    pub unpainted: bool,
     /// The browser's id of the tab this process shows (0: none yet): popups::serve.
     pub tab: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -225,7 +227,7 @@ impl Content {
             }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, flight, tab })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, flight, unpainted: false, tab })
     }
 
     /// DevTools registrations that changed go first, so they are there before the page `m` loads.
@@ -321,13 +323,13 @@ impl Content {
 
     /// Decode the scene of `bytes` bytes the process wrote into the section (`Frame`) into
     /// `scene` (what is under the first video) and `overs` (the videos), with
-    /// the `filters` they draw; returns its size.
-    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene, overs: &mut Vec<super::scene::Over>, filters: &mut Vec<Arc<crate::render_fx::FxJob>>) -> io::Result<(u32, u32)> {
+    /// the `filters` they draw, or into `page`; returns its size.
+    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene, overs: &mut Vec<super::scene::Over>, filters: &mut Vec<Arc<crate::render_fx::FxJob>>, page: &mut Option<super::scene::layers::Page>) -> io::Result<(u32, u32)> {
         let n = (bytes as usize).min(self.section.len);
         // Safety: n bytes fit in the section, which lives as long as self; the process does not
         // write it until the next Render.
         let b = unsafe { std::slice::from_raw_parts(self.section.ptr as *const u8, n) };
-        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode_frame(b, scene, overs, filters)
+        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode_frame(b, scene, overs, filters, page)
     }
 
     /// The frame of size (w, h) the process reported with `Frame` (valid until the next
