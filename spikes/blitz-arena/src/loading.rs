@@ -224,6 +224,8 @@ pub struct Timeline {
 #[derive(Default)]
 pub struct Load {
     nav: Option<Instant>,
+    /// The load that is not over yet (slowload.rs).
+    pub unfinished: Option<crate::slowload::Unfinished>,
     pub gate: Option<Gate>,
     /// The previous page, painted while the gate is closed.
     pub prev: Option<Arena>,
@@ -281,6 +283,7 @@ impl Load {
     /// A navigation starts (the document request is sent).
     pub fn navigate(&mut self) {
         self.nav = Some(Instant::now());
+        crate::slowload::navigated(&mut self.unfinished);
         self.t = Timeline::default();
         self.reqs.clear();
         self.preloads.clear();

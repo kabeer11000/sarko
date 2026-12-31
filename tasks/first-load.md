@@ -574,3 +574,21 @@ never answers and appends a 200 ms sheet every 400 ms; white share of sampled fr
 page white for good before, shows it after. Check: `--selftest --chrome`.
 Not covered: iframe documents (their late sheets still blank the frame until they arrive);
 script-inserted sheets added before first paint still hold the gate (HTML says they should not).
+
+## A load bar that stays (2026-12-31)
+
+The bar ends at the window `load` event, or after 1.5 s with no document, sub-resource or script
+request open (chrome/progress.rs; a new document request starts a new bar). fetch, XHR,
+WebSocket, EventSource and import() do not hold it. So it stays only while something both delays
+`load` and is requested. Three things did that and do not in browsers: `loading=lazy` images, an
+image request the element no longer wants (src removed or changed; it could also land on top of
+the new source), and a `<link rel=stylesheet>` removed while loading. Fixed (vendor/blitz-dom
+`sarko_images_loading`, `sarko_live_pending_sheets`, `load_image`; jsdom.rs). Checks:
+`--selftest --chrome`, each confirmed to fail with its fix disabled.
+
+A load over 30 s now logs what it waits for (slowload.rs, `warn` area `load`, no query strings).
+
+**Not reproduced:** the owner's Instagram report. Signed out, instagram.com/accounts/login,
+youtube.com and mail.google.com fire `load` in 2-5 s. Ask for the `load:` lines from the
+owner's log. Not covered: a reload loop whose every load completes within 30 s of the chain's
+start is only reported if the next navigation follows within 2 s. `bench` not run.

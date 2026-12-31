@@ -519,7 +519,7 @@ pub fn collect_scripts(p: *mut Root) -> Vec<(usize, String)> {
     crate::devtools::inject::new_document(p); // CDP init scripts and bindings, before any page script
     declarative_shadow(p);
     let r = root(p);
-    r.js.css_wait = r.doc.sarko_pending_sheets.iter().map(|&(req, n)| (req, n.as_u64())).collect();
+    r.js.css_wait = r.doc.sarko_live_pending_sheets().map(|(req, n)| (req, n.as_u64())).collect();
     r.js.parsed_iframes = r.doc.query_selector_all("iframe").map(|v| v.iter().map(|n| n.as_u64()).collect()).unwrap_or_default();
     let ids = root(p).doc.query_selector_all("script").map(|v| v.to_vec()).unwrap_or_default();
     let mut modules = Vec::new();
@@ -759,15 +759,21 @@ fn has_handler_attribute(doc: &blitz_dom::BaseDocument) -> bool {
     all.iter().any(|&n| doc.get_node(n).and_then(|x| x.attrs()).is_some_and(|a| a.iter().any(|a| a.name.local.starts_with("on"))))
 }
 
+/// Stop waiting for the sheets that arrived, or whose `<link>` was removed.
+fn drop_arrived_sheets(p: *mut Root) {
+    let r = root(p);
+    if !r.js.css_wait.is_empty() {
+        let doc = &r.doc;
+        r.js.css_wait.retain(|(req, _)| doc.sarko_live_pending_sheets().any(|(q, _)| q == *req));
+    }
+}
+
 /// Run scripts in document order as their code arrives, then fire load events.
 pub fn run_scripts(p: *mut Root) {
     root(p).js.compiling = false;
     run_imports(p);
+    drop_arrived_sheets(p);
     let r = root(p);
-    if !r.js.css_wait.is_empty() {
-        let pending = &r.doc.sarko_pending_sheets;
-        r.js.css_wait.retain(|(req, _)| pending.iter().any(|(q, _)| q == req));
-    }
     r.js.yielded = false;
     let started = std::time::Instant::now();
     let first = r.js.next_script;
@@ -780,6 +786,9 @@ pub fn run_scripts(p: *mut Root) {
         let (kind, node) = (r.js.scripts[i].kind, r.js.scripts[i].node);
         // Wait for the style sheets that block this script. ponytail: scripts inserted while
         // the parser's sheets load queue behind them too (browsers run those at once).
+        // The script before may have removed the sheet's <link>.
+        drop_arrived_sheets(p);
+        let r = root(p);
         if r.js.css_wait.iter().any(|&(_, sheet)| kind != Kind::Classic || node == 0 || sheet < node) {
             return;
         }
@@ -878,7 +887,7 @@ pub(crate) fn frame_may_start(p: *mut Root, node: u64) -> bool {
 /// style sheet fetch and no child frame's load is left.
 pub(crate) fn window_load(p: *mut Root) {
     let r = root(p);
-    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() || !r.doc.sarko_pending_sheets.is_empty() || crate::frames::loading(p) {
+    if !r.js.loaded || r.js.load_fired || r.doc.sarko_images_loading() || r.doc.sarko_live_pending_sheets().next().is_some() || crate::frames::loading(p) {
         return;
     }
     r.js.load_fired = true;
@@ -911,7 +920,8 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     // import map errors) wait for no fetch: nothing else would call run_scripts for them.
     let r = root(p);
     // Not while input waits: a script may just have run in this turn (pump_network).
-    if (r.js.yielded || r.js.compiling || (r.js.loaded && r.js.next_script < r.js.order.len())) && !crate::loading::input_waiting() {
+    // (css_wait: a removed <link> releases the scripts and no response says so)
+    if (r.js.yielded || r.js.compiling || !r.js.css_wait.is_empty() || (r.js.loaded && r.js.next_script < r.js.order.len())) && !crate::loading::input_waiting() {
         run_scripts(p);
     }
     image_events(p);

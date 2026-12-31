@@ -48,17 +48,17 @@ pub static QUEUE: Mutex<Vec<PendingFetch>> = Mutex::new(Vec::new());
 
 /// A sub-resource request Blitz waits on.
 pub struct Waiting {
-    tab: u64,
+    pub(crate) tab: u64,
     handler: Box<dyn NetHandler>,
     /// The request URL. Blitz matches results by it: errors always report it (so a failed
     /// `<img>` becomes broken and fires `error`), and images report it on success too (the
     /// waiting `<img>` elements are keyed by it; a redirected image was never applied).
     /// Stylesheets get the response URL, against which their relative URLs resolve.
-    url: String,
+    pub(crate) url: String,
     image: bool,
     /// Resource Timing (observers stream): request start (wall ms) and initiatorType.
-    t0: f64,
-    initiator: &'static str,
+    pub(crate) t0: f64,
+    pub(crate) initiator: &'static str,
 }
 
 pub struct TabNet(pub u64);
@@ -1379,6 +1379,7 @@ impl App {
         self.start_queued();
         for i in 0..self.tabs.len() {
             self.check_gate(i);
+            self.watch_load(i); // slowload.rs
         }
     }
 

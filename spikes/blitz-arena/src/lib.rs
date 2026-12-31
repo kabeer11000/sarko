@@ -72,6 +72,7 @@ pub mod session;
 pub mod stencil_selftest;
 pub mod webstd;
 pub mod loading;
+pub mod slowload;
 pub mod modules;
 pub mod offthread;
 pub mod remote;

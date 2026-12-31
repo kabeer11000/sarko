@@ -222,6 +222,39 @@ fn source_and_save(app: &mut Browser, c: &mut Checks) {
     app.app.activate(0);
 }
 
+/// Pages that ask for something that is never answered: `load` fires all the same, except on
+/// the last, which the log must be able to explain.
+const STUCK: [(&str, &str); 4] = [
+    ("a removed style sheet", "<script>setTimeout(() => document.getElementById('l').remove(), 100)</script><link id=l rel=stylesheet href='/hang.css'><script>1</script>"),
+    ("a lazy image", "<div style='height:5000px'></div><img loading=lazy src='/hang.png'>"),
+    ("an image whose source was taken away", "<img id=i src='/hang.png'><script>document.getElementById('i').removeAttribute('src')</script>"),
+    ("", "<img src='/hang.png?q=typed'>"),
+];
+
+fn stuck(app: &mut Browser, c: &mut Checks, base: &str) {
+    for (n, (what, _)) in STUCK.iter().enumerate() {
+        let url = format!("{base}/stuck{n}");
+        app.app.new_tab(&url);
+        let (i, t0) = (app.app.active, Instant::now());
+        let fired = |app: &Browser| app.app.tabs[i].root().is_some_and(|r| r.doc.url().as_str() == url && r.js.load_fired());
+        while !fired(app) && t0.elapsed() < Duration::from_secs(if what.is_empty() { 1 } else { 5 }) {
+            app.app.pump_network();
+            app.app.tick_js();
+            app.chrome_tick();
+            frame(app);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if what.is_empty() {
+            let report = app.app.load_report(i).join("\n");
+            let named = report.contains("still waiting: img http://127.0.0.1") && report.contains("/hang.png") && !report.contains("typed");
+            c.check("a slow load names what it waits for, without query strings", !fired(app) && named, report);
+        } else {
+            c.check(&format!("load fires despite {what}"), fired(app), "");
+        }
+        app.close_tab_remembered(i);
+    }
+}
+
 /// A slow server: the document after 300 ms, its image after 500 ms more.
 fn serve() -> String {
     let l = std::net::TcpListener::bind("127.0.0.1:0").expect("test server");
@@ -232,9 +265,17 @@ fn serve() -> String {
                 let mut s = s;
                 let mut buf = [0u8; 4096];
                 let n = s.read(&mut buf).unwrap_or(0);
+                // Never answered (within the test).
+                if buf.starts_with(b"GET /hang") {
+                    std::thread::sleep(Duration::from_secs(60));
+                    return;
+                }
+                let page = buf.strip_prefix(b"GET /stuck").and_then(|r| STUCK.get(usize::from(r[0].wrapping_sub(b'0'))));
                 let slow = buf[..n].windows(5).any(|w| w == b"/slow");
                 std::thread::sleep(Duration::from_millis(if slow { 500 } else { 200 }));
-                let body = if slow {
+                let body = if let Some((_, page)) = page {
+                    page.to_string()
+                } else if slow {
                     String::new()
                 } else {
                     "<title>slow</title><body style='margin:0'><a href='/next' style='display:block;height:40px'>next</a>\
@@ -331,6 +372,7 @@ fn loading(app: &mut Browser, c: &mut Checks) {
     let held = app.app.tabs[i].root().is_none_or(|r| r.doc.has_pending_critical_resources());
     c.check("a stylesheet added during a navigation does not blank the page", added && !held, format!("added {added} held {held}"));
     app.close_tab_remembered(i);
+    stuck(app, c, &base);
     app.app.activate(0);
 }
 

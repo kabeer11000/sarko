@@ -927,10 +927,20 @@ impl BaseDocument {
         self.sarko_image_events.push((node_id, ok));
     }
 
-    /// sarko patch: `<img>` requests or their events are outstanding (they delay window `load`).
+    /// sarko patch: `<img>` requests or their events are outstanding (they delay window `load`;
+    /// `loading=lazy` ones do not, per HTML).
     pub fn sarko_images_loading(&self) -> bool {
+        let lazy = |id: NodeId| {
+            self.nodes.get(id).and_then(|n| n.attr(local_name!("loading"))).is_some_and(|v| v.eq_ignore_ascii_case("lazy"))
+        };
         !self.sarko_image_events.is_empty()
-            || self.pending_images.values().flatten().any(|(_, k)| matches!(k, ImageType::Image))
+            || self.pending_images.values().flatten().any(|&(id, ref k)| matches!(k, ImageType::Image) && !lazy(id))
+    }
+
+    /// sarko patch: `sarko_pending_sheets` whose `<link>` is still in the document: removing it
+    /// cancels its hold on scripts and `load`.
+    pub fn sarko_live_pending_sheets(&self) -> impl Iterator<Item = (usize, NodeId)> + '_ {
+        self.sarko_pending_sheets.iter().copied().filter(|&(_, n)| self.nodes.get(n).is_some_and(|n| n.flags.is_in_document()))
     }
 
     /// sarko patch: `<img>` state for the embedder: (natural width, natural height, state) with

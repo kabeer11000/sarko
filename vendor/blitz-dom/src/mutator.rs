@@ -1762,6 +1762,7 @@ impl<'doc> DocumentMutator<'doc> {
         if !self.doc.net_provider.is_noop()
             && media_attr.as_deref().is_none_or(|media| self.doc.media_matches(media))
         {
+            self.doc.sarko_pending_sheets.retain(|&(_, n)| n != target_id); // a new href replaces
             self.doc.sarko_pending_sheets.push((handler.request_id(), target_id));
         }
         if is_in_head
@@ -1867,6 +1868,12 @@ impl<'doc> DocumentMutator<'doc> {
                 None => self.doc.sarko_select_image_source(target_id), // srcset, sizes, picture
             }
         };
+        // sarko patch: whatever this element was waiting for is superseded: it must neither
+        // delay `load` nor land on top of the new source. The URL's entry stays, so another
+        // element asking for it joins the request in flight.
+        for waiting in self.doc.pending_images.values_mut() {
+            waiting.retain(|(id, kind)| *id != target_id || !matches!(kind, ImageType::Image));
+        }
         let Some((raw_src, density)) = selected else {
             // sarko patch: the source went away: no request, no image.
             if self.doc.sarko_image_source.remove(&target_id).is_some() {
