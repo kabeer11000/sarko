@@ -622,20 +622,38 @@
   // Scrolling (CSSOM View): native op `scroll` (node or -1 = viewport, x, y, by); NaN keeps
   // the current offset. https://drafts.csswg.org/cssom-view/#dom-window-scroll
   const fin = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; };
+  const BEHAVIOR = ['auto', 'instant', 'smooth']; // the native ops' numbering
+  const behaviorOf = (o) => {
+    if (o == null || o.behavior === undefined) return 0;
+    const i = BEHAVIOR.indexOf(String(o.behavior));
+    if (i < 0) throw new TypeError("Failed to read the 'behavior' property from 'ScrollOptions': The provided value '" + o.behavior + "' is not a valid enum value of type ScrollBehavior.");
+    return i;
+  };
   const scrollArgs = (args, by, iface, method) => {
-    if (args.length >= 2) return [fin(args[0]), fin(args[1])];
+    if (args.length >= 2) return [fin(args[0]), fin(args[1]), 0];
     const o = args[0];
     if (o !== undefined && o !== null && typeof o !== 'object' && typeof o !== 'function') throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': The provided value is not of type 'ScrollToOptions'.");
+    const behavior = behaviorOf(o);
     const pick = (k) => (o == null || o[k] === undefined ? (by ? 0 : NaN) : fin(o[k]));
-    if (o != null && o.behavior !== undefined && !['auto', 'instant', 'smooth'].includes(String(o.behavior))) throw new TypeError("Failed to read the 'behavior' property from 'ScrollOptions': The provided value '" + o.behavior + "' is not a valid enum value of type ScrollBehavior.");
-    return [pick('left'), pick('top')];
+    return [pick('left'), pick('top'), behavior];
   };
-  const scrollWin = (by, method) => function (...a) { const [x, y] = scrollArgs(a, by, 'Window', method); N(OP.scroll, -1, x, y, by ? 1 : 0); return Promise.resolve({ interrupted: false }); };
+  // Scroll promises: a smooth scroll settles when the native side reports it ended.
+  const scrolling = new Set();
+  const settled = (ids) => (ids && ids.length
+    ? new Promise((resolve) => scrolling.add({ left: new Set(ids), interrupted: false, resolve }))
+    : Promise.resolve({ interrupted: false }));
+  globalThis.__sarko_scroll_done = (id, interrupted) => {
+    for (const s of scrolling) {
+      if (!s.left.delete(id)) continue;
+      if (interrupted) s.interrupted = true;
+      if (!s.left.size) { scrolling.delete(s); s.resolve({ interrupted: s.interrupted }); }
+    }
+  };
+  const scrollWin = (by, method) => function (...a) { const [x, y, b] = scrollArgs(a, by, 'Window', method); return settled(N(OP.scroll, -1, x, y, by ? 1 : 0, b)); };
   const scrollEl = (by, method) => function (...a) {
-    const [x, y] = scrollArgs(a, by, 'Element', method);
-    if (isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat')) N(OP.scroll, -1, x, y, by ? 1 : 0);
-    else N(OP.scroll, this.__sarko_id, x, y, by ? 1 : 0);
-    return Promise.resolve({ interrupted: false }); // scrolling is instant (CSSOM View)
+    const [x, y, b] = scrollArgs(a, by, 'Element', method);
+    const viewport = isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat');
+    return settled(N(OP.scroll, viewport ? -1 : this.__sarko_id, x, y, by ? 1 : 0, b));
   };
   W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
   // window.focus()/blur(): one top-level window per tab, always the focused one, so the
@@ -645,8 +663,9 @@
   // https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview (native op 67)
   const ALIGN = ['start', 'center', 'end', 'nearest'];
   EP.scrollIntoView = function scrollIntoView(arg = true) {
-    let block = arg === false ? 2 : 0, inline = 3;
+    let block = arg === false ? 2 : 0, inline = 3, behavior = 0;
     if (arg !== null && typeof arg === 'object') {
+      behavior = behaviorOf(arg);
       const read = (k, d) => {
         if (arg[k] === undefined) return d;
         const i = ALIGN.indexOf(String(arg[k]));
@@ -655,8 +674,7 @@
       };
       block = read('block', 0); inline = read('inline', 3);
     }
-    N(67, this.__sarko_id, block, inline);
-    return Promise.resolve({ interrupted: false });
+    return settled(N(67, this.__sarko_id, block, inline, behavior));
   };
   // scrollTop / scrollLeft: the root (and <body> in quirks mode) reflect the viewport.
   const viewportEl = (el) => isRoot(el) || (isBody(el) && document.compatMode === 'BackCompat');

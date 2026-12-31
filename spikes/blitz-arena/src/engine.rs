@@ -1536,6 +1536,15 @@ impl App {
             if r.js.compiling {
                 due = earliest(due, Some(crate::jsdom::now_ms() + 4.0));
             }
+            // Smooth scrolls and scroll events of the shown tab (input::scroll_steps), pages
+            // without scripts included.
+            if self.foreground(i) && !t.load.previewing {
+                let p = r as *mut Root;
+                // SAFETY: p and its frames are this tab's live roots, read inside its arena.
+                if a.enter(|| crate::frames::all(p).into_iter().chain([p]).any(|f| unsafe { &*f }.doc.sarko_scrolling())) {
+                    due = earliest(due, Some(crate::jsdom::now_ms() + crate::vsync::period_ms()));
+                }
+            }
             if !r.js.has_ctx() {
                 continue;
             }

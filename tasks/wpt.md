@@ -1,5 +1,28 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## Smooth scrolling and scroll events (2026-12-31, not committed)
+
+Windows, release, 1 job, before = 688d5754, after = the same tree with this change. 1009 files
+(filter cssom-view, scroll, dom/events/, uievents, pointerevents, intersection-observer,
+resize-observer): **4121 -> 4286** of 5700 subtests, none lost.
+
+- `scroll-behavior` and `behavior: 'smooth'` animate (300 ms ease in/out), one scroll per box;
+  scroll promises settle when the scroll ends, with `interrupted`.
+- `scroll` / `scrollend` from script or keyboard scrolls were delivered only at the next user
+  input. They now fire in the rendering steps (input::scroll_steps), and the viewport's `scroll`
+  fires at the document, so `window` listeners get it.
+- Driven by `jsdom::run_frame` on the shown tab only, on wall time (frame clocks stop on idle
+  pages). `next_js_due` asks for a frame only while a scroll or its events are pending.
+- Only scroll events are dispatched there. Other queued UA events still wait for input; one of
+  them, a `gotpointercapture` for a capture that should have failed (set on an iframe's body
+  from the outer document), is why pointercapture_in_frame passes one subtest.
+- Ceilings: fixed duration whatever the distance; a hidden tab's scroll finishes when shown;
+  smooth horizontal viewport scrolls share the existing limit (paint resets x to 0).
+- Left: keyboard abort of a smooth scroll through test_driver, scroll events on layout clamping,
+  scroll-snap scrollend, wheel/touch driven scrollend tests, once-per-frame coalescing.
+- Gates: `--selftest`, `--jstest`, `--chrome`, `--interaction`, `--jsrevive` pass. Not run: other
+  selftests, `bench` (idle CPU not measured), `cargo test`, sarko-host, reftests.
+
 ## SVG images without a natural size (2026-12-31, not committed)
 
 Windows, release, 1 job, before = tree at 67aef763 (20:45 build of 2026-12-30), after = the same

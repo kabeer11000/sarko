@@ -79,7 +79,7 @@ cargo build -p blitz-arena --profile fast --bin browser`, then
 - POST forms: engine has no POST document load; converted to GET with query, dropped if a field
   name contains "pass". No JS `submit` event before submission.
 - Scrollbars: Blitz's `scrollbars` feature not enabled (its fade timing needs real frame times,
-  the engine resolves at time origin). No smooth `scroll-behavior` animations for the same reason.
+  the engine resolves at time origin). Smooth scrolls run on their own clock (tasks/wpt.md).
 - `el.focus()` during initial script execution (before the shim exists) is lost; no `autofocus`.
 - Clicks no longer go through `App::click` / `jsdom::click` (engine.rs); those remain for other
   callers. `App::page_hit` uses client coordinates (wrong when scrolled); `link_at` is correct.

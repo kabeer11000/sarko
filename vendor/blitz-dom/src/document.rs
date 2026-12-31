@@ -400,6 +400,8 @@ pub struct BaseDocument {
     pub(crate) scrollbar_activity: HashMap<NodeId, ScrollbarFade>,
     /// Whether and what kind of scroll animation is currently in progress
     pub(crate) scroll_animation: ScrollAnimationState,
+    /// sarko patch: see scrolling.rs
+    pub(crate) sarko_smooth: crate::scrolling::SmoothScrolls,
     /// Scrollers which have moved and are awaiting a `scrollend` event. Includes scrolls
     /// which have already ended but whose `scrollend` has not been queued yet.
     pub(crate) active_scroll_nodes: Vec<ScrollTarget>,
@@ -787,6 +789,7 @@ impl BaseDocument {
             hovered_scrollbar: None,
             scrollbar_activity: HashMap::new(),
             scroll_animation: ScrollAnimationState::None,
+            sarko_smooth: Default::default(), // sarko patch
             active_scroll_nodes: Vec::new(),
             pending_events: EventQueue::default(),
             resize_observers: HashMap::new(),
@@ -1111,6 +1114,16 @@ impl BaseDocument {
                 return Some(event);
             }
         }
+    }
+
+    /// sarko patch: see EventDriver::sarko_flush_scrolls
+    pub fn sarko_has_scroll_events(&self) -> bool {
+        self.pending_events.has_scrolls()
+    }
+
+    /// sarko patch: see EventDriver::sarko_flush_scrolls
+    pub(crate) fn sarko_take_scroll_events(&mut self) -> std::collections::VecDeque<DomEvent> {
+        self.pending_events.take_scrolls()
     }
 
     /// Whether there are queued events waiting to be dispatched
@@ -3525,6 +3538,7 @@ impl BaseDocument {
             | self.subdoc_is_animating
             | custom_widget_is_animating
             | (self.scroll_animation != ScrollAnimationState::None)
+            | !self.sarko_smooth.active.is_empty() // sarko patch
             | self.scrollbars_animating()
     }
 

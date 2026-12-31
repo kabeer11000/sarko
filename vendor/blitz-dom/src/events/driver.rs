@@ -595,6 +595,22 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
         );
     }
 
+    /// sarko patch: the rendering steps' "run the scroll steps": dispatch the `scroll` and
+    /// `scrollend` events queued now. Other events wait for the next flush as before, and a
+    /// `scroll` listener that scrolls again waits for the next frame.
+    pub fn sarko_flush_scrolls(&mut self) {
+        let events = {
+            let mut doc = self.doc.inner_mut();
+            doc.queue_scrollend_events();
+            doc.sarko_take_scroll_events()
+        };
+        for event in events {
+            if self.doc.inner().get_node(event.target).is_some() {
+                self.dispatch_event(event);
+            }
+        }
+    }
+
     fn adjust_element_coords(
         &self,
         target: NodeId,

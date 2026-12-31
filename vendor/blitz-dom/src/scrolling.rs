@@ -1,8 +1,6 @@
 //! Scrolling: user-initiated (interactive) and programmatic scrolling of nodes and the
 //! viewport, and the scroll animations (smooth scrolls and flings) which drive them.
 
-use std::time::Duration;
-
 use blitz_traits::events::{BlitzScrollEvent, DomEvent, DomEventData, EventDispatchSource};
 use blitz_traits::node_id::NodeId;
 use blitz_traits::time::Timestamp;
@@ -136,28 +134,41 @@ pub(crate) struct ScrollToState {
     pub(crate) start: Point<f64>,
     /// The scroll offset to animate towards.
     pub(crate) end: Point<f64>,
-    /// The frame time at which the animation started, or `None` until the first resolve
-    /// that samples it.
-    pub(crate) start_time: Option<Timestamp>,
-    /// Total duration of the animation.
-    pub(crate) duration: Duration,
-}
-
-impl ScrollToState {
-    fn progress(&self, now: Timestamp) -> f64 {
-        let Some(start_time) = self.start_time else {
-            return 0.0;
-        };
-        ((now - start_time).as_secs_f64() / self.duration.as_secs_f64()).min(1.0)
-    }
+    /// sarko patch: the embedder's clock (ms) at the first step, not the frame time: frame
+    /// clocks stop on idle pages and differ between a document and its frames.
+    pub(crate) start_time: Option<f64>,
+    pub(crate) last_step: f64,
+    /// Eased progress at the last step, in `[0, 1]`.
+    pub(crate) eased: f64,
+    /// Names this scroll to whoever waits for it to end.
+    pub(crate) id: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ScrollAnimationState {
     None,
     Fling(FlingState),
-    /// A smooth scroll of the viewport towards a target offset.
-    ScrollTo(ScrollToState),
+}
+
+/// sarko patch: the smooth scrolls in flight, at most one per scrolling box, advanced by the
+/// embedder's rendering steps ([`BaseDocument::sarko_step_scrolls`]).
+#[derive(Debug, Default)]
+pub(crate) struct SmoothScrolls {
+    pub(crate) active: Vec<ScrollToState>,
+    seq: u32,
+    /// Ids the scroll calls since [`BaseDocument::sarko_take_scroll_waiting`] started or joined.
+    waiting: Vec<u32>,
+    /// Scrolls which ended: (id, interrupted).
+    done: Vec<(u32, bool)>,
+}
+
+impl SmoothScrolls {
+    fn remove(&mut self, target: ScrollTarget, interrupted: bool) {
+        if let Some(i) = self.active.iter().position(|s| s.target == target) {
+            let s = self.active.swap_remove(i);
+            self.done.push((s.id, interrupted));
+        }
+    }
 }
 
 /// Cubic ease-in-out easing function, mapping a normalised time `t` in `[0, 1]`
@@ -202,11 +213,7 @@ impl BaseDocument {
             layout.scroll_offset = Point::ZERO;
             self.nodes.bump_geometry_generation();
         }
-        if let ScrollAnimationState::ScrollTo(state) = &self.scroll_animation
-            && state.target == ScrollTarget::Node(node_id)
-        {
-            self.scroll_animation = ScrollAnimationState::None;
-        }
+        self.sarko_smooth.remove(ScrollTarget::Node(node_id), true);
     }
 
     pub(crate) fn clamp_viewport_scroll(&mut self) {
@@ -221,26 +228,24 @@ impl BaseDocument {
     }
 
     pub(crate) fn clamp_scroll_animation(&mut self) {
-        if let ScrollAnimationState::ScrollTo(state) = &self.scroll_animation {
-            let state = state.clone();
+        // Backwards: finished entries are swap-removed.
+        for i in (0..self.sarko_smooth.active.len()).rev() {
+            let state = self.sarko_smooth.active[i].clone();
             let (current, min, max) = self.scroll_state(state.target, true);
             let end = Point {
                 x: state.end.x.clamp(min.x, max.x),
                 y: state.end.y.clamp(min.y, max.y),
             };
-            if current == end || state.start == end {
-                self.scroll_animation = ScrollAnimationState::None;
+            let eased = state.eased;
+            if current == end || state.start == end || (end != state.end && eased >= 1.0) {
+                self.sarko_smooth.remove(state.target, false);
             } else if end != state.end {
-                let eased = ease_in_out_cubic(state.progress(self.frame_time()));
-                if eased >= 1.0 {
-                    self.scroll_animation = ScrollAnimationState::None;
-                } else if let ScrollAnimationState::ScrollTo(state) = &mut self.scroll_animation {
-                    state.start = Point {
-                        x: (current.x - end.x * eased) / (1.0 - eased),
-                        y: (current.y - end.y * eased) / (1.0 - eased),
-                    };
-                    state.end = end;
-                }
+                let state = &mut self.sarko_smooth.active[i];
+                state.start = Point {
+                    x: (current.x - end.x * eased) / (1.0 - eased),
+                    y: (current.y - end.y * eased) / (1.0 - eased),
+                };
+                state.end = end;
             }
         }
     }
@@ -251,12 +256,6 @@ impl BaseDocument {
     /// ([`BaseDocument::scroll_chain_by`]) and programmatic scrolls
     /// ([`BaseDocument::scroll_to`]) differ only in the [`ScrollRequest`] they build.
     pub(crate) fn scroll(&mut self, request: ScrollRequest) -> bool {
-        if request.interrupt_animation
-            && matches!(self.scroll_animation, ScrollAnimationState::ScrollTo(_))
-        {
-            self.scroll_animation = ScrollAnimationState::None;
-        }
-
         let target = self.canonical_scroll_target(request.target);
 
         // Text inputs and sub-documents scroll their own content rather than an overflow
@@ -286,6 +285,10 @@ impl BaseDocument {
         if self.should_scroll_smoothly(target, request.behavior) {
             self.start_scroll_animation(target, end);
             return end != current;
+        }
+        // Any other scroll of the box ends its smooth scroll (CSSOM View "perform a scroll").
+        if request.interrupt_animation {
+            self.sarko_smooth.remove(target, true);
         }
 
         let has_changed = self.write_scroll_offset(target, end, request.timestamp);
@@ -469,10 +472,17 @@ impl BaseDocument {
                     return false;
                 }
 
-                if let Some(root_id) = self.try_root_element().map(|root| root.id)
-                    && let Some(event) = self.viewport_scroll_event_data()
-                {
-                    self.queue_ua_event(root_id, DomEventData::Scroll(event), timestamp);
+                if let Some(data) = self.viewport_scroll_event_data() {
+                    // sarko patch: fired at the document, bubbling to the window (CSSOM View
+                    // "run the scroll steps"), as scrollend below.
+                    let mut event = DomEvent::new(
+                        self.root_node().id,
+                        DomEventData::Scroll(data),
+                        EventDispatchSource::UserAgent,
+                        timestamp,
+                    );
+                    event.bubbles = true;
+                    self.queue_event(event);
                 }
 
                 self.shell_provider.request_redraw();
@@ -549,17 +559,13 @@ impl BaseDocument {
         if self.active_scroll_nodes.is_empty() || self.scroll_gesture_in_progress() {
             return;
         }
-        let animating = match &self.scroll_animation {
-            ScrollAnimationState::Fling(_) => return,
-            ScrollAnimationState::ScrollTo(state) => {
-                Some(self.canonical_scroll_target(state.target))
-            }
-            ScrollAnimationState::None => None,
-        };
+        if matches!(self.scroll_animation, ScrollAnimationState::Fling(_)) {
+            return;
+        }
         // Taken and put back to reuse the allocation
         let mut active = std::mem::take(&mut self.active_scroll_nodes);
         active.retain(|&target| {
-            if Some(target) == animating {
+            if self.sarko_smooth.active.iter().any(|s| s.target == target) {
                 return true;
             }
             self.queue_scrollend_event(target);
@@ -611,7 +617,7 @@ impl BaseDocument {
             overflow: ScrollOverflow::Chain,
             source: ScrollSource::User,
             behavior: ScrollBehavior::Instant,
-            interrupt_animation: false,
+            interrupt_animation: true,
             timestamp: self.frame_time(),
         })
     }
@@ -628,7 +634,7 @@ impl BaseDocument {
             overflow: ScrollOverflow::Clamp,
             source: ScrollSource::User,
             behavior: ScrollBehavior::Instant,
-            interrupt_animation: false,
+            interrupt_animation: true,
             timestamp: self.frame_time(),
         })
     }
@@ -658,8 +664,8 @@ impl BaseDocument {
         })
     }
 
-    /// Duration of an animated scroll.
-    const SMOOTH_SCROLL_DURATION: Duration = Duration::from_millis(300);
+    /// Duration of an animated scroll, in ms.
+    const SMOOTH_SCROLL_MS: f64 = 300.0;
 
     /// Returns the current, minimum and maximum scroll offsets for the given
     /// scroll target. `include_hidden` controls whether
@@ -710,21 +716,82 @@ impl BaseDocument {
         }
     }
 
-    /// Start a smooth (animated) scroll towards the given absolute scroll offset. The
-    /// animation is advanced each frame in [`BaseDocument::resolve_scroll_animation`].
+    /// Start a smooth (animated) scroll towards the given absolute scroll offset, replacing
+    /// the box's one in flight unless that already goes there.
     fn start_scroll_animation(&mut self, target: ScrollTarget, end: Point<f64>) {
+        // Within half a pixel: scrollIntoView mid-scroll computes its target from f32 positions.
+        let same = |s: &&ScrollToState| s.target == target && (s.end.x - end.x).abs() < 0.5 && (s.end.y - end.y).abs() < 0.5;
+        if let Some(s) = self.sarko_smooth.active.iter().find(same) {
+            let id = s.id;
+            self.sarko_smooth.waiting.push(id);
+            return;
+        }
+        self.sarko_smooth.remove(target, true);
         let start = self.scroll_state(target, true).0;
-
-        self.scroll_animation = ScrollAnimationState::ScrollTo(ScrollToState {
+        if start == end {
+            return;
+        }
+        self.sarko_smooth.seq += 1;
+        let id = self.sarko_smooth.seq;
+        self.sarko_smooth.waiting.push(id);
+        self.sarko_smooth.active.push(ScrollToState {
             target,
             start,
             end,
             start_time: None,
-            duration: Self::SMOOTH_SCROLL_DURATION,
+            last_step: 0.0,
+            eased: 0.0,
+            id,
         });
 
         // Ensure the frame loop runs so the animation is driven to completion.
         self.shell_provider.request_redraw();
+    }
+
+    /// Whether the embedder's rendering steps have scrolling work: a smooth scroll in flight,
+    /// one to report as ended, or events to dispatch.
+    pub fn sarko_scrolling(&self) -> bool {
+        !self.sarko_smooth.active.is_empty() || !self.sarko_smooth.done.is_empty() || self.sarko_has_scroll_events()
+    }
+
+    /// Advance the smooth scrolls to `now` (ms), each at most once per frame of `period` ms.
+    /// Returns whether anything moved.
+    pub fn sarko_step_scrolls(&mut self, now: f64, period: f64) -> bool {
+        let mut moved = false;
+        for i in (0..self.sarko_smooth.active.len()).rev() {
+            let state = &mut self.sarko_smooth.active[i];
+            if state.start_time.is_some() && now - state.last_step < period * 0.75 {
+                continue;
+            }
+            let began = *state.start_time.get_or_insert(now);
+            state.last_step = now;
+            let progress = ((now - began) / Self::SMOOTH_SCROLL_MS).clamp(0.0, 1.0);
+            state.eased = ease_in_out_cubic(progress);
+            let state = state.clone();
+            let offset = Point {
+                x: state.start.x + (state.end.x - state.start.x) * state.eased,
+                y: state.start.y + (state.end.y - state.start.y) * state.eased,
+            };
+            if self.write_scroll_offset(state.target, offset, self.frame_time()) {
+                self.track_scroll(state.target);
+                moved = true;
+            }
+            if progress >= 1.0 {
+                self.sarko_smooth.remove(state.target, false);
+                self.queue_scrollend_events();
+            }
+        }
+        moved
+    }
+
+    /// The smooth scrolls the calls since the last take started (or joined).
+    pub fn sarko_take_scroll_waiting(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.sarko_smooth.waiting)
+    }
+
+    /// The smooth scrolls which ended since the last take: (id, interrupted).
+    pub fn sarko_take_scroll_done(&mut self) -> Vec<(u32, bool)> {
+        std::mem::take(&mut self.sarko_smooth.done)
     }
 
     fn should_scroll_smoothly(&self, target: ScrollTarget, behavior: ScrollBehavior) -> bool {
@@ -986,7 +1053,7 @@ impl BaseDocument {
         self.scroll_to_fragment_with_behavior(fragment, ScrollBehavior::Smooth)
     }
 
-    /// Advance the scroll animation in progress (if any) to the current frame time.
+    /// Advance the fling in progress (if any) to the current frame time.
     pub fn resolve_scroll_animation(&mut self) {
         let now = self.frame_time();
         match &mut self.scroll_animation {
@@ -1009,26 +1076,6 @@ impl BaseDocument {
 
                 self.scroll_chain_by(Some(fling_state.target), dx, dy, now);
                 if fling_state.x_velocity.abs() < 0.1 && fling_state.y_velocity.abs() < 0.1 {
-                    self.scroll_animation = ScrollAnimationState::None;
-                }
-            }
-            ScrollAnimationState::ScrollTo(scroll_to) => {
-                scroll_to.start_time.get_or_insert(now);
-                let scroll_to = scroll_to.clone();
-                // Normalised progress through the animation, clamped to [0, 1].
-                let progress = scroll_to.progress(now);
-                let eased = ease_in_out_cubic(progress);
-
-                // Interpolate the target offset and move to it.
-                let target = Point {
-                    x: scroll_to.start.x + (scroll_to.end.x - scroll_to.start.x) * eased,
-                    y: scroll_to.start.y + (scroll_to.end.y - scroll_to.start.y) * eased,
-                };
-                if self.write_scroll_offset(scroll_to.target, target, now) {
-                    self.track_scroll(scroll_to.target);
-                }
-
-                if progress >= 1.0 {
                     self.scroll_animation = ScrollAnimationState::None;
                 }
             }

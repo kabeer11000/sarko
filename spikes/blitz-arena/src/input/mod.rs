@@ -129,6 +129,31 @@ fn flush_hover(p: *mut Root) {
     EventDriver::new(&mut r.doc, Bridge(p)).sarko_flush_hover_change(&ev, now());
 }
 
+/// The scroll part of HTML "update the rendering" (jsdom::run_frame): advance the smooth
+/// scrolls in flight, dispatch the queued `scroll` / `scrollend` events and settle the promises
+/// of the scrolls which ended. A page with none of these returns at once.
+pub(crate) fn scroll_steps(p: *mut Root, now: f64) {
+    let r = rt(p);
+    if !r.doc.sarko_scrolling() {
+        return;
+    }
+    let x = r.doc.viewport_scroll().x;
+    r.doc.set_viewport_scroll(blitz_dom::Point { x, y: r.scroll });
+    let moved = r.doc.sarko_step_scrolls(now, crate::vsync::period_ms());
+    r.scroll = r.doc.viewport_scroll().y;
+    r.js.dirty |= moved;
+    if r.doc.sarko_has_scroll_events() {
+        ensure_shim(r); // the Bridge needs it, and only user input has installed it so far
+        crate::jsdom::repaint_if_changed(p, || EventDriver::new(&mut rt(p).doc, Bridge(p)).sarko_flush_scrolls());
+    }
+    for (id, interrupted) in rt(p).doc.sarko_take_scroll_done() {
+        let r = rt(p);
+        if r.js.has_ctx() {
+            crate::js::call(r.js.ctx(), "__sarko_scroll_done", id as f64, Some(if interrupted { "1" } else { "" }));
+        }
+    }
+}
+
 struct Nav(u64);
 
 impl NavigationProvider for Nav {

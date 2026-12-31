@@ -138,7 +138,7 @@ pub struct JsState {
 }
 
 impl JsState {
-    fn ctx(&self) -> *mut js::Context {
+    pub(crate) fn ctx(&self) -> *mut js::Context {
         self.ctx as *mut js::Context
     }
     pub fn has_ctx(&self) -> bool {
@@ -947,11 +947,23 @@ pub fn run_timers(p: *mut Root, now: f64) -> bool {
     !due.is_empty()
 }
 
+fn scroll_behavior(v: i64) -> blitz_dom::ScrollBehavior {
+    use blitz_dom::ScrollBehavior as B;
+    match v { 1 => B::Instant, 2 => B::Smooth, _ => B::Auto }
+}
+
+/// The smooth scrolls the scroll call just made started, for its promise.
+fn scroll_waiting(doc: &mut BaseDocument) -> Ret {
+    let ids = doc.sarko_take_scroll_waiting();
+    if ids.is_empty() { Ret::Undef } else { Ret::List(ids.into_iter().map(f64::from).collect()) }
+}
+
 /// The rendering steps of the active tab, right before style, layout and paint: run
 /// requestAnimationFrame callbacks if a frame is due, then the resize/intersection
 /// observers and paint timing (webstd/observers.js) if the DOM or the scroll position changed.
 /// Both get the frame time: the display's latest vblank (src/vsync.rs), else `now`.
 pub fn run_frame(p: *mut Root, now: f64) {
+    crate::input::scroll_steps(p, now); // also for pages without scripts
     let r = root(p);
     if !r.js.has_ctx() {
         return;
@@ -1638,25 +1650,26 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             Ret::Undef
         }
         65 => return crate::webstd::elements_from_point(p, arg(0).num(), arg(1).num(), arg(2).int() != 0),
-        // scrollIntoView (node, block, inline), alignments 0 start, 1 center, 2 end, 3 nearest.
-        // ponytail: instant, like op 66.
+        // scrollIntoView (node, block, inline, behavior), alignments 0 start, 1 center, 2 end,
+        // 3 nearest. Both ops take a ScrollBehavior (0 auto, 1 instant, 2 smooth) and return the
+        // ids of the smooth scrolls to wait for, if any (input::scroll_steps drives them).
         67 => {
             crate::webstd::fresh(doc);
             if let Some(id) = node_ok(doc, 0) {
                 use blitz_dom::ScrollLogicalPosition as P;
                 let at = |v: i64| match v { 0 => P::Start, 1 => P::Center, 2 => P::End, _ => P::Nearest };
-                doc.scroll_into_view(id, blitz_dom::ScrollBehavior::Instant, at(arg(1).int()), at(arg(2).int()));
+                doc.sarko_take_scroll_waiting();
+                doc.scroll_into_view(id, scroll_behavior(arg(3).int()), at(arg(1).int()), at(arg(2).int()));
                 r.scroll = doc.viewport_scroll().y;
                 r.js.dirty = true;
+                return scroll_waiting(doc);
             }
             Ret::Undef
         }
         66 => {
-            // scroll (node or -1 for the viewport, x, y, by): CSSOM View scroll() / scrollTo() /
-            // scrollBy() and the scrollTop / scrollLeft setters. A NaN coordinate keeps the
-            // current offset (a ScrollToOptions member that was not given).
-            // ponytail: behavior "smooth" scrolls instantly; Blitz animates smooth scrolls, but
-            // the frame loop re-applies Root.scroll before resolve, so wire that sync first.
+            // scroll (node or -1 for the viewport, x, y, by, behavior): CSSOM View scroll() /
+            // scrollTo() / scrollBy() and the scrollTop / scrollLeft setters. A NaN coordinate
+            // keeps the current offset (a ScrollToOptions member that was not given).
             // https://drafts.csswg.org/cssom-view/#dom-window-scroll
             crate::webstd::fresh(doc);
             let target = if arg(0).int() < 0 { doc.try_root_element().map(|e| e.id) } else { node_ok(doc, 0) };
@@ -1666,10 +1679,12 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let cur = if is_root { doc.viewport_scroll() } else { doc.get_node(id).map_or(blitz_dom::Point::ZERO, |n| *n.scroll_offset()) };
                 let pick = |v: f64, c: f64| if v.is_nan() { if by { 0.0 } else { c } } else { v };
                 let (x, y) = (pick(x, cur.x), pick(y, cur.y));
-                let instant = blitz_dom::ScrollBehavior::Instant;
-                if by { doc.scroll_by(id, x, y, instant) } else { doc.scroll_to(id, x, y, instant) }
+                let behavior = scroll_behavior(arg(4).int());
+                doc.sarko_take_scroll_waiting();
+                if by { doc.scroll_by(id, x, y, behavior) } else { doc.scroll_to(id, x, y, behavior) }
                 r.scroll = doc.viewport_scroll().y;
                 r.js.dirty = true; // element scrolls move IntersectionObserver targets too
+                return scroll_waiting(doc);
             }
             Ret::Undef
         }

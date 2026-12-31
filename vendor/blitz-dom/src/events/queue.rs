@@ -2,6 +2,10 @@ use std::collections::VecDeque;
 
 use blitz_traits::events::{DomEvent, DomEventData};
 
+fn is_scroll(event: &DomEvent) -> bool {
+    matches!(event.data, DomEventData::Scroll(_) | DomEventData::ScrollEnd(_))
+}
+
 /// The events queued on a document, waiting to be dispatched by an
 /// [`EventDriver`](crate::EventDriver).
 #[derive(Default)]
@@ -39,6 +43,18 @@ impl EventQueue {
 
     pub(crate) fn pop(&mut self) -> Option<DomEvent> {
         self.events.pop_front()
+    }
+
+    /// sarko patch: see BaseDocument::sarko_has_scroll_events
+    pub(crate) fn has_scrolls(&self) -> bool {
+        self.events.iter().any(is_scroll)
+    }
+
+    /// sarko patch: take the queued `scroll` and `scrollend` events, leaving the others.
+    pub(crate) fn take_scrolls(&mut self) -> VecDeque<DomEvent> {
+        let (scrolls, rest) = std::mem::take(&mut self.events).into_iter().partition(is_scroll);
+        self.events = rest;
+        scrolls
     }
 
     pub(crate) fn is_empty(&self) -> bool {
