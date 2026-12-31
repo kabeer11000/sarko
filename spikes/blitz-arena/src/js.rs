@@ -22,8 +22,38 @@ pub enum Arg {
     None,
     Num(f64),
     Str(String),
-    /// An ArrayBuffer or ArrayBufferView argument: a copy of its bytes (empty if detached).
-    Bytes(Vec<u8>),
+    /// The bytes of an ArrayBuffer or ArrayBufferView argument (empty if detached).
+    Bytes(Bytes),
+}
+
+pub enum Bytes {
+    Own(Vec<u8>),
+    /// Memory that stays put and valid for as long as the argument list is alive: the buffer
+    /// itself, for the ops in `borrows`, or shared memory (gpu/gl/remote.rs).
+    Raw(*const u8, usize),
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Bytes::Own(v) => v,
+            // SAFETY: whoever makes a Raw promises what the variant says.
+            Bytes::Raw(p, n) => unsafe { std::slice::from_raw_parts(*p, *n) },
+        }
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(v: Vec<u8>) -> Bytes {
+        Bytes::Own(v)
+    }
+}
+
+/// Native ops that move bulk bytes and run no script and no GC before they return: they get
+/// the page's buffers in place instead of copies (putImageData, writeBuffer, writeTexture, gl).
+pub fn borrows(op: i32) -> bool {
+    matches!(op, 322 | 983 | 984 | 1003)
 }
 
 impl Arg {
@@ -57,6 +87,15 @@ impl Arg {
             _ => &[],
         }
     }
+    /// To write a result into the page's buffer (`borrows`); empty for a copy.
+    #[allow(clippy::mut_from_ref)]
+    pub fn bytes_mut(&self) -> &mut [u8] {
+        match self {
+            // SAFETY: as in `Bytes::deref`; JS buffers are writable and each op writes one.
+            Arg::Bytes(Bytes::Raw(p, n)) => unsafe { std::slice::from_raw_parts_mut(*p as *mut u8, *n) },
+            _ => &mut [],
+        }
+    }
     pub fn is_none(&self) -> bool {
         matches!(self, Arg::None)
     }
@@ -71,6 +110,9 @@ pub enum Ret {
     List(Vec<f64>),
     /// A new Uint8Array holding these bytes.
     Bytes(Vec<u8>),
+    /// An ArrayBuffer over this memory (address, bytes), which is never freed or moved while the
+    /// tab lives: script and natives both write it.
+    Memory(*mut u8, usize),
     /// The global object of another context of the same heap (iframes, same-origin access).
     Global(*mut Context),
     /// Run (source, file name) as a classic script in the calling realm (importScripts): its

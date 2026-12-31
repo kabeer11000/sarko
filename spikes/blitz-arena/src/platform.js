@@ -20,7 +20,10 @@
     return out;
   });
   globalThis.atob = globalThis.atob || ((s) => {
-    s = String(s).replace(/[\t\n\f\r ]/g, '');
+    s = String(s);
+    // What it refuses (missing or odd padding, bad characters) is judged below.
+    if (native64) try { return latin1(Uint8Array.fromBase64(s)); } catch (e) {}
+    s = s.replace(/[\t\n\f\r ]/g, '');
     if (s.length % 4 === 0) s = s.replace(/==?$/, '');
     if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw badChar();
     if (native64) return latin1(Uint8Array.fromBase64(s));

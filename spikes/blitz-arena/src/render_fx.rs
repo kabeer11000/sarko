@@ -15,6 +15,8 @@
 //! renderer.
 
 use blitz_paint::{BlurKernel, FilterOp};
+use std::collections::HashSet;
+use std::sync::Arc;
 use vello::peniko::{Color, ImageData};
 use vello::wgpu;
 
@@ -153,6 +155,8 @@ pub struct GpuFx {
     pool: Vec<((u32, u32, wgpu::TextureFormat), wgpu::Texture)>,
     /// (image registered with vello, its texture, frame it was last drawn).
     live: Vec<(ImageData, wgpu::Texture, u64)>,
+    /// Images `ensure` made that no later frame spoiled (blob ids).
+    made: HashSet<u64>,
     frame: u64,
 }
 
@@ -295,6 +299,7 @@ impl GpuFx {
             finish_layout,
             pool: Vec::new(),
             live: Vec::new(),
+            made: HashSet::new(),
             frame: 0,
         }
     }
@@ -310,6 +315,8 @@ impl GpuFx {
             self.give(tex);
         }
         self.live = keep;
+        let live = &self.live;
+        self.made.retain(|id| live.iter().any(|l| l.0.data.id() == *id));
         // Backstop for sizes that are not asked for again (a resize, a region scrolled in):
         // oldest out first.
         let mut bytes: u64 = self.pool.iter().map(|(_, t)| texture_bytes(t)).sum();
@@ -512,19 +519,26 @@ impl GpuFx {
 /// A filtered region recorded while painting (main thread), run by the render side
 /// (render_gpu.rs, possibly on the render thread): `scene` is the region's content (already
 /// through the Mirror: no arena memory), `image` the placeholder the frame's scene draws.
-pub(crate) struct FxJob {
+pub struct FxJob {
     pub scene: vello::Scene,
     pub w: u32,
     pub h: u32,
     pub ops: Vec<FilterOp>,
     pub clamp_edges: bool,
     pub image: ImageData,
+    /// Filtered images `scene` draws (a content process's job only, ipc/scene.rs).
+    pub needs: Vec<Arc<FxJob>>,
+}
+
+/// Filters on the GPU; SARKO_GPU_FX=0 keeps them on the CPU (A/B).
+pub(crate) fn on() -> bool {
+    std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")
 }
 
 impl GpuFx {
     /// Render `job`'s region, run its filters, and bind its placeholder image to the result
     /// (a transparent texture if the region could not render).
-    pub(crate) fn run_job(&mut self, job: FxJob, vello: &mut vello::Renderer, guard: &mut crate::render_guard::FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub(crate) fn run_job(&mut self, job: &FxJob, vello: &mut vello::Renderer, guard: &mut crate::render_guard::FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) {
         let (w, h) = (job.w, job.h);
         let src = self.take(device, w, h, U8);
         let params = vello::RenderParams { base_color: Color::TRANSPARENT, width: w, height: h, antialiasing_method: vello::AaConfig::Area };
@@ -559,7 +573,28 @@ impl GpuFx {
             }),
         };
         self.give(src);
-        self.bind(vello, job.image, out);
+        self.bind(vello, job.image.clone(), out);
+    }
+
+    /// Have the image of a content process's `job` drawable this frame: its frames come once
+    /// and are drawn many times. False: it was still there from an earlier frame.
+    pub(crate) fn ensure(&mut self, job: &FxJob, vello: &mut vello::Renderer, guard: &mut crate::render_guard::FrameGuard, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let id = job.image.data.id();
+        if self.made.contains(&id) && self.live.iter().any(|l| l.0.data.id() == id) {
+            self.keep(id);
+            return false;
+        }
+        for n in &job.needs {
+            self.ensure(n, vello, guard, device, queue);
+        }
+        self.run_job(job, vello, guard, device, queue);
+        self.made.insert(id);
+        true
+    }
+
+    /// A render overflowed, perhaps one of `ensure`'s: make them all again.
+    pub(crate) fn forget_made(&mut self) {
+        self.made.clear();
     }
 
     /// A cached filtered image (blob id) is drawn again this frame: keep its texture.

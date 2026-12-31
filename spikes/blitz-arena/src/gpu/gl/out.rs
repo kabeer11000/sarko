@@ -11,14 +11,14 @@ use super::Ctx;
 use crate::arena;
 use crate::engine::Root;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use vello::wgpu;
 
 pub struct GlOut {
-    slot: usize,
-    ctx: u32,
-    epoch: u64,
     pub dev: Dev,
+    /// The context is a content process's: its state is on the system heap.
+    away: bool,
     /// GL buffer id -> (buffer, version, padded size).
     pub bufs: HashMap<u32, (wgpu::Buffer, u64)>,
     /// Texture / renderbuffer id -> (texture, generation).
@@ -40,12 +40,38 @@ pub struct GlOut {
     pub modules: HashMap<(u32, u32), (wgpu::ShaderModule, wgpu::ShaderModule)>,
     pub pipelines: HashMap<u64, (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     pub samplers: HashMap<u64, wgpu::Sampler>,
+    /// Bind groups of the draws since the last flush, with what their key hashes by address
+    /// (held, so no address comes back as something else).
+    pub groups: HashMap<u64, (wgpu::BindGroup, Vec<wgpu::TextureView>, Vec<wgpu::Buffer>)>,
     /// Per-draw data (uniforms, generated indices, constant attributes).
     pub ring: wgpu::Buffer,
     pub ring_at: u64,
+    /// Its bytes from `.0` on, uploaded at the next submit: wgpu makes a buffer per write, which
+    /// was most of the cost of a draw.
+    ring_new: (u64, Vec<u8>),
     enc: Option<wgpu::CommandEncoder>,
+    /// Upload buffers (`staged`), and those the pending encoder reads.
+    stages: Vec<Stage>,
+    used: Vec<(wgpu::Buffer, Arc<AtomicBool>)>,
     pub dummies: HashMap<(u8, u8), wgpu::Texture>,
 }
+
+struct Stage {
+    buf: wgpu::Buffer,
+    /// Mapped: the GPU is done with it.
+    ready: Arc<AtomicBool>,
+    /// Flushes since its last use.
+    idle: u32,
+}
+
+/// Uploads that go through a kept buffer, and how much of those a context holds (two 2048x2048
+/// textures and a half: one filling, one the GPU reads).
+const STAGE_MIN: u64 = 64 << 10;
+const STAGE_MAX: u64 = 40 << 20;
+/// From this size on an upload waits for a kept buffer when all are in use.
+const STAGE_WAIT: u64 = 1 << 20;
+/// Flushes after which an unused one is dropped, a few seconds of frames.
+const STAGE_IDLE: u32 = 240;
 
 /// The default framebuffer.
 pub struct DefaultFb {
@@ -70,7 +96,15 @@ pub fn hash_of(v: &impl std::hash::Hash) -> u64 {
     h.finish()
 }
 
-static OUTS: Mutex<Vec<GlOut>> = Mutex::new(Vec::new());
+/// Every live context by (slot, context, epoch), on the renderer's device or not. Each has its
+/// own lock: one that compiles shaders does not hold up the others.
+static OUTS: Mutex<Vec<Live>> = Mutex::new(Vec::new());
+
+struct Live {
+    key: (usize, u32, u64),
+    shared: bool,
+    out: Arc<Mutex<GlOut>>,
+}
 
 /// Run `f` on the context's GPU side (outside the arena), creating it first if the arena state
 /// is not live in it (first use, after a freeze or in another process). wgpu errors are logged.
@@ -79,16 +113,15 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
         return None; // the broker has the GPU side
     }
     arena::outside(|| {
-        let mut all = lock(&OUTS);
-        let live = all.iter().position(|o| o.slot == slot && o.ctx == ctx && o.epoch == c.epoch && c.epoch != 0);
-        let i = match live {
-            Some(i) => i,
+        let live = lock(&OUTS).iter().find(|o| o.key == (slot, ctx, c.epoch) && c.epoch != 0).map(|o| o.out.clone());
+        let out = match live {
+            Some(o) => o,
             None => {
-                all.retain(|o| !(o.slot == slot && o.ctx == ctx));
+                lock(&OUTS).retain(|o| (o.key.0, o.key.1) != (slot, ctx));
                 let dev = match device::create_device(&device::gl_request()) {
                     Ok(d) => d,
                     Err(e) if device::is_lost(&e) => {
-                        all.retain(|o| o.dev.shared);
+                        drop_own_devices();
                         super::super::table::drop_own_devices();
                         device::reset();
                         device::create_device(&device::gl_request()).ok()?
@@ -98,12 +131,14 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
                 let ring = dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl ring"), size: RING, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
                 let epoch = super::next_gen();
                 c.epoch = epoch;
-                all.push(GlOut { slot, ctx, epoch, dev, bufs: HashMap::new(), texs: HashMap::new(), single: Default::default(), views: HashMap::new(), converted: HashMap::new(), scratch: HashMap::new(), default: None, targets: [None, None], open: None, modules: HashMap::new(), pipelines: HashMap::new(), samplers: HashMap::new(), ring, ring_at: 0, enc: None, dummies: HashMap::new() });
-                all.len() - 1
+                let shared = dev.shared.is_some();
+                let out = Arc::new(Mutex::new(GlOut { dev, away: super::remote::is_owner(slot), bufs: HashMap::new(), texs: HashMap::new(), single: Default::default(), views: HashMap::new(), converted: HashMap::new(), scratch: HashMap::new(), default: None, targets: [None, None], open: None, modules: HashMap::new(), pipelines: HashMap::new(), samplers: HashMap::new(), groups: HashMap::new(), ring, ring_at: 0, ring_new: (0, Vec::new()), enc: None, stages: Vec::new(), used: Vec::new(), dummies: HashMap::new() }));
+                lock(&OUTS).push(Live { key: (slot, ctx, epoch), shared, out: out.clone() });
+                out
             }
         };
-        let o = &mut all[i];
-        let (r, errs) = device::scoped(o.dev.shared.then(|| o.dev.device.clone()), || f(o, c));
+        let o = &mut *lock(&out);
+        let (r, errs) = device::scoped(o.dev.shared.is_some().then(|| o.dev.device.clone()), || f(o, c));
         let errs: Vec<String> = errs.into_iter().map(|e| e.1).chain(o.dev.drain_errors().into_iter().map(|e| e.1)).collect();
         if !errs.is_empty() && std::env::var_os("SARKO_GL_QUIET").is_none() {
             log::warn!(target: "gpu", "wgpu: {}", errs.join(" | ").chars().take(600).collect::<String>());
@@ -114,31 +149,125 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
 
 /// The own adapter lost its device (device.rs `reset`): contexts on own devices start over.
 pub fn drop_own_devices() {
-    lock(&OUTS).retain(|o| o.dev.shared);
+    let own: Vec<Live> = lock(&OUTS).extract_if(.., |o| !o.shared).collect();
+    drop(own); // after the lock
 }
 
 pub fn drop_slot(slot: usize) {
-    let gone: Vec<GlOut> = {
-        let mut all = lock(&OUTS);
-        let (gone, keep) = std::mem::take(&mut *all).into_iter().partition(|o| o.slot == slot);
-        *all = keep;
-        gone
-    };
-    drop(gone);
+    let gone: Vec<Live> = lock(&OUTS).extract_if(.., |o| o.key.0 == slot).collect();
+    drop(gone); // after the lock
+}
+
+/// SARKO_GPU_TRACE: what the GPU memory of the device goes to, on stderr every ten seconds.
+fn report(d: &wgpu::Device) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    if !super::bind::tracing() {
+        return;
+    }
+    let mut last = lock(&LAST);
+    if last.is_some_and(|t| t.elapsed().as_secs() < 10) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    let Some(r) = d.generate_allocator_report() else { return };
+    let mut by: HashMap<&str, (u64, u32)> = HashMap::new();
+    for a in &r.allocations {
+        let e = by.entry(&a.name).or_default();
+        *e = (e.0 + a.size, e.1 + 1);
+    }
+    let mut by: Vec<_> = by.into_iter().collect();
+    by.sort_by_key(|x| std::cmp::Reverse(x.1 .0));
+    let top: Vec<_> = by.iter().take(12).map(|(n, (b, c))| format!("{n} {} MB in {c}", b >> 20)).collect();
+    eprintln!("webgl memory: {} MB used of {} MB in {} blocks: {}", r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20, r.blocks.len(), top.join(", "));
 }
 
 impl GlOut {
     /// Submit the pending encoder.
     pub fn flush(&mut self) {
         self.submit();
+        report(&self.dev.device);
         self.ring_at = 0;
+        self.groups.clear();
+        self.stages.retain_mut(|s| {
+            s.idle += 1;
+            s.idle < STAGE_IDLE
+        });
     }
 
-    fn submit(&mut self) {
+    pub fn submit(&mut self) {
         self.open = None;
+        let (at, data) = &mut self.ring_new;
+        if !data.is_empty() {
+            self.dev.queue.write_buffer(&self.ring, *at, data);
+            data.clear();
+        }
         if let Some(e) = self.enc.take() {
             self.dev.queue.submit([e.finish()]);
         }
+        for (buf, ready) in self.used.drain(..) {
+            buf.map_async(wgpu::MapMode::Write, .., move |r| ready.store(r.is_ok(), Ordering::Release));
+        }
+    }
+
+    /// Copy texels (tight rows of `row` bytes) into a texture through a buffer kept from earlier
+    /// uploads, in order with the draws. False when it is not worth one or none is free: wgpu's
+    /// own way makes a buffer per upload, and fresh memory costs more than the copy.
+    fn staged(&mut self, to: wgpu::TexelCopyTextureInfo, data: &[u8], row: u32, size: wgpu::Extent3d) -> bool {
+        let stride = row.div_ceil(256) * 256;
+        let need = stride as u64 * size.height as u64 * size.depth_or_array_layers as u64;
+        if !(STAGE_MIN..=STAGE_MAX).contains(&need) || to.texture.format().is_depth_stencil_format() {
+            return false;
+        }
+        let free = |s: &Stage| (need..=need * 4).contains(&s.buf.size()) && s.ready.load(Ordering::Acquire);
+        if !self.stages.iter().any(free) {
+            let _ = self.dev.device.poll(wgpu::PollType::Poll);
+        }
+        let at = match self.stages.iter().position(free) {
+            Some(at) => at,
+            None => {
+                // One of another size makes room.
+                let held = |s: &[Stage]| s.iter().map(|s| s.buf.size()).sum::<u64>();
+                let mut waited = false;
+                while held(&self.stages) + need > STAGE_MAX {
+                    match self.stages.iter().position(|s| s.ready.load(Ordering::Acquire)) {
+                        Some(at) => drop(self.stages.swap_remove(at)),
+                        // A burst of images goes at the speed of the GPU, not into buffers for all
+                        // of it.
+                        None if need >= STAGE_WAIT && !waited => {
+                            waited = true;
+                            self.submit();
+                            let _ = self.dev.device.poll(wgpu::PollType::wait_indefinitely());
+                        }
+                        None => return false,
+                    }
+                }
+                let buf = self.dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl staging"), size: need, usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true });
+                self.stages.push(Stage { buf, ready: Arc::new(true.into()), idle: 0 });
+                self.stages.len() - 1
+            }
+        };
+        let buf = self.stages[at].buf.clone();
+        let Ok(mut m) = buf.get_mapped_range_mut(..need) else {
+            self.stages.swap_remove(at);
+            return false;
+        };
+        if stride == row {
+            m.copy_from_slice(&data[..need as usize]);
+        } else {
+            for (i, r) in data.chunks_exact(row as usize).take(need as usize / stride as usize).enumerate() {
+                m.slice(i * stride as usize..).slice(..row as usize).copy_from_slice(r);
+            }
+        }
+        drop(m);
+        buf.unmap();
+        let s = &mut self.stages[at];
+        s.ready.store(false, Ordering::Relaxed);
+        s.idle = 0;
+        let ready = s.ready.clone();
+        self.used.push((buf.clone(), ready));
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(size.height) };
+        self.encoder().copy_buffer_to_texture(wgpu::TexelCopyBufferInfo { buffer: &buf, layout }, to, size);
+        true
     }
 
     /// The pending encoder, with no render pass open on it.
@@ -162,37 +291,60 @@ impl GlOut {
             self.flush();
             at = 0;
         }
-        let mut padded;
-        let bytes = if data.len() as u64 == len {
-            data
-        } else {
-            padded = data.to_vec();
-            padded.resize(len as usize, 0);
-            &padded
-        };
-        if !bytes.is_empty() {
-            self.dev.queue.write_buffer(&self.ring, at, bytes);
+        let (from, new) = &mut self.ring_new;
+        if new.is_empty() {
+            *from = at;
         }
+        // Up to `at`, the data, and zeros to a whole number of words.
+        new.resize((at - *from) as usize, 0);
+        new.extend_from_slice(data);
+        new.resize((at - *from + len) as usize, 0);
         self.ring_at = at + len.max(4);
         at
     }
 
+    /// The shadow of buffer `id` again, read from the GPU copy if only that is left (`buffer`).
+    pub fn restore(&mut self, c: &mut Ctx, id: u32) {
+        let Some(b) = c.bufs.get_mut(&id).filter(|b| b.data.len() != b.size) else { return };
+        let mut data = None;
+        if let Some((buf, _)) = self.bufs.get(&id).cloned() {
+            let back = self.dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl readback"), size: buf.size(), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            self.encoder().copy_buffer_to_buffer(&buf, 0, &back, 0, buf.size());
+            self.submit();
+            if readback::map_all(&self.dev, &[&back]) {
+                data = back.get_mapped_range(..).ok().map(|m| m[..b.size].to_vec());
+            }
+        }
+        // Lost with the device.
+        b.data = data.or_else(|| super::api::zeros(b.size)).unwrap_or_default();
+    }
+
     /// The GPU copy of buffer `id`, written from the shadow when stale.
     pub fn buffer(&mut self, c: &mut Ctx, id: u32) -> Option<wgpu::Buffer> {
+        let fresh = self.bufs.get(&id).filter(|x| c.bufs.get(&id).is_some_and(|b| x.1 == b.ver)).map(|x| x.0.clone());
+        if fresh.is_none() {
+            self.restore(c, id);
+        }
         let b = c.bufs.get_mut(&id)?;
-        let fresh = self.bufs.get(&id).filter(|x| x.1 == b.ver).map(|x| x.0.clone());
-        let pad = |d: &[u8]| {
-            let mut v = d.to_vec();
-            v.resize(d.len().div_ceil(4) * 4, 0);
-            v
+        // Bytes s..e (s on a 4-byte boundary, e too or the end), in the 4-byte units wgpu writes.
+        let write = |queue: &wgpu::Queue, buf: &wgpu::Buffer, d: &[u8], s: usize, e: usize| {
+            let whole = s + (e - s) / 4 * 4;
+            if whole > s {
+                queue.write_buffer(buf, s as u64, &d[s..whole]);
+            }
+            if whole < e {
+                let mut last = [0u8; 4];
+                last[..e - whole].copy_from_slice(&d[whole..e]);
+                queue.write_buffer(buf, whole as u64, &last);
+            }
         };
         match fresh {
             Some(buf) => {
                 if let Some((s, e)) = b.dirty.take() {
                     self.submit(); // draws already recorded read the old bytes
                     let s = s & !3;
-                    let e = e.min(b.data.len());
-                    self.dev.queue.write_buffer(&buf, s as u64, &pad(&b.data[s..e]));
+                    let e = (e.div_ceil(4) * 4).min(b.data.len());
+                    write(&self.dev.queue, &buf, &b.data, s, e);
                 }
                 Some(buf)
             }
@@ -201,13 +353,16 @@ impl GlOut {
                 let buf = self.dev.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("webgl buffer"),
                     size,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 });
-                if !b.data.is_empty() {
-                    self.dev.queue.write_buffer(&buf, 0, &pad(&b.data));
-                }
+                write(&self.dev.queue, &buf, &b.data, 0, b.data.len());
                 b.dirty = None;
+                // Models: the draws need no copy here (indices they do), which was 600 MB of one
+                // game. Not in an arena, whose memory is not this thread's to free.
+                if self.away && b.kind != 1 && b.usage == STATIC_DRAW && b.size >= 4096 {
+                    b.data = Vec::new();
+                }
                 self.bufs.insert(id, (buf.clone(), b.ver));
                 Some(buf)
             }
@@ -428,12 +583,17 @@ pub fn upload(slot: usize, ctx: u32, c: &mut Ctx, id: u32, level: u32, origin: [
         if data.len() < (size[0] * size[1] * size[2] * bpp) as usize {
             return;
         }
+        let to = wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level, origin: wgpu::Origin3d { x: origin[0], y: origin[1], z: origin[2] }, aspect: wgpu::TextureAspect::All };
+        let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] };
+        if o.staged(to, data, size[0] * bpp, extent) {
+            return;
+        }
         o.submit();
         o.dev.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level, origin: wgpu::Origin3d { x: origin[0], y: origin[1], z: origin[2] }, aspect: wgpu::TextureAspect::All },
+            to,
             data,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0] * bpp), rows_per_image: Some(size[1]) },
-            wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+            extent,
         );
     });
 }
@@ -448,7 +608,7 @@ fn alpha_mode(c: &Ctx) -> &'static str {
 /// use in this process (nothing is created for a read).
 pub fn snapshot(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
     let epoch = c.epoch;
-    if !arena::outside(|| lock(&OUTS).iter().any(|o| o.slot == slot && o.ctx == ctx && o.epoch == epoch)) {
+    if !arena::outside(|| lock(&OUTS).iter().any(|o| o.key == (slot, ctx, epoch))) {
         return None;
     }
     let alpha = alpha_mode(c);
@@ -468,6 +628,19 @@ pub fn snapshot(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>
         })
     })
     .flatten()
+}
+
+/// Buffer `id` has its bytes in the state (GlOut::restore).
+pub fn shadow(slot: usize, ctx: u32, c: &mut Ctx, id: u32) {
+    if c.bufs.get(&id).is_some_and(|b| b.data.len() != b.size) {
+        with(slot, ctx, c, |o, c| o.restore(c, id));
+    }
+}
+
+/// The frame the context's canvas shows.
+pub fn presented(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
+    let node = c.node;
+    with(slot, ctx, c, |o, _| super::super::compose::frame(slot, node, |t| readback::read_texture_rgba(&o.dev, t)))?
 }
 
 /// A new blob over the shared (never read) bytes of canvas `node`'s element image: its id tells
@@ -561,7 +734,9 @@ pub fn read_back(slot: usize, ctx: u32, c: &mut Ctx) {
         return;
     }
     let ids: Vec<u32> = c.texs.keys().copied().collect();
-    let got = with(slot, ctx, c, |o, _| {
+    let bufs: Vec<u32> = c.bufs.keys().copied().collect();
+    let got = with(slot, ctx, c, |o, c| {
+        bufs.into_iter().for_each(|id| o.restore(c, id));
         o.flush();
         let mut out = Vec::new();
         for id in ids {

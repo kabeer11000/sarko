@@ -1978,13 +1978,40 @@ impl crate::Device for super::Device {
             },
         };
 
-        let blob_fs = match desc.fragment_stage {
-            Some(ref stage) => {
-                shader_stages |= wgt::ShaderStages::FRAGMENT;
-                Some(self.load_shader(stage, desc.layout, naga::ShaderStage::Fragment, None)?)
-            }
-            None => None,
+        // sarko patch: both stages compile at once (DXC takes 50-150 ms for each).
+        let load_fs = || match desc.fragment_stage {
+            Some(ref stage) => self
+                .load_shader(stage, desc.layout, naga::ShaderStage::Fragment, None)
+                .map(Some),
+            None => Ok(None),
         };
+        let (blob_fs, sarko_vs) = match &desc.vertex_processor {
+            crate::VertexProcessor::Standard { vertex_stage, .. } => std::thread::scope(|s| {
+                // SAFETY: DXC blobs are free-threaded COM objects that nothing else holds yet.
+                struct Sent<T>(T);
+                unsafe impl<T> Send for Sent<T> {}
+                let fs = std::thread::Builder::new().spawn_scoped(s, || Sent(load_fs()));
+                let vs = self.load_shader(
+                    vertex_stage,
+                    desc.layout,
+                    naga::ShaderStage::Vertex,
+                    desc.fragment_stage.as_ref(),
+                );
+                let fs = match fs {
+                    Ok(t) => t
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                        .0,
+                    Err(_) => load_fs(), // no thread to be had
+                };
+                (fs, Some(vs))
+            }),
+            crate::VertexProcessor::Mesh { .. } => (load_fs(), None),
+        };
+        let blob_fs = blob_fs?;
+        if blob_fs.is_some() {
+            shader_stages |= wgt::ShaderStages::FRAGMENT;
+        }
         let pixel_shader = match &blob_fs {
             Some(shader) => shader.create_native_shader(),
             None => Direct3D12::D3D12_SHADER_BYTECODE::default(),
@@ -2086,15 +2113,10 @@ impl crate::Device for super::Device {
         match &desc.vertex_processor {
             &crate::VertexProcessor::Standard {
                 vertex_buffers,
-                ref vertex_stage,
+                vertex_stage: _, // compiled above
             } => {
                 shader_stages |= wgt::ShaderStages::VERTEX;
-                blob_vs = Some(self.load_shader(
-                    vertex_stage,
-                    desc.layout,
-                    naga::ShaderStage::Vertex,
-                    desc.fragment_stage.as_ref(),
-                )?);
+                blob_vs = sarko_vs.transpose()?;
 
                 for (i, (stride, vbuf)) in vertex_strides.iter_mut().zip(vertex_buffers).enumerate()
                 {

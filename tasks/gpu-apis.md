@@ -169,6 +169,46 @@ regenerates the manifest lines).
 - Limits: transform feedback, compressed textures, OES_texture_float_linear and 3D mipmaps are
   not implemented; points are 1 pixel; one bind group per draw; one `OUTS` lock for all tabs.
 
+### Fewer crossings and copies (2026-12-31)
+- Calls of numbers only, without a result, are written by webgl.js into memory native code reads
+  (`Contexts::batches`, one per realm, in the arena; op 1005 hands it out as an ArrayBuffer).
+  `gl::drain` runs them before anything looks at a context: any other GL call, present, a canvas
+  read, freeze. A new op that touches a context must drain first. The list of calls is `LATER`.
+- Canvas sizes are read again only after a width/height attribute changed (`size_changed`).
+- Ops in `js::borrows` get the page's buffers in place; they may run neither script nor GC.
+- A 2D canvas as a texture source is taken from its bitmap, not through getImageData.
+- Per-draw data of one submit goes up in one write; uniform blocks use dynamic offsets, so bind
+  groups are reused (`GlOut::groups`, cleared at flush).
+- Texture and buffer uploads of 64 KB and more go through reused mapped buffers (`out.rs` `staged`).
+- Measure with `node scripts/perf/gpu.mjs --exe <browser.exe> --runs 3` (sarko in one process, a
+  process per tab, and Edge on the same page).
+
+### Large scenes (2026-12-31, highpass.alexmichael.net against Edge)
+| 80 s into the site, fake audio | sarko | Edge |
+|---|---|---|
+| frames per second | 55 | 51-54 |
+| process with the GPU, private MB | 5800 | 6900 |
+| tab process, MB | 1800 | 1500 |
+
+sarko drew 840x536 and Edge 1174x807: the frame rate is not a like-for-like win.
+
+- **Images over 8 MB go up in bands** (`format.rs` `bands`, `remote.rs` `tex_image`); one 268 MB
+  image had doubled a queue to 512 MB. Uploads of 1 MB and more wait up to 5 s for room in the ring
+  instead of going through the pipe.
+- **Static vertex buffers of 4 KB and more keep no CPU copy in the broker** (`GlOut.away`); they are
+  read back when something needs the bytes (`restore`, `shadow`).
+- **Mip chains submit every 64 passes**: 3500 passes in one batch kept 1 GB of shared GPU memory.
+- **GPU memory blocks of 4..16 MB** (`render.rs` `memory_hints`): waste 755 -> 130 MB.
+- **Only uniforms the reachable code reads are active** (`program.rs` `members_read`), as in Edge;
+  three.js then sends half as many. Statements after `return`/`discard` compile (`glsl.rs`).
+- **A screenshot takes the frame on screen**: the drawing buffer is clear after a present.
+- `SARKO_GPU_TRACE=1` prints what the GPU memory goes to every 10 s.
+- `tests/gpu/checks.html` holds these checks; its answers were compared with Edge. It runs in
+  `--gpu-apis` and `--process`.
+- Left: MAX_TEXTURE_SIZE is 8192 (Edge 16384); no EXT_clip_control, KHR_parallel_shader_compile,
+  s3tc/bptc/rgtc, WEBGL_multi_draw, OES_draw_buffers_indexed, EXT_disjoint_timer_query_webgl2,
+  EXT_float_blend, EXT_texture_norm16; 2D canvas shadows are not drawn.
+
 ### WebGL in a content process (gl/remote.rs)
 - A content process has no GPU. It runs the same state machine as the broker: it validates and
   answers queries from its own `Ctx`, and queues the calls that change state or draw. The broker

@@ -40,6 +40,22 @@ pub fn raf_divisor() -> f64 {
     if ENERGY_SAVER.load(std::sync::atomic::Ordering::Relaxed) { 2.0 } else { 1.0 }
 }
 
+/// When a content process told the broker that it has something to paint (f64 bits; 0: it was
+/// asked for the frame since). Animation frames wait: their changes could not be shown.
+static HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// ... but no longer than this, for a broker that shows no frames (tests).
+const HOLD_MS: f64 = 100.0;
+
+pub fn hold(since: f64) {
+    HELD.store(since.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Animation frames wait until this time (0: they do not).
+pub fn held_until() -> f64 {
+    let since = f64::from_bits(HELD.load(std::sync::atomic::Ordering::Relaxed));
+    if since == 0.0 { 0.0 } else { since + HOLD_MS }
+}
+
 /// The refresh period (ms).
 pub fn period_ms() -> f64 {
     timing(0.0).0

@@ -149,6 +149,18 @@ function svgPath(p, d) {
   }
 }
 
+// A CSS color as fillStyle gives it back, or null.
+const colors = new Map([['#000000', '#000000']]);
+function color(s) {
+  let c = colors.get(s);
+  if (c === undefined) {
+    c = N(OP.canvasColor, s);
+    if (colors.size > 4096) colors.clear();
+    colors.set(s, c);
+  }
+  return c;
+}
+
 const DEFAULTS = {
   fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10,
   lineDashOffset: 0, globalAlpha: 1, globalCompositeOperation: 'source-over', font: '10px sans-serif',
@@ -157,7 +169,7 @@ const DEFAULTS = {
   letterSpacing: '0px', wordSpacing: '0px', fontKerning: 'auto', textRendering: 'auto',
 };
 // Property -> command for the ones Rust needs.
-const CMD = { fillStyle: 'fs', strokeStyle: 'ss', lineWidth: 'lw', lineCap: 'lc', lineJoin: 'lj', miterLimit: 'ml', globalAlpha: 'ga', globalCompositeOperation: 'gc', font: 'font', textAlign: 'ta', textBaseline: 'tb', direction: 'dir' };
+const CMD = { fillStyle: 'fs', strokeStyle: 'ss', lineWidth: 'lw', lineCap: 'lc', lineJoin: 'lj', miterLimit: 'ml', globalAlpha: 'ga', globalCompositeOperation: 'gc', font: 'font', textAlign: 'ta', textBaseline: 'tb', direction: 'dir', imageSmoothingEnabled: 'is' };
 
 class CanvasRenderingContext2D {
   #el; #q = []; #queued = false; #s; #stack = [];
@@ -167,14 +179,15 @@ class CanvasRenderingContext2D {
     this.#push('bp');
     this.#flush();
   }
-  get canvas() { return this.#el; }
+  get canvas() { return this.#el.__sarko_off || this.#el; }
   #push(...a) {
     this.#q.push(a.join(SEP));
-    if (!this.#queued) { this.#queued = true; queueMicrotask(() => this.#flush()); }
+    if (this.#q.length >= 4096) this.#flush(); // a loop that never ends its task
+    else if (!this.#queued) { this.#queued = true; queueMicrotask(() => { if (this.#q.length) this.#flush(); }); }
   }
   #flush() {
     this.#queued = false;
-    const el = this.canvas;
+    const el = this.#el;
     N(OP.canvasCmds, el.__sarko_id, el.width, el.height, this.#q.join('\u0001'));
     this.#q = [];
   }
@@ -193,7 +206,7 @@ class CanvasRenderingContext2D {
   // state
   save() { this.#stack.push(Object.assign({}, this.#s, { m: this.#s.m.slice(), dash: this.#s.dash.slice() })); this.#push('sv'); }
   restore() { const s = this.#stack.pop(); if (!s) return; this.#s = s; this.#push('rs'); this.#sendAll(); }
-  reset() { this.#reset(); N(OP.canvasReset, this.canvas.__sarko_id, this.canvas.width, this.canvas.height); }
+  reset() { this.#reset(); N(OP.canvasReset, this.#el.__sarko_id, this.#el.width, this.#el.height); }
   getContextAttributes() { return { alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false }; }
   isContextLost() { return false; }
 
@@ -238,7 +251,7 @@ class CanvasRenderingContext2D {
   #dir() {
     const d = this.#s.direction;
     if (d !== 'inherit') return d;
-    const el = this.canvas;
+    const el = this.#el;
     try { return el.isConnected && getComputedStyle(el).direction === 'rtl' ? 'rtl' : 'ltr'; } catch (e) { return 'ltr'; }
   }
   #sendDir() { if (this.#s.direction === 'inherit') this.#push('dir', this.#dir()); }
@@ -250,6 +263,7 @@ class CanvasRenderingContext2D {
     return m;
   }
   drawImage(img, ...a) {
+    img = (img && img.__sarko_el) || img;
     if (!img || img.__sarko_id === undefined) return;
     if (img.tagName === 'CANVAS' || img.localName === 'canvas') { const o = ctxs.get(img); if (o && o.#q.length) o.#flush(); }
     // A negative width or height names the same rectangle from its other edge: no mirroring.
@@ -263,25 +277,25 @@ class CanvasRenderingContext2D {
   createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(['L', x0, y0, x1, y1].map(String).join('\u0003')); }
   createRadialGradient(x0, y0, r0, x1, y1, r1) { return new CanvasGradient(['R', x0, y0, r0, x1, y1, r1].map(String).join('\u0003')); }
   createConicGradient() { return new CanvasGradient('C'); }
-  createPattern(img, rep) { return img && img.__sarko_id !== undefined ? new CanvasPattern(img.__sarko_id, rep || 'repeat') : null; }
+  createPattern(img, rep) { img = (img && img.__sarko_el) || img; return img && img.__sarko_id !== undefined ? new CanvasPattern(img.__sarko_id, rep || 'repeat') : null; }
   createImageData(w, h) { return typeof w === 'object' ? new ImageData(w.width, w.height) : new ImageData(Math.abs(w), Math.abs(h)); }
   getImageData(x, y, w, h) {
     this.#flush();
-    const el = this.canvas;
+    const el = this.#el;
     const s = N(OP.canvasRead, el.__sarko_id, el.width, el.height, x | 0, y | 0, w | 0, h | 0);
     if (s === null) throw tainted('getImageData', 'CanvasRenderingContext2D');
-    return new ImageData(new Uint8ClampedArray(C.unbin(s).buffer), w | 0, h | 0);
+    return new ImageData(new Uint8ClampedArray(s.buffer), w | 0, h | 0);
   }
   putImageData(d, x, y) {
     this.#flush();
-    const el = this.canvas;
-    N(OP.canvasPut, el.__sarko_id, el.width, el.height, x | 0, y | 0, d.width, d.height, C.bin(new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength)));
+    const el = this.#el;
+    N(OP.canvasPut, el.__sarko_id, el.width, el.height, x | 0, y | 0, d.width, d.height, d.data);
   }
   isPointInPath(a, b, c) {
     // ponytail: the Path2D form is not supported (answers false).
     if (a instanceof Path2D) return false;
     this.#flush();
-    const el = this.canvas;
+    const el = this.#el;
     return N(OP.pointInPath, el.__sarko_id, el.width, el.height, +a, +b, c || 'nonzero');
   }
   isPointInStroke() { return false; }
@@ -301,6 +315,11 @@ class CanvasRenderingContext2D {
           if (k === 'globalAlpha' && !(+v >= 0 && +v <= 1)) return;
           if (k === 'font') { v = parseFont(v); if (v === null) return; }
           if (ENUMS[k] && !ENUMS[k].includes(String(v))) return;
+          if (typeof DEFAULTS[k] === 'boolean') v = !!v;
+          if (k.endsWith('Style') && typeof v === 'string') {
+            if (/^currentcolor$/i.test(v)) v = this.#el.isConnected ? getComputedStyle(this.#el).color : '#000000';
+            if ((v = color(v)) === null) return;
+          }
           this.#s[k] = typeof DEFAULTS[k] === 'number' ? +v : v;
           if (k === 'lineDashOffset') this.#push('ld', fmt(v), ...this.#s.dash.map(fmt));
           else if (CMD[k]) this.#push(CMD[k], k.endsWith('Style') ? this.#style(v) : String(v));

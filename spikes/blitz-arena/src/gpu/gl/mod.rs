@@ -43,6 +43,22 @@ pub use program::Linked;
 pub struct Contexts {
     next: u32,
     pub(crate) all: HashMap<u32, Ctx>,
+    /// Calls webgl.js collected (one array per realm that uses WebGL): crossing into native code
+    /// cost more than the calls. `[end, size epoch, (argument count, context, entry point,
+    /// arguments)*]`. Run (`drain`) before anything looks at a context.
+    batches: Vec<Box<[f64]>>,
+}
+
+/// Numbers in a batch, about 1000 draws with their uniforms.
+const BATCH: usize = 8192;
+/// Those before the first call.
+const BATCH_HEAD: usize = 2;
+
+impl Contexts {
+    /// Have webgl.js read the canvas sizes again before the next draw.
+    pub(super) fn size_changed(&mut self) {
+        self.batches.iter_mut().for_each(|b| b[1] += 1.0);
+    }
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -59,6 +75,12 @@ pub struct Attrs {
 pub struct Buf {
     #[serde(skip)] // sent beside the state (remote.rs)
     pub data: Vec<u8>,
+    /// Bytes it holds. `data` is empty in a content process: its broker has them (remote.rs); and
+    /// there while only the GPU has them (out.rs `restore`).
+    pub size: usize,
+    /// Highest index of a range that was drawn: (type, offset, count) -> (rev, index).
+    #[serde(skip)]
+    pub highest: HashMap<(u32, usize, usize), (u64, Option<u32>)>,
     pub usage: u32,
     /// First binding: ELEMENT_ARRAY_BUFFER (1) or another target (2); WebGL forbids mixing.
     pub kind: u8,
@@ -419,6 +441,47 @@ fn contexts<'a>(p: *mut Root, slot: usize) -> &'a mut Contexts {
     &mut super::state(p, slot).gl
 }
 
+/// Run the collected calls.
+pub(super) fn drain(p: *mut Root, slot: usize) {
+    for k in 0..contexts(p, slot).batches.len() {
+        let mut i = BATCH_HEAD;
+        let end = std::mem::replace(&mut contexts(p, slot).batches[k][0], BATCH_HEAD as f64) as usize;
+        // No script runs in between, so the calls stay as they are.
+        while let Some((id, f, a)) = batched(&contexts(p, slot).batches[k][..end.min(BATCH)], i) {
+            i += 3 + a.len();
+            let mut vals = [0u8; 64];
+            let mut n = a.len();
+            let mut args: [Arg; 24] = std::array::from_fn(|j| a.get(j).map_or(Arg::None, |v| Arg::Num(*v)));
+            if f == api::F::uniform as usize && n > 8 {
+                // The values follow its 8 arguments, which it takes as an array.
+                for (d, v) in vals.chunks_exact_mut(4).zip(&a[8..]) {
+                    let bits = match a[4] as u32 {
+                        k::FLOAT => (*v as f32).to_bits(),
+                        k::INT => *v as i32 as u32,
+                        _ => *v as u32,
+                    };
+                    d.copy_from_slice(&bits.to_le_bytes());
+                }
+                // `vals` outlives the call.
+                args[8] = Arg::Bytes(crate::js::Bytes::Raw(vals.as_ptr(), (n - 8).min(16) * 4));
+                n = 9;
+            }
+            run(p, slot, id, f, &args[..n.min(24)]);
+        }
+    }
+}
+
+/// The call at `i` of a batch: context, entry point, arguments.
+fn batched(b: &[f64], i: usize) -> Option<(u32, usize, &[f64])> {
+    let n = *b.get(i)? as usize;
+    Some((*b.get(i + 1)? as u32, *b.get(i + 2)? as usize, b.get(i + 3..(i + 3).checked_add(n)?)?))
+}
+
+fn run(p: *mut Root, slot: usize, id: u32, f: usize, args: &[Arg]) -> Ret {
+    let Some(c) = contexts(p, slot).all.get_mut(&id) else { return Ret::Undef };
+    if remote::on() { remote::call(p, slot, id, c, f, args) } else { api::call(p, slot, id, c, f, args) }
+}
+
 /// jsdom::native for ops 1000..=1009 (via gpu::native). Runs inside the tab arena.
 pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
     let none = Arg::None;
@@ -446,14 +509,12 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
         }
         1003 => {
             // A GL call: (context, entry point, args...).
-            let cs = contexts(p, slot);
-            let Some(c) = cs.all.get_mut(&(arg(0).num() as u32)) else { return Ret::Undef };
-            let f = arg(1).num() as usize;
-            let (id, args) = (arg(0).num() as u32, &a[2.min(a.len())..]);
-            if remote::on() { remote::call(p, slot, id, c, f, args) } else { api::call(p, slot, id, c, f, args) }
+            drain(p, slot);
+            run(p, slot, arg(0).num() as u32, arg(1).num() as usize, &a[2.min(a.len())..])
         }
         1004 => {
             // Present the default framebuffer (webgl.js, once after a task that drew to it).
+            drain(p, slot);
             let id = arg(0).num() as u32;
             let st = super::state(p, slot);
             let Some(c) = st.gl.all.get_mut(&id) else { return Ret::Undef };
@@ -464,6 +525,14 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
             }
             Ret::Undef
         }
+        1005 => {
+            // The memory of a new batch, for the realm that asks.
+            let b = &mut contexts(p, slot).batches;
+            b.push(vec![0.0; BATCH].into());
+            let b = b.last_mut().expect("just pushed");
+            b[0] = BATCH_HEAD as f64;
+            Ret::Memory(b.as_mut_ptr().cast(), BATCH * 8)
+        }
         _ => Ret::Undef,
     }
 }
@@ -471,6 +540,11 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
 /// gpu::canvas_pixels for a context with a live GPU side.
 pub(super) fn snapshot(slot: usize, id: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
     if remote::on() { remote::snapshot(id, c) } else { out::snapshot(slot, id, c) }
+}
+
+/// gpu::read_back: the frame a context presented last (its drawing buffer is clear after that).
+pub(super) fn presented(slot: usize, id: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
+    if remote::on() { remote::frame(id, c) } else { out::presented(slot, id, c) }
 }
 
 /// gpu::on_freeze: read textures and default framebuffers back into the arena; drop GPU state.
@@ -487,4 +561,22 @@ pub fn on_close(slot: usize) {
         return remote::close();
     }
     out::drop_slot(slot);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A batch ends where its memory does, whatever the numbers in it say.
+    #[test]
+    fn batches() {
+        let b = [0.0, 0.0, 2.0, 7.0, 5.0, 1.5, 2.5, 0.0, 7.0, 6.0];
+        assert_eq!(batched(&b, 2), Some((7, 5, &[1.5, 2.5][..])));
+        assert_eq!(batched(&b, 7), Some((7, 6, &[][..])));
+        assert_eq!(batched(&b, 10), None);
+        assert_eq!(batched(&b[..6], 2), None);
+        for n in [f64::INFINITY, 1e300, 3.0] {
+            assert_eq!(batched(&[n, 1.0, 1.0, 1.0, 1.0], 0), None);
+        }
+    }
 }

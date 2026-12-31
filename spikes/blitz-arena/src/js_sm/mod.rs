@@ -431,27 +431,35 @@ unsafe extern "C" fn native(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bo
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
         let op = if argc > 0 && args.get(0).get().is_number() { args.get(0).get().to_number() as i32 } else { 0 };
-        call_host(cx, &args, argc, 1, |host, a| js::dispatch(host, op, a))
+        call_host(cx, &args, argc, 1, js::borrows(op), |host, a| js::dispatch(host, op, a))
     }
 }
 
-/// The bytes of an ArrayBuffer or ArrayBufferView (any element type; a cross-compartment
-/// wrapper is unwrapped), copied; empty when detached. None for other objects.
-fn buffer_bytes(o: *mut JSObject) -> Option<Vec<u8>> {
+/// Where the bytes of an ArrayBuffer or ArrayBufferView are (any element type; a cross-compartment
+/// wrapper is unwrapped), length 0 when detached. None for other objects. Good until script or
+/// GC runs; those of shared memory may change at any time.
+fn buffer_at(o: *mut JSObject) -> Option<(*const u8, usize)> {
     use mozjs::typedarray::{ArrayBuffer, ArrayBufferView};
-    // `to_vec` copies right away; no JS runs between reading the data pointer and the copy.
-    if let Ok(v) = ArrayBufferView::from(o) {
-        return Some(v.to_vec().unwrap_or_default());
+    let detached = (std::ptr::NonNull::dangling().as_ptr() as *const u8, 0);
+    // SAFETY: only addresses and lengths are taken. The view is asked directly, since mozjs's
+    // accessors assert that it is not on shared memory.
+    unsafe {
+        if let Ok(v) = ArrayBufferView::from(o) {
+            let (mut len, mut shared, mut data) = (0, false, null_mut());
+            mozjs::jsapi::GetArrayBufferViewLengthAndData(*v.underlying_object(), &mut len, &mut shared, &mut data);
+            return Some(if data.is_null() { detached } else { (data as *const u8, len) });
+        }
+        let b = ArrayBuffer::from(o).ok()?;
+        Some(b.as_slice().map_or(detached, |s| (s.as_ptr(), s.len())))
     }
-    ArrayBuffer::from(o).ok().map(|b| b.to_vec().unwrap_or_default())
 }
-
 /// `__n`: arguments from index `first` on (at most MAX_ARGS),
 /// `f(host, args)`, result into rval. False with an exception pending if it threw.
-unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
+unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, borrow: bool, f: impl FnOnce(*mut c_void, &[Arg]) -> Ret) -> bool {
     unsafe {
         let mut list: [Arg; MAX_ARGS as usize] = std::array::from_fn(|_| Arg::None);
         let n = argc.min(first + MAX_ARGS).saturating_sub(first);
+        let mut lent = 0u64;
         for (k, i) in (first..first + n).enumerate() {
             let v = args.get(i);
             let val = v.get();
@@ -461,8 +469,14 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                 Arg::Num(val.to_boolean() as i32 as f64)
             } else if val.is_number() {
                 Arg::Num(val.to_number())
-            } else if let Some(b) = if val.is_object() { buffer_bytes(val.to_object()) } else { None } {
-                Arg::Bytes(b)
+            } else if let Some((p, len)) = if val.is_object() { buffer_at(val.to_object()) } else { None } {
+                if borrow {
+                    lent |= 1 << k; // below, once no later argument can run script or GC
+                    Arg::None
+                } else {
+                    // SAFETY: just asked for; nothing ran since.
+                    Arg::Bytes(std::slice::from_raw_parts(p, len).to_vec().into())
+                }
             } else {
                 let s = if val.is_string() { val.to_string() } else { mozjs::jsapi::js::ToStringSlow(cx, v) };
                 if s.is_null() {
@@ -470,6 +484,11 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                 }
                 Arg::Str(string_of(cx, s))
             };
+        }
+        for k in (0..n as usize).filter(|k| lent >> k & 1 != 0) {
+            if let Some((p, len)) = buffer_at(args.get(first + k as u32).get().to_object()) {
+                list[k] = Arg::Bytes(js::Bytes::Raw(p, len));
+            }
         }
         // The realm the native runs in, not the entry's context (iframes call each other).
         let rc = mozjs::jsapi::JS::GetRealmPrivate(mozjs::jsapi::JS::GetCurrentRealmOrNull(cx)) as *const SmCtx;
@@ -495,6 +514,13 @@ unsafe fn call_host(cx: *mut JSContext, args: &CallArgs, argc: u32, first: u32, 
                     return false;
                 }
                 rval.set(ObjectValue(arr.get()));
+            }
+            Ret::Memory(at, len) => {
+                let b = mozjs::jsapi::JS::NewArrayBufferWithUserOwnedContents(cx, len, at as *mut c_void);
+                if b.is_null() {
+                    return false;
+                }
+                rval.set(ObjectValue(b));
             }
             Ret::List(v) => {
                 // Numbers are not GC things: a plain slice can back the HandleValueArray.

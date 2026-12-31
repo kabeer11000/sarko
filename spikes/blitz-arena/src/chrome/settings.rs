@@ -65,13 +65,17 @@ pub struct Settings {
     pub telemetry: bool,
     /// Install new releases automatically (src/update.rs).
     pub updates: bool,
-    /// Each web page in its own process (src/remote.rs; restart).
+    /// Each web page in its own process (src/remote.rs; restart). Only with the GPU renderer: a
+    /// content process shows no video on the CPU one.
     pub process_tabs: bool,
 }
 
+/// ponytail: Windows only until the Linux content process is tested; macOS has no sandbox yet.
+const PROCESS_TABS: bool = cfg!(windows);
+
 impl Default for Settings {
     fn default() -> Self {
-        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false, telemetry: true, updates: true, process_tabs: false }
+        Settings { search: DEFAULT_SEARCH, restore: true, home: String::new(), idle_secs: 90, max_live: 0, cpu: false, layers: true, zoom: 1.0, theme: "system", hud: false, suggest: true, bookmarks_bar: false, telemetry: true, updates: true, process_tabs: PROCESS_TABS }
     }
 }
 
@@ -94,7 +98,8 @@ pub fn load(dir: &Path) -> Settings {
         bookmarks_bar: get("bookmarks-bar").is_some_and(|v| v == "on"),
         telemetry: get("telemetry").is_none_or(|v| v != "off"),
         updates: get("updates").is_none_or(|v| v != "off"),
-        process_tabs: get("process-tabs").is_some_and(|v| v == "on"),
+        // Not "process-tabs": every save wrote that as "off" while off was the default.
+        process_tabs: get("tab-processes").map_or(d.process_tabs, |v| v != "off"),
     }
 }
 
@@ -117,7 +122,7 @@ pub fn save(dir: &Path, s: &Settings) {
             ("bookmarks-bar", on(s.bookmarks_bar)),
             ("telemetry", on(s.telemetry)),
             ("updates", on(s.updates)),
-            ("process-tabs", on(s.process_tabs)),
+            ("tab-processes", on(s.process_tabs)),
         ],
     );
 }
@@ -141,7 +146,9 @@ pub fn apply_env(s: &Settings) {
     if !s.layers {
         fill("SARKO_LAYERS", "0");
     }
-    if s.process_tabs {
+    // Headless runs (tests, tools) paint on the CPU too.
+    let cpu = std::env::var("SARKO_RENDER").is_ok_and(|v| v == "cpu");
+    if s.process_tabs && !cpu && !std::env::args().any(|a| a == "--headless") {
         fill("SARKO_PROCESS", "1");
     }
 }

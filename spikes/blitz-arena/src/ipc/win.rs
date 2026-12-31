@@ -288,6 +288,10 @@ impl Section {
         }
         Ok(Section { handle, ptr, len })
     }
+    /// The section behind a handle value the broker sent (`Child::share`).
+    pub fn take(token: u64, len: usize) -> io::Result<Section> {
+        Section::map(Owned::check(token as usize as Handle, "shared section")?, len)
+    }
 }
 
 impl Drop for Section {
@@ -652,9 +656,18 @@ impl Child {
     /// there). The broker opens snapshot files: the sandboxed content process cannot.
     pub fn send_file(&self, f: &std::fs::File) -> io::Result<u64> {
         use std::os::windows::io::AsRawHandle;
+        self.give(f.as_raw_handle() as Handle)
+    }
+
+    /// Let the process map `s` too: what its `Section::take` needs.
+    pub fn share(&self, s: &Section) -> io::Result<u64> {
+        self.give(s.handle.0)
+    }
+
+    fn give(&self, h: Handle) -> io::Result<u64> {
         let mut out: Handle = std::ptr::null_mut();
         // Safety: both process handles are valid; `out` is only meaningful in the child.
-        if unsafe { DuplicateHandle(GetCurrentProcess(), f.as_raw_handle() as Handle, self.process.0, &mut out, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+        if unsafe { DuplicateHandle(GetCurrentProcess(), h, self.process.0, &mut out, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
             return Err(last_err("DuplicateHandle"));
         }
         Ok(out as u64)

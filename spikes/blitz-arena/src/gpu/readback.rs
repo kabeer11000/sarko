@@ -201,11 +201,11 @@ pub(super) fn read_texture_all(d: &Dev, t: &wgpu::Texture) -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// A region of one mip and layer, tightly packed: (bytes, bytes per texel).
-pub(super) fn read_region(d: &Dev, t: &wgpu::Texture, mip: u32, layer: u32, x: u32, y: u32, w: u32, h: u32, aspect: wgpu::TextureAspect) -> Option<(Vec<u8>, u32)> {
+/// `f` on a region of one mip and layer as the GPU wrote it: (bytes, bytes per row, per texel).
+pub(super) fn read_region<R>(d: &Dev, t: &wgpu::Texture, mip: u32, layer: u32, x: u32, y: u32, w: u32, h: u32, aspect: wgpu::TextureAspect, f: impl FnOnce(&[u8], usize, usize) -> R) -> Option<R> {
     let bpp = t.format().block_copy_size(Some(aspect)).or_else(|| t.format().block_copy_size(None))?;
     if w == 0 || h == 0 {
-        return Some((Vec::new(), bpp));
+        return None;
     }
     let row = (w * bpp).div_ceil(256) * 256;
     let buf = d.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -220,7 +220,6 @@ pub(super) fn read_region(d: &Dev, t: &wgpu::Texture, mip: u32, layer: u32, x: u
     if !map_all(d, &[&buf]) {
         return None;
     }
-    let mut out = Vec::with_capacity((w * h * bpp) as usize);
-    unpad(bpp, size, row, &buf.get_mapped_range(..).ok()?, &mut out);
-    Some((out, bpp))
+    let v = buf.get_mapped_range(..).ok()?;
+    Some(f(&v, row as usize, bpp as usize))
 }

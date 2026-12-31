@@ -2,6 +2,7 @@
 //! (texImage*/texSubImage*: format/type/unpack state -> tightly packed wgpu texels) and of
 //! readPixels results.
 
+use std::borrow::Cow;
 use super::k::*;
 use vello::wgpu::TextureFormat as T;
 
@@ -99,6 +100,11 @@ pub fn fmt(internal: u32) -> Option<Fmt> {
     }
 }
 
+/// Whether OES_texture_float_linear (once script asked for it) makes `internal` filterable.
+pub fn float_linear(c: &super::Ctx, internal: u32) -> bool {
+    matches!(internal, R32F | RG32F | RGBA32F | RGB32F) && c.extensions.iter().any(|e| e == "OES_texture_float_linear")
+}
+
 /// Bytes per pixel of client data in (format, type).
 pub fn pixel_bytes(format: u32, ty: u32) -> Option<u32> {
     let comps = match format {
@@ -154,6 +160,39 @@ pub fn row_stride(u: &Unpack, bpp: u32, w: u32) -> u32 {
     len.div_ceil(u.alignment.max(1)) * u.alignment.max(1)
 }
 
+/// Rows y..y+h of images z..z+d of a client image, as an image of its own: the client bytes at
+/// start..start+len under the same unpack state.
+pub struct Band {
+    pub y: u32,
+    pub z: u32,
+    pub h: u32,
+    pub d: u32,
+    pub start: usize,
+    pub len: usize,
+}
+
+/// A (w, h, d) client image in bands of about `max` bytes. Empty: it has to go whole.
+pub fn bands(u: &Unpack, bpp: u32, w: u32, h: u32, d: u32, max: usize) -> Vec<Band> {
+    let row = row_stride(u, bpp, w) as usize;
+    if w == 0 || h == 0 || u.skip_images > 0 {
+        return Vec::new();
+    }
+    let rows = if u.image_height > 0 { u.image_height } else { h } as usize;
+    let (bh, bd) = match max / (rows * row) {
+        0 => (((max / row).max(1) as u32).min(h), 1),
+        n => (h, n as u32),
+    };
+    let mut v = Vec::new();
+    for z in (0..d).step_by(bd as usize) {
+        for y in (0..h).step_by(bh as usize) {
+            let (h1, d1) = (bh.min(h - y), bd.min(d - z));
+            let from = if u.flip_y { h - y - h1 } else { y };
+            v.push(Band { y, z, h: h1, d: d1, start: (z as usize * rows + from as usize) * row, len: client_size(u, bpp, w, h1, d1) as usize });
+        }
+    }
+    v
+}
+
 fn half(v: f32) -> u16 {
     let b = v.to_bits();
     let sign = ((b >> 16) & 0x8000) as u16;
@@ -207,7 +246,7 @@ fn texel(f: &Fmt, format: u32, ty: u32, p: &[u8], out: &mut Vec<u8>) {
 /// Client pixels -> tightly packed wgpu texels for a (w, h, d) region, honouring the unpack
 /// state (alignment, row length, skips, flipY, premultiplyAlpha). `data` must hold
 /// `client_size` bytes. None: a combination not converted here.
-pub fn convert(f: &Fmt, format: u32, ty: u32, u: &Unpack, w: u32, h: u32, d: u32, data: &[u8]) -> Option<Vec<u8>> {
+pub fn convert<'a>(f: &Fmt, format: u32, ty: u32, u: &Unpack, w: u32, h: u32, d: u32, data: &'a [u8]) -> Option<Cow<'a, [u8]>> {
     let bpp = pixel_bytes(format, ty)? as usize;
     let row = row_stride(u, bpp as u32, w) as usize;
     let rows = if u.image_height > 0 { u.image_height } else { h } as usize;
@@ -227,9 +266,15 @@ pub fn convert(f: &Fmt, format: u32, ty: u32, u: &Unpack, w: u32, h: u32, d: u32
                 }
             }
         }
-        return Some(out);
+        return Some(out.into());
     }
-    let mut out = Vec::with_capacity(w as usize * h as usize * d as usize * tb);
+    let premultiply_ = u.premultiply && matches!(f.wgpu, T::Rgba8Unorm | T::Rgba8UnormSrgb);
+    let len = w as usize * h as usize * d as usize * tb;
+    if plain && !u.flip_y && !premultiply_ && row == w as usize * bpp && rows == h as usize {
+        let at = u.skip_images as usize * rows * row + u.skip_rows as usize * row + u.skip_pixels as usize * bpp;
+        return data.get(at..at + len).map(Cow::Borrowed);
+    }
+    let mut out = Vec::with_capacity(len);
     for z in 0..d as usize {
         for y in 0..h as usize {
             let sy = if u.flip_y { h as usize - 1 - y } else { y };
@@ -244,15 +289,18 @@ pub fn convert(f: &Fmt, format: u32, ty: u32, u: &Unpack, w: u32, h: u32, d: u32
             }
         }
     }
-    if u.premultiply && matches!(f.wgpu, T::Rgba8Unorm | T::Rgba8UnormSrgb) {
+    if premultiply_ {
         premultiply(&mut out);
     }
-    Some(out)
+    Some(out.into())
 }
 
 pub fn premultiply(px: &mut [u8]) {
     for p in px.chunks_exact_mut(4) {
         let a = p[3] as u32;
+        if a == 255 {
+            continue;
+        }
         for c in &mut p[..3] {
             *c = ((*c as u32 * a + 127) / 255) as u8;
         }
@@ -261,12 +309,14 @@ pub fn premultiply(px: &mut [u8]) {
 
 /// Straight RGBA8 from a DOM source (img, canvas, ImageData) -> client data in (format, type)
 /// (the texImage2D(..., source) overloads: the browser converts to the requested type).
-pub fn from_rgba(rgba: &[u8], format: u32, ty: u32) -> Option<Vec<u8>> {
+pub fn from_rgba(rgba: &[u8], format: u32, ty: u32) -> Option<Cow<'_, [u8]>> {
+    if matches!((format, ty), (RGBA | RGBA_INTEGER | SRGB_ALPHA_EXT, UNSIGNED_BYTE)) {
+        return Some(rgba[..rgba.len() / 4 * 4].into());
+    }
     let mut out = Vec::new();
     for p in rgba.chunks_exact(4) {
         let f = |c: u8| c as f32 / 255.0;
         match (format, ty) {
-            (RGBA | RGBA_INTEGER | SRGB_ALPHA_EXT, UNSIGNED_BYTE) => out.extend_from_slice(p),
             (RGB | RGB_INTEGER | SRGB_EXT, UNSIGNED_BYTE) => out.extend_from_slice(&p[..3]),
             (RG | RG_INTEGER, UNSIGNED_BYTE) => out.extend_from_slice(&p[..2]),
             (RED | RED_INTEGER | LUMINANCE, UNSIGNED_BYTE) => out.push(p[0]),
@@ -286,5 +336,27 @@ pub fn from_rgba(rgba: &[u8], format: u32, ty: u32) -> Option<Vec<u8>> {
             _ => return None,
         }
     }
-    Some(out)
+    Some(out.into())
+}
+
+/// An image converted in bands is the image converted whole, whatever the unpack state.
+#[test]
+fn bands_are_the_whole() {
+    let (w, h, d) = (5u32, 7u32, 3u32);
+    let f = fmt(sized(RGBA, RGBA, UNSIGNED_BYTE).unwrap()).unwrap();
+    let base = Unpack::default();
+    for u in [base, Unpack { flip_y: true, ..base }, Unpack { row_length: 6, skip_pixels: 1, skip_rows: 2, image_height: 9, alignment: 8, ..base }] {
+        let data: Vec<u8> = (0..client_size(&u, 4, w, h, d)).map(|i| (i * 7 % 251) as u8).collect();
+        let whole = convert(&f, RGBA, UNSIGNED_BYTE, &u, w, h, d, &data).unwrap();
+        let layer = (w * h * 4) as usize;
+        for max in [1, 50, 200, 400, 1 << 20] {
+            let mut got = vec![0u8; whole.len()];
+            for b in bands(&u, 4, w, h, d, max) {
+                let part = convert(&f, RGBA, UNSIGNED_BYTE, &u, w, b.h, b.d, &data[b.start..b.start + b.len]).unwrap();
+                let at = b.z as usize * layer + (b.y * w * 4) as usize;
+                got[at..at + part.len()].copy_from_slice(&part);
+            }
+            assert!(got == whole.as_ref(), "{u:?} max {max}");
+        }
+    }
 }

@@ -146,6 +146,13 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("GLSL features + drawImage of a WebGL canvas", sh == "255,255,255,255 255,255,255,255 err 0", sh.chars().take(300).collect());
     let fe = eval(app, 1, "window.__features");
     c.check("WebGL antialiasing, attribute formats, mipmaps, resolve, feedback loop", fe == "ok", fe);
+    app.new_tab(&page("checks.html"));
+    app.active = 2;
+    wait(app, 2, "window.__checks !== undefined", 20);
+    let t = eval(app, 2, "window.__checks");
+    c.check("WebGL buffers, large images, uniforms; OffscreenCanvas, ImageBitmap", t == "checks|ok", t);
+    app.close_tab(2);
+    app.active = 1;
     // Hibernate (reads GPU contents into the arena) and revive in a new process.
     app.renderer = None;
     app.save_session();

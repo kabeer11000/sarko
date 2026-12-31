@@ -67,6 +67,9 @@ impl A<'_> {
     pub fn bytes(&self, i: usize) -> &[u8] {
         self.0.get(i).map_or(&[], Arg::bytes)
     }
+    pub fn bytes_mut(&self, i: usize) -> &mut [u8] {
+        self.0.get(i).map_or(&mut [], Arg::bytes_mut)
+    }
     pub fn none(&self, i: usize) -> bool {
         self.0.get(i).is_none_or(Arg::is_none)
     }
@@ -277,11 +280,12 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: usize, args: &[
         F::bindBuffer => bind_buffer(c, a.u(0), a.u(1)),
         F::isBuffer => return Ret::Bool(c.bufs.get(&a.u(0)).is_some_and(|b| b.kind != 0)),
         F::bufferData => buffer_data(c, &a),
-        F::bufferSubData => buffer_sub_data(c, &a),
-        F::copyBufferSubData => copy_buffer(c, &a),
+        F::bufferSubData => buffer_sub_data(slot, ctx, c, &a),
+        F::copyBufferSubData => copy_buffer(slot, ctx, c, &a),
         F::getBufferSubData => {
             let Some(id) = bound_buffer(c, a.u(0)).filter(|&b| b != 0) else { return err_null(c, INVALID_OPERATION) };
             let (off, len) = (a.n(1) as usize, a.n(2) as usize);
+            super::out::shadow(slot, ctx, c, id);
             let data = &c.bufs[&id].data;
             return match data.get(off..off + len) {
                 Some(d) => Ret::Bytes(d.to_vec()),
@@ -625,22 +629,34 @@ fn buffer_data(c: &mut Ctx, a: &A) {
     if id == 0 {
         return c.error(INVALID_OPERATION);
     }
-    let data = if a.none(1) {
-        let Some(z) = zeros(a.n(2) as usize) else { return c.error(OUT_OF_MEMORY) };
-        z
-    } else {
-        a.bytes(1).to_vec()
-    };
+    let away = super::remote::on();
     let b = c.bufs.get_mut(&id).expect("bound buffers exist");
-    b.data = data;
+    let len = if a.none(1) { a.n(2) as usize } else { a.bytes(1).len() };
     b.usage = a.u(3);
-    b.ver += 1;
     b.rev += 1;
+    if away {
+        b.size = len;
+        return;
+    }
+    if len > 0 && len == b.data.len() {
+        // Per-frame updates: same memory, same GPU buffer.
+        if a.none(1) { b.data.fill(0) } else { b.data.copy_from_slice(a.bytes(1)) }
+        b.dirty = Some((0, len));
+        return;
+    }
+    if a.none(1) {
+        let Some(z) = zeros(len) else { return c.error(OUT_OF_MEMORY) };
+        b.data = z;
+    } else {
+        b.data = a.bytes(1).to_vec();
+    }
+    b.size = len;
+    b.ver += 1;
     b.dirty = None;
 }
 
 /// bufferSubData(target, offset, data)
-fn buffer_sub_data(c: &mut Ctx, a: &A) {
+fn buffer_sub_data(slot: usize, ctx: u32, c: &mut Ctx, a: &A) {
     let Some(id) = bound_buffer(c, a.u(0)) else { return c.error(INVALID_ENUM) };
     if a.n(1) < 0.0 {
         return c.error(INVALID_VALUE);
@@ -650,9 +666,14 @@ fn buffer_sub_data(c: &mut Ctx, a: &A) {
     }
     let (off, d) = (a.n(1) as usize, a.bytes(2));
     let b = c.bufs.get_mut(&id).expect("bound buffers exist");
-    if off + d.len() > b.data.len() {
+    if off + d.len() > b.size {
         return c.error(INVALID_VALUE);
     }
+    if super::remote::on() {
+        return;
+    }
+    super::out::shadow(slot, ctx, c, id);
+    let b = c.bufs.get_mut(&id).expect("bound buffers exist");
     b.data[off..off + d.len()].copy_from_slice(d);
     let (s, e) = b.dirty.unwrap_or((off, off + d.len()));
     b.dirty = Some((s.min(off), e.max(off + d.len())));
@@ -660,7 +681,7 @@ fn buffer_sub_data(c: &mut Ctx, a: &A) {
 }
 
 /// copyBufferSubData(read target, write target, read offset, write offset, size): on the shadows.
-fn copy_buffer(c: &mut Ctx, a: &A) {
+fn copy_buffer(slot: usize, ctx: u32, c: &mut Ctx, a: &A) {
     let (Some(r), Some(w)) = (bound_buffer(c, a.u(0)), bound_buffer(c, a.u(1))) else { return c.error(INVALID_ENUM) };
     if r == 0 || w == 0 {
         return c.error(INVALID_OPERATION);
@@ -673,15 +694,16 @@ fn copy_buffer(c: &mut Ctx, a: &A) {
         return c.error(INVALID_OPERATION);
     }
     let (ro, wo, n) = (ro as usize, wo as usize, n as usize);
-    let src = c.bufs[&r].data.get(ro..ro + n).map(<[u8]>::to_vec);
-    let Some(src) = src else { return c.error(INVALID_VALUE) };
-    if r == w && ro.max(wo) < ro.min(wo) + n {
+    if ro + n > c.bufs[&r].size || wo + n > c.bufs[&w].size || r == w && ro.max(wo) < ro.min(wo) + n {
         return c.error(INVALID_VALUE);
     }
+    if super::remote::on() {
+        return;
+    }
+    super::out::shadow(slot, ctx, c, r);
+    super::out::shadow(slot, ctx, c, w);
+    let src = c.bufs[&r].data[ro..ro + n].to_vec();
     let b = c.bufs.get_mut(&w).expect("bound");
-    if wo + n > b.data.len() {
-        return c.error(INVALID_VALUE);
-    }
     b.data[wo..wo + n].copy_from_slice(&src);
     let (s, e) = b.dirty.unwrap_or((wo, wo + n));
     b.dirty = Some((s.min(wo), e.max(wo + n)));

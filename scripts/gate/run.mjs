@@ -74,6 +74,9 @@ function frames(presents, from, to) {
   };
 }
 
+// Memory and CPU of the browser and its tab processes (the frame log knows the window process only).
+const mem = st => ({ private_mb: r1(st.private_mb), ws_mb: r1(st.ws_mb), private_ws_mb: r1(st.private_ws_mb) });
+const FCP = `performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null`;
 const frameLog = (cdp, s, since = 0) => cdp.send('Sarko.getFrameLog', { sinceUs: since }, s);
 
 // The page's main scroller and how far it can scroll (px, capped): the document, or the visible
@@ -187,9 +190,10 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     let fl = await guard('frame log', () => frameLog(cdp, s, start));
     v.renderer = fl.renderer;
     v.scale = fl.scale;
-    v.fcp_ms = r1(fl.firstPaintMs);
+    v.fcp_ms = r1(await guard('first paint', () => evaluate(cdp, s, FCP)));
     v.viewport = await guard('viewport', () => evaluate(cdp, s, '[innerWidth, innerHeight]'));
-    v.mem_load = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
+    const st0 = treeStats(b.proc.pid);
+    v.mem_load = mem(st0);
     // Idle without input (2 x T.idle): CPU over all of it; presents over the first half.
     const idle0 = fl;
     await sleep(T.idle);
@@ -197,9 +201,9 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
     v.idle_anim = frames(mid.presents, idle0.now, mid.now);
     v.idle_anim.animating = v.idle_anim.frames >= 30;
     await sleep(T.idle);
-    fl = await frameLog(cdp, s, idle0.now);
-    v.idle_cpu_ms_per_s = r1((fl.cpuMs - idle0.cpuMs) / ((fl.now - idle0.now) / 1e6));
-    v.mem_idle = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576), private_ws_mb: r1(treeStats(b.proc.pid).private_ws_mb) };
+    const st1 = treeStats(b.proc.pid);
+    v.idle_cpu_ms_per_s = r1((st1.cpu_ms - st0.cpu_ms) / ((st1.at - st0.at) / 1000));
+    v.mem_idle = { ...mem(st1), processes: st1.processes };
     if (!lowPower) {
       const shot = await guard('screenshot', () => screenshot(cdp, s, join(dir, 'sarko.png')));
       const ref = join(ARCHIVES, site.name, 'edge.png');
@@ -213,13 +217,11 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       }
     }
     v.scroll = await guard('scroll', () => scrollTest(cdp, s, true));
-    fl = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
-    v.mem_scroll = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576), private_ws_mb: r1(treeStats(b.proc.pid).private_ws_mb) };
+    v.mem_scroll = mem(treeStats(b.proc.pid));
     if (long) {
       const wait = 60000 - (Date.now() - (start / 1000));
       if (wait > 0) await sleep(wait);
-      fl = await frameLog(cdp, s, start);
-      v.mem_60s = { private_mb: r1(fl.privateBytes / 1048576), ws_mb: r1(fl.workingSet / 1048576) };
+      v.mem_60s = mem(treeStats(b.proc.pid));
     }
     if (!lowPower) {
       // Hibernate/revive cycles in this process: memory after the first vs after the fifth.
@@ -237,8 +239,7 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
         for (let k = 0; k < T.cycles; k++) {
           const h = await guard('hibernate', hibernate);
           const w = await guard('revive', () => cdp.send('Sarko.revive', { targetId }, undefined, 30000));
-          const m = await frameLog(cdp, s, Number.MAX_SAFE_INTEGER);
-          cyc.push({ hib_ms: r1(h.ms), revive_ms: r1(w.ms), snapshot_mb: r1(h.bytes / 1048576), private_mb: r1(m.privateBytes / 1048576), ws_mb: r1(m.workingSet / 1048576) });
+          cyc.push({ hib_ms: r1(h.ms), revive_ms: r1(w.ms), snapshot_mb: r1(h.bytes / 1048576), ...mem(treeStats(b.proc.pid)) });
         }
         v.cycles = cyc;
         v.cycle_growth_pct = r1((cyc.at(-1).private_mb - cyc[0].private_mb) * 100 / cyc[0].private_mb);
@@ -265,9 +266,14 @@ async function runSarko(site, { proxyPort, lowPower = false, revive = true, long
       // Saved as a snapshot (session.txt: `slot:stamp`, session.rs), or as a bare URL that the relaunch
       // reloads (the tab never got quiet enough to hibernate)? The active tab is revived at
       // start either way, so its live state after relaunch says nothing.
-      const sess = existsSync(join(data, 'session.txt')) ? readFileSync(join(data, 'session.txt'), 'utf8').split('\n') : [];
+      // `@id.base`: a tab in its own process, whose snapshot is named in session-proc.txt (ipc/tabs.rs).
+      const lines = f => (existsSync(join(data, f)) ? readFileSync(join(data, f), 'utf8').split('\n') : []);
+      const sess = lines('session.txt');
       const active = +(sess[0]?.split('\t')[1] ?? 0);
-      const restored = /^\d+(:[0-9a-f]+)?$/.test(sess[1 + active]?.split('\t')[0] ?? '') ? 'hibernated' : 'reloaded';
+      const saved = sess[1 + active]?.split('\t')[0] ?? '';
+      const own = /^@(\d+)\./.exec(saved)?.[1];
+      const snap = own ? lines('session-proc.txt').map(l => l.split('\t')).find(l => l[0] === own)?.[1] ?? '-' : saved;
+      const restored = snap !== '-' && (own || /^\d+(:[0-9a-f]+)?$/.test(snap)) ? 'hibernated' : 'reloaded';
       b = await guard('relaunch', () => launch(false));
       const t = await guard('attach after relaunch', () => attachFirstPage(b.cdp));
       await b.cdp.send('Runtime.enable', {}, t.s);
@@ -452,7 +458,7 @@ async function loadOnly(n) {
     const one = async (name, b, s) => {
       const nav = await navigate(b.cdp, s, site.url);
       await sleep(500);
-      const t = name === 'sarko' ? { fcp_ms: r1((await frameLog(b.cdp, s)).firstPaintMs) }
+      const t = name === 'sarko' ? { fcp_ms: r1(await evaluate(b.cdp, s, FCP)) }
         : await evaluate(b.cdp, s, `({ fcp_ms: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN) })`);
       runs[name].push({ ...nav, ...t });
     };

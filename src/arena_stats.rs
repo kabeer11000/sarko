@@ -46,6 +46,26 @@ pub fn used(slot: usize) -> usize {
     unsafe { super::header(slot) }.top
 }
 
+/// (bytes in live allocations, free large blocks from the lowest address up) of a mapped slot.
+/// Diagnostics: walks the free list under the slot's lock.
+#[allow(dead_code)]
+pub fn free_blocks(slot: usize) -> (usize, Vec<usize>) {
+    super::shared::locked(slot, || {
+        // Safety: mapped (caller) and locked; large free blocks are [next, size].
+        unsafe {
+            let h = super::header(slot);
+            let (mut out, mut b) = (Vec::new(), h.large);
+            super::outside(|| {
+                while b != 0 {
+                    out.push(*((b + 8) as *const usize));
+                    b = *(b as *const usize);
+                }
+            });
+            (h.live, out)
+        }
+    })
+}
+
 /// Start counting (call before any tab exists).
 pub fn enable() {
     ON.store(true, Relaxed);

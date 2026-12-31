@@ -74,7 +74,7 @@ Measured with the bench + corpus, not by feel:
   (example.com boot 63 -> 18 ms); template snapshots, disk XDR (open) -- boot-fast.md
 - [todo] P0 Incremental hibernate: rewrite only dirty chunks of a revived arena
 - [todo] P1 Decoded images out of the arena (outside cache keyed by content hash, rebuilt on
-  revive); then shrink slots back from 4 GiB
+  revive); then shrink slots back from 8 GiB
 - [todo] P1 Saved last frame per tab (show instantly on revive while GPU state rebuilds)
 - [todo] P1 GC/compaction before hibernate (QuickJS JS_RunGC; arena free-list coalescing done 2026-12-14)
 - [todo] P2 Cross-tab page dedup (identical framework code pages), compressed cold snapshots
@@ -225,8 +225,7 @@ Measured with the bench + corpus, not by feel:
   weak and dropped after GC (bindings/sm.rs `weak`, web/mod.rs `reap`); a tab within 256 MB of
   its slot's end is unloaded (engine.rs `discard_full`). 6 of 6 runs pass, that tab's top stays
   under 3.0 GB.
-- [todo] P2 slot headroom: the JIT code pool reserves about 2 GB of every 4 GiB slot, and Twitch
-  reserves 1.2 GB more (top 3.6 GB right after load). Cap the pool or enlarge slots.
+- [done] P2 slot headroom: slots are 8 GiB since 2026-12-31 (the JIT code pool reserves 2 GB of each).
 - [todo] P2 detached subtrees with more than one reflector, or with images, forms, custom elements
   or shadow trees, are still never freed (sitefix.md).
 - [todo] P2 jsrevive's "selector queries add no heap pointers" audit is flaky (base fails 1 of
@@ -416,9 +415,6 @@ three.js demo and Google, console output:
 - Idle CPU check (2026-12-27, release after alpha-20261227-3): A/B vs -3 on a busy machine read panes 585/478/415 vs 462/418/387 ms/s, icon-kitchen 103/39/23 vs 21/21/29. Re-measure on a quiet machine; suspect the guard polling while a slot is busy (render_gpu.rs). RESOLVED same day: quiet-machine medians new/-5/-3 panes 395/395/372, icon-kitchen 23/23/23, bing 75/88/78.
 
 - Shipped shaders (2026-12-28): tasks/patches/shipped-shaders.patch held back. With it, --selftest --jsrevive under SARKO_TEST_DLL_UPDATE=1 fails 8/8 (one DLL word in a rw section not found again; without it 4/4 pass, alpha-20261227-8 8/8). Saves only the first launch after an update.
-- [todo] P2 slot headroom: the JIT code pool reserves 2 GB of every 4 GiB slot, and Twitch
-  reserves one more 1 GiB + 64 KiB span (32 MB committed; most likely a WebAssembly memory
-  maximum), so its top is 3.6 GB while only 422 MB is committed. Cap the pool or enlarge slots.
 - [done] detached trees with several reflectors, forms, controls, SVG shapes and images are
   freed in the engine's own collections (bindings/sm.rs `group`): the reflectors of one tree
   keep each other alive, so any reference keeps all of it. Still kept: trees whose top has no

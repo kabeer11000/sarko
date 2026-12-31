@@ -93,6 +93,12 @@ impl Section {
         }
         Ok(Section { handle, ptr: p as *mut u8, len })
     }
+    // ponytail: no sections after spawn (WebGL payloads go through the pipe): descriptors come
+    // on one socket in send order, and a snapshot file may be on its way to another thread.
+    // Tag them to lift it.
+    pub fn take(_token: u64, _len: usize) -> io::Result<Section> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 impl Drop for Section {
@@ -245,6 +251,10 @@ pub fn probe_os() -> Vec<(&'static str, bool)> {
 }
 
 impl Child {
+    pub fn share(&self, _s: &Section) -> io::Result<u64> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// Pass a duplicate of `f` to the process (received by `take_file`); returns 0.
     pub fn send_file(&self, f: &File) -> io::Result<u64> {
         use std::os::fd::AsRawFd;

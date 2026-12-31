@@ -213,9 +213,9 @@ fn net_event(tab: u64, method: &'static str, params: serde_json::Value) {
     wake();
 }
 
-impl crate::net::Interceptor for Tap {
-    fn before(&self, req: &mut crate::net::RequestInfo) -> crate::net::Verdict {
-        let v = self.0.as_ref().map_or(crate::net::Verdict::Allow, |i| i.before(req));
+impl Tap {
+    /// Report a request as sent (or blocked).
+    fn sent(&self, req: &crate::net::RequestInfo, v: crate::net::Verdict) -> crate::net::Verdict {
         if own_request(&req.url) {
             return v;
         }
@@ -235,6 +235,17 @@ impl crate::net::Interceptor for Tap {
             net_event(req.tab, "Network.loadingFailed", serde_json::json!({ "requestId": format!("{}.{}", req.tab, req.req), "timestamp": now_s(), "type": kind_type(req.kind), "errorText": e, "blockedReason": "inspector" }));
         }
         v
+    }
+}
+
+impl crate::net::Interceptor for Tap {
+    fn before(&self, req: &mut crate::net::RequestInfo) -> crate::net::Verdict {
+        let v = self.0.as_ref().map_or(crate::net::Verdict::Allow, |i| i.before(req));
+        self.sent(req, v)
+    }
+    fn before_streaming(&self, req: &mut crate::net::RequestInfo, sink: crate::net::PartSink) -> crate::net::Verdict {
+        let v = self.0.as_ref().map_or(crate::net::Verdict::Allow, |i| i.before_streaming(req, sink));
+        self.sent(req, v)
     }
     fn is_download(&self, req: &crate::net::RequestInfo, head: &crate::net::Head) -> bool {
         self.0.as_ref().is_some_and(|i| i.is_download(req, head))

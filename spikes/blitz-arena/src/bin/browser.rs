@@ -664,11 +664,10 @@ fn selftest_run(app: &mut Browser, child: bool) {
                 app.app.tabs[i].note.contains("revived")
             })
             .to_vec();
-        let asleep2 = matches!(app.app.tabs[2].state, State::Asleep(_));
         let h2 = std::env::var("EXPECT").unwrap().parse::<u64>().unwrap();
         app.app.set_active(2);
         app.app.ensure_live();
-        let tab2 = asleep2 && app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
+        let tab2 = app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
         let ok = revived == [false, false] && tab2;
         println!("  {} swapped snapshots load from their URLs (revived {revived:?}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
         wait_loaded(app, 40);

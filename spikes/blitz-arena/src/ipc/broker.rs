@@ -4,8 +4,10 @@
 
 use super::os::{self, Child, Sandbox, Section};
 use super::{recv, send, services, Msg};
+use crate::net::Response;
 use std::fs::File;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering::{Relaxed, SeqCst}};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,8 +48,20 @@ pub struct Content {
     pub injected: std::sync::atomic::AtomicU64,
     /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
     pub proto: u32,
+    pub flight: Arc<Flight>,
     /// The browser's id of the tab this process shows (0: none yet): popups::serve.
     pub tab: Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// The frame between a process and the window loop.
+#[derive(Default)]
+pub struct Flight {
+    /// `Render` was sent and its frame is not taken from the section yet.
+    pub busy: AtomicBool,
+    /// How the pipe reader answers `Dirty` while nothing is in flight: 0 it leaves that to the
+    /// window loop, 1 `Render` pixels, 2 a scene. The loop waits for the display most of the
+    /// time; asking from there showed a new frame on every second refresh only.
+    pub auto: std::sync::atomic::AtomicU8,
 }
 
 struct MediaOwner(u32);
@@ -55,7 +69,6 @@ struct MediaOwner(u32);
 impl Drop for MediaOwner {
     fn drop(&mut self) {
         crate::media::gone(self.0);
-        crate::gpu::gl::remote::gone(self.0);
     }
 }
 
@@ -87,9 +100,17 @@ impl Content {
         // drops it.
         let tab: Arc<std::sync::atomic::AtomicU64> = Arc::default();
         let served = services::Served::new(child.pid, tx.clone(), Arc::downgrade(&child), o.snap_dir.to_path_buf(), tab.clone());
+        let sharer = Arc::downgrade(&child);
+        let flight: Arc<Flight> = Arc::default();
+        let frames = flight.clone();
         std::thread::spawn(move || {
             // The process's media players and audio go with it, however this thread ends.
             let _media = MediaOwner(pid);
+            let mut gl: Option<crate::gpu::gl::remote::Worker> = None;
+            // Requests wanted in parts; true once the page gave up on one.
+            let streams: Arc<Mutex<std::collections::HashMap<u32, Arc<AtomicBool>>>> = Arc::default();
+            // Cache API bodies whose message is still to come, no more than one origin may store.
+            let mut bodies = Vec::new();
             loop {
             match recv(&mut from) {
                 // In arrival order, as `Call`s are (media/proxy.rs).
@@ -109,21 +130,51 @@ impl Content {
                     }
                 }
                 Ok(Some(Msg::Gl { id, op, ctx, data })) => {
-                    let res = crate::gpu::gl::remote::serve(pid, op, ctx, data);
+                    let tx = net_tx.clone();
+                    let reply = move |res| drop(send(&mut *tx.lock().unwrap(), &Msg::CallDone { id, res: Ok(res) }));
+                    let share = |s: &Section| sharer.upgrade().and_then(|c| c.share(s).ok());
+                    gl.get_or_insert_with(|| crate::gpu::gl::remote::Worker::new(pid)).send(share, op, ctx, data, (id != 0).then(|| Box::new(reply) as _));
+                }
+                Ok(Some(Msg::Cache { id, op, key, args, data })) => {
+                    if bodies.len() + data.len() <= 128 << 20 {
+                        bodies.extend(data);
+                    }
                     if id != 0 {
-                        let _ = send(&mut *net_tx.lock().unwrap(), &Msg::CallDone { id, res: Ok(res) });
+                        // Cut short above: `serve` refuses it.
+                        let res = crate::web::serve_cache(op as i32, &key, &args, &std::mem::take(&mut bodies));
+                        let _ = send(&mut *net_tx.lock().unwrap(), &Msg::CallDone { id, res });
+                    }
+                }
+                Ok(Some(Msg::Stream { id, on: true })) => drop(streams.lock().unwrap().insert(id, Arc::default())),
+                Ok(Some(Msg::Stream { id, on: false })) => {
+                    if let Some(gone) = streams.lock().unwrap().get(&id) {
+                        gone.store(true, Relaxed);
                     }
                 }
                 Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
-                    let (tx, mtx) = (net_tx.clone(), mtx.clone());
+                    let (tx, mtx, streams) = (net_tx.clone(), mtx.clone(), streams.clone());
                     std::thread::spawn(move || {
+                        let gone = streams.lock().unwrap().get(&id).cloned();
+                        let mut headed = false;
+                        let mut part = |url: &str, status: u16, content_type: &str, headers: &[(String, String)], data: &[u8]| {
+                            let mut part = Response { body: data.to_vec(), ..Default::default() };
+                            if !headed {
+                                headed = true;
+                                services::cookies_changed(); // as below
+                                part = Response { url: url.into(), status, content_type: content_type.into(), headers: headers.to_vec(), ..part };
+                            } else if data.is_empty() {
+                                return true;
+                            }
+                            !gone.as_ref().is_some_and(|g| g.load(Relaxed)) && send(&mut *tx.lock().unwrap(), &Msg::FetchPart { id, part }).is_ok()
+                        };
+                        let sink = gone.is_some().then_some(&mut part as crate::net::PartSink);
                         let res = if url.starts_with("file:") && !allow_file {
                             Err("file: URLs are not served to content processes".into())
                         } else if kind == "document" || kind == "download" {
                             // Downloads are saved here; the process only hears where they went.
                             let ic = services::Downloads { dir: crate::forms::downloads_dir(), saved: Default::default() };
                             let mut info = crate::net::RequestInfo { tab: 0, req: id, url, method, kind: services::kind(&kind), initiator: None, headers, body };
-                            let res = crate::net::fetch_or_download(&mut info, &ic);
+                            let res = crate::net::fetch_or_download(&mut info, &ic, sink);
                             match ic.saved.lock().unwrap().take() {
                                 Some(saved) => {
                                     let note = saved.as_ref().map_or_else(|e| format!("download failed: {e}"), |p| format!("downloaded {}", p.display()));
@@ -133,9 +184,12 @@ impl Content {
                                 None => res,
                             }
                         } else {
-                            crate::net::fetch_kind(&url, &method, body, &headers, &kind)
+                            crate::net::fetch_parts(&url, &method, body, &headers, &kind, sink)
                         };
                         services::cookies_changed(); // before the answer whose Set-Cookie it may be
+                        streams.lock().unwrap().remove(&id);
+                        // The process has it all by now.
+                        let res = if headed { res.map(|_| Response::default()) } else { res };
                         let _ = send(&mut *tx.lock().unwrap(), &Msg::FetchDone { id, res });
                     });
                 }
@@ -148,6 +202,9 @@ impl Content {
                             let _ = send(&mut *tx.lock().unwrap(), &m);
                         }
                     });
+                }
+                Ok(Some(Msg::Dirty)) if frames.auto.load(SeqCst) != 0 && !frames.busy.swap(true, SeqCst) => {
+                    let _ = send(&mut *net_tx.lock().unwrap(), &Msg::Render { scene: frames.auto.load(SeqCst) == 2 });
                 }
                 Ok(Some(m)) => {
                     if let Msg::Hello { features, .. } = &m {
@@ -168,7 +225,7 @@ impl Content {
             }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, tab })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, flight, tab })
     }
 
     /// DevTools registrations that changed go first, so they are there before the page `m` loads.
@@ -263,13 +320,14 @@ impl Content {
     }
 
     /// Decode the scene of `bytes` bytes the process wrote into the section (`Frame`) into
-    /// `scene` (what is under the first video) and `overs` (the videos); returns its size.
-    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene, overs: &mut Vec<super::scene::Over>) -> io::Result<(u32, u32)> {
+    /// `scene` (what is under the first video) and `overs` (the videos), with
+    /// the `filters` they draw; returns its size.
+    pub fn scene(&mut self, bytes: u32, scene: &mut vello::Scene, overs: &mut Vec<super::scene::Over>, filters: &mut Vec<Arc<crate::render_fx::FxJob>>) -> io::Result<(u32, u32)> {
         let n = (bytes as usize).min(self.section.len);
         // Safety: n bytes fit in the section, which lives as long as self; the process does not
         // write it until the next Render.
         let b = unsafe { std::slice::from_raw_parts(self.section.ptr as *const u8, n) };
-        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode_frame(b, scene, overs)
+        self.scene_rx.as_mut().ok_or_else(|| io::Error::other("no scene receiver"))?.decode_frame(b, scene, overs, filters)
     }
 
     /// The frame of size (w, h) the process reported with `Frame` (valid until the next

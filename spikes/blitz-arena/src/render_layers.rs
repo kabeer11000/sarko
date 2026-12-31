@@ -145,7 +145,7 @@ impl State {
 }
 
 /// An image the render side binds to a texture (`override_image`): an empty blob, unique id.
-fn placeholder(w: u32, h: u32) -> ImageData {
+pub(crate) fn placeholder(w: u32, h: u32) -> ImageData {
     ImageData { data: Blob::new(Arc::new([0u8; 0])), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h }
 }
 
@@ -190,7 +190,7 @@ impl blitz_paint::GpuFilters for Record<'_> {
         let mut scene = vello::Scene::new();
         replay_outside(rec, &mut scene, transform, self.mirror);
         let image = placeholder(w, h);
-        self.shared.borrow_mut().jobs.push(FxJob { scene, w, h, ops: ops.to_vec(), clamp_edges, image: image.clone() });
+        self.shared.borrow_mut().jobs.push(FxJob { scene, w, h, ops: ops.to_vec(), clamp_edges, image: image.clone(), needs: Vec::new() });
         Some(image)
     }
 

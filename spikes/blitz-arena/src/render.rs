@@ -101,13 +101,15 @@ pub struct Renderer {
     kept: Vec<last::Last>,
     /// The recorder's frame cut at its videos (render/remote.rs).
     video_cut: Option<(vello::Scene, Vec<crate::ipc::scene::Over>)>,
+    /// The recorder's filter regions, new ones and cached ones drawn again (`take_filters`).
+    filters: (Vec<crate::render_fx::FxJob>, Vec<u64>),
 }
 
 enum Backend {
     Gpu(Box<Gpu>),
     Cpu(Cpu),
     /// Process mode: only records the vello scene (no device); the broker rasters it on its GPU
-    /// (ipc/scene.rs, tasks/process2.md). Filters run on the CPU, no retained layers.
+    /// (ipc/scene.rs, tasks/process2.md), which also runs the filters. No retained layers.
     Scene(vello::Scene),
 }
 
@@ -232,7 +234,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None, filters: Default::default() };
         r.frame = r.new_frame();
         r
     }
@@ -466,20 +468,28 @@ impl Renderer {
             }
             Backend::Scene(scene) => {
                 let clip = Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64);
-                if crate::media::cuts_videos() {
-                    let (base, overs) = render_layers::video_parts(&self.mirror, |p| {
+                let video_cut = &mut self.video_cut;
+                let mut paint = || {
+                    if crate::media::cuts_videos() {
+                        let (base, overs) = render_layers::video_parts(&self.mirror, |p| {
+                            p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                            blitz_paint::paint_scene_cached(p, doc, scale, w, h, x, y, &self.fx);
+                            p.pop_layer();
+                        });
+                        scene.append(&base, None);
+                        *video_cut = (!overs.is_empty()).then(|| (std::mem::take(scene), overs));
+                    } else {
+                        let mut vp = VelloScenePainter::new(scene);
+                        let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
                         p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-                        blitz_paint::paint_scene_cached(p, doc, scale, w, h, x, y, &self.fx);
+                        blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
                         p.pop_layer();
-                    });
-                    scene.append(&base, None);
-                    self.video_cut = (!overs.is_empty()).then(|| (std::mem::take(scene), overs));
+                    }
+                };
+                if crate::render_fx::on() {
+                    render_layers::with_filter_jobs(&self.mirror, &mut self.filters.0, &mut self.filters.1, paint);
                 } else {
-                    let mut vp = VelloScenePainter::new(scene);
-                    let mut p = Outside { inner: &mut vp, mirror: &self.mirror };
-                    p.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-                    blitz_paint::paint_scene_cached(&mut p, doc, scale, w, h, x, y, &self.fx);
-                    p.pop_layer();
+                    paint();
                 }
             }
             Backend::Cpu(c) => {
@@ -766,6 +776,7 @@ impl Renderer {
             Backend::Scene(s) => {
                 s.reset();
                 self.video_cut = None;
+                self.filters = Default::default();
                 false
             }
         });
@@ -801,10 +812,11 @@ pub fn device_limits() -> wgpu::Limits {
 
 /// Suballocation blocks of the renderer's device (and WebGPU devices): `MemoryUsage`, but
 /// device blocks from 4 MB instead of 8. The default (Performance) reserves 128-256 MB blocks;
-/// on WDDM reserved GPU memory is charged to the process.
+/// on WDDM reserved GPU memory is charged to the process. At most 16 MB: a texture that size gets
+/// its own, where two of 22 MB (2048 x 2048 with mips) left a third of a 64 MB block empty.
 pub fn memory_hints() -> wgpu::MemoryHints {
     const MB: u64 = 1 << 20;
-    wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..64 * MB }
+    wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 * MB..16 * MB }
 }
 
 /// Copy a premultiplied RGBA region onto the 0RGB frame at (x, y), composited over white.

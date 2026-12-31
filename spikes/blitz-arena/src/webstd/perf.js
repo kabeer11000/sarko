@@ -255,6 +255,7 @@
   // A resource fetch's timing record: rt(url, initiator) at the start, then head(status,
   // contentType), size(bytes) per body chunk and end() (fetch.js; __sarko_resource for the engine's).
   dom.rt = (url, initiatorType, start) => {
+    if (/^(data|blob):/.test(url)) return null; // as below, without parsing megabytes
     let name;
     try { name = new W.URL(url, W.location.href).href; } catch (e) { name = String(url); }
     if (/^(data|blob|about|javascript):/i.test(name)) return null; // not fetched over the network: no entry

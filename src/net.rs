@@ -32,7 +32,7 @@ pub use stream::{cors_allows, open_stream, socket_cookies, store_socket_cookies}
 pub use wake::{has_waker, wake};
 pub use cookies::{cookie_generation, cookies, load_cookies, remove_cookies, save_cookies, set_cookie, site_of, Cookie, SameSite};
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Response {
     pub url: String,
     pub status: u16,
@@ -73,7 +73,9 @@ pub enum Part {
 pub type Chunk = (u64, u32, Part); // (tab, request, part)
 
 /// Called for every body chunk read from the network: (final URL, status, content type, bytes).
-type Sink<'a> = Option<&'a mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]) -> bool>;
+/// False: stop, nobody wants the rest.
+pub type PartSink<'a> = &'a mut dyn FnMut(&str, u16, &str, &[(String, String)], &[u8]) -> bool;
+type Sink<'a> = Option<PartSink<'a>>;
 
 pub struct Fetcher {
     tx: Sender<Done>,
@@ -143,6 +145,11 @@ pub struct Head {
 pub trait Interceptor: Send + Sync {
     /// Before anything is sent. Change `req.url` to redirect, `req.headers` to add headers.
     fn before(&self, req: &mut RequestInfo) -> Verdict;
+    /// `before` for a streaming request: one that answers may give `sink` the body as it comes
+    /// (then `Respond` with the whole ends it).
+    fn before_streaming(&self, req: &mut RequestInfo, _sink: PartSink) -> Verdict {
+        self.before(req)
+    }
     /// Document and download requests: true = this response is a download. Its body then
     /// goes to `download` and the engine never gets a response for the request.
     fn is_download(&self, req: &RequestInfo, head: &Head) -> bool;
@@ -351,14 +358,19 @@ pub fn fetch_with(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(St
 /// `fetch_with` for a known resource type (the sandbox broker forwards the content
 /// process's type).
 pub fn fetch_kind(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str) -> Result<Response, String> {
-    fetch_hooked(url, method, body, headers, kind, None, None)
+    fetch_parts(url, method, body, headers, kind, None)
+}
+
+/// `fetch_kind` giving `sink` the body as it comes.
+pub fn fetch_parts(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(String, String)], kind: &str, sink: Option<PartSink>) -> Result<Response, String> {
+    fetch_hooked(url, method, body, headers, kind, None, sink)
 }
 
 /// `fetch_kind` with `ic` deciding downloads (`is_download` / `download`): the process-mode
 /// broker saves a content process's downloads itself. Err(DOWNLOADED) when it became one.
-pub fn fetch_or_download(info: &mut RequestInfo, ic: &dyn Interceptor) -> Result<Response, String> {
+pub fn fetch_or_download(info: &mut RequestInfo, ic: &dyn Interceptor, sink: Option<PartSink>) -> Result<Response, String> {
     let body = info.body.take();
-    fetch_hooked(&info.url, &info.method, body, &info.headers, info.kind, Some((ic, &*info)), None)
+    fetch_hooked(&info.url, &info.method, body, &info.headers, info.kind, Some((ic, &*info)), sink)
 }
 
 type Hook<'a> = Option<(&'a dyn Interceptor, &'a RequestInfo)>;
@@ -1102,7 +1114,8 @@ impl Fetcher {
             };
             let initiator = referer(&headers).map(String::from);
             let mut info = RequestInfo { tab, req, url, method, kind, initiator, headers, body };
-            let res = match ic.before(&mut info) {
+            let verdict = if stream { ic.before_streaming(&mut info, &mut send_part) } else { ic.before(&mut info) };
+            let res = match verdict {
                 Verdict::Allow => {
                     let body = info.body.take();
                     fetch_hooked(&info.url, &info.method, body, &info.headers, kind, Some((&*ic, &info)), if stream { Some(&mut send_part) } else { None })

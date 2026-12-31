@@ -42,10 +42,18 @@ fn spawn_timer() {
                     let every = std::env::var("SARKO_JS_SAMPLE").ok().map(|v| v.parse::<u64>().unwrap_or(300)).map(|v| if v <= 1 { 300 } else { v.max(5) });
                     let sample = every.is_some();
                     let (every, tick) = (every.unwrap_or(300), every.unwrap_or(300).min(50));
+                    // SARKO_ARENA_STATS: what fills the tab at each 512 MB more.
+                    let mut next = std::env::var_os("SARKO_ARENA_STATS").map(|_| 512 << 20);
                     loop {
                         std::thread::sleep(Duration::from_millis(tick));
                         let d = DEADLINE.load(SeqCst);
                         let cx = CX.load(SeqCst);
+                        if let (Some(n), Some(slot)) = (next.as_mut(), crate::arena::slot_of(cx as usize)) {
+                            if d != 0 && crate::arena::stats::used(slot) > *n {
+                                crate::logging::fault::what_fills(slot);
+                                *n = crate::arena::stats::used(slot) + (512 << 20);
+                            }
+                        }
                         // SARKO_JS_SAMPLE: print the JS stack of a running script about every `every`
                         // ms (finds runaway loops and recursion; stdout).
                         if sample && d != 0 && !cx.is_null() && now_ms() % every < tick + 10 {
@@ -109,6 +117,7 @@ pub unsafe extern "C" fn interrupt(_cx: *mut JSContext) -> bool {
         let msg = "script terminated: the tab is out of memory";
         crate::js::log(super::current().host, crate::js::UNCAUGHT, msg);
         log::warn!(target: "js", "{msg}");
+        crate::arena::current_slot().into_iter().for_each(crate::logging::fault::what_fills);
         return false;
     }
     let d = DEADLINE.load(SeqCst);

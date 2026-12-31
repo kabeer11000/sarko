@@ -1,0 +1,12 @@
+<!doctype html><!-- CSS filters: a tab process sends them to the browser's GPU, the CPU raster is the reference (proc_selftest.rs). -->
+<style>
+body { margin: 0; font: 20px sans-serif; background: linear-gradient(90deg, #e33, #36c 50%, #3a6); height: 600px; }
+div { position: absolute; }
+.stripes { left: 0; top: 0; width: 800px; height: 300px; background: repeating-linear-gradient(0deg, #fff 0 20px, #024 20px 40px); }
+</style>
+<div class=stripes></div>
+<div style="left:20px;top:20px;width:300px;height:120px;background:#fff6;backdrop-filter:blur(12px)">Frosted</div>
+<div style="left:340px;top:20px;width:200px;height:120px;background:#0f0;filter:drop-shadow(8px 8px 6px #000)">Shadow</div>
+<div style="left:560px;top:20px;width:200px;height:120px;background:#c33;filter:grayscale(1) brightness(1.2)">Grey</div>
+<div style="left:20px;top:160px;width:300px;height:120px;filter:blur(3px)"><div style="left:20px;top:20px;width:200px;height:60px;background:#fd0;filter:invert(1)">Nested</div></div>
+<div style="left:340px;top:320px;width:300px;height:200px;border-radius:40px;backdrop-filter:saturate(3) hue-rotate(90deg)"></div>

@@ -10,7 +10,7 @@ use vello::wgpu;
 /// features and limits it covers are this device, so the first WebGPU call (also after a
 /// revive) opens nothing, and canvases can be handed to the compositor without a readback.
 struct Shared {
-    _instance: wgpu::Instance,
+    instance: wgpu::Instance,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -25,15 +25,17 @@ fn shared() -> Option<Arc<Shared>> {
 /// render.rs Gpu::open, outside arenas: the renderer's instance, adapter, device and queue. The
 /// newest renderer counts: pages still on an older one's device present by readback.
 pub fn share(instance: &wgpu::Instance, adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let new = Arc::new(Shared { _instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
+    let new = Arc::new(Shared { instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
     if lock(&SHARED).replace(new).is_some() {
         super::compose::renderer_changed();
     }
 }
 
-/// Whether `device` is the current renderer's: a texture of any other must not reach vello.
-pub(super) fn is_renderer(device: &wgpu::Device) -> bool {
-    lock(&SHARED).as_ref().is_some_and(|s| s.device == *device)
+/// Whether `device` of `instance` is the current renderer's: a texture of any other must not reach
+/// vello. wgpu compares devices by an id each instance counts anew: a replaced renderer's device
+/// equals the new one without its instance.
+pub(super) fn is_renderer(instance: &wgpu::Instance, device: &wgpu::Device) -> bool {
+    lock(&SHARED).as_ref().is_some_and(|s| s.instance == *instance && s.device == *device)
 }
 
 /// Wait for the shared device's queue and let wgpu free what was dropped (diagnostics, trims).
@@ -214,7 +216,7 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     let errs = Arc::new(Mutex::new(Errs::default()));
     if let Some(s) = shared().filter(|s| s.device.features().contains(features) && limits.check_limits(&s.device.limits())) {
         // Errors on it come back through `scoped` (table::with), not a device callback.
-        return Ok(Dev { device: s.device.clone(), queue: s.queue.clone(), errs, shared: true });
+        return Ok(Dev { device: s.device.clone(), queue: s.queue.clone(), errs, shared: Some(s.instance.clone()) });
     }
     let dd = wgpu::DeviceDescriptor {
         label: None,
@@ -236,5 +238,5 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
         };
         lock(&sink).report(kind, message(e));
     }));
-    Ok(Dev { device, queue, errs, shared: false })
+    Ok(Dev { device, queue, errs, shared: None })
 }

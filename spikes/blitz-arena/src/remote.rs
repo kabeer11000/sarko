@@ -366,6 +366,7 @@ impl App {
         match self.remote_tab(i) {
             Some(t) if t.scene.is_some() => {
                 let scene = t.scene.as_ref().expect("scene");
+                r.use_filters(&t.filters);
                 // The videos whose players here have them, at the size they are shown.
                 let pid = t.proc.as_ref().map_or(0, |c| c.child.pid);
                 let videos: Vec<_> = t.videos.iter().filter_map(|o| {

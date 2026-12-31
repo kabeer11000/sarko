@@ -589,7 +589,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         331 => {
             // Text, or bytes (ArrayBuffer, view).
             let cmd = arena::outside(|| match arg(1) {
-                Arg::Bytes(b) => Cmd::Bin(b.as_slice().to_vec()),
+                Arg::Bytes(b) => Cmd::Bin(b.to_vec()),
                 a => Cmd::Text(a.str().to_owned()),
             });
             send_cmd(arg(0).num() as u32, cmd);

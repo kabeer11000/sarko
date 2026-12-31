@@ -20,8 +20,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const BASE: usize = 0x1000_0000_0000;
-// ponytail: decoded images live in the arena for now; 4 GiB slots until they move out.
-pub const SLOT_SIZE: usize = 1 << 32;
+/// Address space of a tab. SpiderMonkey reserves 2 GiB of it for compiled code, so 4 GiB left a
+/// page 1.7 GiB, which large games and long feeds fill.
+pub const SLOT_SIZE: usize = 1 << 33;
 pub const MAX_SLOTS: usize = 64;
 const GRAN: usize = 64 * 1024; // Windows allocation granularity; snapshot chunk size
 const COMMIT_CHUNK: usize = 1 << 20;

@@ -158,6 +158,9 @@ pub(crate) fn before_attr(r: &Root, n: NodeId, name: &str) -> Option<Pending> {
 
 /// After the change `before_attr` saw.
 pub(crate) fn attr_changed(r: &mut Root, n: NodeId, name: &str, pending: Option<Pending>) {
+    if name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height") {
+        crate::gpu::size_changed(r);
+    }
     match pending {
         None => {}
         Some(Pending::Type(old)) => forms::type_changed(r, n, old),

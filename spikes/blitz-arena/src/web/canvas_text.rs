@@ -7,6 +7,7 @@
 use super::state;
 use crate::engine::Root;
 use anyrender::Glyph;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use vello::peniko::FontData;
 
@@ -16,14 +17,21 @@ use vello::peniko::FontData;
 pub struct Text {
     fonts: Arc<Mutex<parley::FontContext>>,
     layout: parley::LayoutContext<()>,
+    /// Shaped before, by (font, text), with the fonts of `made_with`. Labels are measured, then
+    /// drawn, again in every frame.
+    shaped: HashMap<(String, String), Arc<Shaped>>,
+    made_with: [u64; 2],
 }
+
+/// Most lines `Text::shaped` keeps: a dashboard's labels; a counter's old values are dropped.
+const SHAPED: usize = 512;
 
 pub(super) fn text_ctx(p: *mut Root) -> Option<&'static mut Text> {
     let s = state(p);
     if s.text.is_none() {
         // SAFETY: p is the live root of the arena the calling page runs in (engine contract).
         let fonts = unsafe { &*p }.doc.font_ctx().clone();
-        s.text = Some(Text { fonts, layout: parley::LayoutContext::new() });
+        s.text = Some(Text { fonts, layout: parley::LayoutContext::new(), shaped: HashMap::new(), made_with: [0; 2] });
     }
     // SAFETY: WebState outlives this call (arena lifetime); no other borrow is live.
     s.text.as_mut().map(|t| unsafe { &mut *(t as *mut Text) })
@@ -107,9 +115,27 @@ pub(super) struct Shaped {
     pub em_descent: f64,
     /// Ink bounds of the glyphs: left, top, right, bottom (y down, from the baseline).
     pub ink: [f64; 4],
+    /// Every glyph has an outline `ink` holds (a bitmap emoji has none).
+    pub bounded: bool,
 }
 
-pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
+pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Arc<Shaped> {
+    // A font that loaded since may be the one to use (it got new family and source ids).
+    let [f, s, _] = fontique::sarko_id_counters();
+    if t.made_with != [f, s] || t.shaped.len() >= SHAPED {
+        t.shaped.clear();
+        t.made_with = [f, s];
+    }
+    let key = (font.to_string(), text.to_string());
+    if let Some(s) = t.shaped.get(&key) {
+        return s.clone();
+    }
+    let s = Arc::new(shape_new(t, font, text, rtl));
+    t.shaped.insert(key, s.clone());
+    s
+}
+
+fn shape_new(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
     use parley::style::{FontFamily, FontStyle, FontWeight, FontWidth, StyleProperty};
     let f = parse_font(font);
     // The spec replaces document white space with U+0020 before shaping.
@@ -130,6 +156,7 @@ pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
     let mut runs = Vec::new();
     let (mut ascent, mut descent) = (f.size as f64 * 0.8, f.size as f64 * 0.2);
     let mut typo = None;
+    let mut bounded = true;
     let mut ink = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     if let Some(line) = layout.lines().next() {
         let baseline = line.metrics().baseline;
@@ -146,7 +173,7 @@ pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
                 }
                 let glyphs: Vec<Glyph> = gr.positioned_glyphs().map(|g| Glyph { id: g.id as u32, x: g.x, y: g.y - baseline }).collect();
                 let coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
-                ink_bounds(run.font(), run.font_size(), &coords, &glyphs, &mut ink);
+                bounded &= ink_bounds(run.font(), run.font_size(), &coords, &glyphs, &mut ink);
                 runs.push((run.font().clone(), run.font_size(), coords, glyphs));
             }
         }
@@ -156,7 +183,7 @@ pub(super) fn shape(t: &mut Text, font: &str, text: &str, rtl: bool) -> Shaped {
     }
     let em = f.size as f64;
     let em_ascent = em * typo.unwrap_or(if ascent + descent > 0.0 { ascent / (ascent + descent) } else { 0.8 });
-    Shaped { runs, width: layout.width() as f64, ascent, descent, em_ascent, em_descent: em - em_ascent, ink }
+    Shaped { runs, width: layout.width() as f64, ascent, descent, em_ascent, em_descent: em - em_ascent, ink, bounded }
 }
 
 /// OS/2 typo ascender / (ascender + descender): Blink's normalized em box (`NormalizedTypo*`).
@@ -167,14 +194,19 @@ fn typo_ratio(font: &FontData) -> Option<f64> {
     (a > 0.0 && a + d > 0.0).then(|| a / (a + d))
 }
 
-/// Grows `ink` (left, top, right, bottom; y down) by the outline bounds of `glyphs`.
-fn ink_bounds(font: &FontData, size: f32, coords: &[i16], glyphs: &[Glyph], ink: &mut [f64; 4]) {
-    use skrifa::MetadataProvider;
-    let Ok(f) = skrifa::FontRef::from_index(font.data.data(), font.index) else { return };
+/// Grows `ink` (left, top, right, bottom; y down) by the outline bounds of `glyphs`; whether all
+/// have them.
+fn ink_bounds(font: &FontData, size: f32, coords: &[i16], glyphs: &[Glyph], ink: &mut [f64; 4]) -> bool {
+    use skrifa::{raw::TableProvider, MetadataProvider};
+    let Ok(f) = skrifa::FontRef::from_index(font.data.data(), font.index) else { return false };
+    let mut all = f.colr().is_err() && f.cbdt().is_err() && f.sbix().is_err(); // drawn from other tables
     let coords: Vec<skrifa::instance::NormalizedCoord> = coords.iter().map(|c| skrifa::instance::NormalizedCoord::from_bits(*c)).collect();
     let gm = f.glyph_metrics(skrifa::instance::Size::new(size), skrifa::instance::LocationRef::new(&coords));
     for g in glyphs {
-        let Some(b) = gm.bounds(skrifa::GlyphId::new(g.id)) else { continue };
+        let Some(b) = gm.bounds(skrifa::GlyphId::new(g.id)) else {
+            all = false;
+            continue;
+        };
         if b.x_max <= b.x_min || b.y_max <= b.y_min {
             continue; // spaces
         }
@@ -183,6 +215,7 @@ fn ink_bounds(font: &FontData, size: f32, coords: &[i16], glyphs: &[Glyph], ink:
         ink[2] = ink[2].max((g.x + b.x_max) as f64);
         ink[3] = ink[3].max((g.y - b.y_min) as f64);
     }
+    all
 }
 
 /// Horizontal anchor offset: how far the text's left edge sits left of x (textAlign with

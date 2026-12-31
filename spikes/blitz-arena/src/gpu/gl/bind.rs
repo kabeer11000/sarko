@@ -8,7 +8,7 @@ use super::format::{self, Kind};
 use super::k::*;
 use super::out::{hash_of, GlOut};
 use super::pass;
-use super::program::shape;
+use super::program::{shape, NOT_FS, NOT_VS};
 use super::{glsl, Ctx, Sampling};
 use std::borrow::Cow;
 use vello::wgpu;
@@ -69,8 +69,10 @@ fn texture_view(o: &mut GlOut, c: &mut Ctx, id: u32, ty: u32, s: &Sampling) -> O
         Kind::Float => want == 0,
     };
     let linear = s.mag == LINEAR || matches!(s.min, LINEAR | LINEAR_MIPMAP_NEAREST | LINEAR_MIPMAP_LINEAR | NEAREST_MIPMAP_LINEAR);
-    let filterable = f.filterable && !matches!(f.kind, Kind::Depth | Kind::DepthStencil);
-    if !kind_ok || (linear && !filterable && want == 0 && !matches!(f.kind, Kind::Depth | Kind::DepthStencil)) {
+    let wide = format::float_linear(c, al.internal);
+    // An adapter that cannot filter them samples the nearest texel.
+    let filterable = (f.filterable && !matches!(f.kind, Kind::Depth | Kind::DepthStencil)) || (wide && o.dev.device.features().contains(wgpu::Features::FLOAT32_FILTERABLE));
+    if !kind_ok || (linear && !filterable && !wide && want == 0 && !matches!(f.kind, Kind::Depth | Kind::DepthStencil)) {
         return None;
     }
     let base = t.base_level.min(al.levels - 1);
@@ -147,10 +149,15 @@ struct VSlot {
 }
 
 /// SARKO_GPU_TRACE: what a first draw spent building (tasks/gpu-apis.md).
-pub(super) fn slow(what: &str, prog: u32, t0: std::time::Instant) {
+pub(super) fn tracing() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("SARKO_GPU_TRACE").is_some()) {
-        eprintln!("webgl {what} {prog} {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
+    *ON.get_or_init(|| std::env::var_os("SARKO_GPU_TRACE").is_some())
+}
+
+pub(super) fn slow(what: &str, prog: u32, t0: std::time::Instant) {
+    if tracing() {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1_000_000);
+        eprintln!("webgl {what} {prog} {:.1} ms, done at {at}", t0.elapsed().as_secs_f64() * 1e3);
     }
 }
 
@@ -203,6 +210,13 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
     // Textures and samplers.
     let mut tex_entries = Vec::new();
     for (i, &ty) in samplers.iter().enumerate() {
+        let mut stages = wgpu::ShaderStages::NONE;
+        stages.set(wgpu::ShaderStages::VERTEX, ty >> NOT_VS & 1 == 0);
+        stages.set(wgpu::ShaderStages::FRAGMENT, ty >> NOT_FS & 1 == 0);
+        if stages.is_empty() {
+            continue;
+        }
+        let ty = ty & 0xffff;
         let unit = (units[i].max(0) as usize).min(super::MAX_UNITS - 1);
         let (bind, dim, dcode) = sampler_dim(ty);
         let kind = sampler_kind(ty);
@@ -229,7 +243,7 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
             _ => wgpu::SamplerBindingType::NonFiltering,
         };
         let smp = sampler(o, &s, stype == wgpu::SamplerBindingType::Filtering, kind == 3);
-        tex_entries.push((i as u32, view, smp, sample, dim, stype));
+        tex_entries.push((i as u32, view, smp, sample, dim, stype, stages));
     }
     // Vertex buffers.
     let vattrs = c.vao().attrs;
@@ -253,6 +267,7 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
             }
             let step = if at.divisor > 0 { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex };
             let Some(fmt) = native(&at, rows) else {
+                o.restore(c, at.buf);
                 let Some((buf, offset, stride, format)) = converted(o, c, &at, instances) else { return trace("vertex array too large to convert") };
                 slots.push(VSlot { buf, offset, stride, step, attrs: vec![wgpu::VertexAttribute { format, offset: 0, shader_location: sl }], key: None });
                 continue;
@@ -334,7 +349,7 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
     let mut ubos = Vec::new();
     for (i, (size, binding)) in blocks.iter().enumerate() {
         let (buf, off, bsize) = c.ubo.get(*binding as usize).copied().unwrap_or((0, 0, 0));
-        let len = c.bufs.get(&buf).map_or(0, |b| b.data.len() as u64);
+        let len = c.bufs.get(&buf).map_or(0, |b| b.size as u64);
         let avail = if bsize == 0 { len.saturating_sub(off) } else { bsize.min(len.saturating_sub(off)) };
         if buf == 0 || avail < *size as u64 {
             c.error(INVALID_OPERATION);
@@ -356,15 +371,16 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
         None => {
             let t0 = std::time::Instant::now();
             let vis = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-            let ubo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
+            // The ring blocks move with every draw: their offsets are given at the draw.
+            let ubo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: matches!(binding, glsl::BLOCK_VS | glsl::BLOCK_FS), min_binding_size: None }, count: None };
             let mut entries = vec![ubo(glsl::BLOCK_VS)];
             if fs_off.is_some() {
                 entries.push(ubo(glsl::BLOCK_FS));
             }
             entries.extend(ubos.iter().map(|u| ubo(u.0)));
-            for (i, _, _, sample, dim, stype) in &tex_entries {
-                entries.push(wgpu::BindGroupLayoutEntry { binding: glsl::SAMPLERS + 2 * i, visibility: vis, ty: wgpu::BindingType::Texture { sample_type: *sample, view_dimension: *dim, multisampled: false }, count: None });
-                entries.push(wgpu::BindGroupLayoutEntry { binding: glsl::SAMPLERS + 2 * i + 1, visibility: vis, ty: wgpu::BindingType::Sampler(*stype), count: None });
+            for (i, _, _, sample, dim, stype, stages) in &tex_entries {
+                entries.push(wgpu::BindGroupLayoutEntry { binding: glsl::SAMPLERS + 2 * i, visibility: *stages, ty: wgpu::BindingType::Texture { sample_type: *sample, view_dimension: *dim, multisampled: false }, count: None });
+                entries.push(wgpu::BindGroupLayoutEntry { binding: glsl::SAMPLERS + 2 * i + 1, visibility: *stages, ty: wgpu::BindingType::Sampler(*stype), count: None });
             }
             let bgl = o.dev.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries });
             let pl = o.dev.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
@@ -387,21 +403,28 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
         }
     };
     let ring = o.ring.clone();
-    let mut bg_entries = vec![wgpu::BindGroupEntry { binding: glsl::BLOCK_VS, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &ring, offset: vs_off, size: std::num::NonZeroU64::new(values[0].len().max(16) as u64) }) }];
-    if let Some(off) = fs_off {
-        bg_entries.push(wgpu::BindGroupEntry { binding: glsl::BLOCK_FS, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &ring, offset: off, size: std::num::NonZeroU64::new(values[1].len() as u64) }) });
+    let group = hash_of(&(key, tex_entries.iter().map(|e| (&e.1, &e.2)).collect::<Vec<_>>(), &ubos));
+    if !o.groups.contains_key(&group) {
+        let mut bg_entries = vec![wgpu::BindGroupEntry { binding: glsl::BLOCK_VS, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &ring, offset: 0, size: std::num::NonZeroU64::new(values[0].len().max(16) as u64) }) }];
+        if fs_off.is_some() {
+            bg_entries.push(wgpu::BindGroupEntry { binding: glsl::BLOCK_FS, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &ring, offset: 0, size: std::num::NonZeroU64::new(values[1].len() as u64) }) });
+        }
+        for (b, buf, off, size) in &ubos {
+            bg_entries.push(wgpu::BindGroupEntry { binding: *b, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: buf, offset: *off, size: std::num::NonZeroU64::new(*size) }) });
+        }
+        for (i, view, smp, ..) in &tex_entries {
+            bg_entries.push(wgpu::BindGroupEntry { binding: glsl::SAMPLERS + 2 * i, resource: wgpu::BindingResource::TextureView(view) });
+            bg_entries.push(wgpu::BindGroupEntry { binding: glsl::SAMPLERS + 2 * i + 1, resource: wgpu::BindingResource::Sampler(smp) });
+        }
+        let bg = o.dev.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &bgl, entries: &bg_entries });
+        let held = (bg, tex_entries.iter().map(|e| e.1.clone()).collect(), ubos.iter().map(|u| u.1.clone()).collect());
+        o.groups.insert(group, held);
     }
-    for (b, buf, off, size) in &ubos {
-        bg_entries.push(wgpu::BindGroupEntry { binding: *b, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: buf, offset: *off, size: std::num::NonZeroU64::new(*size) }) });
-    }
-    for (i, view, smp, ..) in &tex_entries {
-        bg_entries.push(wgpu::BindGroupEntry { binding: glsl::SAMPLERS + 2 * i, resource: wgpu::BindingResource::TextureView(view) });
-        bg_entries.push(wgpu::BindGroupEntry { binding: glsl::SAMPLERS + 2 * i + 1, resource: wgpu::BindingResource::Sampler(smp) });
-    }
-    let bg = o.dev.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &bgl, entries: &bg_entries });
+    let bg = o.groups[&group].0.clone();
     let p = pass::open(o, &t);
     p.set_pipeline(&pipe);
-    p.set_bind_group(0, &bg, &[]);
+    let offsets = [vs_off as u32, fs_off.unwrap_or(0) as u32];
+    p.set_bind_group(0, &bg, &offsets[..1 + fs_off.is_some() as usize]);
     for (i, s) in slots.iter().enumerate() {
         p.set_vertex_buffer(i as u32, s.buf.slice(s.offset..));
     }

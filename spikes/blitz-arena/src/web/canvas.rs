@@ -13,28 +13,36 @@
 
 use super::canvas_blit::{self, device_area, place, Draw, Place};
 use super::canvas_text::{align_offset, baseline_y, metrics, shape, text_ctx};
-use super::{latin1, state, unlatin1};
+use super::state;
 use crate::arena;
 use crate::engine::Root;
 use crate::js::{Arg, Ret};
-use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, Paint, PaintScene};
+use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, Paint, PaintScene};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::node::{ImageData as DomImage, RasterImageData, SpecialElementData};
 use blitz_dom::NodeId;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use vello::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Stroke};
 use vello::peniko::{self, color::palette, BlendMode, Blob, Color, Compose, Fill, FontData, ImageAlphaType, ImageBrush, ImageFormat, ImageQuality, ImageSampler, Mix};
 
 /// Largest canvas side we rasterize (vello_cpu takes u16 sizes).
 const MAX_SIDE: u32 = 8192;
 
+/// Most coverage bytes and ops of one raster: vello_cpu panics at 2 GiB of coverage, and an op
+/// holds its path and clips in the tab's arena.
+const MAX_COST: u64 = 1 << 30;
+const MAX_OPS: usize = 32 << 10;
+
 enum Kind {
     Fill(BezPath, Fill),
+    /// fillRect.
+    Rect(Rect),
     Stroke(BezPath, Stroke),
     Clear(Rect),
     /// Image drawn into `rect` (user space) with `map` from image to user space.
     Image(peniko::ImageData, Rect, Affine),
-    Glyphs { font: FontData, size: f32, coords: Vec<i16>, glyphs: Vec<Glyph>, stroke: Option<Stroke> },
+    /// `ink`: the box the glyphs stay in, if known.
+    Glyphs { font: FontData, size: f32, coords: Vec<i16>, glyphs: Vec<Glyph>, stroke: Option<Stroke>, ink: Option<Rect> },
 }
 
 struct Op {
@@ -47,14 +55,18 @@ struct Op {
     alpha: f32,
     blend: BlendMode,
     clips: Vec<BezPath>,
+    smooth: bool,
 }
 
 pub struct Canvas {
     w: u32,
     h: u32,
-    /// Straight-alpha RGBA, shared with the element's raster image.
-    blob: Blob<u8>,
+    bits: Bitmap,
+    /// The image asked about last (blob id) and whether all of it is opaque (`hides_all`).
+    opaque: (u64, bool),
     ops: Vec<Op>,
+    /// Pixels in the boxes of `ops`: no less than the coverage bytes they rasterize to.
+    cost: u64,
     path: BezPath,
     ctm: Affine,
     fill: Paint,
@@ -62,6 +74,8 @@ pub struct Canvas {
     line: Stroke,
     alpha: f32,
     blend: BlendMode,
+    /// imageSmoothingEnabled
+    smooth: bool,
     clips: Vec<BezPath>,
     saved: Vec<usize>,
     font: String,
@@ -76,8 +90,39 @@ pub struct Canvas {
     tainted: bool,
 }
 
-fn blank(w: u32, h: u32) -> Blob<u8> {
-    Blob::new(Arc::new(vec![0u8; (w * h * 4) as usize]))
+/// The pixels, straight-alpha RGBA. The element's image, queued draws of other canvases and the
+/// renderer hold blobs of them and keep what they were given: an edit then goes on in another
+/// buffer, and the two take turns while the canvas is animated.
+struct Bitmap {
+    px: Arc<Vec<u8>>,
+    blob: Option<Blob<u8>>,
+    spare: Option<Arc<Vec<u8>>>,
+    /// Ticks since the last edit.
+    still: u8,
+}
+
+impl Bitmap {
+    fn new(w: u32, h: u32) -> Bitmap {
+        Bitmap { px: Arc::new(vec![0u8; (w * h * 4) as usize]), blob: None, spare: None, still: 0 }
+    }
+
+    fn blob(&mut self) -> Blob<u8> {
+        self.blob.get_or_insert_with(|| Blob::new(self.px.clone())).clone()
+    }
+
+    fn edit(&mut self) -> &mut [u8] {
+        self.blob = None;
+        self.still = 0;
+        if Arc::get_mut(&mut self.px).is_none() {
+            let mut next = self.spare.take().unwrap_or_default();
+            match Arc::get_mut(&mut next) {
+                Some(d) if d.len() == self.px.len() => d.copy_from_slice(&self.px),
+                _ => next = Arc::new(self.px.to_vec()),
+            }
+            self.spare = Some(std::mem::replace(&mut self.px, next));
+        }
+        Arc::get_mut(&mut self.px).expect("no blob of it is out")
+    }
 }
 
 impl Canvas {
@@ -85,8 +130,10 @@ impl Canvas {
         Canvas {
             w,
             h,
-            blob: blank(w, h),
+            bits: Bitmap::new(w, h),
+            opaque: (u64::MAX, false),
             ops: Vec::new(),
+            cost: 0,
             path: BezPath::new(),
             ctm: Affine::IDENTITY,
             fill: Paint::Solid(palette::css::BLACK),
@@ -94,6 +141,7 @@ impl Canvas {
             line: Stroke::new(1.0),
             alpha: 1.0,
             blend: BlendMode::default(),
+            smooth: true,
             clips: Vec::new(),
             saved: Vec::new(),
             font: "10px sans-serif".into(),
@@ -106,7 +154,19 @@ impl Canvas {
     }
 
     fn record(&mut self, kind: Kind, paint: Paint, transform: Affine) {
-        self.ops.push(Op { kind, paint, transform, paint_transform: self.ctm, alpha: self.alpha, blend: self.blend, clips: self.clips.clone() });
+        let op = Op { kind, paint, transform, paint_transform: self.ctm, alpha: self.alpha, blend: self.blend, clips: self.clips.clone(), smooth: self.smooth };
+        // A game's background: nothing below it shows.
+        if !self.ops.is_empty() && hides_all(&op, self.full(), &mut self.opaque) {
+            self.ops.clear();
+            self.cost = 0;
+        }
+        let b = extent(&op, self.full()).inflate(4.0, 4.0);
+        self.cost += (b.width() * b.height()).max(0.0) as u64;
+        self.ops.push(op);
+        // A task may draw without end before the canvas is shown or read.
+        if self.cost > MAX_COST || self.ops.len() >= MAX_OPS {
+            raster(self);
+        }
     }
 
     fn full(&self) -> Rect {
@@ -351,6 +411,7 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
         }
         "ga" => c.alpha = (n()[0] as f32).clamp(0.0, 1.0),
         "gc" => c.blend = blend(f[1]),
+        "is" => c.smooth = f[1] == "true",
         "font" => c.font = f[1].to_string(),
         "ta" => c.align = f[1].to_string(),
         "tb" => c.baseline = f[1].to_string(),
@@ -385,7 +446,7 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
             let v = n();
             let rect = Rect::new(v[0], v[1], v[0] + v[2], v[1] + v[3]).abs();
             let paint = c.fill.clone();
-            c.record(Kind::Fill(rect.to_path(0.1), Fill::NonZero), paint, t);
+            c.record(Kind::Rect(rect), paint, t);
         }
         "sr" => {
             let v = n();
@@ -402,7 +463,8 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
             if c.clips.is_empty() && dev.contains_rect(c.full()) && t.as_coeffs()[1] == 0.0 && t.as_coeffs()[2] == 0.0 {
                 // Clearing everything: drop pending work instead of compositing it.
                 c.ops.clear();
-                c.blob = blank(c.w, c.h);
+                c.cost = 0;
+                c.bits.edit().fill(0);
                 c.fresh = true;
             } else {
                 c.record(Kind::Clear(rect), Paint::Solid(palette::css::BLACK), t);
@@ -423,8 +485,9 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
             let at = t * Affine::translate((v[0] + dx, v[1] + dy)) * Affine::scale_non_uniform(sx, 1.0);
             let stroke = (f[0] == "stt").then(|| c.line.clone());
             let paint = if stroke.is_some() { c.stroke_paint.clone() } else { c.fill.clone() };
-            for (font, size, coords, glyphs) in sh.runs {
-                c.record(Kind::Glyphs { font, size, coords, glyphs, stroke: stroke.clone() }, paint.clone(), at);
+            let ink = sh.bounded.then(|| Rect::new(sh.ink[0], sh.ink[1], sh.ink[2], sh.ink[3]));
+            for (font, size, coords, glyphs) in sh.runs.iter().cloned() {
+                c.record(Kind::Glyphs { font, size, coords, glyphs, stroke: stroke.clone(), ink }, paint.clone(), at);
             }
         }
         "di" => {
@@ -447,8 +510,17 @@ fn command(p: *mut Root, c: &mut Canvas, cmd: &str) {
     }
 }
 
+/// The bitmap of <canvas> `node`, if it has a 2D context.
+pub(crate) fn canvas_2d(p: *mut Root, node: u64) -> Option<(u32, u32, Blob<u8>)> {
+    let c = super::peek(p)?.canvases.get_mut(&node)?;
+    if !c.ops.is_empty() {
+        raster(c);
+    }
+    Some((c.w, c.h, c.bits.blob()))
+}
+
 /// Whether the pixels `source_image` gives for `node` are another origin's.
-fn source_tainted(p: *mut Root, node: u64) -> bool {
+pub(crate) fn source_tainted(p: *mut Root, node: u64) -> bool {
     match state(p).canvases.get(&node) {
         Some(c) => c.tainted,
         None => !crate::frames::image_readable(p, NodeId::from_u64(node)),
@@ -472,7 +544,7 @@ fn source_image(p: *mut Root, node: u64) -> Option<(peniko::ImageData, bool)> {
         if !c.ops.is_empty() {
             raster(c);
         }
-        return Some((image_of(&c.blob, c.w, c.h), true));
+        return Some((image_of(&c.bits.blob(), c.w, c.h), true));
     }
     let r = unsafe { &mut *p };
     let n = r.doc.get_node(NodeId::from_u64(node))?;
@@ -496,112 +568,259 @@ fn direct(op: &Op) -> Option<Draw<'_>> {
     }
     match &op.kind {
         Kind::Clear(rect) => device_area(op.transform, *rect).map(Draw::Clear),
+        Kind::Rect(rect) if op.blend == BlendMode::default() && upright(op.transform) => {
+            let Paint::Solid(color) = &op.paint else { return None };
+            let r = op.transform.transform_rect_bbox(*rect);
+            let r = [r.x0, r.y0, r.x1, r.y1];
+            r.iter().all(|v| v.abs() < 1e9).then(|| Draw::Fill(r, color.multiply_alpha(op.alpha).to_rgba8().to_u8_array()))
+        }
         Kind::Image(img, rect, map) if op.blend == BlendMode::default() && img.format == ImageFormat::Rgba8 && img.alpha_type == ImageAlphaType::Alpha => {
-            let at: Place = place(op.transform, *map, *rect, img.width, img.height)?;
+            let at = Place { smooth: op.smooth, ..place(op.transform, *map, *rect, img.width, img.height)? };
             Some(Draw::Image { src: img.data.data(), size: (img.width, img.height), at, alpha: (op.alpha * 255.0).round() as u8 })
         }
         _ => None,
     }
 }
 
-/// Rasterize pending ops over the current bitmap (outside the arena), then store the result
-/// as the new bitmap (inside).
+fn upright(t: Affine) -> bool {
+    let t = t.as_coeffs();
+    t[1] == 0.0 && t[2] == 0.0
+}
+
+/// Whether nothing drawn before `op` can be seen after it.
+fn hides_all(op: &Op, full: Rect, opaque: &mut (u64, bool)) -> bool {
+    if op.blend != BlendMode::default() || op.alpha < 1.0 || !op.clips.is_empty() || !upright(op.transform) {
+        return false;
+    }
+    let covers = |r: &Rect| op.transform.transform_rect_bbox(*r).contains_rect(full);
+    match &op.kind {
+        Kind::Rect(r) => matches!(&op.paint, Paint::Solid(c) if c.components[3] >= 1.0) && covers(r),
+        // Drawn from inside the image (`place`), so all of `r` is painted.
+        Kind::Image(img, r, map) => covers(r) && place(op.transform, *map, *r, img.width, img.height).is_some() && {
+            if opaque.0 != img.data.id() {
+                *opaque = (img.data.id(), img.data.data().chunks_exact(4).all(|p| p[3] == 255));
+            }
+            opaque.1
+        },
+        _ => false,
+    }
+}
+
+/// The pixels `op` can touch: whole ones, on the canvas.
+fn extent(op: &Op, full: Rect) -> Rect {
+    // A miter join reaches miter_limit half widths out, a square cap sqrt(2).
+    let reach = |s: &Stroke| s.width / 2.0 * s.miter_limit.max(std::f64::consts::SQRT_2);
+    let b = match &op.kind {
+        Kind::Fill(path, _) => path.bounding_box(),
+        Kind::Stroke(path, s) => path.bounding_box().inflate(reach(s), reach(s)),
+        Kind::Image(_, rect, _) | Kind::Rect(rect) | Kind::Clear(rect) => *rect,
+        Kind::Glyphs { ink: Some(ink), stroke, .. } => {
+            let r = stroke.as_ref().map_or(0.0, reach);
+            ink.inflate(r, r)
+        }
+        Kind::Glyphs { .. } => return full,
+    };
+    let b = op.transform.transform_rect_bbox(b).inflate(1.0, 1.0).expand().intersect(full);
+    if b.is_finite() { b } else { full }
+}
+
+/// The box of the layer `op` is composited through, None if it can be drawn straight in: a
+/// source-over draw only needs its alpha in the paint. A layer costs its box in blending, so
+/// it covers what the draw touches; the modes that also change the canvas outside the draw
+/// (HTML: source-in, source-out, destination-in, destination-atop, copy) need all of it.
+fn layer_box(op: &Op, full: Rect) -> Option<Rect> {
+    if op.blend == BlendMode::default() {
+        return None;
+    }
+    if !matches!(op.blend.compose, Compose::SrcOver | Compose::SrcAtop | Compose::DestOver | Compose::DestOut | Compose::Plus | Compose::Xor) {
+        return Some(full);
+    }
+    Some(extent(op, full)) // whole pixels: the layer's own edge never antialiases the draw
+}
+
+/// Renderers between rasters: they keep outlines of glyphs and their buffers. System heap.
+static RENDERERS: Mutex<Vec<VelloCpuImageRenderer>> = Mutex::new(Vec::new());
+
+/// Work (pixels, about) worth a thread of its own.
+const BAND: f64 = 200_000.0;
+
+/// Rasterize pending ops into the bitmap: only the box they touch, in bands on several threads
+/// when that is much.
 fn raster(c: &mut Canvas) {
+    c.cost = 0;
     let (w, h) = (c.w, c.h);
     let full = c.full();
     let mut ops = std::mem::take(&mut c.ops);
-    // Leading tile draws and clears are done directly; vello only gets what is left.
+    // Leading tile draws, clears and plain rectangles are done directly; vello only gets what
+    // is left.
     let plain = ops.iter().position(|op| direct(op).is_none()).unwrap_or(ops.len());
     if plain > 0 {
-        let mut px = c.blob.data().to_vec();
+        let px = c.bits.edit();
         arena::outside(|| {
             let draws: Vec<Draw> = ops[..plain].iter().filter_map(direct).collect();
-            canvas_blit::run(&mut px, (w, h), &draws);
+            canvas_blit::run(px, (w, h), &draws);
         });
         // The ops' own data is arena memory: dropped here, inside.
         ops.drain(..plain);
-        c.blob = Blob::new(Arc::new(px));
         c.fresh = true;
-        if ops.is_empty() {
-            return;
-        }
     }
-    let prev = image_of(&c.blob, w, h);
-    let out = arena::outside(|| {
-        anyrender::render_to_buffer::<VelloCpuImageRenderer, _>(
-            |s| {
-                s.draw_image(ImageBrush { image: &prev, sampler: ImageSampler::default() }, Affine::IDENTITY);
-                for op in &ops {
-                    for clip in &op.clips {
-                        s.push_clip_layer(Fill::NonZero, Affine::IDENTITY, clip);
-                    }
-                    let layer = op.alpha < 1.0 || op.blend != BlendMode::default();
-                    if layer {
-                        s.push_layer(Fill::NonZero, op.blend, op.alpha, Affine::IDENTITY, &full, None, None);
-                    }
-                    let pt = Some(op.paint_transform);
-                    match &op.kind {
-                        Kind::Fill(path, rule) => {
-                            // Device-space paths carry identity; user-space shapes the CTM.
-                            let brush_t = if op.transform == Affine::IDENTITY { pt } else { None };
-                            s.fill(*rule, op.transform, &op.paint, brush_t, path, AntiAliasing::Enabled);
-                        }
-                        Kind::Stroke(path, stroke) => s.stroke(stroke, op.transform, &op.paint, None, path, AntiAliasing::Enabled),
-                        Kind::Clear(rect) => {
-                            s.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::DestOut), 1.0, op.transform, rect, None, None);
-                            s.fill(Fill::NonZero, op.transform, Paint::Solid(palette::css::BLACK).as_ref(), None, rect, AntiAliasing::Enabled);
-                            s.pop_layer();
-                        }
-                        Kind::Image(img, rect, map) => {
-                            let brush = ImageBrush { image: img, sampler: ImageSampler::default() };
-                            s.fill(Fill::NonZero, op.transform, brush, Some(*map), rect, AntiAliasing::Enabled);
-                        }
-                        Kind::Glyphs { font, size, coords, glyphs, stroke } => {
-                            let style: vello::peniko::StyleRef = match stroke {
-                                Some(st) => st.into(),
-                                None => Fill::NonZero.into(),
-                            };
-                            s.draw_glyphs(font, *size, GlyphPixelSnap::None, coords, Default::default(), style, &op.paint, 1.0, op.transform, None, glyphs.iter().copied(), AntiAliasing::Enabled);
-                        }
-                    }
-                    if layer {
-                        s.pop_layer();
-                    }
-                    for _ in &op.clips {
-                        s.pop_layer();
-                    }
-                }
-            },
-            w,
-            h,
-        )
+    if ops.is_empty() {
+        return;
+    }
+    let px = c.bits.edit();
+    arena::outside(|| {
+        let boxes: Vec<Rect> = ops.iter().map(|op| layer_box(op, full).unwrap_or_else(|| extent(op, full))).collect();
+        let Some(area) = boxes.iter().copied().filter(|b| b.area() > 0.0).reduce(|a, b| a.union(b)) else { return };
+        // On vello's tile grid, so that a box or band edge changes no coverage.
+        let (x0, y0) = (area.x0 as usize / 16 * 16, area.y0 as usize / 16 * 16);
+        let (x1, y1) = ((area.x1 as usize).next_multiple_of(16).min(w as usize), (area.y1 as usize).next_multiple_of(16).min(h as usize));
+        let work = boxes.iter().map(|b| b.area() + 2000.0).sum::<f64>() + area.area();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        let bands = ((work / BAND) as usize).clamp(1, threads);
+        let rows = (y1 - y0).div_ceil(bands).next_multiple_of(16);
+        let stride = w as usize * 4;
+        let (ops, boxes) = (&ops[..], &boxes[..]);
+        std::thread::scope(|s| {
+            let mut parts = px[y0 * stride..y1 * stride].chunks_mut(rows * stride).enumerate();
+            let first = parts.next();
+            for (i, part) in parts {
+                s.spawn(move || raster_band(ops, boxes, (x0, y0 + i * rows), x1 - x0, part, stride));
+            }
+            if let Some((_, part)) = first {
+                raster_band(ops, boxes, (x0, y0), x1 - x0, part, stride);
+            }
+        });
     });
-    // Back inside the arena: unpremultiply into a fresh arena buffer.
-    let mut px = vec![0u8; out.len()];
-    for (d, s) in px.chunks_exact_mut(4).zip(out.chunks_exact(4)) {
-        let a = s[3] as u32;
-        if a == 0 {
-            continue;
-        }
-        // Opaque pixels (nearly all of a map or a chart) are the same premultiplied or not.
-        if a == 255 {
-            d.copy_from_slice(s);
-            continue;
-        }
-        for i in 0..3 {
-            d[i] = ((s[i] as u32 * 255 + a / 2) / a).min(255) as u8;
-        }
-        d[3] = s[3];
-    }
-    arena::outside(|| drop(out));
     drop(ops);
-    c.blob = Blob::new(Arc::new(px));
     c.fresh = true;
 }
 
+/// The part of `ops` that lands on `w` pixels from `at.0` of the canvas rows in `px`, which start
+/// at row `at.1`. `boxes`: what each op touches.
+fn raster_band(ops: &[Op], boxes: &[Rect], at: (usize, usize), w: usize, px: &mut [u8], stride: usize) {
+    let h = px.len() / stride;
+    let mut prev = Vec::with_capacity(w * h * 4);
+    px.chunks_exact(stride).for_each(|r| prev.extend_from_slice(&r[at.0 * 4..(at.0 + w) * 4]));
+    let prev = image_of(&Blob::new(Arc::new(prev)), w as u32, h as u32);
+    let here = Rect::new(at.0 as f64, at.1 as f64, (at.0 + w) as f64, (at.1 + h) as f64);
+    let to = Affine::translate((-here.x0, -here.y0));
+    let pooled = RENDERERS.lock().unwrap_or_else(|e| e.into_inner()).pop();
+    let mut r = pooled.unwrap_or_else(|| VelloCpuImageRenderer::new(w as u32, h as u32));
+    r.resize(w as u32, h as u32);
+    let mut out = vec![0u8; w * h * 4];
+    r.render(
+        |s| {
+            s.draw_image(ImageBrush { image: &prev, sampler: ImageSampler::default() }, Affine::IDENTITY);
+            let mut clips: &[BezPath] = &[];
+            for (op, area) in ops.iter().zip(boxes) {
+                if area.intersect(here).area() <= 0.0 {
+                    continue;
+                }
+                // Draws under the same clip share it.
+                if op.clips != clips {
+                    clips.iter().for_each(|_| s.pop_layer());
+                    clips = &op.clips;
+                    for clip in clips {
+                        s.push_clip_layer(Fill::NonZero, to, clip);
+                    }
+                }
+                draw(s, op, to, area);
+            }
+            clips.iter().for_each(|_| s.pop_layer());
+        },
+        &mut out,
+    );
+    // Its image conversions are of this canvas only.
+    r.clear_image_cache();
+    RENDERERS.lock().unwrap_or_else(|e| e.into_inner()).push(r);
+    for (d, s) in px.chunks_exact_mut(stride).zip(out.chunks_exact(w * 4)) {
+        unpremultiply(&mut d[at.0 * 4..(at.0 + w) * 4], s);
+    }
+}
+
+/// Draw `op` moved by `to`; `area`: its `layer_box`, if it has one.
+fn draw(s: &mut impl PaintScene, op: &Op, to: Affine, area: &Rect) {
+    let layered = op.blend != BlendMode::default();
+    if layered {
+        s.push_layer(Fill::NonZero, op.blend, op.alpha, to, area, None, None);
+    }
+    let alpha = if layered { 1.0 } else { op.alpha };
+    let faded;
+    let paint = if alpha < 1.0 {
+        faded = match &op.paint {
+            Paint::Solid(c) => Paint::Solid(c.multiply_alpha(alpha)),
+            Paint::Gradient(g) => Paint::Gradient(g.clone().multiply_alpha(alpha)),
+            Paint::Image(i) => Paint::Image(i.clone().multiply_alpha(alpha)),
+            other => other.clone(), // paint() makes no others
+        };
+        &faded
+    } else {
+        &op.paint
+    };
+    // Device-space paths carry identity; user-space shapes the CTM.
+    let brush_t = (op.transform == Affine::IDENTITY).then_some(op.paint_transform);
+    let t = to * op.transform;
+    match &op.kind {
+        Kind::Fill(path, rule) => s.fill(*rule, t, paint, brush_t, path, AntiAliasing::Enabled),
+        Kind::Rect(rect) => s.fill(Fill::NonZero, t, paint, brush_t, rect, AntiAliasing::Enabled),
+        Kind::Stroke(path, stroke) => s.stroke(stroke, t, paint, None, path, AntiAliasing::Enabled),
+        Kind::Clear(rect) => {
+            s.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::DestOut), 1.0, t, rect, None, None);
+            s.fill(Fill::NonZero, t, Paint::Solid(palette::css::BLACK).as_ref(), None, rect, AntiAliasing::Enabled);
+            s.pop_layer();
+        }
+        Kind::Image(img, rect, map) => {
+            let quality = if op.smooth { ImageQuality::Medium } else { ImageQuality::Low };
+            // Only the drawn part, so that what is next to it in the image does not bleed in.
+            // ponytail: copied for each draw and band; cache it if a sprite game shows it.
+            let r = map.inverse().transform_rect_bbox(*rect);
+            let from = canvas_blit::part([r.x0, r.y0, r.x1, r.y1], img.width, img.height);
+            let (w, h) = (from[2] - from[0], from[3] - from[1]);
+            let cut;
+            let (img, map) = if op.smooth && (w, h) != (img.width as usize, img.height as usize) {
+                let px: Vec<u8> = (from[1]..from[3]).flat_map(|y| &img.data.data()[(y * img.width as usize + from[0]) * 4..][..w * 4]).copied().collect();
+                cut = peniko::ImageData { data: Blob::new(Arc::new(px)), width: w as u32, height: h as u32, ..img.clone() };
+                (&cut, *map * Affine::translate((from[0] as f64, from[1] as f64)))
+            } else {
+                (img, *map)
+            };
+            let brush = ImageBrush { image: img, sampler: ImageSampler { alpha, quality, ..Default::default() } };
+            s.fill(Fill::NonZero, t, brush, Some(map), rect, AntiAliasing::Enabled);
+        }
+        Kind::Glyphs { font, size, coords, glyphs, stroke, .. } => {
+            let style: vello::peniko::StyleRef = match stroke {
+                Some(st) => st.into(),
+                None => Fill::NonZero.into(),
+            };
+            s.draw_glyphs(font, *size, GlyphPixelSnap::None, coords, Default::default(), style, paint, 1.0, t, None, glyphs.iter().copied(), AntiAliasing::Enabled);
+        }
+    }
+    if layered {
+        s.pop_layer();
+    }
+}
+
+fn unpremultiply(dst: &mut [u8], src: &[u8]) {
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        let a = s[3] as u32;
+        d.copy_from_slice(s);
+        // Opaque pixels (nearly all of a map or a chart) are the same premultiplied or not.
+        if a != 0 && a != 255 {
+            for i in 0..3 {
+                d[i] = ((s[i] as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
 /// Bytes of a canvas's bitmap.
 pub(super) fn bytes(c: &Canvas) -> usize {
-    c.blob.data().len()
+    c.bits.px.len() + c.bits.spare.as_ref().map_or(0, |s| s.len())
+}
+
+/// Before a snapshot: memory only the next edit would use.
+pub(super) fn on_freeze(p: *mut Root) {
+    let Some(s) = super::peek(p) else { return };
+    s.canvases.values_mut().for_each(|c| c.bits.spare = None);
 }
 
 /// A canvas element script can no longer reach (its weak reflector was collected,
@@ -629,11 +848,18 @@ pub(super) fn raster_dirty(p: *mut Root) -> bool {
         if !c.ops.is_empty() {
             raster(c);
         }
+        if !c.fresh && c.bits.spare.is_some() {
+            // Not animated any more.
+            c.bits.still = c.bits.still.saturating_add(1);
+            if c.bits.still > 120 {
+                c.bits.spare = None;
+            }
+        }
         if c.fresh {
             c.fresh = false;
             changed = true;
             if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(id)).and_then(|n| n.element_data_mut()) {
-                el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: c.w, height: c.h, data: c.blob.clone(), encoded: None })));
+                el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: c.w, height: c.h, data: c.bits.blob(), encoded: None })));
             }
         }
     }
@@ -649,6 +875,16 @@ fn canvas<'a>(p: *mut Root, node: u64, w: u32, h: u32) -> &'a mut Canvas {
     }
     // SAFETY: WebState lives as long as the arena.
     unsafe { &mut *(c as *mut Canvas) }
+}
+
+/// The rows of a `size` rectangle at `at` that lie on a `canvas`-sized bitmap: (byte offset in
+/// the rectangle, byte offset in the bitmap, bytes). Both are RGBA.
+fn rows(at: (i64, i64), size: (i64, i64), canvas: (u32, u32)) -> impl Iterator<Item = (usize, usize, usize)> {
+    let (cw, ch) = (canvas.0 as i64, canvas.1 as i64);
+    let (x0, x1) = ((-at.0).clamp(0, size.0), (cw - at.0).clamp(0, size.0));
+    let (y0, y1) = ((-at.1).clamp(0, size.1), (ch - at.1).clamp(0, size.1));
+    let n = ((x1 - x0).max(0) * 4) as usize;
+    (y0..y1).filter(move |_| n > 0).map(move |j| (((j * size.0 + x0) * 4) as usize, (((at.1 + j) * cw + at.0 + x0) * 4) as usize, n))
 }
 
 pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
@@ -675,23 +911,12 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 raster(c);
             }
             let (x, y, rw, rh) = (arg(3).num() as i64, arg(4).num() as i64, arg(5).num().max(0.0) as i64, arg(6).num().max(0.0) as i64);
-            let data = c.blob.data();
+            let data = &c.bits.px;
             let mut out = vec![0u8; (rw * rh * 4) as usize];
-            for j in 0..rh {
-                let sy = y + j;
-                if sy < 0 || sy >= c.h as i64 {
-                    continue;
-                }
-                for i in 0..rw {
-                    let sx = x + i;
-                    if sx < 0 || sx >= c.w as i64 {
-                        continue;
-                    }
-                    let (s, d) = (((sy * c.w as i64 + sx) * 4) as usize, ((j * rw + i) * 4) as usize);
-                    out[d..d + 4].copy_from_slice(&data[s..s + 4]);
-                }
+            for (d, s, n) in rows((x, y), (rw, rh), (c.w, c.h)) {
+                out[d..d + n].copy_from_slice(&data[s..s + n]);
             }
-            Ret::Str(latin1(&out))
+            Ret::Bytes(out)
         }
         322 => {
             // putImageData(node, w, h, dx, dy, iw, ih, data): replaces pixels, no compositing.
@@ -701,24 +926,15 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 raster(c);
             }
             let (dx, dy, iw, ih) = (arg(3).num() as i64, arg(4).num() as i64, arg(5).num().max(0.0) as i64, arg(6).num().max(0.0) as i64);
-            let src = unlatin1(arg(7).str());
-            let mut px = c.blob.data().to_vec();
-            for j in 0..ih {
-                let ty = dy + j;
-                if ty < 0 || ty >= c.h as i64 {
-                    continue;
-                }
-                for i in 0..iw {
-                    let tx = dx + i;
-                    let s = ((j * iw + i) * 4) as usize;
-                    if tx < 0 || tx >= c.w as i64 || s + 4 > src.len() {
-                        continue;
-                    }
-                    let d = ((ty * c.w as i64 + tx) * 4) as usize;
-                    px[d..d + 4].copy_from_slice(&src[s..s + 4]);
-                }
+            let src = arg(7).bytes();
+            if (src.len() as i64) < iw.saturating_mul(ih).saturating_mul(4) {
+                return Ret::Undef; // a detached buffer
             }
-            c.blob = Blob::new(Arc::new(px));
+            let size = (c.w, c.h);
+            let px = c.bits.edit();
+            for (s, d, n) in rows((dx, dy), (iw, ih), size) {
+                px[d..d + n].copy_from_slice(&src[s..s + n]);
+            }
             c.fresh = true;
             Ret::Undef
         }
@@ -734,7 +950,7 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             if !c.ops.is_empty() {
                 raster(c);
             }
-            let (cw, ch, data) = (c.w, c.h, c.blob.clone());
+            let (cw, ch, data) = (c.w, c.h, c.bits.blob());
             Ret::Str(arena::outside(|| png_data_url(cw, ch, data.data())))
         }
         324 => {
@@ -757,8 +973,31 @@ pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             let wn = c.path.winding(pt);
             Ret::Bool(if arg(5).str() == "evenodd" { wn % 2 != 0 } else { wn != 0 })
         }
+        327 => color(arg(0).str()).map_or(Ret::Null, |c| Ret::Str(color_text(c))),
         _ => Ret::Throw(format!("unknown canvas op {op}")),
     }
+}
+
+/// A color as fillStyle gives it back (HTML "serialization of a color"). ponytail: sRGB only.
+fn color_text(c: Color) -> String {
+    let [r, g, b, a] = c.to_rgba8().to_u8_array();
+    if a == 255 {
+        return format!("#{r:02x}{g:02x}{b:02x}");
+    }
+    // Two decimals if they name the same byte, else three (CSS Color 4).
+    let v = a as f64 / 255.0;
+    let two = (v * 100.0).round() / 100.0;
+    let v = if (two * 255.0).round() as u8 == a { two } else { (v * 1000.0).round() / 1000.0 };
+    format!("rgba({r}, {g}, {b}, {v})")
+}
+
+#[test]
+fn colors_as_text() {
+    let t = |s: &str| color(s).map(color_text);
+    assert_eq!(t("#0F0").as_deref(), Some("#00ff00"));
+    assert_eq!(t("rgba(1, 2, 3, 0.5)").as_deref(), Some("rgba(1, 2, 3, 0.5)"));
+    assert_eq!(t("transparent").as_deref(), Some("rgba(0, 0, 0, 0)"));
+    assert_eq!(t("no color"), None);
 }
 
 fn png_data_url(w: u32, h: u32, rgba: &[u8]) -> String {
@@ -778,4 +1017,119 @@ fn png_data_url(w: u32, h: u32, rgba: &[u8]) -> String {
         }
     }
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png_bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_clip_to_the_bitmap() {
+        // A 4x3 rectangle at (-1, 1) of a 2x2 bitmap: its pixels 1..3 of row 0 land on row 1.
+        assert_eq!(rows((-1, 1), (4, 3), (2, 2)).collect::<Vec<_>>(), [(4, 8, 8)]);
+        assert_eq!(rows((0, 0), (2, 2), (2, 2)).count(), 2);
+        for at in [(2, 0), (-4, 0), (0, 2), (0, -3), (i32::MAX as i64, 0), (i32::MIN as i64, 0)] {
+            assert_eq!(rows(at, (4, 3), (2, 2)).count(), 0, "{at:?}");
+        }
+    }
+
+    /// 16x16 bitmap: a blue ground, then `f`'s draws.
+    fn drawn(f: impl Fn(&mut Canvas)) -> Vec<u8> {
+        let mut c = Canvas::new(16, 16);
+        c.fill = Paint::Solid(Color::from_rgb8(0, 0, 200));
+        let paint = c.fill.clone();
+        c.record(Kind::Fill(c.full().to_path(0.1), Fill::NonZero), paint, Affine::IDENTITY);
+        f(&mut c);
+        raster(&mut c);
+        c.bits.px.to_vec()
+    }
+
+    /// More than vello_cpu can hold at once is drawn in several rasters, in order.
+    #[test]
+    fn endless_draws_are_bounded() {
+        let px = drawn(|c| {
+            for i in 0..MAX_OPS * 2 + 3 {
+                c.record(Kind::Fill(Rect::new(2.0, 2.0, 6.0, 6.0).to_path(0.1), Fill::NonZero), Paint::Solid(Color::from_rgb8((i % 251) as u8, 0, 0)), Affine::IDENTITY);
+                assert!(c.ops.len() < MAX_OPS && c.cost <= MAX_COST);
+            }
+        });
+        assert_eq!(px[(3 * 16 + 3) * 4..][..4], [((MAX_OPS * 2 + 2) % 251) as u8, 0, 0, 255]);
+    }
+
+    /// What a full, opaque draw hides is not drawn; anything less keeps it.
+    #[test]
+    fn hidden_draws_are_dropped() {
+        let ops = |f: &dyn Fn(&mut Canvas)| {
+            let mut c = Canvas::new(16, 16);
+            c.record(Kind::Rect(Rect::new(1.0, 1.0, 5.0, 5.0)), Paint::Solid(Color::BLACK), Affine::IDENTITY);
+            f(&mut c);
+            c.ops.len()
+        };
+        let image = |alpha: u8| image_of(&Blob::new(Arc::new([1, 2, 3, alpha].repeat(64))), 8, 8);
+        let full = Rect::new(0.0, 0.0, 16.0, 16.0);
+        let draw = |c: &mut Canvas, a: u8| c.record(Kind::Image(image(a), full, Affine::scale(2.0)), Paint::Solid(Color::BLACK), Affine::IDENTITY);
+        assert_eq!(ops(&|c| c.record(Kind::Rect(full), Paint::Solid(Color::WHITE), Affine::IDENTITY)), 1);
+        assert_eq!(ops(&|c| c.record(Kind::Rect(full), Paint::Solid(Color::WHITE.with_alpha(0.9)), Affine::IDENTITY)), 2);
+        assert_eq!(ops(&|c| c.record(Kind::Rect(full), Paint::Solid(Color::WHITE), Affine::translate((0.5, 0.0)))), 2);
+        assert_eq!((ops(&|c| draw(c, 255)), ops(&|c| draw(c, 254))), (1, 2));
+        assert_eq!(ops(&|c| { c.alpha = 0.5; draw(c, 255) }), 2);
+        assert_eq!(ops(&|c| { c.blend = blend("multiply"); draw(c, 255) }), 2);
+    }
+
+    /// The pool, the box and the bands change nothing: a big canvas against the same draws in
+    /// one piece.
+    #[test]
+    fn bands_match_one_piece() {
+        let (w, h) = (700u32, 500u32);
+        let mut c = Canvas::new(w, h);
+        c.record(Kind::Rect(c.full()), Paint::Solid(Color::from_rgb8(9, 60, 120)), Affine::IDENTITY);
+        raster(&mut c);
+        let ground = c.bits.px.to_vec();
+        for i in 0..300 {
+            let at = Point::new(20.0 + (i * 37 % 600) as f64, 30.0 + (i * 53 % 420) as f64 + 0.3);
+            c.blend = blend(if i % 7 == 0 { "multiply" } else { "source-over" });
+            c.record(Kind::Fill(vello::kurbo::Circle::new(at, 31.7).to_path(0.1), Fill::NonZero), Paint::Solid(Color::from_rgba8(i as u8, 90, 200, 150)), Affine::IDENTITY);
+        }
+        let full = c.full();
+        let (ops, boxes) = (&c.ops, vec![full; c.ops.len()]);
+        let mut want = ground;
+        raster_band(ops, &boxes, (0, 0), w as usize, &mut want, w as usize * 4);
+        raster(&mut c);
+        let far = c.bits.px.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(far <= Some(2), "{far:?}");
+    }
+
+    /// `layer_box` and folded alphas change the cost, never the pixels: every composite mode
+    /// under globalAlpha against the same draw through a layer over the whole canvas.
+    #[test]
+    fn cheap_layers_match_full_ones() {
+        let modes = ["source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop", "lighter", "copy", "xor", "multiply", "screen", "overlay", "hue"];
+        for mode in modes {
+            for alpha in [1.0f32, 0.4] {
+                let red = Paint::Solid(Color::from_rgba8(200, 40, 0, 180));
+                let shape = Rect::new(3.5, 4.25, 9.75, 11.0).to_path(0.1);
+                let got = drawn(|c| {
+                    (c.alpha, c.blend) = (alpha, blend(mode));
+                    c.record(Kind::Fill(shape.clone(), Fill::NonZero), red.clone(), Affine::IDENTITY);
+                });
+                let ground = drawn(|_| ());
+                let full = Rect::new(0.0, 0.0, 16.0, 16.0);
+                let want = anyrender::render_to_buffer::<VelloCpuImageRenderer, _>(
+                    |s| {
+                        s.draw_image(ImageBrush { image: &image_of(&Blob::new(Arc::new(ground.clone())), 16, 16), sampler: ImageSampler::default() }, Affine::IDENTITY);
+                        s.push_layer(Fill::NonZero, blend(mode), alpha, Affine::IDENTITY, &full, None, None);
+                        s.fill(Fill::NonZero, Affine::IDENTITY, &red, None, &shape, AntiAliasing::Enabled);
+                        s.pop_layer();
+                    },
+                    16,
+                    16,
+                );
+                for (i, (g, w)) in got.chunks_exact(4).zip(want.chunks_exact(4)).enumerate() {
+                    // `got` has straight alpha, `want` is premultiplied.
+                    let near = (0..4).all(|k| { let g = if k < 3 { g[k] as u32 * g[3] as u32 / 255 } else { g[3] as u32 }; g.abs_diff(w[k] as u32) <= 3 });
+                    assert!(near, "{mode} alpha {alpha} pixel {i}: {g:?} {w:?}");
+                }
+            }
+        }
+    }
 }

@@ -10,12 +10,17 @@
 //! - every other blob (web fonts, decoded images, filter images) goes over once per process
 //!   with its id; the broker keeps it until the content process says to forget it (unused for
 //!   `KEEP` frames);
-//! - a WebGL canvas is named by its node: the broker drew it (gpu/gl/remote.rs) and has the texture.
+//! - a WebGL canvas is named by its node: the broker drew it (gpu/gl/remote.rs) and has the texture;
+//! - a CSS filter is a scene and a list of operations with an id (`encode_filters`), sent once;
+//!   the broker runs it on its GPU (render_fx.rs) and later scenes name the image by that id.
 //!
 //! The content process is untrusted: decoding never panics, and resource indices and ranges
 //! are checked against the decoded streams (vello indexes with them on the broker's CPU side).
 
 use crate::common::pack::{self, Bytes};
+use crate::render_fx::FxJob;
+use crate::render_layers::placeholder;
+use blitz_paint::FilterOp;
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
@@ -27,6 +32,14 @@ use vello::peniko::{self, Blob, ColorStop, Extend, Fill, FontData, ImageAlphaTyp
 const MAGIC: u32 = 0x5343_4e32; // "SCN2" (ramp patches carry colour space and hue)
 /// A frame cut at its videos: several scenes (`encode_cut`).
 const CUT: u32 = 0x5343_5631; // "SCV1"
+/// The filter regions of the frame that follows (`encode_filters`).
+const FILTERS: u32 = 0x5343_4631; // "SCF1"
+/// New filter regions one frame may carry, their largest side (blitz-paint's) and longest chain.
+const MAX_FILTERS: usize = 1024;
+const MAX_SIDE: u32 = 4096;
+const MAX_OPS: usize = 64;
+/// Frames a filtered image may go unused: longer than blitz-paint's EffectsCache keeps one.
+const KEEP_FILTER: u64 = 4;
 /// Videos one frame may carry.
 const MAX_VIDEOS: usize = 16;
 
@@ -57,6 +70,11 @@ pub struct Rx {
     /// keeps hitting across frames and processes.
     pinned: HashMap<(usize, usize), Blob<u8>>,
     pack: Arc<Vec<&'static [u8]>>,
+    /// Filter regions by the process's id, with the frame they were last used in.
+    filters: HashMap<u64, (Arc<FxJob>, u64)>,
+    /// Those the scenes decoded so far draw.
+    uses: Vec<Arc<FxJob>>,
+    frame: u64,
     /// The process's key for its WebGL canvases (gpu/gl/remote.rs `owner`).
     slot: usize,
 }
@@ -130,6 +148,9 @@ impl Out<'_> {
         } else if let Some(node) = canvas(b) {
             self.u8(2);
             self.u64(node);
+        } else if d.is_empty() {
+            self.u8(3); // a filtered image
+            self.u64(b.id());
         } else {
             self.u8(1);
             self.u64(b.id());
@@ -166,7 +187,7 @@ impl Tx {
         let mut fresh: Vec<&Blob<u8>> = Vec::new();
         let images = r.patches.iter().filter_map(|p| if let Patch::Image { image, .. } = p { Some(&image.data) } else { None });
         for b in images.chain(r.glyph_runs.iter().map(|g| &g.font.data)) {
-            if !pinned(b.data().as_ptr() as usize) && !self.sent.contains_key(&b.id()) && canvas(b).is_none() && !fresh.iter().any(|f| f.id() == b.id()) {
+            if !pinned(b.data().as_ptr() as usize) && !self.sent.contains_key(&b.id()) && !b.data().is_empty() && !fresh.iter().any(|f| f.id() == b.id()) {
                 fresh.push(b);
             }
         }
@@ -315,6 +336,52 @@ impl Tx {
     }
 }
 
+impl Tx {
+    /// Write the frame's new filter regions and the ids of cached ones into `out`, in front of
+    /// its scenes. The number of bytes written, or None if they do not fit.
+    pub(crate) fn encode_filters(&mut self, jobs: &[FxJob], keeps: &[u64], out: &mut [u8]) -> Option<usize> {
+        if jobs.is_empty() && keeps.is_empty() {
+            return Some(0);
+        }
+        let mut at = {
+            let mut o = Out { b: &mut *out, n: 0, ok: true };
+            o.u32(FILTERS);
+            o.pod(keeps);
+            o.u32(jobs.len() as u32);
+            o.ok.then_some(o.n)?
+        };
+        for j in jobs {
+            let mut o = Out { b: out.get_mut(at..)?, n: 0, ok: true };
+            o.u64(j.image.data.id());
+            o.u32(j.w);
+            o.u32(j.h);
+            o.u8(j.clamp_edges as u8);
+            o.u32(j.ops.len() as u32);
+            for op in &j.ops {
+                match op {
+                    FilterOp::Blur(s) => {
+                        o.u8(0);
+                        o.f32(*s);
+                    }
+                    FilterOp::Shadow(dx, dy, s, c) => {
+                        o.u8(1);
+                        [*dx, *dy, *s].iter().chain(c).for_each(|v| o.f32(*v));
+                    }
+                    FilterOp::Color(m, a) => {
+                        o.u8(2);
+                        m.iter().flatten().chain([a]).for_each(|v| o.f32(*v));
+                    }
+                }
+            }
+            at += o.ok.then_some(o.n)?;
+            let len = self.encode(&j.scene, j.w, j.h, out.get_mut(at + 4..)?)?;
+            out[at..at + 4].copy_from_slice(&(len as u32).to_le_bytes());
+            at += 4 + len;
+        }
+        Some(at)
+    }
+}
+
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "malformed scene")
 }
@@ -347,6 +414,24 @@ impl<'a> In<'a> {
     }
     fn f64(&mut self) -> io::Result<f64> {
         Ok(f64::from_bits(self.u64()?))
+    }
+    fn filter_op(&mut self) -> io::Result<FilterOp> {
+        let kind = self.u8()?;
+        let mut f = || self.f32().and_then(|v| if v.is_finite() { Ok(v) } else { Err(bad()) });
+        // The render side loops over a deviation's pixels.
+        let blur = |s: f32| s.clamp(0.0, MAX_SIDE as f32);
+        Ok(match kind {
+            0 => FilterOp::Blur(blur(f()?)),
+            1 => FilterOp::Shadow(f()?, f()?, blur(f()?), [f()?, f()?, f()?, f()?]),
+            2 => {
+                let mut m = [[0.0; 4]; 3];
+                for v in m.iter_mut().flatten() {
+                    *v = f()?;
+                }
+                FilterOp::Color(m, f()?)
+            }
+            _ => return Err(bad()),
+        })
     }
     /// A count of items that each take at least `min` bytes (bogus counts fail here).
     fn count(&mut self, min: usize) -> io::Result<usize> {
@@ -436,11 +521,28 @@ fn color_space(v: u8) -> io::Result<ColorSpaceTag> {
 
 impl Rx {
     pub fn new(pack: Arc<Vec<&'static [u8]>>, slot: usize) -> Rx {
-        Rx { blobs: HashMap::new(), pinned: HashMap::new(), pack, slot }
+        Rx { blobs: HashMap::new(), pinned: HashMap::new(), pack, filters: HashMap::new(), uses: Vec::new(), frame: 0, slot }
     }
 
-    /// The image a patch draws: a blob sent before, or a WebGL canvas.
+    /// The image a patch draws: a blob sent before, a WebGL canvas or a filtered image.
     fn image(&mut self, i: &mut In) -> io::Result<ImageData> {
+        if i.0.first() == Some(&3) {
+            i.u8()?;
+            let id = i.u64()?;
+            i.take(2)?; // format and alpha: the image's own count
+            let (width, height) = (i.u32()?, i.u32()?);
+            if width.max(height) > MAX_SIDE {
+                return Err(bad());
+            }
+            let Some((job, used)) = self.filters.get_mut(&id) else {
+                return Ok(placeholder(width, height)); // drawn as transparent
+            };
+            *used = self.frame;
+            if !self.uses.iter().any(|j| Arc::ptr_eq(j, job)) {
+                self.uses.push(job.clone());
+            }
+            return Ok(job.image.clone());
+        }
         let node = (i.0.first() == Some(&2)).then(|| i.u8().and_then(|_| i.u64())).transpose()?;
         let data = if node.is_none() { self.blob(i)? } else { Blob::new(Arc::new(Vec::<u8>::new())) };
         let format = if i.u8()? == 0 { ImageFormat::Rgba8 } else { ImageFormat::Bgra8 };
@@ -450,9 +552,8 @@ impl Rx {
             if width.max(height) > 8192 {
                 return Err(bad());
             }
-            // Another size (a resize between the two messages) or not presented yet: vello draws
-            // an image without bytes or texture as transparent.
-            let shown = crate::gpu::image(self.slot, node).filter(|c| (c.width, c.height) == (width, height));
+            // Not presented yet: vello draws an image without bytes or texture as transparent.
+            let shown = crate::gpu::image(self.slot, node, (width, height));
             return Ok(shown.unwrap_or(ImageData { data, format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height }));
         }
         // vello reads width * height pixels from the blob.
@@ -484,11 +585,49 @@ impl Rx {
     }
 
     /// Decode a frame of either kind: `scene` is what is under the first video, `overs` the
-    /// videos. Returns the frame size.
-    pub fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>) -> io::Result<(u32, u32)> {
+    /// videos, `filters` the filtered images both draw. Returns the frame size.
+    pub(crate) fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>, filters: &mut Vec<Arc<FxJob>>) -> io::Result<(u32, u32)> {
+        self.frame += 1;
+        let b = self.decode_filters(b)?;
+        self.uses.clear();
         let size = self.decode_parts(b, scene, overs)?;
-        crate::gpu::retire(self.slot);
+        *filters = std::mem::take(&mut self.uses);
+        let f = self.frame;
+        self.filters.retain(|_, (_, used)| f - *used <= KEEP_FILTER);
+        crate::gpu::retire(self.slot, false);
         Ok(size)
+    }
+
+    /// The filter regions in front of a frame; returns the rest.
+    fn decode_filters<'a>(&mut self, b: &'a [u8]) -> io::Result<&'a [u8]> {
+        let mut i = In(b);
+        if i.u32()? != FILTERS {
+            return Ok(b);
+        }
+        for _ in 0..i.count(8)? {
+            if let Some((_, used)) = self.filters.get_mut(&i.u64()?) {
+                *used = self.frame;
+            }
+        }
+        let n = i.count(29)?;
+        if n > MAX_FILTERS {
+            return Err(bad());
+        }
+        for _ in 0..n {
+            let (id, w, h, clamp_edges) = (i.u64()?, i.u32()?, i.u32()?, i.u8()? != 0);
+            let ops = i.count(5)?;
+            if w.min(h) == 0 || w.max(h) > MAX_SIDE || ops > MAX_OPS {
+                return Err(bad());
+            }
+            let ops = (0..ops).map(|_| i.filter_op()).collect::<io::Result<_>>()?;
+            let mut scene = vello::Scene::new();
+            self.uses.clear();
+            self.decode(i.bytes()?, &mut scene)?;
+            let needs = std::mem::take(&mut self.uses);
+            let job = FxJob { scene, w, h, ops, clamp_edges, image: placeholder(w, h), needs };
+            self.filters.insert(id, (Arc::new(job), self.frame));
+        }
+        Ok(i.0)
     }
 
     fn decode_parts(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>) -> io::Result<(u32, u32)> {
@@ -649,15 +788,39 @@ mod tests {
             assert!(rx.decode(&buf[..k], &mut out).is_err());
         }
         assert!(rx.decode(&[0xff; 64], &mut out).is_err());
+        // A filter region goes over once; later frames name its image, then it is forgotten.
+        let job = FxJob { scene: s.clone(), w: 10, h: 10, ops: vec![FilterOp::Blur(2.0), FilterOp::Color([[1.0; 4]; 3], 0.5)], clamp_edges: true, image: placeholder(10, 10), needs: Vec::new() };
+        let mut page = vello::Scene::new();
+        page.draw_image(peniko::ImageBrushRef { image: &job.image, sampler: Default::default() }, Affine::IDENTITY);
+        let (mut overs, mut got) = (Vec::new(), Vec::new());
+        let keeps = [job.image.data.id()];
+        let mut frame = |jobs: &[FxJob], buf: &mut [u8]| {
+            let at = tx.encode_filters(jobs, &keeps, buf).unwrap();
+            at + tx.encode(&page, 10, 20, &mut buf[at..]).unwrap()
+        };
+        let n = frame(std::slice::from_ref(&job), &mut buf);
+        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+        assert_eq!((got.len(), got[0].ops.clone(), got[0].clamp_edges), (1, job.ops.clone(), true));
+        for k in 0..n {
+            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got).is_err());
+        }
+        let first = rx.filters[&keeps[0]].0.image.data.id();
+        let n = frame(&[], &mut buf);
+        rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+        assert_eq!((got.len(), got[0].image.data.id()), (1, first));
         // A frame cut at a video, and its truncations.
+        let n = tx.encode(&s, 10, 20, &mut buf).unwrap();
+        for _ in 0..=KEEP_FILTER {
+            rx.decode_frame(&buf[..n], &mut out, &mut overs, &mut got).unwrap();
+        }
+        assert!(rx.filters.is_empty() && got.is_empty());
         let over = Over { handle: 5.0, rect: Rect::new(1.0, 2.0, 3.0, 4.0), cov: s.clone(), above: vello::Scene::new() };
         let c = tx.encode_cut(&s, &[over], 10, 20, &mut buf).unwrap();
-        let mut overs = Vec::new();
-        assert_eq!(rx.decode_frame(&buf[..c], &mut out, &mut overs).unwrap(), (10, 20));
+        assert_eq!(rx.decode_frame(&buf[..c], &mut out, &mut overs, &mut got).unwrap(), (10, 20));
         assert_eq!((overs.len(), overs[0].handle, overs[0].rect), (1, 5.0, Rect::new(1.0, 2.0, 3.0, 4.0)));
         assert!(overs[0].above.encoding().is_empty() && !overs[0].cov.encoding().is_empty());
         for k in 0..c {
-            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs).is_err());
+            assert!(rx.decode_frame(&buf[..k], &mut out, &mut overs, &mut got).is_err());
         }
     }
 }

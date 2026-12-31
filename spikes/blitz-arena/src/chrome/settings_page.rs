@@ -135,7 +135,7 @@ fn rows(app: &Browser, section: &str, back: &str) -> Vec<Row> {
                 row("live", "Tabs kept in memory at most", "Older background tabs hibernate".into(), choices(back, "s-live-", &LIVE, s.max_live, |v| if v == 0 { "No limit".into() } else { v.to_string() })),
                 row("renderer", "Renderer", note, renderer),
                 row("layers", "Page layers (GPU)", "Retained layers make scrolling cheap. Applies after a restart".into(), sw("sw-layers", if s.layers { "s-layers-off" } else { "s-layers-on" }, s.layers)),
-                row("process", "Process per tab (experimental)", "A busy page cannot stop the other tabs. Applies after a restart".into(), sw("sw-process", "s-process", s.process_tabs)),
+                row("process", "Process per tab", "A busy or crashing page cannot stop the other tabs. Needs the GPU renderer; applies after a restart".into(), sw("sw-process", "s-process", s.process_tabs)),
                 row("hud", "Debug overlay", "Frame times, memory and tabs; Ctrl+Shift+F".into(), sw("sw-hud", "s-hud", s.hud)),
             ]
         }

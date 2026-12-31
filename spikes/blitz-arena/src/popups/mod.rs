@@ -401,7 +401,7 @@ pub(crate) fn deliver_local(app: &mut App, i: usize, post: &Post) -> bool {
         if post.target != "*" && crate::frames::origin_str(f) != *post.target {
             return;
         }
-        let bytes = if post.bytes.is_empty() { Arg::None } else { Arg::Bytes(post.bytes.clone()) };
+        let bytes = if post.bytes.is_empty() { Arg::None } else { Arg::Bytes(post.bytes.clone().into()) };
         crate::web::send(top, Some(crate::web::Realm::Doc(f as usize)), "popup", post.from, post.origin.clone(), &Arg::Str(post.data.clone()), &Arg::None, &bytes);
     });
     true

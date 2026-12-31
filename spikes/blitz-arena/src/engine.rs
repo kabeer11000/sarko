@@ -768,6 +768,9 @@ impl App {
         if !self.exiting && crate::web::writing(r as *const Root as *mut Root) {
             return Some("an IndexedDB write transaction".into());
         }
+        if !self.exiting && crate::web::decoding(r as *const Root as *mut Root) {
+            return Some("an image is being decoded".into());
+        }
         crate::frames::busy(r).then(|| "a frame is loading".into())
     }
 
@@ -1412,7 +1415,7 @@ impl App {
         self.remote_tick(); // process per tab (src/remote.rs)
         crate::sw::tick(self); // service workers: hosts, routed requests, messages
         crate::imagecodec::sweep(); // decoded pixels of images not drawn lately (tab-economy)
-        if crate::imagecodec::take_landed() {
+        if crate::imagecodec::take_landed() | crate::gpu::gl::remote::frame_drawn() {
             self.content_dirty = true; // decodes queued by a paint finished (imagecodec workers)
         }
         // The active tab's last frame was shown (activate): wake it now. Also when that frame is
@@ -1528,7 +1531,9 @@ impl App {
         for (i, t) in self.tabs.iter().enumerate() {
             let (Some(a), Some(r)) = (t.arena(), t.root()) else { continue };
             // Work pump_network or run_scripts left for the next turn: no idle wait.
-            if !t.load.ready.is_empty() || r.js.yielded {
+            // Or requests of its timers and handlers, which pump_network starts.
+            let asked = r.js.fetches.iter().any(|f| !f.issued) || !r.js.cancels.is_empty() || r.js.scripts.iter().any(|s| s.url.is_some() && !s.requested);
+            if !t.load.ready.is_empty() || r.js.yielded || asked {
                 return Some(crate::jsdom::now_ms());
             }
             // ponytail: 4 ms poll while a script compiles off-thread; a wake from the helper

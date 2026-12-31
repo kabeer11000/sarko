@@ -14,6 +14,7 @@ use super::broker::{Content, Spawn};
 use super::os::Sandbox;
 use super::{page_op, Msg};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
 pub struct RemoteTab {
@@ -44,6 +45,8 @@ pub struct RemoteTab {
     pub scene: Option<vello::Scene>,
     /// The videos of that frame, and what is above them (`scene` is what is under).
     pub videos: Vec<super::scene::Over>,
+    /// The filtered images it draws (`Renderer::use_filters`).
+    pub filters: Vec<std::sync::Arc<crate::render_fx::FxJob>>,
     /// Names the last scene frame (render/remote.rs `paint_remote`).
     pub frame_id: u64,
     /// The process reported changes since the last frame; a `Render` is outstanding.
@@ -62,6 +65,8 @@ pub struct RemoteTab {
     pub source: Option<String>,
     /// What waits for `source`: Some(None) view it, Some(Some(folder)) save it there.
     pub want_source: Option<Option<PathBuf>>,
+    /// DevTools commands that came while no process could take them (`pump` sends them).
+    pub commands: Vec<Msg>,
 }
 
 fn tell_dpr(c: &mut Content, dpr: f32) {
@@ -291,7 +296,7 @@ impl Tabs {
             frame_w: 0,
             frame_h: 0,
             scene: None,
-            videos: Vec::new(),
+            videos: Vec::new(), filters: Vec::new(),
             frame_id: 0,
             dirty: true,
             rendering: false,
@@ -302,6 +307,7 @@ impl Tabs {
             context: None,
             source: None,
             want_source: None,
+            commands: Vec::new(),
         });
         let i = self.tabs.len() - 1;
         self.start(i);
@@ -493,11 +499,28 @@ impl Tabs {
     /// Ask tab i's process for a frame if it changed and none is in flight.
     pub fn request_frame(&mut self, i: usize) {
         let t = &mut self.tabs[i];
-        if let (Some(c), true, false) = (&t.proc, t.dirty, t.rendering) {
+        let Some(c) = &t.proc else { return };
+        c.flight.auto.store(if c.shown { 1 + self.gpu as u8 } else { 0 }, SeqCst);
+        if t.dirty && !c.flight.busy.swap(true, SeqCst) {
             if c.send(&Msg::Render { scene: self.gpu }).is_ok() {
                 t.rendering = true;
                 t.dirty = false;
+            } else {
+                c.flight.busy.store(false, SeqCst);
             }
+        }
+    }
+
+    /// Send tab i's process a DevTools command, once there is one that can answer.
+    pub fn command(&mut self, i: usize, m: Msg) {
+        self.tabs[i].commands.push(m);
+        self.send_commands(i);
+    }
+
+    fn send_commands(&mut self, i: usize) {
+        let t = &mut self.tabs[i];
+        if let Some(c) = t.proc.as_ref().filter(|_| t.hibernating.is_none()) {
+            t.commands.drain(..).for_each(|m| drop(c.send(&m)));
         }
     }
 
@@ -543,15 +566,16 @@ impl Tabs {
                         t.frame.extend_from_slice(px);
                         t.scene = None;
                         t.videos.clear();
+                        t.filters.clear();
                         (t.frame_w, t.frame_h) = (w, h);
-                        t.rendering = false;
+                        c.flight.busy.store(false, SeqCst);
                         frame |= i == self.active;
                     }
                     Msg::Frame { scene: bytes, .. } => {
                         let mut s = t.scene.take().unwrap_or_default();
                         static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                         t.frame_id = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        match c.scene(bytes, &mut s, &mut t.videos) {
+                        match c.scene(bytes, &mut s, &mut t.videos, &mut t.filters) {
                             Ok((w, h)) => {
                                 t.scene = Some(s);
                                 t.frame.clear();
@@ -559,7 +583,7 @@ impl Tabs {
                             }
                             Err(e) => t.note = format!("bad frame from the content process: {e}"),
                         }
-                        t.rendering = false;
+                        c.flight.busy.store(false, SeqCst);
                         frame |= i == self.active;
                     }
                     Msg::OpenTab { url } if may_open(&t.url, &url) => self.opened.push((url, false)),
@@ -591,6 +615,7 @@ impl Tabs {
                     _ => {}
                 }
             }
+            t.rendering = t.proc.as_ref().is_some_and(|c| c.flight.busy.load(SeqCst));
         }
         for (i, history, hist, bytes, us, in_place) in slept {
             let path = self.snap(self.tabs[i].id);
@@ -619,6 +644,7 @@ impl Tabs {
                 }
             }
         }
+        (0..self.tabs.len()).for_each(|i| self.send_commands(i));
         (chrome, frame)
     }
 
@@ -653,6 +679,9 @@ impl Tabs {
         for (i, t) in self.tabs.iter_mut().enumerate() {
             if let Some(c) = t.proc.as_mut().filter(|c| c.shown != (i == active)) {
                 c.shown = i == active;
+                if !c.shown {
+                    c.flight.auto.store(0, SeqCst);
+                }
                 let _ = c.send(&Msg::Visible { visible: c.shown });
             }
         }
@@ -751,7 +780,7 @@ impl Tabs {
                 frame_w: 0,
                 frame_h: 0,
                 scene: None,
-                videos: Vec::new(),
+                videos: Vec::new(), filters: Vec::new(),
                 frame_id: 0,
                 dirty: true,
                 rendering: false,
@@ -761,7 +790,7 @@ impl Tabs {
                 found: None,
                 context: None,
                 source: None,
-                want_source: None,
+                commands: Vec::new(), want_source: None,
             });
         }
         if self.tabs.is_empty() {

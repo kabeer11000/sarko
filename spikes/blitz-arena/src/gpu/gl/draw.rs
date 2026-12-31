@@ -247,11 +247,24 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
         if offset as u64 % isz != 0 {
             return c.error(INVALID_OPERATION);
         }
-        let Some(b) = c.bufs.get(&element) else { return c.error(INVALID_OPERATION) };
-        if offset as u64 + count as u64 * isz > b.data.len() as u64 {
+        let Some(b) = c.bufs.get_mut(&element) else { return c.error(INVALID_OPERATION) };
+        if offset as u64 + count as u64 * isz > b.size as u64 {
             return c.error(INVALID_OPERATION);
         }
-        max_vertex = if count > 0 { max_index(&b.data, ty, offset as usize, count as usize).map(u64::from) } else { None };
+        max_vertex = None;
+        if count > 0 {
+            // A model draws the same range every frame: its indices are read once.
+            let (key, rev) = ((ty, offset as usize, count as usize), b.rev);
+            let known = b.highest.get(&key).filter(|h| h.0 == rev).map(|h| h.1);
+            max_vertex = known.unwrap_or_else(|| {
+                if b.highest.len() >= 256 {
+                    b.highest.clear();
+                }
+                let m = max_index(&b.data, ty, key.1, key.2);
+                b.highest.insert(key, (rev, m));
+                m
+            }).map(u64::from);
+        }
     }
     for (_, gl_ty, size, loc) in &attribs {
         let (base, cols, _) = shape(*gl_ty);
@@ -274,7 +287,7 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
             let (elem, stride) = (elem_bytes(at), stride(at));
             let n = if at.divisor == 0 { max_vertex.map(|m| m + 1) } else { (instances > 0).then(|| (instances as u64).div_ceil(at.divisor as u64)) };
             if let Some(n) = n.filter(|n| *n > 0) {
-                if at.offset + (n - 1) * stride + elem > b.data.len() as u64 {
+                if at.offset + (n - 1) * stride + elem > b.size as u64 {
                     return c.error(INVALID_OPERATION);
                 }
             }

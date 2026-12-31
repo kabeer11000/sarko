@@ -34,9 +34,11 @@ struct Registry {
     by_arena: HashMap<u64, Blob<u8>>,
     /// For the render thread: overrides to set (Some) or remove (None) before its next frame.
     pending: Vec<(ImageData, Option<wgpu::Texture>)>,
-    /// Replaced or dropped canvases of content processes: the scene shown last still draws them,
-    /// so they go when the process's next scene has arrived (`retire`).
-    retired: Vec<(usize, ImageData)>,
+    /// Replaced or dropped canvases of content processes, (slot, node, stand-in, scenes to go):
+    /// scenes on their way or still being drawn use them, so they go some scenes later (`retire`).
+    retired: Vec<(usize, u64, ImageData, u8)>,
+    /// Arena blob id -> the canvas's pixels, while a renderer without its texture draws.
+    pixels: HashMap<u64, Blob<u8>>,
 }
 
 impl Registry {
@@ -48,13 +50,13 @@ impl Registry {
         self.by_arena.insert(arena_id, c.fake.data.clone());
     }
 
-    /// `old` of `slot` is no longer presented.
-    fn forget(&mut self, slot: usize, old: Comp) {
+    /// `old`, canvas `node` of `slot`, is no longer presented.
+    fn forget(&mut self, slot: usize, node: u64, old: Comp) {
         for id in old.arena_ids {
             self.by_arena.remove(&id);
         }
         if super::gl::remote::is_owner(slot) {
-            self.retired.push((slot, old.fake));
+            self.retired.push((slot, node, old.fake, 3));
         } else if old.tex.is_some() {
             self.pending.push((old.fake, None));
         }
@@ -69,7 +71,24 @@ fn reg<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
 
 /// render_mirror.rs Mirror::blob: the stand-in for an arena blob presented here.
 pub fn mirror_blob(arena_id: u64) -> Option<Blob<u8>> {
-    reg(|r| r.by_arena.get(&arena_id).cloned())
+    reg(|r| r.pixels.get(&arena_id).or_else(|| r.by_arena.get(&arena_id)).cloned())
+}
+
+/// The canvases of `slot` the compositor shows.
+pub(super) fn shown(slot: usize) -> Vec<u64> {
+    reg(|r| r.comps.keys().filter(|k| k.0 == slot).map(|k| k.1).collect())
+}
+
+/// Draw canvases from `px` (canvas node, its pixels) instead of their textures; empty: as before.
+pub(super) fn set_pixels(slot: usize, px: Vec<(u64, Blob<u8>)>) {
+    reg(|r| {
+        r.pixels.clear();
+        for (node, b) in px {
+            if let Some(c) = r.comps.get(&(slot, node)) {
+                r.pixels.extend(c.arena_ids.map(|id| (id, b.clone())));
+            }
+        }
+    });
 }
 
 /// render_mirror.rs Mirror::mip: stand-ins have no pixels to downscale.
@@ -78,8 +97,8 @@ pub fn is_stand_in(id: u64) -> bool {
 }
 
 /// render_gpu.rs GpuRender::frame, on the render thread before vello renders.
-pub fn sync_overrides(vello: &mut vello::Renderer, device: &wgpu::Device) {
-    if !super::device::is_renderer(device) {
+pub fn sync_overrides(vello: &mut vello::Renderer, instance: &wgpu::Instance, device: &wgpu::Device) {
+    if !super::device::is_renderer(instance, device) {
         return; // the textures are another renderer's: a foreign handle ends the process
     }
     let pending = reg(|r| std::mem::take(&mut r.pending));
@@ -109,19 +128,29 @@ pub(super) fn drop_slot(slot: usize) {
         let gone: Vec<(usize, u64)> = r.comps.keys().filter(|k| k.0 == slot).copied().collect();
         for k in gone {
             if let Some(c) = r.comps.remove(&k) {
-                r.forget(slot, c);
+                r.forget(slot, k.1, c);
             }
         }
     });
 }
 
-/// The next scene of content process `slot` is decoded: nothing draws its old canvases now.
-pub fn retire(slot: usize) {
+/// Another scene of content process `slot` is decoded (`all`: the process is gone): nothing draws
+/// what was replaced three scenes ago (one may be decoding and one drawing during a present).
+pub fn retire(slot: usize, all: bool) {
     reg(|r| {
-        let (gone, keep) = std::mem::take(&mut r.retired).into_iter().partition::<Vec<_>, _>(|x| x.0 == slot);
+        let (mut gone, mut keep) = (Vec::new(), Vec::new());
+        for mut x in r.retired.drain(..) {
+            x.3 -= (x.0 == slot) as u8;
+            if x.0 == slot && (all || x.3 == 0) { gone.push((x.2, None)) } else { keep.push(x) }
+        }
         r.retired = keep;
-        r.pending.extend(gone.into_iter().map(|x| (x.1, None)));
+        r.pending.extend(gone);
     });
+}
+
+/// Content process: canvas `node` was presented before, in another size.
+pub(super) fn resized(slot: usize, node: u64, w: u32, h: u32) -> bool {
+    reg(|r| r.comps.get(&(slot, node)).is_some_and(|c| (c.fake.width, c.fake.height) != (w, h)))
 }
 
 /// Content process: canvas `node` was presented in the broker as a w x h frame; its element image
@@ -131,7 +160,7 @@ pub(super) fn stand_in(slot: usize, node: u64, w: u32, h: u32, arena_id: u64) {
         if r.comps.get(&(slot, node)).is_none_or(|c| (c.fake.width, c.fake.height) != (w, h)) {
             let fake = ImageData { data: Blob::new(Arc::new(Vec::<u8>::new())), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
             if let Some(old) = r.comps.insert((slot, node), Comp { fake, tex: None, arena_ids: [0; 2] }) {
-                r.forget(slot, old);
+                r.forget(slot, node, old);
             }
         }
         r.shown(slot, node, arena_id);
@@ -143,10 +172,13 @@ pub fn node_of(id: u64) -> Option<u64> {
     reg(|r| r.comps.iter().find(|(_, c)| c.fake.data.id() == id).map(|(k, _)| k.1))
 }
 
-/// Broker, reading a scene: what canvas `node` of content process `slot` shows. None before its
-/// first present.
-pub fn image(slot: usize, node: u64) -> Option<ImageData> {
-    reg(|r| r.comps.get(&(slot, node)).map(|c| c.fake.clone()))
+/// Broker, reading a scene: what canvas `node` of content process `slot` shows in this size, which
+/// is the one before for a scene recorded just before a resize. None before its first present.
+pub fn image(slot: usize, node: u64, size: (u32, u32)) -> Option<ImageData> {
+    reg(|r| {
+        let old = r.retired.iter().rev().filter(|x| (x.0, x.1) == (slot, node)).map(|x| &x.2);
+        r.comps.get(&(slot, node)).map(|c| &c.fake).into_iter().chain(old).find(|i| (i.width, i.height) == size).cloned()
+    })
 }
 
 /// Broker without a GPU renderer: a frame's pixels (straight RGBA, top row first).
@@ -154,7 +186,7 @@ pub(super) fn present_pixels(slot: usize, node: u64, w: u32, h: u32, px: Vec<u8>
     let fake = ImageData { data: Blob::from(px), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
     reg(|r| {
         if let Some(old) = r.comps.insert((slot, node), Comp { fake, tex: None, arena_ids: [0; 2] }) {
-            r.forget(slot, old);
+            r.forget(slot, node, old);
         }
     });
 }
@@ -196,11 +228,11 @@ fn unpremul(c: vec4f) -> vec4f {
 @fragment fn premul_flip(@builtin(position) p: vec4f) -> @location(0) vec4f { return unpremul(textureLoad(src, at(p, true), 0)); }
 "#;
 
-fn blit(device: &wgpu::Device) -> Arc<Blit> {
-    // One device at a time: only the renderer's presents here.
-    static B: Mutex<Option<(wgpu::Device, Arc<Blit>)>> = Mutex::new(None);
+fn blit(instance: &wgpu::Instance, device: &wgpu::Device) -> Arc<Blit> {
+    // One device at a time: only the renderer's presents here (both: device.rs `is_renderer`).
+    static B: Mutex<Option<(wgpu::Instance, wgpu::Device, Arc<Blit>)>> = Mutex::new(None);
     let mut b = lock(&B);
-    if let Some((_, b)) = b.as_ref().filter(|b| b.0 == *device) {
+    if let Some((_, _, b)) = b.as_ref().filter(|b| b.0 == *instance && b.1 == *device) {
         return b.clone();
     }
     let new = Arc::new({
@@ -230,7 +262,7 @@ fn blit(device: &wgpu::Device) -> Arc<Blit> {
         };
         Blit { pipes: [[pipe("opaque"), pipe("opaque_flip")], [pipe("premul"), pipe("premul_flip")]], layout }
     });
-    *b = Some((device.clone(), new.clone()));
+    *b = Some((instance.clone(), device.clone(), new.clone()));
     new
 }
 
@@ -238,17 +270,16 @@ fn blit(device: &wgpu::Device) -> Arc<Blit> {
 /// carry arena blob `arena_id`; `flip`: rows are stored bottom-up (WebGL). Submitted, not
 /// waited for. False if this device cannot.
 pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alpha: &str, arena_id: u64, flip: bool) -> bool {
-    if !d.shared || src.sample_count() != 1 || !super::device::is_renderer(&d.device) {
-        return false;
-    }
+    let Some(instance) = d.shared.as_ref().filter(|_| src.sample_count() == 1 && d.is_renderer()) else { return false };
     let (w, h) = (src.width(), src.height());
-    let b = blit(&d.device);
+    let b = blit(instance, &d.device);
     let dst = reg(|r| {
         let t = r.comps.get(&(slot, node)).and_then(|c| c.tex.clone());
         t.filter(|t| t.width() == w && t.height() == h)
     });
+    let made = dst.is_none();
     let dst = dst.unwrap_or_else(|| {
-        let tex = d.device.create_texture(&wgpu::TextureDescriptor {
+        d.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("canvas composite"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -257,14 +288,7 @@ pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alph
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-        });
-        let fake = ImageData { data: Blob::new(Arc::new(Vec::<u8>::new())), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
-        reg(|r| {
-            if let Some(old) = r.comps.insert((slot, node), Comp { fake, tex: Some(tex.clone()), arena_ids: [0; 2] }) {
-                r.forget(slot, old);
-            }
-        });
-        tex
+        })
     });
     let view = src.create_view(&Default::default());
     let bg = d.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &b.layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }] });
@@ -285,6 +309,13 @@ pub(super) fn present(d: &Dev, slot: usize, node: u64, src: &wgpu::Texture, alph
     }
     d.queue.submit([enc.finish()]);
     reg(|r| {
+        // With its texture and not before: a scene read meanwhile (ipc/scene.rs) would draw nothing.
+        if made {
+            let fake = ImageData { data: Blob::new(Arc::new(Vec::<u8>::new())), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
+            if let Some(old) = r.comps.insert((slot, node), Comp { fake, tex: Some(dst.clone()), arena_ids: [0; 2] }) {
+                r.forget(slot, node, old);
+            }
+        }
         r.shown(slot, node, arena_id);
         let Some(c) = r.comps.get(&(slot, node)) else { return };
         // Re-set every present: override_image marks the atlas copy dirty (once per frame).

@@ -43,6 +43,8 @@ pub(crate) struct Frame {
     pub jobs: Vec<FxJob>,
     /// Blob ids of cached filtered images drawn again.
     pub keeps: Vec<u64>,
+    /// Filtered images a content process's scene draws (ipc/scene.rs).
+    pub filters: Vec<std::sync::Arc<FxJob>>,
     pub w: u32,
     pub h: u32,
     /// Only this rectangle (x, y, w, h device px) of the scene is new: a partial repaint
@@ -86,6 +88,7 @@ impl Frame {
         self.list.clear();
         self.jobs.clear();
         self.keeps.clear();
+        self.filters.clear();
     }
 }
 
@@ -166,6 +169,7 @@ pub(crate) fn target_view(device: &wgpu::Device, w: u32, h: u32, usage: wgpu::Te
 }
 
 pub(crate) struct GpuRender {
+    instance: wgpu::Instance,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub target: Target,
@@ -210,14 +214,14 @@ pub(crate) struct GpuRender {
 }
 
 impl GpuRender {
-    pub(crate) fn new(device: wgpu::Device, queue: wgpu::Queue, target: Target, vello: vello::Renderer, w: u32, h: u32) -> GpuRender {
-        let fx = (std::env::var("SARKO_GPU_FX").as_deref() != Ok("0")).then(|| GpuFx::new(&device));
+    pub(crate) fn new(instance: wgpu::Instance, device: wgpu::Device, queue: wgpu::Queue, target: Target, vello: vello::Renderer, w: u32, h: u32) -> GpuRender {
+        let fx = crate::render_fx::on().then(|| GpuFx::new(&device));
         let guard = FrameGuard::new(&device, &queue);
         let shown = shown_view(&device, w, h);
         let compose = Compositor::new(&device);
         let list_on = std::env::var("SARKO_LAYER_LIST").as_deref() != Ok("0");
         let skip_on = std::env::var("SARKO_ANIM_SKIP").as_deref() != Ok("0");
-        GpuRender { device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target(), marked: None, tabs: Default::default(), acked: 0, blank: true }
+        GpuRender { instance, device, queue, target, vello, fx, guard, compose, held: Held::default(), anim: Default::default(), combined: vello::Scene::new(), list_on, skip_on, split: 0, shown, in_flight: Default::default(), repaint: false, threaded: false, scrollable: None, smooth: offthread::target(), marked: None, tabs: Default::default(), acked: 0, blank: true }
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
@@ -280,6 +284,7 @@ impl GpuRender {
         if r {
             self.held.clear();
             self.anim.clear();
+            self.forget_filters();
         }
         r
     }
@@ -289,6 +294,13 @@ impl GpuRender {
         if self.guard.poisoned() {
             self.held.clear();
             self.anim.dirty();
+            self.forget_filters();
+        }
+    }
+
+    fn forget_filters(&mut self) {
+        if let Some(fx) = &mut self.fx {
+            fx.forget_made();
         }
     }
 
@@ -312,14 +324,14 @@ impl GpuRender {
         // take_repaint (bench, probes).
         self.repaint |= self.overflowed(false);
         self.forget_hidden();
-        crate::gpu::sync_overrides(&mut self.vello, &self.device); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
+        crate::gpu::sync_overrides(&mut self.vello, &self.instance, &self.device); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
         f.times = RenderTimes::default();
         let t = std::time::Instant::now();
         let jobs = !f.jobs.is_empty(); // a filter's image may change under its id
         // Every item, filtered image and scene comes with this frame (render_guard.rs `finish`).
-        let resent = f.partial.is_none()
+        let mut resent = f.partial.is_none()
             && f.anim.is_none()
             && f.layers.as_ref().is_none_or(|l| l.items.iter().all(|i| matches!(i.draw, crate::render_layers::Draw::Full(_))))
             && f.keeps.iter().all(|k| f.jobs.iter().any(|j| j.image.data.id() == *k));
@@ -327,10 +339,13 @@ impl GpuRender {
         // (a filter nested in an item's filter region is a frame job, render_layers.rs).
         if let Some(fx) = &mut self.fx {
             for job in f.jobs.drain(..) {
-                fx.run_job(job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
+                fx.run_job(&job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
             }
             for id in f.keeps.drain(..) {
                 fx.keep(id);
+            }
+            for job in f.filters.drain(..) {
+                resent &= fx.ensure(&job, &mut self.vello, &mut self.guard, &self.device, &self.queue);
             }
         }
         f.times.fx = ms(t);

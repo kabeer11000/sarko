@@ -78,7 +78,7 @@ if (globalThis.HTMLCanvasElement) {
   const P = globalThis.HTMLCanvasElement.prototype;
   P.getContext = function (kind) { const k = String(kind).toLowerCase(); return k === '2d' ? canvasApi().context(this) : null; };
   P.toDataURL = function (type = undefined) { return canvasApi().dataUrl(this, type); };
-  P.toBlob = function (cb, type) { const url = canvasApi().dataUrl(this, type, 'toBlob'); setTimeout(() => cb(new Blob([url.slice(url.indexOf(',') + 1)], { type: 'image/png' })), 0); };
+  P.toBlob = function (cb, type) { const url = canvasApi().dataUrl(this, type, 'toBlob'); const png = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)); setTimeout(() => cb(new Blob([png], { type: 'image/png' })), 0); };
   P.transferControlToOffscreen = undefined;
   // Reflected unsigned long with a default (HTML's rules for parsing non-negative integers).
   for (const [k, dflt] of [['width', 300], ['height', 150]]) {
@@ -94,7 +94,6 @@ for (const n of ['CanvasRenderingContext2D', 'ImageData', 'CanvasGradient', 'Can
   if (globalThis[n]) continue;
   Object.defineProperty(globalThis, n, { get: () => canvasApi()[n], set(v) { Object.defineProperty(globalThis, n, { value: v, writable: true, configurable: true }); }, configurable: true });
 }
-globalThis.createImageBitmap = globalThis.createImageBitmap || ((src) => Promise.resolve(src));
 
 // ---------------------------------------------------------------------------- SVG text measures
 // SVGTextContentElement (SVG 2 11.5) over the canvas text shaper: advance widths in the

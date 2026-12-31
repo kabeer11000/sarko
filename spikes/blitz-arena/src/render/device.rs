@@ -178,7 +178,7 @@ impl Gpu {
                 label: None,
                 // What vello::util::RenderContext asks for.
                 // Timestamps: the frame's GPU time (render_guard.rs) where supported.
-                required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+                required_features: adapter.features() & (wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::CLEAR_TEXTURE | wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
                 // WebGL's eight draw buffers (gpu::gl shares this device).
                 required_limits: wgpu::Limits { max_color_attachment_bytes_per_sample: crate::render::color_bytes(&adapter), ..crate::render::device_limits() },
                 // render::memory_hints: the default reserved 128-256 MB device blocks (-270 MB
@@ -266,7 +266,7 @@ impl Gpu {
         let name = format!("gpu: {} [{:?}]{mode}", info.name, info.backend);
         let surface = !matches!(target, Target::Offscreen { .. });
         crate::gpu::share(&instance, &adapter, &device, &queue); // gpu-apis: WebGPU on this device
-        let r = GpuRender::new(device.clone(), queue, target, vello, w, h);
+        let r = GpuRender::new(instance.clone(), device.clone(), queue, target, vello, w, h);
         let fx = r.fx.is_some();
         // Readback needs the pixels when present() returns: inline. Otherwise the render
         // side runs on its own thread (render_gpu.rs); SARKO_RENDER_THREAD=0: inline (A/B).

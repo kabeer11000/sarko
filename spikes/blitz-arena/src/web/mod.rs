@@ -14,8 +14,9 @@
 //!   tab (or another process) is ever delivered to it.
 
 mod cache;
-pub use cache::forget as forget_cache_files;
+pub use cache::{forget as forget_cache_files, serve as serve_cache, set_remote as set_cache_remote};
 mod canvas;
+pub(crate) use canvas::{canvas_2d, source_tainted as canvas_tainted};
 mod canvas_blit;
 mod canvas_text;
 mod messaging;
@@ -63,6 +64,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("measureText", 324),
     ("canvasReset", 325),
     ("pointInPath", 326),
+    ("canvasColor", 327),
     ("wsOpen", 330),
     ("wsSend", 331),
     ("wsClose", 332),
@@ -167,6 +169,8 @@ pub struct WebState {
     channels: Vec<(u32, Realm, String)>,
     pub(crate) fetches: Vec<worker::Fetch>,
     pub(crate) sockets: Vec<u32>,
+    /// createImageBitmap calls whose pixels have not come yet (gpu/bitmap.rs).
+    pub(crate) decoding: Vec<u32>,
     pub(crate) streams: Vec<socket::Stream>,
     /// Object URLs (URL.createObjectURL of a Blob): URL -> (type, bytes), so the network
     /// side can answer `<img src=blob:>`, fetch() and XHR (web.js).
@@ -239,6 +243,7 @@ pub(crate) fn state<'a>(p: *mut Root) -> &'a mut WebState {
             channels: Vec::new(),
             fetches: Vec::new(),
             sockets: Vec::new(),
+            decoding: Vec::new(),
             streams: Vec::new(),
             blobs: HashMap::new(),
             owners: Vec::new(),
@@ -331,11 +336,7 @@ fn realm_name(p: *mut Root) -> String {
     if worker::calling(p) != 0 { format!("worker of the {doc}") } else { doc.into() }
 }
 
-/// Bytes as a JS "binary string" (one char per byte).
-pub(crate) fn latin1(b: &[u8]) -> String {
-    b.iter().map(|&c| c as char).collect()
-}
-
+/// The bytes of a JS "binary string" (one char per byte).
 pub(crate) fn unlatin1(s: &str) -> Vec<u8> {
     s.chars().map(|c| c as u32 as u8).collect()
 }
@@ -443,6 +444,9 @@ pub fn tick(p: *mut Root) {
         }
         if e.kind == "ws:close" {
             socket::closed(p, e.id);
+        } else if e.kind == "img" {
+            s.decoding.retain(|&id| id != e.id);
+            disown(p, e.id);
         }
         arena::outside(|| drop(e)); // made on the system heap
     }
@@ -530,12 +534,18 @@ pub fn writing(p: *mut Root) -> bool {
     peek(p).is_some_and(|s| s.locks.iter().any(store::Held::live))
 }
 
+/// Whether a createImageBitmap has not been answered: its bytes would be lost.
+pub fn decoding(p: *mut Root) -> bool {
+    peek(p).is_some_and(|s| !s.decoding.is_empty())
+}
+
 /// App::sleep, before hibernating: finish canvas rasters, close sockets with 1001 (close
 /// events fire now), stop EventSource threads (restarted on revive).
 pub fn on_freeze(p: *mut Root) {
     crate::gpu::on_freeze(p); // gpu-apis: read GPU contents back, drop GPU objects
     let Some(s) = peek(p) else { return };
     canvas::raster_dirty(p);
+    canvas::on_freeze(p);
     let ran_script = socket::freeze(p);
     // Other tabs' BroadcastChannel messages not delivered yet wait with the tab.
     for e in events(s.key(), |e| matches!(e.data, Data::Mail(..))) {
@@ -567,6 +577,7 @@ pub fn on_revive(p: *mut Root) {
     // Another process counts from 1 again: new ids must not meet the tab's old ones.
     let ids = s.owners.iter().map(|o| o.id).chain(s.workers.iter().map(worker::Worker::last_id)).chain(s.ports.keys().copied()).chain(s.channels.iter().map(|c| c.0)).chain(s.fetches.iter().map(worker::Fetch::id));
     NEXT_ID.fetch_max(ids.max().unwrap_or(0) as u64 + 1, Ordering::Relaxed);
+    s.decoding.iter().for_each(|&id| post(s.key(), id, "img", Data::Bytes(Vec::new())));
     messaging::register(p, 0);
     worker::revive(p);
     socket::revive(p);

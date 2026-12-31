@@ -49,11 +49,16 @@ pub(super) struct Dev {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub errs: Arc<Mutex<Errs>>,
-    /// The renderer's device (device.rs): never destroyed by a page; errors via `scoped`.
-    pub shared: bool,
+    /// The renderer's device (device.rs), with its instance: never destroyed by a page; errors via `scoped`.
+    pub shared: Option<wgpu::Instance>,
 }
 
 impl Dev {
+    /// Its textures can go to the compositor.
+    pub(super) fn is_renderer(&self) -> bool {
+        self.shared.as_ref().is_some_and(|i| super::device::is_renderer(i, &self.device))
+    }
+
     pub(super) fn drain_errors(&self) -> Vec<(u8, String)> {
         std::mem::take(&mut lock(&self.errs).uncaptured)
     }
@@ -199,8 +204,8 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
 /// become no-ops, as the spec has it for a lost device.
 pub(super) fn drop_own_devices() {
     for t in tables().iter_mut() {
-        let dead: Vec<u32> = t.devs.iter().filter(|d| !d.1.shared).map(|d| *d.0).collect();
-        t.devs.retain(|_, d| d.shared);
+        let dead: Vec<u32> = t.devs.iter().filter(|d| d.1.shared.is_none()).map(|d| *d.0).collect();
+        t.devs.retain(|_, d| d.shared.is_some());
         t.objs.retain(|_, o| !dead.contains(&o.0));
     }
 }
@@ -510,7 +515,7 @@ impl Table {
             }
             989 => self.canvas_texture(id, n(a, 1) as u64, n(a, 2) as u32, n(a, 3) as u32, a.get(4).map_or("", Arg::str), n(a, 5) as u32),
             993 => {
-                if let Some(d) = self.devs.get(&id).filter(|d| !d.shared) {
+                if let Some(d) = self.devs.get(&id).filter(|d| d.shared.is_none()) {
                     d.device.destroy();
                 }
                 Ret::Undef
@@ -583,7 +588,7 @@ impl Table {
             dimension: wgpu::TextureDimension::D2,
             format: fmt,
             // COPY_SRC: readback present; TEXTURE_BINDING: the compositor's blit (compose.rs).
-            usage: wgpu::TextureUsages::from_bits_truncate(usage) | wgpu::TextureUsages::COPY_SRC | if d.shared { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
+            usage: wgpu::TextureUsages::from_bits_truncate(usage) | wgpu::TextureUsages::COPY_SRC | if d.shared.is_some() { wgpu::TextureUsages::TEXTURE_BINDING } else { wgpu::TextureUsages::empty() },
             view_formats: &[],
         });
         let id = self.next_cmd;
@@ -624,12 +629,12 @@ impl Table {
 
     /// The renderer's device the last op ran on, if it did.
     fn shared_dev(&self) -> Option<wgpu::Device> {
-        self.devs.get(&self.cur).filter(|d| d.shared).map(|d| d.device.clone())
+        self.devs.get(&self.cur).filter(|d| d.shared.is_some()).map(|d| d.device.clone())
     }
 
     /// (w, h) if canvas texture `tex` of `dev` can be presented through the compositor.
     pub(super) fn compositable(&self, dev: u32, tex: u32) -> Option<(u32, u32)> {
-        self.devs.get(&dev).filter(|d| d.shared && super::device::is_renderer(&d.device))?;
+        self.devs.get(&dev).filter(|d| d.is_renderer())?;
         match self.obj(tex) {
             Some(Obj::Texture { t, .. }) if t.sample_count() == 1 => Some((t.width(), t.height())),
             _ => None,

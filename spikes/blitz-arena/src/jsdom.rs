@@ -996,7 +996,7 @@ pub fn run_frame(p: *mut Root, now: f64) {
     let frame = period * crate::vsync::raf_divisor();
     let due = last > now || now - last >= frame - period * 0.25 || vblank.is_some_and(|v| v - last > frame - period / 2.0);
     let now = vblank.filter(|&v| v > last).unwrap_or(now).min(now);
-    if r.js.want_frame && due {
+    if r.js.want_frame && due && now >= crate::vsync::held_until() && !crate::gpu::gl::remote::behind() {
         r.js.last_frame = now;
         // Cleared first: promise jobs of both calls run in their microtask checkpoints and may
         // request the next frame through op 60 after __sarko_raf computed its result: keep that
@@ -1039,7 +1039,8 @@ pub fn timer_clock(now: f64, throttled: bool) -> f64 {
 pub fn next_due(p: *mut Root, frames: bool, throttled: bool) -> Option<f64> {
     let js = &root(p).js;
     let t = js.timers.iter().map(|t| t.due).reduce(f64::min).map(|t| if throttled { (t / 1000.0).ceil() * 1000.0 } else { t });
-    let f = (frames && js.want_frame).then(|| js.last_frame + crate::vsync::period_ms() * crate::vsync::raf_divisor());
+    // Behind: the answer to a present wakes the loop (ipc/services.rs).
+    let f = (frames && js.want_frame && !crate::gpu::gl::remote::behind()).then(|| (js.last_frame + crate::vsync::period_ms() * crate::vsync::raf_divisor()).max(crate::vsync::held_until()));
     let t = if (frames && js.resized) || js.modules.import_ready() { Some(0.0) } else { t };
     match (t, f) {
         (Some(a), Some(b)) => Some(a.min(b)),

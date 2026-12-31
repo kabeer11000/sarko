@@ -13,6 +13,7 @@
 //!
 //! Every wgpu call runs in `arena::outside` (wgpu allocates, caches and may start threads).
 
+mod bitmap;
 mod cmd;
 mod compose;
 mod desc;
@@ -84,6 +85,7 @@ pub const OPS: &[(&str, i32)] = &[
     ("glContext", 1002),
     ("gl", 1003),
     ("glPresent", 1004),
+    ("glBatch", 1005),
 ];
 
 /// Ops that create an object from (parent id, JSON descriptor) and are replayed on rebuild.
@@ -178,6 +180,13 @@ pub fn install(ctx: *mut js::Context) {
     js::eval(ctx, &src, "sarko:gpu");
 }
 
+/// html::attr_changed: a canvas may have a new size.
+pub(crate) fn size_changed(p: *mut Root) {
+    if let Some(st) = peek(p) {
+        st.gl.size_changed();
+    }
+}
+
 /// web::on_freeze (App::sleep, bfcache): read GPU contents back into the arena and drop the
 /// tab's GPU objects. Quiescent point: no page code on the stack.
 pub fn on_freeze(p: *mut Root) {
@@ -191,6 +200,7 @@ pub fn on_freeze(p: *mut Root) {
             arena::outside(|| drop(px));
         }
     }
+    gl::drain(p, slot);
     gl::on_freeze(p, slot, &mut st.gl);
     st.canvas_px = HashMap::new();
     arena::outside(|| compose::drop_slot(slot));
@@ -209,6 +219,7 @@ pub fn on_freeze(p: *mut Root) {
 pub(crate) fn canvas_pixels(p: *mut Root, node: u64) -> Option<(u32, u32, Blob<u8>)> {
     let st = peek(p)?;
     let slot = arena::slot_of(p as usize)?;
+    gl::drain(p, slot);
     let frame = match st.gl.all.iter_mut().find(|c| c.1.node == node) {
         Some((&id, c)) => gl::snapshot(slot, id, c),
         None => {
@@ -221,6 +232,30 @@ pub(crate) fn canvas_pixels(p: *mut Root, node: u64) -> Option<(u32, u32, Blob<u
     let blob = Blob::new(Arc::new(px.to_vec())); // copied into the arena
     arena::outside(|| drop(px));
     Some((w, h, blob))
+}
+
+/// Run `paint`, a CPU render of `p`'s page (a screenshot): its GPU canvases are read back first,
+/// their textures belong to the window's renderer.
+pub fn read_back<R>(p: *mut Root, paint: impl FnOnce() -> R) -> R {
+    let Some(slot) = arena::slot_of(p as usize) else { return paint() };
+    let nodes = arena::outside(|| compose::shown(slot));
+    let px: Vec<_> = nodes.iter().filter_map(|&node| {
+        arena::with_slot(slot, || {
+            // WebGL: the frame on screen; a WebGPU canvas keeps its texture after presenting.
+            let gl = peek(p)?.gl.all.iter_mut().find(|c| c.1.node == node).map(|(&id, c)| gl::presented(slot, id, c));
+            Some((node, match gl {
+                Some(frame) => arena::outside(|| frame.map(|f| Blob::from(f.2)))?,
+                None => {
+                    let (_, _, b) = canvas_pixels(p, node)?;
+                    arena::outside(|| Blob::from(b.data().to_vec()))
+                }
+            }))
+        })
+    }).collect();
+    arena::outside(|| compose::set_pixels(slot, px));
+    let r = paint();
+    arena::outside(|| compose::set_pixels(slot, Vec::new()));
+    r
 }
 
 /// web::on_revive: a tab that used WebGPU will rebuild its objects on first use; open the
@@ -283,20 +318,13 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         960 => return Ret::Str(boot_js!("gpu/webgpu.js").into()),
         961 => return arena::outside(device::adapter_json).map_or(Ret::Null, Ret::Str),
         994 => {
-            // createImageBitmap(blob): (w, h as u32 LE) + straight RGBA, or null.
-            let bytes = arg(0).bytes();
-            let img = arena::outside(|| image::load_from_memory(bytes).ok().map(|i| i.to_rgba8())).map(|i| (i.width(), i.height(), i)).map(|(w, h, i)| {
-                let mut out = Vec::with_capacity(8 + i.len());
-                out.extend_from_slice(&w.to_le_bytes());
-                out.extend_from_slice(&h.to_le_bytes());
-                out.extend_from_slice(&i);
-                arena::outside(|| drop(i));
-                out
-            });
-            return match img.or_else(|| crate::imagecodec::decode(bytes).map(|(w, h, px)| [&w.to_le_bytes()[..], &h.to_le_bytes(), &px].concat())) {
-                Some(b) => Ret::Bytes(b),
-                None => Ret::Null,
-            };
+            // createImageBitmap(blob): (bytes, upside down) -> the id its answer comes with.
+            let id = crate::web::next_id();
+            crate::web::own(p, id);
+            let web = crate::web::state(p);
+            web.decoding.push(id);
+            bitmap::start(web.key(), id, arg(0).bytes(), arg(1).num() != 0.0);
+            return Ret::Num(id as f64);
         }
         _ => {}
     }
@@ -460,12 +488,12 @@ pub fn pull_canvases(p: *mut Root) {
 /// Whether element `node` has pixels the page may not read. One without any (an image still
 /// loading, a video without a poster) uploads nothing and is no error.
 fn refused(p: *mut Root, node: u64) -> bool {
-    !crate::frames::image_readable(p, NodeId::from_u64(node)) && image_of(p, node).is_some()
+    crate::web::canvas_tainted(p, node) && image_of(p, node).is_some()
 }
 
 /// The raster image of element `node` (img, canvas 2D): (w, h, straight RGBA).
 fn image_of(p: *mut Root, node: u64) -> Option<(u32, u32, vello::peniko::Blob<u8>)> {
-    if let Some(frame) = canvas_pixels(p, node) {
+    if let Some(frame) = canvas_pixels(p, node).or_else(|| crate::web::canvas_2d(p, node)) {
         return Some(frame);
     }
     // SAFETY: as in set_image.

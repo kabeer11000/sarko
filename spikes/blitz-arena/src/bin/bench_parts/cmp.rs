@@ -231,7 +231,7 @@ pub fn markdown(s: &mut String, r: &Value) {
 /// SARKO_ARENA_STATS=1 (tasks/caches.md, item 3): what the tab's arena holds after load. DOM
 /// counts and struct sizes, attribute values (all / distinct bytes: what interning could
 /// save), text bytes, the JS heap; arena used minus these is style, layout and the rest.
-/// Committed bytes of the slot at `base` (slots are 4 GiB aligned), all of it: [JIT code, data, all-zero data pages].
+/// Committed bytes of the slot at `base` (slots are aligned to their size), all of it: [JIT code, data, all-zero data pages].
 #[cfg(windows)]
 fn committed_in(base: usize, len: usize) -> [usize; 3] {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, VirtualQuery};

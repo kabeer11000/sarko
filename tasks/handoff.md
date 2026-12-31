@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2027-01-01: process per tab is the default on Windows; WebGL round (NOT released)
+- A process per tab by default (tasks/process2.md section 12), slots of 8 GiB, WebGL and 2D canvas
+  close to Edge on large scenes (tasks/gpu-apis.md "Large scenes").
+- highpass.alexmichael.net runs at 55 fps with a fake audio device; real sound needs the broker side
+  of `webstd::webaudio::output::play` (branch wpt-webaudio), written like src/media/proxy.rs.
+- Next, by size of the gap to Edge: Speedometer 3.1 (5.5 against 19.4), page load, idle CPU and
+  scroll CPU in process mode, canvas to texture, inline SVG parsed again every frame.
+
 ## 2026-12-31 18:20: alpha-20261231-5 released (hotfix off the release branch)
 - Built from 447e03d3: alpha-20261231-4 plus only the process-per-tab video flash fix (also in master, 07bfd6dd). Reachable by its tag only.
 - master (07bfd6dd, 609e5b5f) is NOT released: gnar-process hangs in the live check; sarko-54 has the fix uncommitted and is running gates.

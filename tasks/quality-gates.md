@@ -227,8 +227,8 @@ before it tags; `SARKO_SKIP_LIVE=1` skips it. Always SARKO_PORTABLE=1, SARKO_TEL
 scratch profile per site, deleted afterwards unless the browser crashed.
 
 - Sites: gemini.google.com, the Instagram login page, a YouTube watch page (muted), maps.google.com,
-  wheeler.build/gnar, and the YouTube page again with a process per tab (`youtube-process`,
-  `SARKO_PROCESS=1`; every other site runs in one process). All but gnar also get a click and "smoke test" typed into an input over CDP;
+  wheeler.build/gnar, in the default mode (a process per tab), and the YouTube page and gnar
+  again in one process (`youtube-one`, `gnar-one`: `SARKO_PROCESS=0`). All but gnar also get a click and "smoke test" typed into an input over CDP;
   nothing is submitted and nothing signs in.
 - FAIL: crash, panic, error dialog, hang, missing selector, click or typing that does not land,
   blank page, flashing. BLOCKED (not a failure): captcha page. YouTube's bot check stopping

@@ -28,7 +28,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
     match op {
         1140 => {
             let Arg::Bytes(data) = arg(0) else { return Ret::Bool(false) };
-            let Some(font) = blitz_dom::net::decode_font(FontFaceSourceFormatKeyword::None, data.clone().into()) else {
+            let Some(font) = blitz_dom::net::decode_font(FontFaceSourceFormatKeyword::None, data.to_vec().into()) else {
                 return Ret::Bool(false);
             };
             if skrifa::raw::FileRef::new(font.as_ref()).is_err() {

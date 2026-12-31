@@ -81,6 +81,28 @@ pub fn out_of_memory(slot: Option<usize>, size: usize) {
             summary(log, &format!("exception out-of-memory at {at}"));
         }
         super::crash_line(&format!("CRASH out of memory at {at}: {size} bytes{used}, last system error: {why}"));
+        slot.into_iter().for_each(what_fills);
+    });
+}
+
+/// SARKO_ARENA_STATS: what fills a tab that ran out of memory, on stderr (a tab process may
+/// not write files): `blocks <16 KiB units> <stack>`, for scripts/perf/prof.py.
+pub fn what_fills(slot: usize) {
+    if std::env::var_os("SARKO_ARENA_STATS").is_none() {
+        return;
+    }
+    arena::outside(|| {
+        let lo = arena::BASE + slot * arena::SLOT_SIZE;
+        let samples = arena::stats::large_samples(lo, lo + arena::SLOT_SIZE);
+        let mut by = std::collections::HashMap::new();
+        samples.lines().for_each(|l| *by.entry(l).or_insert(0u32) += 1);
+        by.iter().for_each(|(stack, n)| eprintln!("blocks {n} {stack}"));
+        let (live, mut free) = arena::stats::free_blocks(slot);
+        let holes: usize = free.iter().sum();
+        free.sort_unstable_by(|a, b| b.cmp(a));
+        eprintln!("base {:x}", arena::image().0);
+        eprintln!("used {} MB, live {} MB, free {} MB in {} blocks, the largest (MB): {:?}", arena::stats::used(slot) >> 20, live >> 20, holes >> 20, free.len(), free.iter().take(12).map(|b| b >> 20).collect::<Vec<_>>());
+        eprintln!("(size class, live): {:?}", arena::stats::class_counts(slot));
     });
 }
 

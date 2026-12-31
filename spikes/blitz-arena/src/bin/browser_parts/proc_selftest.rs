@@ -199,9 +199,17 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
     let base = format!("http://127.0.0.1:{port}");
     let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), 800, 600 - CHROME_H);
     features(&mut tabs, &base, scratch, check);
+    let s = tabs.open(&format!("{base}/stream"));
+    let st = wait_title(&mut tabs, s, "s|");
+    check(&format!("fetch: a slow body arrives in pieces, and an abort ends its download ({st})"), st == "s|abcd|true|true");
     let w = tabs.open(&format!("{base}/w"));
     let wt = wait_title(&mut tabs, w, "w|");
     check(&format!("storage: page writes localStorage, document.cookie, IndexedDB ({wt})"), wt == "w|v1");
+    let c = tabs.open(&format!("{base}/cache-put"));
+    let put = wait_title(&mut tabs, c, "c|");
+    let c = tabs.open(&format!("{base}/cache-get"));
+    let got = wait_title(&mut tabs, c, "c|");
+    check(&format!("caches: one process stores, another reads and deletes ({put}, {got})"), put == "c|2" && got == "c|small|20971520|7|true|false");
     let r = tabs.open(&format!("{base}/r"));
     let rt = wait_title(&mut tabs, r, "r|");
     let want = |page: &str, v: &str| format!("{page}|{v}|js=1,srv=2|js=1,srv=2|i1");
@@ -267,7 +275,9 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
     }
     let mut tabs = new_tabs(exe.to_path_buf(), dir, Some(scratch), w as usize, h as usize);
     tabs.pack = std::sync::Arc::new(files.iter().map(|f| f.1).collect());
-    for (i, url) in ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"].into_iter().enumerate() {
+    let page = |name: &str| format!("file:///{}", blitz_arena::tests_dir().join("gpu").join(name).display().to_string().replace('\\', "/"));
+    let filters = page("filters.html");
+    for (i, url) in ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)", &filters].into_iter().enumerate() {
         tabs.open(url);
         tabs.active = i;
         tabs.gpu = false;
@@ -293,6 +303,7 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
         times.sort_by(f64::total_cmp);
         let Some(scene) = tabs.tabs[i].scene.as_ref() else { return check(&format!("gpu: tab {i} sent no scene ({})", tabs.tabs[i].note), false) };
         let t0 = Instant::now();
+        r.use_filters(&tabs.tabs[i].filters);
         r.paint_scene(scene, (0, CHROME_H as u32, w, h));
         let px = r.present().map(|f| f[CHROME_H * w as usize..].to_vec()).unwrap_or_default();
         let raster = t0.elapsed().as_secs_f64() * 1e3;
@@ -301,6 +312,11 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
         println!("  gpu tab {i}: scene {:.1} KB, Render -> decoded scene median {:.1} ms, broker GPU raster + readback {raster:.1} ms, {:.2}% pixels differ from the CPU raster", bytes as f64 / 1024.0, times[times.len() / 2], share * 100.0);
         check(&format!("gpu: tab {i} scene rastered by the broker matches the content process's raster"), px.len() == cpu.len() && share < 0.03);
     }
+    check("gpu: the page's filters came as operations", tabs.tabs[2].filters.len() >= 5);
+    let i = tabs.open(&page("checks.html"));
+    tabs.active = i;
+    let t = wait_title(&mut tabs, i, "checks|");
+    check(&format!("gpu: WebGL and canvas checks in a content process ({t})"), t == "checks|ok");
 }
 
 /// Clipboard, file picks, downloads and HTTP auth through the broker.
@@ -325,7 +341,7 @@ fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(
     tabs.send(i, &Msg::KeyDown { key: "v".into(), code: "KeyV".into(), mods: 1 });
     tabs.send(i, &Msg::KeyUp { key: "v".into(), code: "KeyV".into(), mods: 1 });
     let t = wait_title(tabs, i, "p|");
-    check(&format!("clipboard: Ctrl+V pastes the broker's clipboard ({t})"), t == "p|pasted");
+    check(&format!("clipboard: Ctrl+V pastes the broker's clipboard ({t}, {:?})", blitz_arena::input::clip_get()), t == "p|pasted");
 
     tabs.navigate(i, &format!("{base}/dl"));
     let file = scratch.join("downloads").join("sarko-dl.txt");
@@ -377,6 +393,20 @@ q.onsuccess = () => {
 };
 </script>"#;
 
+/// The big body takes two messages.
+const CACHE_PUT: &str = "<!doctype html><title>cache</title><script>(async () => {
+    const c = await caches.open('v1'), big = new Uint8Array(20 << 20);
+    big[big.length - 1] = 7;
+    await c.put('/small', new Response('small'));
+    await c.put('/big', new Response(big));
+    document.title = 'c|' + (await c.keys()).length;
+})().catch((e) => { document.title = 'c|' + e; })</script>";
+const CACHE_GET: &str = "<!doctype html><title>cache</title><script>(async () => {
+    const small = await (await caches.match('/small')).text();
+    const big = new Uint8Array(await (await caches.match('/big')).arrayBuffer());
+    document.title = ['c', small, big.length, big[big.length - 1], await caches.delete('v1'), await caches.has('v1')].join('|');
+})().catch((e) => { document.title = 'c|' + e; })</script>";
+
 const READ: &str = r#"<!doctype html><title>r</title><script>
 const c = document.cookie.split('; ').sort().join(',');
 const srv = SERVER.split('; ').sort().join(',');
@@ -390,6 +420,34 @@ q.onsuccess = () => {
   g.onerror = fail;
 };
 </script>"#;
+
+/// `/drip/<n>`: a letter every 100 ms, `n` of them (0: until the client hangs up).
+fn drip(mut s: TcpStream, n: usize) {
+    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+    for i in 0..if n == 0 { 300 } else { n } {
+        if s.write_all(&[b'a' + (i % 26) as u8]).is_err() {
+            HUNG_UP.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+static HUNG_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Reports `s|<text>|<came in pieces>|<the server saw the abort>`.
+const STREAM: &str = "<!doctype html><title>stream</title><script>(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const r = (await fetch('/drip/4')).body.getReader(), d = new TextDecoder();
+    let text = '', first = 0, last = 0;
+    for (;;) { const { done, value } = await r.read(); if (done) break; last = performance.now(); first ||= last; text += d.decode(value); }
+    document.title = 'whole body read'; // where it stopped, if it does
+    const c = new AbortController();
+    const e = (await fetch('/drip/0', { signal: c.signal })).body.getReader();
+    await e.read(); c.abort(); e.read().catch(() => {});
+    let stopped = false;
+    document.title = 'aborted';
+    for (let i = 0; i < 50 && !stopped; i++) { await wait(100); stopped = await (await fetch('/hung-up')).text() === 'true'; }
+    document.title = ['s', text, last - first > 150, stopped].join('|');
+})().catch((e) => { document.title = 's|' + e; })</script>";
 
 pub fn serve(mut s: TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
@@ -409,7 +467,14 @@ pub fn serve(mut s: TcpStream) {
     if let Some(name) = path.strip_prefix("/m/") {
         return serve_media(s, name);
     }
+    if let Some(n) = path.strip_prefix("/drip/") {
+        return drip(s, n.parse().unwrap_or(1));
+    }
     let (status, ct, extra, body) = match path.as_str() {
+        "/cache-put" => ("200 OK", "text/html", "", CACHE_PUT.to_string()),
+        "/cache-get" => ("200 OK", "text/html", "", CACHE_GET.to_string()),
+        "/stream" => ("200 OK", "text/html", "", STREAM.to_string()),
+        "/hung-up" => ("200 OK", "text/plain", "", HUNG_UP.load(std::sync::atomic::Ordering::Relaxed).to_string()),
         "/w" => ("200 OK", "text/html", "Set-Cookie: srv=2; Max-Age=600; Path=/\r\n", WRITE.to_string()),
         "/r" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}"))),
         "/r2" | "/r3" => ("200 OK", "text/html", "", READ.replace("SERVER", &format!("{cookie:?}")).replace("['r',", &format!("['{}',", &path[1..]))),

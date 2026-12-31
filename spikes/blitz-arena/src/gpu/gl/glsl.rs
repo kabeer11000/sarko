@@ -521,6 +521,13 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
     let mut calls: Vec<bool> = Vec::new();
     let mut braces = 0i32;
     let next = |from: usize| (from..n).find(|&k| !blank(&s.toks[k]));
+    // A statement of its own (not of an `if` or a `case`) with more after it in its block.
+    let ends_block = |i: usize| {
+        (0..i).rev().find(|&k| !blank(&s.toks[k])).is_some_and(|k| [";", "{", "}"].iter().any(|x| is(&s.toks[k], x)))
+            && (i..n).find(|&k| is(&s.toks[k], ";")).and_then(|k| next(k + 1)).is_some_and(|k| !is(&s.toks[k], "}"))
+    };
+    // The `;` of a wrapped `return`.
+    let mut leave = None;
     while i < n {
         if Some(i) == s.first_fn && !block_done {
             for &(a, b) in &s.hoist {
@@ -611,6 +618,12 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                         continue;
                     }
                 }
+                // naga cannot validate statements after one that always leaves the block (what an
+                // #ifdef switches off): it only seems to leave it.
+                "return" | "discard" if ends_block(i) => {
+                    let _ = write!(out, "if (true) {{ {w}");
+                    leave = (i..n).find(|&k| is(&s.toks[k], ";"));
+                }
                 "modf" => out.push_str("_sarko_modf"),
                 "gl_PointSize" => out.push_str("_sarko_pointsize"),
                 "gl_VertexID" => out.push_str("int(gl_VertexIndex)"),
@@ -693,6 +706,9 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                 _ => {}
             }
             out.push_str(&t.text);
+            if leave == Some(i) {
+                out.push_str(" }");
+            }
         }
         i += 1;
     }
@@ -718,6 +734,6 @@ pub fn parse(src: &str, stage: Stage) -> Result<naga::Module, String> {
 }
 
 /// Validate a module (what wgpu would reject at pipeline creation, reported at link time).
-pub fn validate(m: &naga::Module) -> Result<(), String> {
-    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(m).map(|_| ()).map_err(|e| format!("{e:?}").chars().take(400).collect())
+pub fn validate(m: &naga::Module) -> Result<naga::valid::ModuleInfo, String> {
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(m).map_err(|e| format!("{e:?}").chars().take(400).collect())
 }

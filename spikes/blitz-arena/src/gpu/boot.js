@@ -34,31 +34,117 @@ if (g.isSecureContext !== false) {
   }
   // No WebCodecs: three.js's WebGPU renderer tests `instanceof VideoFrame` on every texture.
   if (!('VideoFrame' in g)) Object.defineProperty(g, 'VideoFrame', { value: class VideoFrame { constructor() { throw new TypeError('WebCodecs is not supported'); } }, writable: true, configurable: true });
-  // createImageBitmap for encoded images (Blob/ArrayBuffer) and ImageData: decoded pixels the
-  // WebGPU copyExternalImageToTexture path reads (_rgba). Other sources keep web.js's behaviour.
-  if (!g.ImageBitmap) {
-    class ImageBitmap {
-      constructor() { throw new TypeError('Illegal constructor'); }
-      close() { this._rgba = null; this.width = this.height = 0; }
+}
+// ImageBitmap: straight RGBA bytes (`_rgba`), which texture uploads read. `__sarko_el` (here and on
+// OffscreenCanvas) is the canvas element drawImage and patterns take in its place.
+if (!g.ImageBitmap && g.document) {
+  const surface = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const px = (d) => new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+  class ImageBitmap {
+    constructor() { throw new TypeError('Illegal constructor'); }
+    close() { this._rgba = this._el = null; this.width = this.height = 0; }
+    get __sarko_el() {
+      if (!this._el && this._rgba) {
+        const c = surface(this.width, this.height);
+        c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(this._rgba.buffer, this._rgba.byteOffset, this._rgba.byteLength), this.width, this.height), 0, 0);
+        Object.defineProperty(this, '_el', { value: c, writable: true, configurable: true });
+      }
+      return this._el;
     }
-    const bitmap = (w, h, rgba) => Object.assign(Object.create(ImageBitmap.prototype), { width: w, height: h, _rgba: rgba });
-    const prev = g.createImageBitmap;
-    g.ImageBitmap = ImageBitmap;
-    g.createImageBitmap = function (src, ...rest) {
-      // HTML createImageBitmap(): an empty crop rectangle or resize is refused before decoding.
-      if (rest.length >= 4 && (!Number(rest[2]) || !Number(rest[3]))) return Promise.reject(new RangeError('The crop rect width or height is 0.'));
-      const o = rest.length >= 4 ? rest[4] : rest[0];
-      if (o && (o.resizeWidth !== undefined && !Number(o.resizeWidth) || o.resizeHeight !== undefined && !Number(o.resizeHeight))) return Promise.reject(new DOMException('The resize width or height is 0.', 'InvalidStateError'));
-      const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength)
-        : g.Blob && src instanceof g.Blob ? src._b : null;
-      if (g.ImageData && src instanceof g.ImageData) return Promise.resolve(bitmap(src.width, src.height, new Uint8Array(src.data)));
-      if (!bytes) return prev ? prev.call(this, src, ...rest) : Promise.resolve(src);
-      const out = N(OP.decodeImage, bytes);
-      if (!out) return Promise.reject(new DOMException('The source image could not be decoded.', 'InvalidStateError'));
-      const dv = new DataView(out.buffer);
-      return Promise.resolve(bitmap(dv.getUint32(0, true), dv.getUint32(4, true), out.subarray(8)));
-    };
   }
+  const bitmap = (width, height, rgba) => {
+    const b = Object.create(ImageBitmap.prototype);
+    Object.defineProperty(b, '_rgba', { value: rgba, writable: true, configurable: true });
+    return Object.assign(b, { width, height });
+  };
+  // The rectangle of `src` (anything drawImage takes) as a w x h bitmap.
+  const cut = (src, sx, sy, sw, sh, w = sw, h = sh, smooth = true) => {
+    const x = surface(w, h).getContext('2d');
+    x.imageSmoothingEnabled = smooth;
+    x.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+    return bitmap(w, h, px(x.getImageData(0, 0, w, h).data));
+  };
+  // HTML createImageBitmap(), decoding on other threads (bitmap.rs). ponytail: colorSpaceConversion and
+  // premultiplyAlpha do nothing (the bytes stay straight, uploads premultiply as they are told).
+  const decoding = new Map(); // id: [resolve, reject]
+  const other = g.__sarko_web_bytes;
+  g.__sarko_web_bytes = (id, buffer) => {
+    const p = decoding.get(id);
+    if (!p) return other(id, buffer);
+    decoding.delete(id);
+    if (!buffer || !buffer.byteLength) return p[1](new DOMException('The source image could not be decoded.', 'InvalidStateError'));
+    const dv = new DataView(buffer);
+    p[0](bitmap(dv.getUint32(0, true), dv.getUint32(4, true), new Uint8Array(buffer, 8)));
+  };
+  const make = async (src, rest) => {
+    const crop = rest.length >= 4 ? rest.slice(0, 4).map((v) => Math.trunc(Number(v)) || 0) : null;
+    const o = (crop ? rest[4] : rest[0]) || {};
+    if (crop && (!crop[2] || !crop[3])) throw new RangeError('The crop rect width or height is 0.');
+    if ((o.resizeWidth !== undefined && !Number(o.resizeWidth)) || (o.resizeHeight !== undefined && !Number(o.resizeHeight))) throw new DOMException('The resize width or height is 0.', 'InvalidStateError');
+    const bytes = src instanceof ArrayBuffer ? new Uint8Array(src) : ArrayBuffer.isView(src) ? px(src) : g.Blob && src instanceof g.Blob ? src._b : null;
+    const size = crop || o.resizeWidth !== undefined || o.resizeHeight !== undefined;
+    let b, flip = o.imageOrientation === 'flipY';
+    if (g.ImageData && src instanceof g.ImageData) b = bitmap(src.width, src.height, px(src.data).slice());
+    else if (src instanceof ImageBitmap) {
+      if (!src._rgba) throw new DOMException('The image source is detached.', 'InvalidStateError');
+      b = bitmap(src.width, src.height, src._rgba);
+    } else if (bytes) {
+      b = await new Promise((ok, no) => decoding.set(N(OP.decodeImage, bytes, flip && !size ? 1 : 0), [ok, no]));
+      if (!size) return b; // turned over already
+    } else if (src && (src.__sarko_el || src.__sarko_id !== undefined)) {
+      const w = src.naturalWidth ?? src.videoWidth ?? src.width, h = src.naturalHeight ?? src.videoHeight ?? src.height;
+      if (!(w > 0 && h > 0)) throw new DOMException('The image source has no pixels.', 'InvalidStateError');
+      b = cut(src, 0, 0, w, h);
+    } else throw new TypeError("Failed to execute 'createImageBitmap' on 'Window': The provided value is not an image source.");
+    const [x, y, w, h] = crop ? [Math.min(crop[0], crop[0] + crop[2]), Math.min(crop[1], crop[1] + crop[3]), Math.abs(crop[2]), Math.abs(crop[3])] : [0, 0, b.width, b.height];
+    const rw = o.resizeWidth, rh = o.resizeHeight;
+    const W = Math.trunc(rw ?? (rh ? Math.ceil(w * rh / h) : w)), H = Math.trunc(rh ?? (rw ? Math.ceil(h * rw / w) : h));
+    if (crop || W !== w || H !== h) b = cut(b, x, y, w, h, W, H, o.resizeQuality !== 'pixelated');
+    if (flip) {
+      const row = W * 4, from = b._rgba, to = new Uint8Array(from.length);
+      for (let i = 0; i < H; i++) to.set(from.subarray(i * row, (i + 1) * row), (H - 1 - i) * row);
+      b = bitmap(W, H, to);
+    }
+    return b;
+  };
+  // A canvas that is not in the document. ponytail: windows only; a worker has no canvas natives.
+  const size = (v) => { v = Number(v); if (!(v >= 0 && v <= Number.MAX_SAFE_INTEGER)) throw new TypeError('OffscreenCanvas: bad size'); return Math.trunc(v); };
+  class OffscreenCanvas extends EventTarget {
+    #c;
+    constructor(w, h) {
+      if (arguments.length < 2) throw new TypeError(`Failed to construct 'OffscreenCanvas': 2 arguments required, but only ${arguments.length} present.`);
+      super();
+      this.#c = surface(size(w), size(h));
+      Object.defineProperty(this.#c, '__sarko_off', { value: this });
+    }
+    get __sarko_el() { return this.#c; }
+    get width() { return this.#c.width; }
+    set width(v) { this.#c.width = size(v); }
+    get height() { return this.#c.height; }
+    set height(v) { this.#c.height = size(v); }
+    getContext(kind, options = undefined) {
+      if (!['2d', 'webgl', 'webgl2', 'bitmaprenderer', 'webgpu'].includes(String(kind))) throw new TypeError(`Failed to execute 'getContext' on 'OffscreenCanvas': '${kind}' is not a valid context type.`);
+      return this.#c.getContext(kind, options);
+    }
+    convertToBlob(options = undefined) {
+      return new Promise((ok, no) => {
+        if (!this.width || !this.height) throw new DOMException('The canvas has no pixels.', 'IndexSizeError');
+        this.#c.toBlob((b) => (b ? ok(b) : no(new DOMException('Encoding failed.', 'EncodingError'))), options && options.type, options && options.quality);
+      });
+    }
+    transferToImageBitmap() {
+      const c = this.#c;
+      if (!c.width || !c.height) throw new DOMException('The canvas has no pixels.', 'InvalidStateError');
+      const b = cut(this, 0, 0, c.width, c.height), x = c.getContext('2d');
+      // The canvas is blank after; its context's state stays.
+      if (x) { x.save(); x.resetTransform(); x.clearRect(0, 0, c.width, c.height); x.restore(); }
+      return b;
+    }
+  }
+  const own = (k, value) => Object.defineProperty(g, k, { value, writable: true, configurable: true });
+  own('ImageBitmap', ImageBitmap);
+  own('OffscreenCanvas', OffscreenCanvas);
+  own('createImageBitmap', function createImageBitmap(src, ...rest) { return make(src, rest); });
 }
 // WebGL (webgl.js, evaluated on the first WebGL context) and getContext for both APIs.
 let glmod = null;

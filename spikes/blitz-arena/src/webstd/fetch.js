@@ -281,6 +281,25 @@
     if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i <= 0) continue; const n = line.slice(0, i), v = line.slice(i + 2); if (n === 'sarko-response') [type, redirected] = [v.split(' ')[0], v.endsWith(' redirected')]; else headers.push([n, v]); }
     return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || (type === 'opaque' ? '' : url), headers, type, redirected };
   };
+  // Models and images inlined as megabytes of base64: decoded here by the JS engine instead of
+  // the address going to the network thread and back (20 MB: 1.9 s before). null: not that simple
+  // a URL (MIME parameters, escapes, bad base64); src/data_url.rs then decides.
+  const from64 = Uint8Array.fromBase64;
+  function bigData(url, signal) {
+    const m = from64 && typeof url === 'string' && /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/.exec(url);
+    if (!m) return null;
+    let bytes;
+    try { bytes = from64.call(Uint8Array, url.slice(m[0].length)); } catch (e) { return null; }
+    const src = new BodySource();
+    src.push(bytes);
+    src.end();
+    const res = Promise.resolve().then(() => {
+      if (signal && signal.aborted) throw signal.reason;
+      return { status: 200, ct: m[1], url, headers: [], type: 'basic', redirected: false, src };
+    });
+    res.cancel = () => {};
+    return res;
+  }
   // `how`: "<mode> <credentials> <redirect> <1 = always preflight>"; enforced in src/net/cors.rs.
   // `sync` (a synchronous XHR): the whole response at once, { ...head, body }, or null.
   function startFetch(url, method, body, headers, cache, initiator, signal, how, sync = false) {
@@ -297,6 +316,10 @@
       if (!all) return null;
       const n = all.indexOf(0);
       return { ...parseHead(new TextDecoder().decode(all.subarray(0, n)), String(url)), body: all.slice(n + 1) };
+    }
+    if (url.length > 65536) {
+      const p = bigData(url, signal);
+      if (p) return p;
     }
     const id = native(40, String(url), method || 'GET', enc[0], hs, enc[1], how);
     // Resolves with the head ({ status, ct, url, src }) once it arrives; the body keeps

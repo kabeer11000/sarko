@@ -514,3 +514,45 @@ be the single-process YouTube flash of quality-gates.md "Live smoke".
 
 The live smoke now has `youtube-process` beside `youtube`, and a run in process mode reports the
 telemetry event `session: process per tab`.
+
+## 12. The default on Windows, 2026-12-31
+
+`chrome/settings.rs` `PROCESS_TABS`: a process per tab unless the renderer is the CPU one, the run
+is headless, or `SARKO_PROCESS=0`. The preference is now `tab-processes`: every save had written
+the old `process-tabs` as "off", so it says nothing about what the user wanted. Linux stays on one
+process until its content process is tested; macOS has no sandbox.
+
+- **fetch() streams.** The broker sends the body as it arrives (`Msg::FetchPart`, tag 28) to pages
+  that asked for it (`Msg::Stream`, tag 82); an abort ends the download. Before, a page saw nothing
+  until the whole body was there. Check: `--process` "a slow body arrives in pieces".
+- **Input waited behind downloads.** The content loop took one message per turn, so a burst of
+  finished requests delayed clicks and evaluations by a turn each. It now takes all that wait.
+- **A full ring stalled the page.** Bulk GL bytes wait at most 20 ms for room, once; then they go
+  through the pipe until there was room again (`Ring.stuck`). Uploads of 1 MB and more wait up to
+  5 s instead: the pipe is slower than the wait.
+- Live check: `gnar` and `youtube` run in the default mode, `gnar-one` and `youtube-one` in one
+  process.
+- **caches.** The broker runs the Cache API's file work (`web/cache.rs` `serve`, `Msg::Cache`, tag
+  83); bodies over 16 MB go in several messages. ponytail: every match copies the entry list over the
+  pipe; keep it in the content process with a revision if a site's lists grow.
+- **A page slept on its own request.** A fetch() or script asked for in a timer went out with the
+  next wake-up. `next_js_due` (engine.rs) is now due at once while something is not asked for yet.
+- **One input event per turn.** Taking every waiting message made a click and the Ctrl+V after it
+  share a turn, and the paste was lost. The loop stops after one pointer, key or text event.
+- **A canvas vanished for a frame after a resize** (gnar). The page's scene named the new size before
+  the broker had drawn it. The page now waits for the first frame of a new size; replaced images
+  stay for three more scenes (gpu/compose.rs `retire`). gnar: 0 of 7 runs flash, 2 of 2 before.
+- **Canvases died after the renderer was replaced** (driver reset, a second renderer). wgpu
+  compares devices by an id that every instance counts from the start, so the compositor's cached
+  pipeline of the old device passed for the new one. `gpu/device.rs` `is_renderer` compares the
+  instance too. Check: `--process`, three "webgl:" lines after the GPU checks.
+- **Frosted glass was drawn on the CPU** (`backdrop-filter`, `filter`): 73% of the tab process's time
+  while panes scrolled (25-54 fps). The filter regions now go over as a scene and a list of
+  operations (`ipc/scene.rs` `encode_filters`) and the broker's GPU runs them once
+  (`render_fx.rs` `ensure`): 60 fps. Checks: `--process` "gpu: tab 2" (`tests/gpu/filters.html`).
+- **Scrolling costs a core** in process mode (1.2 against 0.15 in one process, plain text): the
+  page is recorded whole and rastered whole each frame. Next: run `render_layers::paint` in the
+  content process and send its `LayerFrame`.
+- Still missing in a content process: WebGPU, video as a WebGL texture, video with the CPU renderer.
+- Open: gnar is ready in 18.0 s against 14.4 s in one process (medians of 3, live). A DevTools
+  evaluate sent right after Page.navigate from the new-tab page is never answered.

@@ -1,8 +1,11 @@
 # Process per tab + sandbox (backlog P0, roadmap S2.2 / S2.5)
 
-Status 2026-12-28 (stage 1 of the switch-over, not committed): opt-in process per tab runs in the
+Since 2026-12-31 a process per tab is the default on Windows (tasks/process2.md section 12); this
+file is older and describes how it came about.
+
+Status 2026-12-28 (stage 1 of the switch-over): opt-in process per tab runs in the
 normal window loop (Settings > Performance > "Process per tab", or `SARKO_PROCESS=1`; off by
-default). `State::Remote` (src/remote.rs) is a tab whose page runs in a content process; the `App`
+default then). `State::Remote` (src/remote.rs) is a tab whose page runs in a content process; the `App`
 methods (load, back/forward, input, paint, hibernate/wake, close, session) forward to it, so menus,
 omnibox, bookmarks, internal pages (kept in-process), updates and crash loop are the same code.
 The content process is `browser.exe --content` (release packages need no second binary;

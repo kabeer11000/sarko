@@ -17,14 +17,19 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The content process's tab id. Arena data stores it (TabNet), so a revived tab must keep it.
 pub(crate) const TAB: u64 = 1;
 
-type Waiting = Arc<Mutex<HashMap<u32, Sender<Result<Response, String>>>>>;
+/// The broker's answers to a request: parts of the body (`FetchPart`), then the end.
+enum Answer {
+    Part(Response),
+    Done(Result<Response, String>),
+}
+type Waiting = Arc<Mutex<HashMap<u32, Sender<Answer>>>>;
 /// Routes the Fetcher's requests to the broker (runs on Fetcher worker threads, outside arenas).
 struct BrokerNet {
     tx: Arc<Mutex<File>>,
@@ -34,8 +39,13 @@ struct BrokerNet {
     next: AtomicU32,
 }
 
-impl Interceptor for BrokerNet {
-    fn before(&self, req: &mut RequestInfo) -> Verdict {
+impl BrokerNet {
+    fn tell(&self, m: &Msg) -> bool {
+        super::send(&mut *self.tx.lock().unwrap(), m).is_ok()
+    }
+
+    /// Have the broker answer `req`, giving `sink` the body as it comes.
+    fn ask(&self, req: &mut RequestInfo, mut sink: Option<net::PartSink>) -> Verdict {
         // The broker drops a process that sends more (MAX_FRAME): fail the request instead.
         if req.body.as_ref().is_some_and(|b| b.len() > super::MAX_FRAME - (1 << 20)) {
             return Verdict::Block("request body too large for a content process".into());
@@ -45,12 +55,31 @@ impl Interceptor for BrokerNet {
         self.waiting.lock().unwrap().insert(id, s);
         let m = Msg::Fetch { id, url: req.url.clone(), method: req.method.clone(), kind: req.kind.into(), headers: req.headers.clone(), body: req.body.take() };
         self.calls.flush();
-        if super::send(&mut *self.tx.lock().unwrap(), &m).is_err() {
+        if (sink.is_some() && !self.tell(&Msg::Stream { id, on: true })) || !self.tell(&m) {
             return Verdict::Block("broker gone".into());
         }
-        let res = match r.recv() {
-            Ok(res) => res,
-            Err(_) => return Verdict::Block("broker gone".into()),
+        let mut got: Option<Response> = None;
+        let res = loop {
+            match r.recv() {
+                Ok(Answer::Part(p)) => {
+                    let data = if let Some(h) = &mut got {
+                        h.body.extend_from_slice(&p.body);
+                        p.body
+                    } else {
+                        let data = p.body.clone();
+                        got = Some(p);
+                        data
+                    };
+                    let h = got.as_ref().expect("set above");
+                    if sink.as_mut().is_some_and(|s| !s(&h.url, h.status, &h.content_type, &h.headers, &data)) {
+                        self.waiting.lock().unwrap().remove(&id);
+                        self.tell(&Msg::Stream { id, on: false });
+                        return Verdict::Respond(Err("aborted".into()));
+                    }
+                }
+                Ok(Answer::Done(res)) => break res.map(|r| got.unwrap_or(r)),
+                Err(_) => return Verdict::Block("broker gone".into()),
+            }
         };
         // The broker saved a download ("<marker><path>" or "<marker>!<error>"): the tab keeps
         // its page and reports it, as with an in-process download (forms/nav.rs).
@@ -65,6 +94,15 @@ impl Interceptor for BrokerNet {
             }
         }
         Verdict::Respond(res)
+    }
+}
+
+impl Interceptor for BrokerNet {
+    fn before(&self, req: &mut RequestInfo) -> Verdict {
+        self.ask(req, None)
+    }
+    fn before_streaming(&self, req: &mut RequestInfo, sink: net::PartSink) -> Verdict {
+        self.ask(req, Some(sink))
     }
     fn is_download(&self, _: &RequestInfo, _: &net::Head) -> bool {
         false
@@ -157,6 +195,10 @@ struct Proc {
 pub fn main(a: &[String], top: usize) {
     let t0 = Instant::now();
     os::quiet_crashes();
+    crate::arena::stats::set_failed(crate::logging::fault::out_of_memory);
+    if std::env::var_os("SARKO_ARENA_STATS").is_some() {
+        crate::arena::stats::enable();
+    }
     let num = |i: usize| {
         a.get(i).and_then(|s| s.parse::<u64>().ok()).unwrap_or_else(|| {
             log::error!(target: "process", "bad --content arguments");
@@ -205,17 +247,24 @@ pub fn main(a: &[String], top: usize) {
     calls.install();
     let waiting: Waiting = Arc::default();
     app.fetcher.set_interceptor(Some(Arc::new(BrokerNet { tx: tx.clone(), calls: calls.clone(), waiting: waiting.clone(), next: AtomicU32::new(1) })));
-    // Messages for the loop; None only wakes it.
-    let (mtx, mrx) = channel::<Option<Msg>>();
-    calls.set_waker(mtx.clone());
-    let wake = mtx.clone();
-    app.fetcher.set_waker(Some(Arc::new(move || drop(wake.send(None))))); // sockets, workers (web::post)
+    // Messages for the loop, and what ends its sleep.
+    let (mtx, mrx) = channel::<Msg>();
+    let bell = Arc::new(super::bell::Bell::new());
+    let b = bell.clone();
+    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || b.ring());
+    calls.set_waker(wake.clone());
+    app.fetcher.set_waker(Some(wake.clone())); // sockets, workers (web::post)
     let reader_calls = calls.clone();
     std::thread::spawn(move || loop {
         match super::recv_broker(&mut from) {
             Ok(Some(Msg::FetchDone { id, res })) => {
                 if let Some(s) = waiting.lock().unwrap().remove(&id) {
-                    let _ = s.send(res);
+                    let _ = s.send(Answer::Done(res));
+                }
+            }
+            Ok(Some(Msg::FetchPart { id, part })) => {
+                if let Some(s) = waiting.lock().unwrap().get(&id) {
+                    let _ = s.send(Answer::Part(part));
                 }
             }
             Ok(Some(Msg::CallDone { id, res })) => reader_calls.done(id, res),
@@ -226,7 +275,8 @@ pub fn main(a: &[String], top: usize) {
                 // not make them wait for the watchdog (js::LEAVING). After the send, so the
                 // loop finds the message as soon as the script is gone.
                 let leaving = matches!(m, Msg::Navigate { .. } | Msg::Go { .. } | Msg::Page { op: page_op::STOP | page_op::RELOAD_HARD, .. });
-                let _ = mtx.send(Some(m));
+                let _ = mtx.send(m);
+                wake();
                 if leaving {
                     crate::js::LEAVING.store(true, Ordering::Relaxed);
                 }
@@ -250,21 +300,38 @@ pub fn main(a: &[String], top: usize) {
 
     let scratch = vec![0u32; app.w * app.insets.top];
     let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
+    p.app.split_animation_frames(); // paced below, as browser.rs does
+    let mut next_anim = 0.0;
     let mut seen = Seen::default();
     loop {
         let app = &p.app;
         let busy = p.busy() || !p.posts.is_empty();
         // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
-        let due = app.next_js_due().map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
-        let m = match (busy, due) {
-            (true, d) => mrx.recv_timeout(d.map_or(Duration::from_millis(5), |d| d.min(Duration::from_millis(5)))),
-            (false, Some(d)) => mrx.recv_timeout(d),
-            (false, None) => mrx.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        match m {
-            Ok(Some(m)) => p.handle(m, &reply),
-            Ok(None) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+        let anim = (app.anim_frames.due && !app.content_dirty && app.visible).then_some(next_anim);
+        let due = app.next_js_due().into_iter().chain(anim).reduce(f64::min).map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
+        let mut next = mrx.try_recv().ok();
+        if next.is_none() {
+            match (busy, due) {
+                (true, d) => bell.wait(Some(d.map_or(Duration::from_millis(5), |d| d.min(Duration::from_millis(5))))),
+                (false, d) if d != Some(Duration::ZERO) => bell.wait(d),
+                _ => {}
+            }
+        }
+        // All that is here, not one per turn: a turn can take long while a page loads, and each
+        // finished request leaves a wake-up, so input would wait for one turn per request. But one
+        // input event per turn: a key needs the caret, layout and focus the click before it left.
+        loop {
+            if let Some(m) = next.take() {
+                let input = matches!(m, Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. });
+                p.handle(m, &reply);
+                if input {
+                    break;
+                }
+            }
+            match mrx.try_recv() {
+                Ok(m) => next = Some(m),
+                Err(_) => break,
+            }
         }
         if p.app.tabs.is_empty() {
             continue;
@@ -301,8 +368,17 @@ pub fn main(a: &[String], top: usize) {
             seen = s;
             reply(Msg::State { url: seen.url.clone(), title: seen.title.clone(), loading: seen.loading, history: seen.history.clone(), hist: seen.hist as u32, hover: seen.hover.clone(), cursor: seen.cursor.clone() });
         }
+        // CSS animations. ponytail: always at the full rate; browser.rs slows endless ones that
+        // move less than can be seen (anim/throttle.rs), which needs the compositor's motion.
+        let now = crate::jsdom::now_ms();
+        if p.app.anim_frames.due && !p.app.content_dirty && !p.dirty_sent && p.app.visible && now >= next_anim {
+            p.app.take_animation_frame();
+            p.app.anim_frames.partial = None; // a scene is always whole
+            next_anim = now + crate::vsync::period_ms();
+        }
         if p.app.content_dirty && !p.dirty_sent && !p.app.hold_paint() {
             p.dirty_sent = true;
+            crate::vsync::hold(now);
             reply(Msg::Dirty);
         }
         calls.flush(); // storage writes of this turn
@@ -554,9 +630,10 @@ impl Proc {
                     self.pull_canvases();
                 }
                 let app = &mut self.app;
+                app.content_dirty = false; // before: the paint may ask for another
                 app.render_content(&mut self.scratch);
-                app.content_dirty = false;
                 self.dirty_sent = false;
+                crate::vsync::hold(0.0);
                 let (w, h) = (app.w, app.h - app.insets.top);
                 if scene {
                     let r = app.renderer.as_mut().expect("recorder");
@@ -571,7 +648,10 @@ impl Proc {
                         css.append(scene, Some(to_css));
                         css
                     };
-                    let n = match r.take_video_parts() {
+                    let (jobs, keeps) = r.take_filters();
+                    let n = self.scene_tx.encode_filters(&jobs, &keeps, out).and_then(|at| {
+                        let out = &mut out[at..];
+                        let n = match r.take_video_parts() {
                         Some((base, mut overs)) => {
                             for o in &mut overs {
                                 o.rect = to_css.transform_rect_bbox(o.rect);
@@ -585,7 +665,9 @@ impl Proc {
                             }
                             self.scene_tx.encode(&css(scene), w as u32, h as u32, out)
                         }),
-                    };
+                        };
+                        Some(at + n?)
+                    });
                     r.present();
                     if let Some(n) = n {
                         return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });

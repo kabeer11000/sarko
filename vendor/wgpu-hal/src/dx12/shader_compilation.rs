@@ -22,7 +22,6 @@ pub(super) struct CompilerFxc {
 
 pub(super) struct CompilerDynamicDxc {
     max_shader_model: wgt::DxcShaderModel,
-    compiler: Dxc::IDxcCompiler3,
     // sarko patch: DXC version and DLL size, part of the disk cache key.
     sarko_id: alloc::string::String,
     // Has to be held onto for the lifetime of the device otherwise shaders will fail to compile.
@@ -66,7 +65,6 @@ impl CompilerContainer {
 
         Ok(Self::DynamicDxc(CompilerDynamicDxc {
             max_shader_model: wgt::DxcShaderModel::from_dxc_version(major, minor),
-            compiler,
             sarko_id: alloc::format!("{major}.{minor} {size}"),
             _dxc: dxc,
         }))
@@ -160,8 +158,18 @@ impl CompilerContainer {
                 full_stage,
                 fxc,
             ),
-            CompilerContainer::DynamicDxc(CompilerDynamicDxc { compiler, .. })
-            | CompilerContainer::StaticDxc(CompilerStaticDxc { compiler, .. }) => compile_dxc(
+            // sarko patch: stages compile on several threads and a DXC compiler object is not
+            // documented as thread-safe, so each compile has its own (creating one is cheap).
+            CompilerContainer::DynamicDxc(CompilerDynamicDxc { _dxc, .. }) => compile_dxc(
+                device,
+                source,
+                source_name,
+                raw_ep,
+                stage_bit,
+                full_stage,
+                &_dxc.create_instance::<Dxc::IDxcCompiler3>()?,
+            ),
+            CompilerContainer::StaticDxc(CompilerStaticDxc { compiler, .. }) => compile_dxc(
                 device,
                 source,
                 source_name,

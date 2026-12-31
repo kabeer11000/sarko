@@ -275,7 +275,15 @@ pub fn generate_mipmap(slot: usize, ctx: u32, c: &mut Ctx, id: u32) {
         if tex.dimension() == wgpu::TextureDimension::D3 || !tex.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
             return;
         }
+        let mut passes = 0;
         for layer in 0..tex.depth_or_array_layers() {
+            // The driver keeps memory for every pass of a batch: 3500 for the mips of a few
+            // arrays held 1 GB for good. In small batches the passes reuse it.
+            passes += tex.mip_level_count();
+            if passes > 64 {
+                passes = 0;
+                o.submit();
+            }
             let view = |level: u32| {
                 tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_mip_level: level, mip_level_count: Some(1), base_array_layer: layer, array_layer_count: Some(1), ..Default::default() })
             };

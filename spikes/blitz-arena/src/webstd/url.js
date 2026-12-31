@@ -7,7 +7,13 @@
   const def = (o, k, d) => Object.defineProperty(o, k, Object.assign({ configurable: true }, d));
   const PARTS = ['href', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
   let docEnc = 0; // 1 while __sarko_docurl parses: the query in the document's encoding
+  // Megabytes of base64 in a data: URL that needs no escaping and has no query or fragment: the
+  // native parser would only copy it, twice.
+  const bigData = (s) => s.length > 65536 && /^data:(?!\/)[!"$->@-~]*$/.test(s) ? [s, 'data:', '', '', '', '', '', s.slice(5), '', '', 'null'] : null;
   const parse = (input, base) => {
+    input = String(input);
+    const big = bigData(input);
+    if (big) return base === undefined || parse(base) ? big : null;
     const s = base === undefined ? N(OP.urlParse, String(input)) : N(OP.urlParse, String(input), String(base), docEnc);
     return s === null || s === undefined ? null : s.split('\x1f');
   };

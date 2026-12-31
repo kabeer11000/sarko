@@ -10,6 +10,7 @@
 //! Everything a content process sends is untrusted: decoding never panics, sizes are capped,
 //! and a malformed message ends that process (the broker survives).
 
+pub mod bell;
 pub mod broker;
 pub mod content;
 pub mod engines;
@@ -77,6 +78,9 @@ pub enum Msg {
     /// broker (`Child::send_file`).
     Hibernate { durable: bool, file: u64 },
     FetchDone { id: u32, res: Result<Response, String> },
+    /// Body bytes of a `Fetch` announced with `Stream`, as they arrive; the first has the
+    /// status and headers. `FetchDone` (without a body) ends it.
+    FetchPart { id: u32, part: Response },
     /// Answer to a `Call` that asked for one.
     CallDone { id: u32, res: Result<Option<Vec<u8>>, String> },
     /// Another process changed localStorage of `origin` (op 301 set, 302 remove, 303 clear):
@@ -132,6 +136,11 @@ pub enum Msg {
     OpenTab { url: String },
     /// The page's drag operation after an `OsDrag` (0 none, 1 copy, 2 move, 3 link).
     DragOp { op: u8 },
+    /// `Fetch` `id`: about to come and wanted in parts (`on`), or no longer wanted.
+    Stream { id: u32, on: bool },
+    /// The Cache API (web/cache.rs `serve`) for storage key `key`; answered by `CallDone`. `id` 0:
+    /// `data` goes before that of the next one (bodies larger than a message).
+    Cache { id: u32, op: u16, key: String, args: Vec<String>, data: Vec<u8> },
     /// Network request on the content process's behalf; answered by `FetchDone`.
     Fetch { id: u32, url: String, method: String, kind: String, headers: Vec<(String, String)>, body: Option<Vec<u8>> },
     /// A broker service (`op`): page storage (300-309, 311-319, web/store.rs `serve`) for the page at
@@ -311,6 +320,9 @@ impl Msg {
                     Err(e) => w.u8(0).str(e),
                 }
             }
+            Msg::FetchPart { id, part: r } => w.u8(28).u32(*id).str(&r.url).u32(r.status as u32).str(&r.content_type).str(&crate::net::headers_to_lines(&r.headers)).bytes(&r.body),
+            Msg::Stream { id, on } => w.u8(82).u32(*id).u8(*on as u8),
+            Msg::Cache { id, op, key, args, data } => w.u8(83).u32(*id).u32(*op as u32).str(key).strs(args).bytes(data),
             Msg::CallDone { id, res } => {
                 w.u8(21).u32(*id);
                 match res {
@@ -390,6 +402,9 @@ impl Msg {
                 };
                 Msg::FetchDone { id, res }
             }
+            28 => Msg::FetchPart { id: r.u32()?, part: Response { url: r.str()?, status: r.u32()? as u16, content_type: r.str()?, headers: crate::net::headers_from_lines(&r.str()?), body: r.bytes()? } },
+            82 => Msg::Stream { id: r.u32()?, on: r.u8()? != 0 },
+            83 => Msg::Cache { id: r.u32()?, op: r.u32()? as u16, key: r.str()?, args: r.strs()?, data: r.bytes()? },
             21 => {
                 let id = r.u32()?;
                 let res = match r.u8()? {
@@ -502,6 +517,9 @@ mod tests {
             Msg::Fetch { id: 7, url: "https://x/".into(), method: "GET".into(), kind: "image".into(), headers: vec![("a".into(), "b".into())], body: Some(vec![1, 2]) },
             Msg::FetchDone { id: 7, res: Ok(Response { url: "u".into(), status: 404, content_type: "t".into(), body: vec![9; 3], headers: vec![("x-a".into(), "1".into())] }) },
             Msg::FetchDone { id: 8, res: Err("no".into()) },
+            Msg::FetchPart { id: 8, part: Response { url: "u".into(), status: 200, content_type: "t".into(), body: vec![9; 3], headers: vec![("x-a".into(), "1".into())] } },
+            Msg::Stream { id: 8, on: true },
+            Msg::Cache { id: 4, op: 377, key: "https://a".into(), args: vec!["1".into(), "[]".into()], data: vec![7] },
             Msg::PointerDown { x: 1.5, y: -2.0, button: 1, mods: 5 },
             Msg::Go { delta: -1 },
             Msg::Call { id: 3, op: 301, url: "https://a/".into(), a: "k".into(), b: "v".into(), reply: true },

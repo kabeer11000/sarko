@@ -18,6 +18,19 @@ impl Renderer {
         !matches!(self.backend, Backend::Cpu(_))
     }
 
+    /// The filtered images the scenes painted next draw (ipc/scene.rs `Rx`): call it with them for
+    /// every frame that shows them.
+    pub fn use_filters(&mut self, filters: &[Arc<crate::render_fx::FxJob>]) {
+        if let Backend::Gpu(g) = &mut self.backend {
+            arena::outside(|| g.frame.filters.extend_from_slice(filters));
+        }
+    }
+
+    /// The recorder: this frame's filter regions, and the ids of earlier ones drawn again.
+    pub(crate) fn take_filters(&mut self) -> (Vec<crate::render_fx::FxJob>, Vec<u64>) {
+        std::mem::take(&mut self.filters)
+    }
+
     /// Draw a recorded `scene` (frame coordinates) clipped to `region` (CSS px) of this frame:
     /// the broker drawing a content process's frame. GPU and recorder only.
     pub fn paint_scene(&mut self, scene: &vello::Scene, region: (u32, u32, u32, u32)) {

@@ -5,7 +5,7 @@ use super::glsl::{self, Plan, Stage};
 use super::k::*;
 use super::{format::Kind, Ctx};
 use crate::arena;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A linked program (arena): emitted sources, reflection and uniform values.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -17,7 +17,8 @@ pub struct Linked {
     /// (name, GL type, array size, location).
     pub attribs: Vec<(String, u32, u32, u32)>,
     pub uniforms: Vec<Uni>,
-    /// Per sampler index (glsl.rs SAMPLERS binding pair): GL sampler type.
+    /// Per sampler index (glsl.rs SAMPLERS binding pair): GL sampler type, and the stages that
+    /// do not read it (bits NOT_VS, NOT_FS).
     pub samplers: Vec<u32>,
     /// User uniform blocks by index: (name, data size, binding point).
     pub blocks: Vec<(String, u32, u32)>,
@@ -28,6 +29,11 @@ pub struct Linked {
     /// Offset of `_sarko_vp` (glsl.rs) in the vertex block.
     pub vp: u32,
 }
+
+pub const NOT_VS: u32 = 16;
+pub const NOT_FS: u32 = 17;
+/// MAX_TEXTURE_IMAGE_UNITS.
+const MAX_STAGE_TEXTURES: usize = 16;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Uni {
@@ -174,6 +180,47 @@ fn block_of(m: &naga::Module, binding: u32) -> Option<(naga::Handle<naga::Type>,
     m.global_variables.iter().find(|(_, g)| g.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == binding)).map(|(_, g)| (g.ty, g.name.clone()))
 }
 
+/// The members of the uniform block at `binding` that `main`, or what it calls, reads: only those
+/// are active uniforms (a page uploads every active one, for every object it draws).
+fn members_read(m: &naga::Module, binding: u32) -> HashSet<u32> {
+    use naga::{Expression as E, Statement as S};
+    fn calls(b: &naga::Block, out: &mut Vec<naga::Handle<naga::Function>>) {
+        for s in b {
+            match s {
+                S::Call { function, .. } => out.push(*function),
+                S::Block(b) => calls(b, out),
+                S::If { accept, reject, .. } => [accept, reject].into_iter().for_each(|b| calls(b, out)),
+                S::Switch { cases, .. } => cases.iter().for_each(|c| calls(&c.body, out)),
+                S::Loop { body, continuing, .. } => [body, continuing].into_iter().for_each(|b| calls(b, out)),
+                _ => {}
+            }
+        }
+    }
+    let mut read = HashSet::new();
+    let mut todo = Vec::new();
+    let mut seen = HashSet::new();
+    let mut f = &m.entry_points[0].function;
+    loop {
+        // Every function has a pointer to every member; the ones something is based on are read.
+        for (_, e) in f.expressions.iter() {
+            let (E::Load { pointer: at } | E::Access { base: at, .. } | E::AccessIndex { base: at, .. }) = *e else { continue };
+            if let E::AccessIndex { base, index } = f.expressions[at] {
+                if matches!(f.expressions[base], E::GlobalVariable(g) if m.global_variables[g].binding.as_ref().is_some_and(|b| b.binding == binding)) {
+                    read.insert(index);
+                }
+            }
+        }
+        calls(&f.body, &mut todo);
+        f = loop {
+            match todo.pop() {
+                None => return read,
+                Some(h) if seen.insert(h) => break &m.functions[h],
+                Some(_) => {}
+            }
+        };
+    }
+}
+
 fn stage_of(kind: u32) -> Stage {
     if kind == VERTEX_SHADER { Stage::Vertex } else { Stage::Fragment }
 }
@@ -296,8 +343,20 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
     let fs_out = glsl::emit(&fs, Stage::Fragment, &fplan);
     let vm = glsl::parse(&vs_out, Stage::Vertex).map_err(|e| format!("vertex shader: {e}"))?;
     let fm = glsl::parse(&fs_out, Stage::Fragment).map_err(|e| format!("fragment shader: {e}"))?;
-    glsl::validate(&vm).map_err(|e| format!("vertex shader: {e}"))?;
-    glsl::validate(&fm).map_err(|e| format!("fragment shader: {e}"))?;
+    let vi = glsl::validate(&vm).map_err(|e| format!("vertex shader: {e}"))?;
+    let fi = glsl::validate(&fm).map_err(|e| format!("fragment shader: {e}"))?;
+    // The stages that read each sampler, not counting functions nothing calls: only those are
+    // active uniforms and take one of a stage's 16 textures.
+    let reads = |m: &naga::Module, info: &naga::valid::ModuleInfo, i: usize| {
+        let at = glsl::SAMPLERS + 2 * i as u32;
+        m.global_variables.iter().any(|(h, g)| g.binding.as_ref().is_some_and(|b| b.binding == at) && !info.get_entry_point(0)[h].is_empty())
+    };
+    let samplers: Vec<(String, u32)> = samplers.into_iter().enumerate().map(|(i, (n, t))| (n, t | (!reads(&vm, &vi, i) as u32) << NOT_VS | (!reads(&fm, &fi, i) as u32) << NOT_FS)).collect();
+    for (stage, bit) in [("vertex", NOT_VS), ("fragment", NOT_FS)] {
+        if samplers.iter().filter(|s| s.1 >> bit & 1 == 0).count() > MAX_STAGE_TEXTURES {
+            return Err(format!("{stage} shader: more than {MAX_STAGE_TEXTURES} samplers"));
+        }
+    }
     // Loose uniforms: leaves of each stage's block, merged by name.
     let mut uniforms: Vec<(String, u32, u32, [Option<u32>; 2], u32, Option<u32>, Option<u32>)> = Vec::new();
     let mut sizes = [0u32; 2];
@@ -306,10 +365,14 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
         let Some((ty, _)) = block_of(m, binding) else { continue };
         let naga::TypeInner::Struct { members, span } = &m.types[ty].inner else { continue };
         sizes[si] = *span;
-        for mem in members {
+        let read = members_read(m, binding);
+        for (i, mem) in members.iter().enumerate() {
             let emitted = mem.name.clone().unwrap_or_default();
             if emitted == "_sarko_vp" {
                 vp = mem.offset;
+                continue;
+            }
+            if !read.contains(&(i as u32)) {
                 continue;
             }
             let name = scan.uniforms.iter().find(|v| v.emitted == emitted).map_or(emitted.clone(), |v| v.name.clone());
@@ -330,8 +393,8 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
             }
         }
     }
-    for (i, (n, t)) in samplers.iter().enumerate() {
-        uniforms.push((n.clone(), *t, 1, [None; 2], 0, None, Some(i as u32)));
+    for (i, (n, t)) in samplers.iter().enumerate().filter(|(_, s)| s.1 >> NOT_VS != 3) {
+        uniforms.push((n.clone(), *t & 0xffff, 1, [None; 2], 0, None, Some(i as u32)));
     }
     let mut block_sizes = Vec::new();
     for (bi, b) in blocks.iter().enumerate() {
@@ -369,6 +432,7 @@ pub fn link(c: &mut Ctx, id: u32) {
         }
     }
     let binds = p.binds.clone();
+    let t0 = std::time::Instant::now();
     let res = match srcs {
         (Some(Some(v)), Some(Some(f))) => arena::outside(|| link_outside(&v, &f, &binds)),
         (Some(None), _) | (_, Some(None)) => Err("a shader is not compiled".into()),
@@ -394,6 +458,7 @@ pub fn link(c: &mut Ctx, id: u32) {
         Err(e) => Err(e.clone()),
     };
     arena::outside(|| drop(res));
+    super::bind::slow("link", id, t0);
     let Some(p) = c.progs.get_mut(&id) else { return };
     match linked {
         Ok(l) => {
@@ -531,5 +596,44 @@ mod tests {
         }
         let used = "precision highp float; varying vec2 uv; varying vec3 vNormal; void main() { gl_FragColor = vec4(uv, vNormal.x, 1.0); }";
         assert!(link_outside(VS, used, &binds).is_err_and(|e| e.contains("vNormal")));
+    }
+
+    /// Unread uniforms are not active; ones read through a function, an index or a member are.
+    #[test]
+    fn unread_uniforms() {
+        let fs = "precision highp float; varying vec2 uv; struct S { float a; }; uniform S s; uniform mat4 idle, m; uniform vec4 list[4]; uniform float inner, never;
+            float f() { return inner; } float g() { return never; }
+            void main() { vec4 c = vec4(0.0); for (int i = 0; i < 4; i++) { c += list[i]; } if (uv.x > 0.5) { c.x += f() + s.a; } gl_FragColor = c * m; }";
+        let o = link_outside(VS, fs, &HashMap::new()).unwrap_or_else(|e| panic!("{e}"));
+        let mut names: Vec<_> = o.uniforms.iter().map(|u| u.0.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["inner", "list[0]", "m", "s.a"]);
+    }
+
+    /// Statements after one that leaves the block, and before the end (highpass.alexmichael.net).
+    #[test]
+    fn code_after_return() {
+        let bad: Vec<String> = [
+            "if (c.x < .4) discard; return; { c *= 2.; } float h = c.x; if (h < .5) discard; vec3 e = c * h; c = e;",
+            "discard; c *= 2.;",
+            "for (int i = 0; i < 2; i++) { if (fl) return; else return; c *= 2.; }",
+            "if (fl) { return; } c = d;",
+        ].into_iter().filter_map(|body| {
+            let fs = format!("precision highp float; varying vec2 uv; struct Surf {{ vec3 alb; float r; }}; void surf(inout Surf s) {{ vec3 c = vec3(uv, 1.), d = c.zyx; bool fl = max(c.r, c.b) > .34; {body} s.alb += c; }} void main() {{ Surf s; s.alb = vec3(0.); s.r = 1.; surf(s); gl_FragColor = vec4(s.alb, 1.); }}");
+            link_outside(VS, &fs, &HashMap::new()).err().map(|e| format!("{body}\n    {}", e.chars().take(200).collect::<String>()))
+        }).collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// A game's shader declares more textures than a stage may read and reads a few.
+    #[test]
+    fn unread_samplers() {
+        let binds = HashMap::new();
+        let decls: String = (0..20).map(|i| format!("uniform sampler2D t{i}; ")).collect();
+        let fs = |reads: &str| format!("precision highp float; varying vec2 uv; {decls} vec4 idle() {{ return texture2D(t3, uv); }} void main() {{ gl_FragColor = {reads}; }}");
+        let o = link_outside(VS, &fs("texture2D(t0, uv) + texture2D(t19, uv)"), &binds).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(o.uniforms.iter().map(|u| (u.0.as_str(), u.1, u.6)).collect::<Vec<_>>(), [("t0", SAMPLER_2D, Some(0)), ("t19", SAMPLER_2D, Some(19))]);
+        let all: Vec<String> = (0..20).map(|i| format!("texture2D(t{i}, uv)")).collect();
+        assert!(link_outside(VS, &fs(&all.join(" + ")), &binds).is_err_and(|e| e.contains("more than 16")));
     }
 }

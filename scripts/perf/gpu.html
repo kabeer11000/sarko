@@ -1,0 +1,68 @@
+<!doctype html><meta charset=utf-8><title>gpu bench</title><canvas id=c width=1024 height=1024></canvas><script>
+// Canvas and WebGL throughput: node scripts/perf/gpu.mjs runs this in sarko and Edge.
+// Each case runs until 300 ms have passed (after a warm-up) and ends with a GPU round trip, so
+// queued work counts; `ms` is per iteration, lower is better.
+const N = 2048, px = new Uint8Array(N * N * 4).map((_, i) => i * 7);
+const gl = c.getContext('webgl2', { antialias: false });
+const one = new Uint8Array(4);
+const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+const out = window.__partial = {}, only = new URLSearchParams(location.search).get('case'), ms = only ? 15000 : 300;
+async function run(name, f, end = sync) {
+  if (only && !name.includes(only)) return;
+  out.last = name;
+  try {
+    f(0); f(1); end();
+    let n = 0; const t0 = performance.now();
+    do { f(n++); } while (performance.now() - t0 < ms);
+    const page = performance.now() - t0; // what the page's own thread paid
+    end();
+    out[name] = [(performance.now() - t0) / n, page / n];
+  } catch (e) { out[name] = String(e); }
+  await new Promise((r) => setTimeout(r, 30));
+}
+const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
+const prog = (tag) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+in vec2 p; uniform vec4 o; void main() { gl_Position = vec4(p * o.zw + o.xy, 0., 1.); }`)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; uniform vec4 k; out vec4 c; void main() { c = k + ${tag}.; }`)); gl.linkProgram(p); return p; };
+const c2 = Object.assign(document.createElement('canvas'), { width: 1024, height: 1024 }), x2 = c2.getContext('2d', { willReadFrequently: true });
+const big = Object.assign(document.createElement('canvas'), { width: N, height: N }), xb = big.getContext('2d'); xb.fillStyle = '#48c'; xb.fillRect(0, 0, N, N);
+const read2 = () => x2.getImageData(0, 0, 1, 1);
+const img = new Image();
+async function all() {
+  await new Promise((r) => { img.onload = r; img.src = big.toDataURL(); });
+  await run('texImage2D bytes 2048', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, px));
+  await run('texSubImage2D bytes 2048', () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px));
+  await run('texImage2D canvas 2048', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, big));
+  await run('texImage2D image 2048', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img));
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  await run('texImage2D image flipped', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img));
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  await run('bufferData 16 MB', () => gl.bufferData(gl.ARRAY_BUFFER, px, gl.DYNAMIC_DRAW));
+  const small = new Float32Array(16384);
+  await run('bufferSubData 64 KB x 64', () => { for (let i = 0; i < 64; i++) gl.bufferSubData(gl.ARRAY_BUFFER, i * 65536, small); });
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1]), gl.STATIC_DRAW);
+  const p = prog(0); gl.useProgram(p); gl.bindAttribLocation(p, 0, 'p'); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const o = gl.getUniformLocation(p, 'o'), k = gl.getUniformLocation(p, 'k');
+  await run('1000 draws, 2 uniforms each', () => { for (let i = 0; i < 1000; i++) { gl.uniform4f(o, i / 500 - 1, 0, .01, .01); gl.uniform4f(k, 1, 0, 0, 1); gl.drawArrays(gl.TRIANGLES, 0, 3); } });
+  let tag = Math.floor(Math.random() * 1e6); // a shader no cache has seen
+  await run('new program + draw', () => { const q = prog(tag++); gl.useProgram(q); gl.drawArrays(gl.TRIANGLES, 0, 3); });
+  gl.useProgram(p);
+  const frame = new Uint8Array(1024 * 1024 * 4);
+  await run('readPixels 1024', () => gl.readPixels(0, 0, 1024, 1024, gl.RGBA, gl.UNSIGNED_BYTE, frame));
+  await run('2d 1000 rects', () => { for (let i = 0; i < 1000; i++) { x2.fillStyle = `rgb(${i & 255},0,0)`; x2.fillRect(i % 900, i % 700, 40, 40); } }, read2);
+  await run('2d 1000 blended rects', () => { x2.globalCompositeOperation = 'multiply'; x2.globalAlpha = .5; for (let i = 0; i < 1000; i++) x2.fillRect(i % 900, i % 700, 4, 4); x2.globalAlpha = 1; x2.globalCompositeOperation = 'source-over'; }, read2);
+  await run('2d 200 paths', () => { for (let i = 0; i < 200; i++) { x2.beginPath(); x2.arc(100 + i * 3, 300, 80, 0, 6); x2.fill(); x2.stroke(); } }, read2);
+  await run('2d 200 texts', () => { x2.font = '24px sans-serif'; for (let i = 0; i < 200; i++) x2.fillText('Canvas text ' + i, i, 30 + i * 4); }, read2);
+  await run('2d drawImage 2048 -> 1024', () => x2.drawImage(big, 0, 0, 1024, 1024), read2);
+  await run('getImageData 1024', () => x2.getImageData(0, 0, 1024, 1024), read2);
+  const id = x2.getImageData(0, 0, 1024, 1024);
+  await run('putImageData 1024', () => x2.putImageData(id, 0, 0), read2);
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  out.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); out.error = gl.getError();
+  delete out.last; window.__result = JSON.stringify(out);
+}
+all().catch((e) => { window.__result = JSON.stringify({ fatal: String(e && e.stack || e) }); });
+</script>

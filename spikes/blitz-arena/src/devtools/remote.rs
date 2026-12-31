@@ -30,8 +30,12 @@ impl Page {
         if conn == EVENTS {
             return super::inject::replace(app, &serde_json::from_str(text).unwrap_or(Value::Null));
         }
-        let Some(tab) = app.tabs.first().map(|t| t.id) else { return };
         let c = self.0.conns.entry(conn).or_insert_with(|| Conn { w: None, sessions: Default::default(), discover: false, auto_attach: false });
+        let Some(tab) = app.tabs.first().map(|t| t.id) else {
+            // No document yet: say so, as for a tab in the broker, or the client waits forever.
+            let id = serde_json::from_str::<Value>(text).map(|m| m["id"].clone()).unwrap_or(Value::Null);
+            return self.0.reply(conn, session, &id, Err("page is loading".into()));
+        };
         c.sessions.entry(session.to_string()).or_insert_with(|| Sess { tab, runtime: false, page: false, network: false, lifecycle: false, dom: false, overlay: false, replayed: false });
         let msg: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         match msg["method"].as_str() {
@@ -98,6 +102,6 @@ impl Devtools {
             m["sessionId"] = json!(route.session);
         }
         let (conn, session, text) = (route.conn, route.session.clone(), m.to_string());
-        app.remote_with(i, |tabs, j| tabs.send(j, &crate::ipc::Msg::Cdp { conn, session, text }));
+        app.remote_with(i, |tabs, j| tabs.command(j, crate::ipc::Msg::Cdp { conn, session, text }));
     }
 }

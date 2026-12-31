@@ -4,8 +4,8 @@
 //!
 //! Isolation: the folder comes from the calling realm's storage key, taken natively; script
 //! only names caches and numbers inside it. Everything is on disk, outside arenas, so a tab
-//! that hibernates keeps nothing but numbers. Content processes (SARKO_PROCESS=1) have no
-//! profile and no `caches`.
+//! that hibernates keeps nothing but numbers. A content process has no profile:
+//! its broker runs the ops (`serve`).
 //!
 //! The index and entry lists are also kept in memory: every `match` reads them, and on Windows
 //! opening a file (virus scan) costs about a millisecond. This process is the only writer.
@@ -329,48 +329,82 @@ fn key(p: *mut Root) -> Option<String> {
     (!key.starts_with("opaque:")).then_some(key)
 }
 
-pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
-    if op == 370 {
-        return Ret::Bool(!store::is_remote());
-    }
-    let Some(key) = key(p).filter(|_| !store::is_remote()) else { return Ret::Throw("SecurityError: cache storage is not available here".into()) };
-    let none = Arg::None;
-    let arg = |i: usize| a.get(i).unwrap_or(&none);
-    let root = store::profile_dir();
-    let out = arena::outside(|| -> Result<Ret, String> {
-        let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut o = Origin::open(&root, &key)?;
-        Ok(match op {
-            371 => Ret::Num(o.create(arg(0).str())? as f64),
-            372 => o.find(arg(0).str()).map_or(Ret::Null, |id| Ret::Num(id as f64)),
-            // The names are JSON strings already (cache.js), so lone surrogates survive.
-            373 => Ret::Str(format!("[{}]", o.index.caches.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(","))),
-            374 => Ret::Bool(o.delete(arg(0).str())?),
-            375 => {
-                let list: Vec<(u64, String)> = o.entries(arg(0).num() as u64).into_iter().map(|e| (e.id, e.meta)).collect();
-                Ret::Str(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
-            }
-            376 => load(&o.body_path(arg(0).num() as u64, arg(1).num() as u64)).map_or(Ret::Null, Ret::Bytes),
-            // (cache, ids to remove, metadata list, body lengths, bodies one after another)
-            377 => {
-                let gone: Vec<u64> = serde_json::from_str(arg(1).str()).unwrap_or_default();
-                let metas: Vec<String> = serde_json::from_str(arg(2).str()).unwrap_or_default();
-                let lengths: Vec<usize> = serde_json::from_str(arg(3).str()).unwrap_or_default();
-                let mut rest = arg(4).bytes();
-                let mut new = Vec::with_capacity(metas.len());
-                for (m, len) in metas.iter().zip(&lengths) {
-                    let (body, after) = rest.split_at_checked(*len).ok_or("TypeError: bad cache write")?;
-                    rest = after;
-                    new.push((m.as_str(), body));
-                }
-                Ret::Num(o.change(arg(0).num() as u64, &gone, &new)? as f64)
-            }
-            _ => return Err(format!("unknown cache op {op}")),
-        })
-    });
-    out.unwrap_or_else(Ret::Throw)
+/// An answer as it crosses processes: None is null; numbers in decimal, booleans 0 or 1.
+pub type Answer = Result<Option<Vec<u8>>, String>;
+
+/// Content process: ops go to the broker as (op, storage key, arguments, bodies). Set once at its
+/// start, outside any arena; the closure only holds the pipe.
+pub type Remote = Box<dyn Fn(i32, &str, Vec<String>, &[u8]) -> Answer + Send + Sync>;
+static REMOTE: OnceLock<Remote> = OnceLock::new();
+
+pub fn set_remote(r: Remote) {
+    let _ = REMOTE.set(r);
 }
 
+pub(super) fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
+    let here = !store::is_remote() || REMOTE.get().is_some();
+    if op == 370 {
+        return Ret::Bool(here);
+    }
+    let Some(key) = key(p).filter(|_| here) else { return Ret::Throw("SecurityError: cache storage is not available here".into()) };
+    let done = arena::outside(|| {
+        let args = a.iter().take(4).map(|v| if let Arg::Num(n) = v { n.to_string() } else { v.str().to_string() }).collect();
+        let bodies = a.get(4).map_or(&[][..], |b| b.bytes());
+        match REMOTE.get() {
+            Some(r) => r(op, &key, args, bodies),
+            None => serve(op, &key, &args, bodies),
+        }
+    });
+    let text = |v: Vec<u8>| String::from_utf8(v).unwrap_or_default();
+    match (op, done) {
+        (_, Err(e)) => Ret::Throw(e),
+        (_, Ok(None)) => Ret::Null,
+        (376, Ok(Some(v))) => Ret::Bytes(v),
+        (373 | 375, Ok(Some(v))) => Ret::Str(text(v)),
+        (374, Ok(Some(v))) => Ret::Bool(v == b"1"),
+        (_, Ok(Some(v))) => Ret::Num(text(v).parse().unwrap_or(0.0)),
+    }
+}
+
+/// One op for storage key `key`. The broker runs this for its content processes; what they send is
+/// not trusted, and names no file: keys are hashed, caches and entries are numbers.
+pub fn serve(op: i32, key: &str, args: &[String], bodies: &[u8]) -> Answer {
+    let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
+    let num = |i: usize| arg(i).parse::<u64>().unwrap_or(0);
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut o = Origin::open(&store::profile_dir(), key)?;
+    let text = match op {
+        371 => o.create(arg(0))?.to_string(),
+        372 => match o.find(arg(0)) {
+            Some(id) => id.to_string(),
+            None => return Ok(None),
+        },
+        // The names are JSON strings already (cache.js), so lone surrogates survive.
+        373 => format!("[{}]", o.index.caches.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(",")),
+        374 => (o.delete(arg(0))? as u8).to_string(),
+        375 => {
+            let list: Vec<(u64, String)> = o.entries(num(0)).into_iter().map(|e| (e.id, e.meta)).collect();
+            serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+        }
+        376 => return Ok(load(&o.body_path(num(0), num(1))).ok()),
+        // (cache, ids to remove, metadata list, body lengths, bodies one after another)
+        377 => {
+            let gone: Vec<u64> = serde_json::from_str(arg(1)).unwrap_or_default();
+            let metas: Vec<String> = serde_json::from_str(arg(2)).unwrap_or_default();
+            let lengths: Vec<usize> = serde_json::from_str(arg(3)).unwrap_or_default();
+            let mut rest = bodies;
+            let mut new = Vec::with_capacity(metas.len());
+            for (m, len) in metas.iter().zip(&lengths) {
+                let (body, after) = rest.split_at_checked(*len).ok_or("TypeError: bad cache write")?;
+                rest = after;
+                new.push((m.as_str(), body));
+            }
+            o.change(num(0), &gone, &new)?.to_string()
+        }
+        _ => return Err(format!("unknown cache op {op}")),
+    };
+    Ok(Some(text.into_bytes()))
+}
 #[test]
 fn queue_order_survives_a_crash() {
     let mut q = Queue::default();

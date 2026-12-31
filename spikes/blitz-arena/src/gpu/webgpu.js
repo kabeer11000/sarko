@@ -214,7 +214,7 @@ class GPUQueue extends GPUObjectBase {
   }
   onSubmittedWorkDone() { return new Promise((r) => queueMicrotask(() => { N(OP.workDone, this[DEV][ID]); r(); })); }
   copyExternalImageToTexture(source, destination, copySize) {
-    const src = source.source, d = { destination, size: copySize, origin: source.origin, flipY: !!source.flipY, premultipliedAlpha: !!destination.premultipliedAlpha };
+    const from = source.source, src = from && !from._rgba && from.__sarko_el ? from.__sarko_el : from, d = { destination, size: copySize, origin: source.origin, flipY: !!source.flipY, premultipliedAlpha: !!destination.premultipliedAlpha };
     let node = -1, bytes = null, w = 0, h = 0;
     if (g.ImageData && src instanceof ImageData) { bytes = src.data; w = src.width; h = src.height; }
     else if (src && src._rgba) { bytes = src._rgba; w = src.width; h = src.height; }

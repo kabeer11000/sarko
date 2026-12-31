@@ -39,7 +39,7 @@ Sarko 改为挂起标签页。休眠的标签页释放其全部内存和 CPU，�
 | 渲染 | 基于 GPU 的 Vello（通过 wgpu 使用 Vulkan 或 DirectX 12），带 CPU 回退。 |
 | Web 平台 | ES 模块、自定义元素、shadow DOM、各类 observer、支持流式响应体的 fetch 和 XHR、表单、history、canvas 2D、localStorage、IndexedDB、WebSocket、EventSource、worker、Web Crypto、Intl、CSS `:has()`、grid 与 subgrid、滤镜、过渡、动画与 Web Animations、popover 与 dialog、编辑、WebAssembly、音视频（H.264/AAC、VP9/AV1/Opus、Media Source Extensions）。 |
 | 网络 | HTTP/2、按配置文件隔离的 HTTP 缓存和 cookie、brotli 与 zstd。 |
-| 进程模型 | 可选的每标签页独立进程，带受限沙箱（`SARKO_PROCESS=1`）。休眠标签页的进程会退出。 |
+| 进程模型 | 每个标签页一个独立进程，带受限沙箱（Windows 上使用 GPU 渲染时默认开启）。休眠标签页的进程会退出。 |
 | 嵌入 | 进程内：Rust 程序承载视图，绘制到共享的 wgpu 纹理（canvas host;`sarko-host.exe --selftest-canvas` 演示同一画面上的两个视图）。进程外：`sarko-host`，基于 stdio 的协议，视图为子窗口，支持导航、请求拦截、广告拦截钩子、代理、cookie 和下载，附带 Node 和 Bun 客户端。 |
 
 性能数据（详见 tasks/bench.md 和网站的"状态"页）：恢复到运行中的进程耗时 3-8 ms；在每标签页独立进程
@@ -87,7 +87,7 @@ sarko.exe [--fresh] [url ...]         （开发构建中为 browser.exe）
 | 选项 | 作用 |
 | --- | --- |
 | `--fresh` | 启动时不恢复上次会话 |
-| `SARKO_PROCESS=1` | 每个标签页一个沙箱进程 |
+| `SARKO_PROCESS=0` | 所有标签页共用一个进程（`1`：每个标签页一个沙箱进程） |
 | `SARKO_RENDER=cpu` | 软件渲染 |
 | `SARKO_SCALE=1.5` | 覆盖显示缩放比例 |
 | `SARKO_DATA=<dir>` | 配置文件目录（会话、快照、cookie、缓存） |
@@ -147,7 +147,7 @@ bench 实测。较大的改动请先在 issue 中讨论，再开始动手。
 - 不支持 WebRTC、service worker 和 DRM（Netflix、Spotify 网页播放器）。WebGL 支持不完整。
 - 部分网站会被人机验证拦截（Cloudflare Turnstile，以及播放约一分钟后的 YouTube）。
 - 滚动和页面交互可能比 Chrome 或 Edge 慢，SVG 动画较慢。
-- 每标签页独立进程模式下暂无 GPU 光栅化。
+- 每标签页独立进程模式下暂不支持 WebGPU（`SARKO_PROCESS=0` 可用）。
 - 休眠的标签页与保存它的构建版本绑定；更新后会从其 URL 重新加载。
 
 各版本的发布说明见 releases 页面。

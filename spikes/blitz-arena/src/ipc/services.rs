@@ -25,6 +25,9 @@ use std::sync::{Arc, Mutex};
 
 type Answer = Result<Option<Vec<u8>>, String>;
 
+/// Answer id of every WebGL present: nothing waits for it, `Calls::done` counts it.
+const PRESENTED: u32 = u32::MAX;
+
 /// Content process: localStorage areas by origin (system heap, outside arenas).
 static LS: Mutex<Option<HashMap<String, Area>>> = Mutex::new(None);
 /// Content process: document.cookie per document URL, dropped on `CookiesChanged` and after
@@ -42,7 +45,7 @@ pub struct Calls {
     /// costs about what it does in-process instead of a pipe write.
     queue: Arc<Mutex<Vec<u8>>>,
     /// Wakes the content loop (a file pick finished on another thread).
-    waker: Arc<Mutex<Option<Sender<Option<Msg>>>>>,
+    waker: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// id -> (waiter, origin for an LS_LOAD answer)
     waiting: Arc<Mutex<HashMap<u32, (Sender<Answer>, Option<String>)>>>,
     next: Arc<AtomicU32>,
@@ -53,13 +56,13 @@ impl Calls {
         Calls { tx, queue: Arc::default(), waker: Arc::default(), next: Arc::new(AtomicU32::new(1)) , waiting: Arc::default() }
     }
 
-    pub fn set_waker(&self, w: Sender<Option<Msg>>) {
+    pub fn set_waker(&self, w: Arc<dyn Fn() + Send + Sync>) {
         *self.waker.lock().unwrap() = Some(w);
     }
 
     fn wake(&self) {
         if let Some(w) = self.waker.lock().unwrap().as_ref() {
-            let _ = w.send(None);
+            w();
         }
     }
 
@@ -77,6 +80,10 @@ impl Calls {
     /// The pipe reader got `CallDone`. An LS_LOAD answer is cached here, on the reader thread,
     /// so it lands in order with the `LsChanged` messages around it.
     pub fn done(&self, id: u32, res: Answer) {
+        if id == PRESENTED {
+            crate::gpu::gl::remote::presented();
+            return self.wake();
+        }
         let Some((s, origin)) = self.waiting.lock().unwrap().remove(&id) else { return };
         if let (Some(origin), Ok(Some(json))) = (origin, &res) {
             let map = serde_json::from_slice(json).unwrap_or_default();
@@ -145,7 +152,11 @@ impl Calls {
 
     /// A WebGL message for the broker (gpu/gl/remote.rs), in order with the queued calls.
     fn gl(&self, op: u16, ctx: u32, data: Vec<u8>, reply: bool) -> Option<Vec<u8>> {
-        let id = if reply { self.next.fetch_add(1, Ordering::Relaxed) } else { 0 };
+        let id = match reply {
+            true => self.next.fetch_add(1, Ordering::Relaxed),
+            false if op == crate::gpu::gl::remote::PRESENT => PRESENTED,
+            false => 0,
+        };
         let answer = reply.then(|| {
             let (s, r) = channel();
             self.waiting.lock().unwrap().insert(id, (s, None));
@@ -158,12 +169,34 @@ impl Calls {
         answer?.recv().ok()?.ok()?
     }
 
+    /// A Cache API op (web/cache.rs), after the queued calls. Bodies go in several messages.
+    fn cache(&self, op: i32, key: &str, args: Vec<String>, data: &[u8]) -> Answer {
+        const PART: usize = 16 << 20;
+        if args.iter().map(|a| a.len()).sum::<usize>() > PART {
+            return Err("QuotaExceededError: too much for one cache write".into()); // over MAX_FRAME the broker drops us
+        }
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (s, r) = channel();
+        self.waiting.lock().unwrap().insert(id, (s, None));
+        self.flush();
+        let (parts, last) = data.split_at(data.len().saturating_sub(1) / PART * PART);
+        let msg = |id, args, data: &[u8]| Msg::Cache { id, op: op as u16, key: key.into(), args, data: data.to_vec() };
+        // One lock: another thread's op must not come between the parts.
+        let mut tx = self.tx.lock().unwrap();
+        let sent = parts.chunks(PART).try_for_each(|p| send(&mut *tx, &msg(0, Vec::new(), p))).and_then(|()| send(&mut *tx, &msg(id, args, last)));
+        drop(tx);
+        sent.map_err(|_| "broker gone".to_string())?;
+        r.recv().unwrap_or_else(|_| Err("broker gone".into()))
+    }
+
     /// Route storage, clipboard, file picks, media and WebGL of this process through the broker.
     pub fn install(&self) {
         let c = self.clone();
         crate::media::set_remote(Box::new(move |req, reply| c.media(req, reply)));
         let c = self.clone();
         crate::gpu::gl::remote::set_remote(Box::new(move |op, ctx, data, reply| c.gl(op, ctx, data, reply)));
+        let c = self.clone();
+        crate::web::set_cache_remote(Box::new(move |op, key, args, data| c.cache(op, key, args, data)));
         let c = self.clone();
         crate::web::store::set_remote(Box::new(move |op, url, a, b, reply| {
             if (300..=304).contains(&op) {

@@ -11,9 +11,9 @@ use crate::js::Ret;
 
 const EXT1: &[&str] = &[
     "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_frag_depth", "EXT_shader_texture_lod", "EXT_texture_filter_anisotropic", "OES_element_index_uint", "OES_standard_derivatives",
-    "OES_texture_float", "OES_texture_half_float", "OES_vertex_array_object", "WEBGL_debug_renderer_info", "WEBGL_depth_texture", "WEBGL_lose_context",
+    "OES_texture_float", "OES_texture_float_linear", "OES_texture_half_float", "OES_texture_half_float_linear", "OES_vertex_array_object", "WEBGL_debug_renderer_info", "WEBGL_depth_texture", "WEBGL_lose_context",
 ];
-const EXT2: &[&str] = &["EXT_color_buffer_float", "EXT_color_buffer_half_float", "EXT_texture_filter_anisotropic", "WEBGL_debug_renderer_info", "WEBGL_lose_context"];
+const EXT2: &[&str] = &["EXT_color_buffer_float", "EXT_color_buffer_half_float", "EXT_texture_filter_anisotropic", "OES_texture_float_linear", "WEBGL_debug_renderer_info", "WEBGL_lose_context"];
 
 fn num(v: impl Into<f64>) -> Ret {
     Ret::Num(v.into())
@@ -231,7 +231,7 @@ pub fn call(c: &mut Ctx, f: F, a: &A) -> Option<Ret> {
             let Some(id) = bound_buffer(c, a.u(0)) else { return Some(err_null(c, INVALID_ENUM)) };
             let Some(b) = c.bufs.get(&id) else { return Some(err_null(c, INVALID_OPERATION)) };
             match a.u(1) {
-                BUFFER_SIZE => num(b.data.len() as f64),
+                BUFFER_SIZE => num(b.size as f64),
                 BUFFER_USAGE => num(b.usage),
                 _ => err_null(c, INVALID_ENUM),
             }

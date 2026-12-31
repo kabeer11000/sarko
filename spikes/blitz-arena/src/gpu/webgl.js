@@ -75,10 +75,14 @@ class Slot extends Stamp {
 // The WebGLRenderingContextBase members WebGL 1 and 2 both include (WebGL IDL mixins): copied
 // onto both prototypes below, since neither interface inherits from the other.
 const shared = {
-  get canvas() { return st(this).canvas; },
+  get canvas() { const c = st(this).canvas; return c.__sarko_off || c; },
   get drawingBufferWidth() { return st(this).lost ? 0 : bufferSize(st(this).canvas)[0]; },
   get drawingBufferHeight() { return st(this).lost ? 0 : bufferSize(st(this).canvas)[1]; },
+  // sRGB only: another space is not taken, which a page sees by reading it back.
   get drawingBufferColorSpace() { st(this); return 'srgb'; },
+  set drawingBufferColorSpace(_v) { st(this); },
+  get unpackColorSpace() { st(this); return 'srgb'; },
+  set unpackColorSpace(_v) { st(this); },
   getContextAttributes() { const s = st(this); return s.lost ? null : Object.assign({}, s.attrs); },
   isContextLost() { return st(this).lost; },
   getError() {
@@ -104,12 +108,34 @@ const bufferSize = (c) => {
   const k = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(16777216 / (w * h)));
   return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
 };
+// Calls without a result, of numbers only, are collected here (gl/mod.rs `Contexts::batches`);
+// native code runs them before anything that could see the difference.
+const B = new Float64Array(N(OP.glBatch));
+const LATER = [];
+for (const n of ['activeTexture', 'blendColor', 'blendEquationSeparate', 'blendFuncSeparate', 'clearColor', 'clearDepth', 'clearStencil', 'colorMask',
+  'cullFace', 'depthFunc', 'depthMask', 'depthRange', 'enable', 'disable', 'frontFace', 'polygonOffset', 'scissor', 'stencilFuncSeparate', 'stencilMaskSeparate',
+  'stencilOpSeparate', 'viewport', 'bindBuffer', 'bindBufferBase', 'bindBufferRange', 'bindVertexArray', 'enableVertexAttribArray', 'disableVertexAttribArray',
+  'vertexAttribPointer', 'vertexAttribDivisor', 'vertexAttrib', 'useProgram', 'clear', 'drawArrays', 'drawElements', 'bindTexture', 'texParameter', 'bindSampler']) LATER[F[n]] = true;
+// Whether the call was put off.
+const later = (s, f, a) => {
+  const at = B[0], n = a.length;
+  if (at + 3 + n > B.length) return false; // full: a direct call empties it first
+  for (let i = 0; i < n; i++) {
+    if (typeof a[i] !== 'number') return false;
+    B[at + 3 + i] = a[i];
+  }
+  B[at] = n; B[at + 1] = s.id; B[at + 2] = f;
+  B[0] = at + 3 + n;
+  return true;
+};
 // One GL call (null once the context is lost).
 const gl = (x, f, ...a) => {
   const s = st(x);
   if (s.lost) return null;
   if (a.includes(FOREIGN)) { N(OP.gl, s.id, F.synthError, K.INVALID_OPERATION); return null; }
-  return N(OP.gl, s.id, F[f], ...a);
+  const op = F[f];
+  if (LATER[op] && later(s, op, a)) return;
+  return N(OP.gl, s.id, op, ...a);
 };
 const err = (x, e) => { gl(x, 'synthError', e); };
 // A wrapper argument: its id, 0 for null, -1 for another context's object; TypeError otherwise.
@@ -126,7 +152,11 @@ function wrap(x, kind, id) {
   return w;
 }
 function sync(x) {
-  const w = x.drawingBufferWidth, h = x.drawingBufferHeight, s = st(x);
+  const s = st(x);
+  if (s.lost) return;
+  if (s.sized === B[1]) return; // no canvas changed since
+  s.sized = B[1];
+  const [w, h] = bufferSize(s.canvas);
   if (w !== s.bw || h !== s.bh) { s.bw = w; s.bh = h; gl(x, 'resize', w, h); }
 }
 // The default framebuffer changed: present it after this task.
@@ -274,8 +304,7 @@ const M = {
     if (ok && !ok.some((T) => T && dst instanceof T)) return err(this, K.INVALID_OPERATION);
     sync(this);
     const all = new Uint8Array(dst.buffer, dst.byteOffset, dst.byteLength);
-    const r = gl(this, 'readPixels', x, y, w, h, format, type, all, dstOffset * (dst.BYTES_PER_ELEMENT || 1));
-    if (r) all.set(r);
+    gl(this, 'readPixels', x, y, w, h, format, type, all, dstOffset * (dst.BYTES_PER_ELEMENT || 1)); // written in place
   },
   renderbufferStorage(t, i, w, h) { gl(this, 'renderbufferStorage', t, 0, i, w, h); },
   sampleCoverage(v, inv) { gl(this, 'sampleCoverage', v, +!!inv); },
@@ -305,15 +334,30 @@ const VEC = new Set([K.FLOAT_VEC2, K.FLOAT_VEC3, K.FLOAT_VEC4, K.INT_VEC2, K.INT
 const BOOLS = new Set([K.BOOL, K.BOOL_VEC2, K.BOOL_VEC3, K.BOOL_VEC4]);
 const INTS = new Set([K.INT, K.INT_VEC2, K.INT_VEC3, K.INT_VEC4]);
 const UINTS = new Set([K.UNSIGNED_INT, K.UNSIGNED_INT_VEC2, K.UNSIGNED_INT_VEC3, K.UNSIGNED_INT_VEC4]);
-function uniform(ctx, loc, base, cols, rows, transpose, vals) {
-  if (loc === null || loc === undefined) return;
+// Whether there is a location to set (null is ignored, another context's is an error).
+function ours(ctx, loc) {
+  if (loc === null || loc === undefined) return false;
   if (!(loc instanceof WebGLUniformLocation)) throw new TypeError('expected WebGLUniformLocation');
-  if (loc[CTX] !== ctx) return err(ctx, K.INVALID_OPERATION);
+  if (loc[CTX] !== ctx) { err(ctx, K.INVALID_OPERATION); return false; }
+  return true;
+}
+function uniform(ctx, loc, base, cols, rows, transpose, vals) {
+  if (!ours(ctx, loc)) return;
   const n = cols * rows;
   if (!vals.length || vals.length % n) return err(ctx, K.INVALID_VALUE);
   const T = base === K.FLOAT ? Float32Array : base === K.INT ? Int32Array : Uint32Array;
-  const arr = vals instanceof T ? vals : T.from(vals, Number);
-  gl(ctx, 'uniform', ...loc[LOC], base, cols, rows, +!!transpose, bytes(arr));
+  send(ctx, loc, base, cols, rows, transpose, vals instanceof T ? vals : T.from(vals, Number));
+}
+function send(ctx, loc, base, cols, rows, transpose, arr) {
+  const s = st(ctx), l = loc[LOC], n = arr.length, at = B[0];
+  if (s.lost) return;
+  if (n <= 16 && at + 11 + n <= B.length) {
+    B[at] = 8 + n; B[at + 1] = s.id; B[at + 2] = F.uniform;
+    B[at + 3] = l[0]; B[at + 4] = l[1]; B[at + 5] = l[2]; B[at + 6] = l[3];
+    B[at + 7] = base; B[at + 8] = cols; B[at + 9] = rows; B[at + 10] = +!!transpose;
+    for (let i = 0; i < n; i++) B[at + 11 + i] = arr[i];
+    B[0] = at + 11 + n;
+  } else N(OP.gl, s.id, F.uniform, l[0], l[1], l[2], l[3], base, cols, rows, +!!transpose, arr);
 }
 const tail = (v, off = 0, len = 0) => {
   if (!v || typeof v.length !== 'number') throw new TypeError('expected a sequence');
@@ -321,7 +365,13 @@ const tail = (v, off = 0, len = 0) => {
 };
 for (const n of [1, 2, 3, 4]) {
   for (const [s, base] of [['f', K.FLOAT], ['i', K.INT], ['ui', K.UNSIGNED_INT]]) {
-    M[`uniform${n}${s}`] = function (loc, ...v) { uniform(this, loc, base, 1, n, false, v.slice(0, n)); };
+    // One array for every call: the native reads it before it returns.
+    const vals = new (base === K.FLOAT ? Float32Array : base === K.INT ? Int32Array : Uint32Array)(n);
+    M[`uniform${n}${s}`] = function (loc, ...v) {
+      if (v.length < n) throw new TypeError(`uniform${n}${s} needs ${n + 1} arguments`);
+      for (let k = 0; k < n; k++) vals[k] = v[k];
+      if (ours(this, loc)) send(this, loc, base, 1, n, false, vals);
+    };
     M[`uniform${n}${s}v`] = function (loc, v, off, len) { uniform(this, loc, base, 1, n, false, tail(v, off, len)); };
   }
 }
@@ -362,12 +412,16 @@ function texImage(ctx, sub, t, level, internal, r, dims, x = 0, y = 0, z = 0) {
     if (ok && !ok.some((T) => T && src instanceof T)) return err(ctx, K.INVALID_OPERATION);
     kind = 1; data = bytes(src, srcOffset);
   } else if (source(src)) {
+    if (!src._rgba) src = src.__sarko_el || src; // OffscreenCanvas
     if (g.ImageData && src instanceof g.ImageData) { kind = 2; data = src.data; w = src.width; h = src.height; }
     else if (src._rgba) { kind = 2; data = src._rgba; w = src.width; h = src.height; }
     else if (src.tagName === 'CANVAS' && !owners.has(src)) {
       const c2 = src.getContext('2d');
-      const id = c2 && src.width && src.height ? c2.getImageData(0, 0, src.width, src.height) : null;
-      kind = 2; w = src.width | 0; h = src.height | 0; data = id ? id.data : new Uint8Array(w * h * 4);
+      w = src.width | 0; h = src.height | 0;
+      // One pixel read draws what is queued (and refuses a tainted canvas); the upload then takes
+      // the bitmap itself.
+      if (c2 && w && h) { c2.getImageData(0, 0, 1, 1); kind = 3; node = src.__sarko_id; }
+      else { kind = 2; data = new Uint8Array(w * h * 4); }
     } else if (src.__sarko_id !== undefined) {
       kind = 3; node = src.__sarko_id;
       w = src.naturalWidth !== undefined ? src.naturalWidth : src.videoWidth !== undefined ? src.videoWidth : src.width | 0;
@@ -529,7 +583,7 @@ function restore(ctx) {
   if (!s.restorable) s.pending = K.INVALID_OPERATION;
   setTimeout(() => {
     if (!s.restorable) return;
-    s.gen++; s.objs = new Map(); s.exts = {}; s.bw = s.bh = -1; s.drawFb = 0;
+    s.gen++; s.objs = new Map(); s.exts = {}; s.bw = s.bh = s.sized = -1; s.drawFb = 0;
     s.id = newContext(s.canvas, s.v2 ? 2 : 1, s.attrs);
     s.lost = false; s.pending = 0;
     s.canvas.dispatchEvent(new WebGLContextEvent('webglcontextrestored', {}));

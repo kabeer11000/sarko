@@ -6,7 +6,9 @@ use super::format::{self, Kind};
 use super::k::*;
 use super::{out, Alloc, Att, Ctx, Fb, Image, Rb, Sampling, Tex, UNIT_TARGETS};
 use crate::engine::Root;
+use crate::arena;
 use crate::js::Ret;
+use std::borrow::Cow;
 
 /// (unit binding index, face) of a texImage target.
 fn target_of(c: &Ctx, t: u32) -> Option<(usize, u32)> {
@@ -130,7 +132,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
             let Some(al) = c.texs.get(&id).and_then(|t| t.alloc) else { return Some(err(c, INVALID_OPERATION)) };
             let pot = |x: u32| x.is_power_of_two();
             let f = format::fmt(al.internal);
-            if (!c.v2 && !(pot(al.w) && pot(al.h))) || f.is_none_or(|f| !f.filterable || !f.renderable && c.v2 || matches!(f.kind, Kind::Depth | Kind::DepthStencil)) {
+            if (!c.v2 && !(pot(al.w) && pot(al.h))) || f.is_none_or(|f| !(f.filterable || format::float_linear(c, al.internal)) || !f.renderable && c.v2 || matches!(f.kind, Kind::Depth | Kind::DepthStencil)) {
                 return Some(err(c, INVALID_OPERATION));
             }
             if bind == 1 {
@@ -421,6 +423,14 @@ fn get_sampling(s: &Sampling, pname: u32, v2: bool) -> Option<Ret> {
     })
 }
 
+/// What a texImage call to (target, level) can change of the bound texture (remote.rs `image`).
+pub fn shape(c: &Ctx, target: u32, level: u32) -> Option<(u32, u64, Option<Image>)> {
+    let (bind, face) = target_of(c, target)?;
+    let id = bound(c, bind);
+    let t = c.texs.get(&id)?;
+    Some((id, t.generation, t.images.get(&(face, level)).copied()))
+}
+
 /// texImage*/texSubImage*: (target, level, internal, w, h, d, border, format, type, source kind
 /// 0 none | 1 client bytes | 2 RGBA bytes (w, h) | 3 element node, bytes, node, sub, x, y, z)
 fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
@@ -472,39 +482,55 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     // Client data -> texels.
     let mut unpack = c.unpack;
     let (w, h, d) = (w as u32, h as u32, d as u32);
+    // A content process only checks: its broker converts and uploads (remote.rs).
+    let check = super::remote::on();
+    let element;
     let texels = match src {
         0 => None,
         1 => {
             if (a.bytes(10).len() as u64) < format::client_size(&unpack, bpp, w, h, d) {
                 return err(c, INVALID_OPERATION);
             }
-            format::convert(&f, fmt_, ty, &unpack, w, h, d, a.bytes(10))
+            if check { f.wgpu.block_copy_size(None).map(|_| Cow::Borrowed(&[][..])) } else { arena::outside(|| format::convert(&f, fmt_, ty, &unpack, w, h, d, a.bytes(10))) }
         }
         3 if p.is_null() => return err(c, INVALID_OPERATION), // the broker has no page (remote.rs)
         3 if super::super::refused(p, a.n(11) as u64) => return Ret::Bool(false), // webgl.js: SecurityError
         _ => {
-            let rgba = if src == 3 { super::super::image_of(p, a.n(11) as u64).map(|i| i.2.data().to_vec()) } else { Some(a.bytes(10).to_vec()) };
-            let Some(rgba) = rgba else { return Ret::Undef };
+            let rgba = if src == 3 {
+                let Some(i) = super::super::image_of(p, a.n(11) as u64) else { return Ret::Undef };
+                element = i.2;
+                element.data()
+            } else {
+                a.bytes(10)
+            };
             if rgba.len() < (w * h * 4) as usize {
                 return Ret::Undef;
             }
-            let Some(client) = format::from_rgba(&rgba[..(w * h * 4) as usize], fmt_, ty) else { return err(c, INVALID_OPERATION) };
+            let rgba = if check { &[0; 4][..] } else { &rgba[..(w * h * 4) as usize] };
             unpack = format::Unpack { alignment: 1, flip_y: c.unpack.flip_y, premultiply: c.unpack.premultiply, ..Default::default() };
-            format::convert(&f, fmt_, ty, &unpack, w, h, 1, &client)
+            arena::outside(|| match format::from_rgba(rgba, fmt_, ty)? {
+                _ if check => f.wgpu.block_copy_size(None).map(|_| Cow::Borrowed(&[][..])),
+                Cow::Borrowed(b) => format::convert(&f, fmt_, ty, &unpack, w, h, 1, b),
+                Cow::Owned(v) => format::convert(&f, fmt_, ty, &unpack, w, h, 1, &v).map(|t| Cow::Owned(t.into_owned())),
+            })
         }
     };
     if src != 0 && texels.is_none() {
         return err(c, INVALID_OPERATION);
     }
     let t = c.texs.get_mut(&id).expect("bound");
+    let had = t.generation;
     if !sub {
         t.images.insert((face, level as u32), image);
         realloc(t, bind);
     }
+    // A new texture is all zeros.
+    if check || (texels.is_none() && (sub || t.generation != had)) {
+        return Ret::Undef;
+    }
     let zero;
     let data = match &texels {
-        Some(t) => t.as_slice(),
-        None if sub => return Ret::Undef,
+        Some(t) => &t[..],
         None => {
             let n = w as usize * h as usize * d.max(1) as usize * f.wgpu.block_copy_size(None).unwrap_or(4) as usize;
             let Some(z) = super::api::zeros(n) else { return err(c, OUT_OF_MEMORY) };
@@ -514,6 +540,7 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     };
     let layer = if bind == 1 { face } else { 0 };
     out::upload(slot, ctx, c, id, level as u32, [off[0] as u32, off[1] as u32, off[2] as u32 + layer], [w, h, d.max(1)], data);
+    arena::outside(|| drop(texels));
     Ret::Undef
 }
 

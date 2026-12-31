@@ -43,7 +43,7 @@ pub fn run(app: &mut App, child: bool) -> bool {
                 }
                 "out-of-memory" => {
                     let arena = crate::arena::Arena::create().expect("arena");
-                    drop(arena.enter(|| std::hint::black_box(Vec::<u8>::with_capacity(5 << 30))));
+                    drop(arena.enter(|| std::hint::black_box(Vec::<u8>::with_capacity(crate::arena::SLOT_SIZE))));
                 }
                 "page-read" => drop(std::ptr::read_volatile(std::hint::black_box(0x10 as *const u8))),
                 _ => {

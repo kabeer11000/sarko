@@ -107,5 +107,5 @@ export function treeStats(pid) {
   for (let grew = true; grew;) { grew = false; for (const [p, pp] of procs) if (tree.has(pp) && !tree.has(p)) { tree.add(p); grew = true; } }
   const mine = procs.filter(([p]) => tree.has(p));
   const sum = i => mine.reduce((s, p) => s + p[i], 0);
-  return { private_mb: sum(2) / 1048576, ws_mb: sum(3) / 1048576, private_ws_mb: sum(6) / 1048576, cpu_ms: (sum(4) + sum(5)) / 1e4, processes: mine.length };
+  return { private_mb: sum(2) / 1048576, ws_mb: sum(3) / 1048576, private_ws_mb: sum(6) / 1048576, cpu_ms: (sum(4) + sum(5)) / 1e4, at: Date.now(), processes: mine.length };
 }

@@ -57,8 +57,8 @@ What is in it
                 dialog, editing, WebAssembly, video and audio (H.264/AAC, VP9/AV1/Opus,
                 Media Source Extensions).
   Network       HTTP/2, per-profile HTTP cache and cookie jar, brotli and zstd.
-  Processes     Optional process per tab with a restricted sandbox (SARKO_PROCESS=1). A
-                hibernated tab's process exits.
+  Processes     One process per tab with a restricted sandbox (default on Windows with the
+                GPU renderer). A hibernated tab's process exits.
   Embedding     In-process: Rust programs host views that draw into a shared wgpu
                 texture (the canvas host; sarko-host.exe --selftest-canvas shows two views
                 on one surface). Out of process: sarko-host, a stdio protocol with views as
@@ -118,7 +118,7 @@ Using it
 Options:
 
   --fresh                start without restoring the previous session
-  SARKO_PROCESS=1        one sandboxed process per tab
+  SARKO_PROCESS=0        all tabs in one process (1: one sandboxed process per tab)
   SARKO_RENDER=cpu       software rendering
   SARKO_SCALE=1.5        override the display scale
   SARKO_DATA=<dir>       profile folder (sessions, snapshots, cookies, cache)
@@ -187,7 +187,7 @@ Known limitations
     minute of playback).
   - Scrolling and page interaction can feel slower than in Chrome or Edge, and SVG
     animations are slow.
-  - Process-per-tab mode has no GPU rasterisation yet.
+  - WebGPU is not available in process-per-tab mode yet (SARKO_PROCESS=0 has it).
   - Hibernated tabs are tied to the build that saved them; after an update they reload
     from their URL.
 

@@ -51,7 +51,7 @@ fn host_gpu() -> Option<Gpu> {
     for (backends, backend_options) in instance_order() {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { display: None, backends, flags: wgpu::InstanceFlags::from_build_config().with_env(), memory_budget_thresholds: Default::default(), backend_options });
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { continue };
-        let desc = wgpu::DeviceDescriptor { required_features: adapter.features() & (wgpu::Features::CLEAR_TEXTURE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS), required_limits: wgpu::Limits::default(), ..Default::default() };
+        let desc = wgpu::DeviceDescriptor { required_features: adapter.features() & (wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::CLEAR_TEXTURE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS), required_limits: wgpu::Limits::default(), ..Default::default() };
         let Ok((device, queue)) = pollster::block_on(adapter.request_device(&desc)) else { continue };
         return Some(Gpu { instance, adapter, device, queue });
     }

@@ -348,3 +348,12 @@ strings under `arena::outside`; nothing keeps arena memory.
 ## engine stats hook (2026-12-31)
 `stats::SINK` (OnceLock of two exe function pointers, set by the browser before the engine
 starts, outside arenas). Nothing allocated, nothing arena data depends on.
+
+## WebGL statics (2026-12-31)
+gpu/gl/remote.rs and the content process hold the shared ring, the acknowledgement counters and the
+broker's worker on the system heap; none is saved, all are made again on the first GL call after a
+revive. `Contexts::batches` is arena memory that script writes through an ArrayBuffer; it is
+drained at freeze and revives at the same address.
+
+wgpu object ids are unique per `wgpu::Instance` only, and `==` compares ids: a static that keeps a
+device, pipeline or layout must be keyed by the instance too (gpu/compose.rs `blit`).

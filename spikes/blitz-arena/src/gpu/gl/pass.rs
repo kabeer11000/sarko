@@ -358,11 +358,11 @@ fn quad_pipeline(o: &mut GlOut, c: &Ctx, t: &Targets, v: &ClearVals) -> (wgpu::R
     (pipe, layout)
 }
 
-/// One color target's pixels in a region (clamped to the target), raw texels plus the format.
-fn read_target(o: &mut GlOut, col: &Color, x: u32, y: u32, w: u32, h: u32) -> Option<(Vec<u8>, u32)> {
+/// `f` on one color target's pixels in a region of it: (raw texels, bytes per row, per texel).
+fn read_target<R>(o: &mut GlOut, col: &Color, x: u32, y: u32, w: u32, h: u32, f: impl FnOnce(&[u8], usize, usize) -> R) -> Option<R> {
     o.flush();
     let layer = if col.slice.is_some() { col.layer } else { col.layer.min(col.tex.depth_or_array_layers().saturating_sub(1)) };
-    super::super::readback::read_region(&o.dev, &col.tex, col.level, layer, x, y, w, h, wgpu::TextureAspect::All)
+    super::super::readback::read_region(&o.dev, &col.tex, col.level, layer, x, y, w, h, wgpu::TextureAspect::All, f)
 }
 
 /// RGBA8 of a read-framebuffer region (copyTexImage); outside the framebuffer: zeros.
@@ -376,20 +376,26 @@ pub fn read_rgba(o: &mut GlOut, c: &mut Ctx, x: i32, y: i32, w: u32, h: u32) -> 
         return out;
     }
     let (rw, rh) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some((px, bpp)) = read_target(o, col, x0 as u32, y0 as u32, rw, rh) else { return out };
     let alpha_one = t.default && !c.attrs.alpha;
-    for row in 0..rh {
-        for colx in 0..rw {
-            let s = ((row * rw + colx) * bpp) as usize;
-            let d = ((((y0 - y) as u32 + row) * w + (x0 - x) as u32 + colx) * 4) as usize;
-            let mut rgba = texel_rgba8(col.format, &px[s..s + bpp as usize]);
-            if alpha_one {
-                rgba[3] = 255;
-            }
-            out[d..d + 4].copy_from_slice(&rgba);
+    read_target(o, col, x0 as u32, y0 as u32, rw, rh, |px, stride, bpp| {
+        for row in 0..rh {
+            let d = ((((y0 - y) as u32 + row) * w + (x0 - x) as u32) * 4) as usize;
+            row_rgba8(col.format, &px[row as usize * stride..][..rw as usize * bpp], bpp, &mut out[d..d + rw as usize * 4], alpha_one);
         }
-    }
+    });
     out
+}
+
+/// One row of texels as RGBA8; `opaque`: alpha is 1 whatever the texels say.
+fn row_rgba8(f: wgpu::TextureFormat, src: &[u8], bpp: usize, dst: &mut [u8], opaque: bool) {
+    if matches!(f, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb) {
+        dst.copy_from_slice(src);
+    } else {
+        dst.chunks_exact_mut(4).zip(src.chunks_exact(bpp)).for_each(|(d, s)| d.copy_from_slice(&texel_rgba8(f, s)));
+    }
+    if opaque {
+        dst.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    }
 }
 
 fn texel_rgba8(f: wgpu::TextureFormat, p: &[u8]) -> [u8; 4] {
@@ -405,11 +411,11 @@ fn texel_rgba8(f: wgpu::TextureFormat, p: &[u8]) -> [u8; 4] {
     }
 }
 
-/// readPixels(x, y, w, h, format, type, destination bytes, destination offset in bytes):
-/// the destination with the region written per the pack state.
+/// readPixels(x, y, w, h, format, type, destination bytes, destination offset in bytes): writes
+/// the region into the destination per the pack state; true if it did.
 pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
     let (x, y, w, h, fmt_, ty) = (a.i(0), a.i(1), a.i(2), a.i(3), a.u(4), a.u(5));
-    let mut dest = a.bytes(6).to_vec();
+    let dest = a.bytes_mut(6);
     let off = a.n(7) as usize;
     let Some(kind) = read_format(c) else {
         c.error(if c.read_fb != 0 && status(c, c.read_fb) != FRAMEBUFFER_COMPLETE { INVALID_FRAMEBUFFER_OPERATION } else { INVALID_OPERATION });
@@ -443,31 +449,31 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
         return Ret::Null;
     }
     let Some(t) = targets(o, c, true) else { return Ret::Null };
-    let Some(Some(col)) = t.colors.first() else { return Ret::Bytes(dest) };
+    let Some(Some(col)) = t.colors.first() else { return Ret::Bool(true) };
     let (x0, y0) = (x.max(0), y.max(0));
     let (x1, y1) = ((x + w).min(t.size.0 as i32), (y + h).min(t.size.1 as i32));
     if x1 <= x0 || y1 <= y0 {
-        return Ret::Bytes(dest);
+        return Ret::Bool(true);
     }
     let (rw, rh) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some((px, tb)) = read_target(o, col, x0 as u32, y0 as u32, rw, rh) else { return Ret::Bytes(dest) };
     let row = format::row_stride(&c.pack, bpp, w as u32) as usize;
     let alpha_one = t.default && !c.attrs.alpha;
-    for r in 0..rh as usize {
+    read_target(o, col, x0 as u32, y0 as u32, rw, rh, |px, stride, tb| for r in 0..rh as usize {
+        if ty == UNSIGNED_BYTE {
+            let d = off + ((y0 - y) as usize + r + c.pack.skip_rows as usize) * row + ((x0 - x) as usize + c.pack.skip_pixels as usize) * 4;
+            // `need` bytes from `off` are there: checked above.
+            if let Some(dst) = dest.get_mut(d..d + rw as usize * 4) {
+                row_rgba8(col.format, &px[r * stride..][..rw as usize * tb], tb, dst, alpha_one);
+            }
+            continue;
+        }
         for cx in 0..rw as usize {
-            let s = &px[(r * rw as usize + cx) * tb as usize..][..tb as usize];
+            let s = &px[r * stride + cx * tb..][..tb];
             let dy = (y0 - y) as usize + r + c.pack.skip_rows as usize;
             let dx = (x0 - x) as usize + cx + c.pack.skip_pixels as usize;
             let d = off + dy * row + dx * bpp as usize;
             let Some(dst) = dest.get_mut(d..d + bpp as usize) else { continue };
             match (ty, col.format) {
-                (UNSIGNED_BYTE, f) => {
-                    let mut p = texel_rgba8(f, s);
-                    if alpha_one {
-                        p[3] = 255;
-                    }
-                    dst.copy_from_slice(&p);
-                }
                 (FLOAT, f) => {
                     let v: [f32; 4] = match f {
                         wgpu::TextureFormat::Rgba32Float => [0, 4, 8, 12].map(|i| f32::from_le_bytes([s[i], s[i + 1], s[i + 2], s[i + 3]])),
@@ -482,7 +488,7 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
                 _ => {
                     // RGBA_INTEGER: 32-bit components (narrower formats widened).
                     let n = col.format.components() as usize;
-                    let cb = tb as usize / n.max(1);
+                    let cb = tb / n.max(1);
                     for i in 0..4 {
                         let v: u32 = if i < n {
                             let b = &s[i * cb..i * cb + cb];
@@ -503,8 +509,8 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
                 }
             }
         }
-    }
-    Ret::Bytes(dest)
+    });
+    Ret::Bool(true)
 }
 
 pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &mut Ctx) -> R) -> Option<R> {
