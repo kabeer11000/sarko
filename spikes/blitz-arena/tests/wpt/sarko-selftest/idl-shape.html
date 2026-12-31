@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<!-- WebIDL shapes that pages and boot scripts rely on: brand checks that still let the real
+     callers through, made documents, CSSOM rules, records and walkers. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style id="s">@import url("data:text/css,"); @namespace x "y"; @page { size: 10px 20px; margin-top: 1px; @top-left {} } @media all { a { color: red } } #t { color: green }</style>
+<div id="t" class="a"></div>
+<template id="tpl"><p>x</p></template>
+<iframe id="fr" srcdoc="<p id=p>y</p>"></iframe>
+<script>
+const get = (P, k) => Object.getOwnPropertyDescriptor(P, k).get;
+test(() => {
+  assert_throws_js(TypeError, () => get(Element.prototype, "clientWidth").call({}));
+  assert_throws_js(TypeError, () => HTMLElement.prototype.offsetWidth);
+  assert_throws_js(TypeError, () => Element.prototype.getBoundingClientRect.call(null));
+  assert_throws_js(TypeError, () => get(window, "innerWidth").call({}));
+  assert_equals(get(window, "innerWidth").call(undefined), innerWidth);
+  const add = addEventListener;
+  add("x", () => {});
+}, "a wrong this throws, an unqualified global call does not");
+test(() => {
+  const inert = tpl.content.ownerDocument;
+  assert_equals(inert.createElement("b").localName, "b");
+  assert_equals(inert.createTextNode("z").data, "z");
+  const h = document.implementation.createHTMLDocument("T");
+  h.body.appendChild(h.createElement("div")).textContent = "q";
+  h.body.appendChild(h.createComment("c"));
+  h.body.appendChild(h.createDocumentFragment());
+  assert_equals(h.body.firstChild.textContent, "q");
+  assert_equals(h.createTreeWalker(h.body, 1).nextNode().localName, "div");
+  const x = document.implementation.createDocument(null, "r");
+  assert_equals(x.createElement("e").localName, "e");
+  const d = new DOMParser().parseFromString("<i>1</i>", "text/html");
+  assert_equals(d.createElement("u").localName, "u");
+}, "made documents still make nodes");
+test(() => {
+  const w = fr.contentWindow, p = w.document.getElementById("p");
+  assert_equals(typeof Element.prototype.getBoundingClientRect.call(p).width, "number");
+  assert_equals(typeof get(Element.prototype, "clientWidth").call(p), "number");
+}, "objects of another window pass the brand check");
+test(() => {
+  const rules = s.sheet.cssRules;
+  assert_array_equals([...rules].map(r => r.constructor.name), ["CSSImportRule", "CSSNamespaceRule", "CSSPageRule", "CSSMediaRule", "CSSStyleRule"]);
+  assert_true(s.sheet instanceof StyleSheet);
+  assert_equals(s.sheet.type, "text/css");
+  assert_equals(rules[2].cssRules[0].name, "top-left");
+  assert_equals(rules[3].cssRules[0].selectorText, "a");
+}, "rules of a sheet");
+test(() => {
+  const st = s.sheet.cssRules[2].style;
+  assert_equals(String(st), "[object CSSPageDescriptors]");
+  assert_equals(st.marginTop, "1px");
+  assert_equals(st["margin-top"], "1px");
+  st.marginLeft = "3px";
+  assert_equals(st.getPropertyValue("margin-left"), "3px");
+}, "@page descriptors");
+test(() => {
+  const c = new CSSStyleSheet();
+  c.disabled = true;
+  assert_true(c.disabled);
+  c.replaceSync("a { color: red }");
+  assert_equals(c.cssRules.length, 1);
+  assert_throws_js(TypeError, () => new StyleSheet());
+  assert_throws_js(TypeError, () => new CSSRule());
+  assert_throws_js(TypeError, () => new TreeWalker());
+}, "constructed sheets and interface objects");
+test(() => {
+  const mo = new MutationObserver(() => {});
+  mo.observe(t, { attributes: true, attributeOldValue: true });
+  t.className = "b";
+  const [r] = mo.takeRecords();
+  assert_true(r instanceof MutationRecord);
+  assert_equals(r.type, "attributes");
+  assert_equals(r.target, t);
+  assert_equals(r.attributeName, "class");
+  assert_equals(r.oldValue, "a");
+  assert_equals(r.addedNodes.length, 0);
+}, "mutation records");
+test(() => {
+  const w = document.createTreeWalker(t.parentNode, NodeFilter.SHOW_ELEMENT);
+  assert_equals(w.root, t.parentNode);
+  assert_equals(w.whatToShow, 1);
+  assert_equals(w.filter, null);
+  w.currentNode = t;
+  assert_equals(w.nextNode(), tpl);
+  const n = document.createNodeIterator(t);
+  assert_equals(n.nextNode(), t);
+}, "tree walker");
+test(() => {
+  const c = new AbortController();
+  let n = 0;
+  c.signal.onabort = () => n++;
+  c.abort();
+  assert_equals(n, 1);
+  assert_true(c.signal.aborted);
+  assert_true(AbortSignal.abort() instanceof AbortSignal);
+  const dt = document.implementation.createDocumentType("a", "b", "c");
+  assert_array_equals([dt.name, dt.publicId, dt.systemId], ["a", "b", "c"]);
+  assert_equals(document.doctype.name, "html");
+  const r = document.createRange();
+  r.selectNodeContents(t);
+  assert_array_equals([r.startOffset, r.collapsed], [0, true]);
+  const sr = new StaticRange({ startContainer: t, startOffset: 0, endContainer: t, endOffset: 1 });
+  assert_array_equals([sr.endOffset, sr.collapsed], [1, false]);
+  assert_equals(new MediaQueryListEvent("change", { media: "screen", matches: true }).media, "screen");
+  assert_equals(new Text("q").data, "q");
+}, "signals, doctypes, ranges");
+test(() => {
+  const i = document.body.appendChild(document.createElement("img"));
+  i.style.cssText = "position:absolute;left:30px;top:40px;width:5px;height:5px";
+  assert_array_equals([i.x, i.y], [30, 40]);
+  i.style.transform = "translate(100px, 100px)";
+  assert_array_equals([i.x, i.y], [30, 40]);
+  const box = document.body.appendChild(document.createElement("div"));
+  box.style.cssText = "position:absolute;left:100px;top:200px;width:50px;height:50px;overflow:hidden;border:2px solid";
+  box.appendChild(i).style.cssText = "position:absolute;left:0;top:30px;width:5px;height:5px";
+  box.appendChild(document.createElement("div")).style.height = "500px";
+  box.scrollTop = 10;
+  assert_array_equals([i.x, i.y], [102, 222]);
+  box.remove();
+  document.body.appendChild(i).style.display = "none";
+  assert_array_equals([i.x, i.y], [0, 0]);
+  i.remove();
+}, "img.x and img.y");
+</script>

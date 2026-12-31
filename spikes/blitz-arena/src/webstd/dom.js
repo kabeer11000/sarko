@@ -98,11 +98,14 @@
     const slot = (o) => { const s = S.get(o); if (!s) throw new TypeError('Illegal invocation'); return s; };
     const live = new Set(); // WeakRefs of lists, re-evaluated on resize for `change` events
     class MediaQueryListEvent extends W.Event {
+      #media; #matches;
       constructor(type, init) {
         super(type, init);
-        this.media = init && init.media !== undefined ? String(init.media) : '';
-        this.matches = !!(init && init.matches);
+        this.#media = init && init.media !== undefined ? String(init.media) : '';
+        this.#matches = !!(init && init.matches);
       }
+      get media() { return this.#media; }
+      get matches() { return this.#matches; }
     }
     class MediaQueryList extends W.EventTarget {
       constructor() { throw new TypeError('Illegal constructor'); }
@@ -185,7 +188,10 @@
   // One class for inline styles (backed by the style attribute), rule styles (backed by a
   // CSS rule) and computed styles (read-only). `__b` is the backend: css(), items(), get(k),
   // prio(k), set(k, v, important), remove(k), setCss(text), ro, rule.
+  // Interface objects without a constructor: the instances are made with Object.create.
+  const illegal = () => { throw new TypeError('Illegal constructor'); };
   class CSSStyleDeclaration {
+    constructor() { illegal(); }
     get cssText() { return this.__b.css(); }
     set cssText(v) { if (this.__b.ro) fail("Failed to set the 'cssText' property on 'CSSStyleDeclaration': " + RO, 'NoModificationAllowedError'); this.__b.setCss(String(v)); }
     get length() { return this.__b.items().length; }
@@ -209,8 +215,6 @@
       return old;
     }
     get parentRule() { return this.__b.rule || null; }
-    get cssFloat() { return this.getPropertyValue('float'); }
-    set cssFloat(v) { this.setProperty('float', v); }
     [Symbol.iterator]() { return this.__b.items()[Symbol.iterator](); }
   }
   const isIndex = (k) => typeof k === 'string' && /^\d+$/.test(k);
@@ -218,7 +222,10 @@
   // real accessors on the prototype, each defined the first time its name is used. A proxy
   // under that prototype sees only those first uses and indices, so a declaration is an
   // ordinary object and later reads and writes are plain accessor calls.
-  class CSSStyleProperties extends CSSStyleDeclaration {}
+  class CSSStyleProperties extends CSSStyleDeclaration {
+    get cssFloat() { return this.getPropertyValue('float'); }
+    set cssFloat(v) { this.setProperty('float', v); }
+  }
   // @font-face and @page descriptors, which @supports does not know as properties.
   const DESCRIPTORS = new Set(['src', 'font-display', 'unicode-range', 'size', 'size-adjust', 'ascent-override', 'descent-override', 'line-gap-override']);
   const defineProperty = (k) => {
@@ -251,7 +258,16 @@
     // declaration stop at its length); an exact answer needs a native indexed getter.
     has(t, k) { return k in t || (typeof k === 'string' && (isIndex(k) || defineProperty(k))); },
   }));
-  const declaration = (b) => Object.create(CSSStyleProperties.prototype, { __b: { value: b } });
+  const declaration = (b, proto = CSSStyleProperties.prototype) => Object.create(proto, { __b: { value: b } });
+  // `@page` rules: the margin descriptors.
+  // ponytail: no `size`, `page-orientation`, `marks`, `bleed` (Stylo parses them for Gecko only).
+  class CSSPageDescriptors extends CSSStyleDeclaration {}
+  for (const side of ['', 'Top', 'Right', 'Bottom', 'Left']) {
+    const prop = kebabOf('margin' + side);
+    for (const k of new Set(['margin' + side, prop])) {
+      Object.defineProperty(CSSPageDescriptors.prototype, k, { get() { return this.getPropertyValue(prop); }, set(v) { this.setProperty(prop, v); }, enumerable: true, configurable: true });
+    }
+  }
   // Inline style: the style attribute is the declaration block; every change writes back
   // its serialization (CSSOM "update style attribute").
   // Declaration-block ops are pure functions of their arguments; pages repeat them (the same
@@ -347,6 +363,7 @@
   const ownerOf = (rule) => rule.__sheet.__el.__sarko_id;
   const sub = (path, i) => (path === '' ? String(i) : path + '.' + i);
   class CSSRule {
+    constructor() { illegal(); }
     get __info() {
       const v = split(S(2, ownerOf(this), pathOf(this)));
       const attrs = {};
@@ -363,7 +380,7 @@
   for (const [k, v] of Object.entries(RULE_TYPES)) for (const o of [CSSRule, CSSRule.prototype]) Object.defineProperty(o, k, { value: v, enumerable: true });
   const at = (name) => function () { return this.__info.attrs[name] ?? ''; };
   // Rules with a declaration block (style, page, keyframe, font-face, ...): `style`.
-  const styleOf = (rule) => rule.__style || (rule.__style = declaration({
+  const styleOf = (rule, proto) => rule.__style || (rule.__style = declaration({
     rule,
     css: () => S(5, ownerOf(rule), pathOf(rule)) || '',
     items: () => split(S(6, ownerOf(rule), pathOf(rule))),
@@ -372,10 +389,11 @@
     set: (k, v, imp) => { S(8, ownerOf(rule), pathOf(rule), k, v, imp ? 1 : 0); },
     remove: (k) => { S(9, ownerOf(rule), pathOf(rule), k); },
     setCss: (v) => { S(11, ownerOf(rule), pathOf(rule), v); },
-  }));
+  }, proto));
   const withStyle = (C) => def(C.prototype, 'style', { get() { return styleOf(this); }, set(v) { this.style.cssText = String(v); } });
   // A container's (sheet's or grouping rule's) live CSSRuleList.
   class CSSRuleList {
+    constructor() { illegal(); }
     get length() { return this.__c.__rules().length; }
     item(i) { const l = this.__c.__rules(); i = Number(i) >>> 0; return i < l.length ? l[i] : null; }
   }
@@ -450,7 +468,7 @@
   withStyle(CSSFontFaceRule);
   class CSSPageRule extends CSSGroupingRule {}
   def(CSSPageRule.prototype, 'selectorText', selectorText);
-  withStyle(CSSPageRule);
+  def(CSSPageRule.prototype, 'style', { get() { return styleOf(this, CSSPageDescriptors.prototype); }, set(v) { this.style.cssText = String(v); } });
   class CSSMarginRule extends CSSRule { get name() { return this.__info.attrs.name ?? ''; } }
   withStyle(CSSMarginRule);
   class CSSKeyframeRule extends CSSRule { get keyText() { return this.__info.attrs.keyText ?? ''; } set keyText(v) { void v; } }
@@ -527,7 +545,7 @@
     return sheetOf(el);
   };
   const isLink = (s) => s.__el && s.__el.localName === 'link';
-  const P = PlatformSheet.prototype;
+  const P = PlatformSheet.prototype, SP = W.StyleSheet.prototype;
   const crossOrigin = (s) => { try { return isLink(s) && new URL(s.__el.href, location.href).origin !== location.origin; } catch (e) { return true; } };
   const ownRules = (s) => { if (crossOrigin(s)) fail("Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules", 'SecurityError'); };
   P.__rules = function () { return containerRules(this, this, null, ''); };
@@ -535,14 +553,14 @@
   const constructed = Object.getOwnPropertyDescriptor(P, 'cssRules');
   def(P, 'cssRules', { get() { if (!this.__el) return constructed.get.call(this); ownRules(this); return this.__cr || (this.__cr = ruleList(this)); } });
   def(P, 'rules', { get() { return this.cssRules; } });
-  def(P, 'href', { get() { if (!this.__el || !isLink(this)) return null; return this.__el.href || null; } });
-  def(P, 'media', { get() { return mediaList(this.__el ? this.__el.getAttribute('media') : ''); } });
-  def(P, 'title', { get() { return this.__el ? this.__el.getAttribute('title') : null; } });
-  def(P, 'type', { get() { return 'text/css'; } });
+  def(SP, 'href', { get() { if (!this.__el || !isLink(this)) return null; return this.__el.href || null; } });
+  def(SP, 'media', { get() { return mediaList(this.__el ? this.__el.getAttribute('media') : ''); } });
+  def(SP, 'title', { get() { return this.__el ? this.__el.getAttribute('title') : null; } });
+  def(SP, 'type', { get() { return 'text/css'; } });
   def(P, 'ownerRule', { get() { return null; } });
-  def(P, 'parentStyleSheet', { get() { return null; } });
-  def(P, 'ownerNode', { get() { return this.__el || null; } });
-  def(P, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else this.__dis = !!v; } });
+  def(SP, 'parentStyleSheet', { get() { return null; } });
+  def(SP, 'ownerNode', { get() { return this.__el || null; } });
+  def(SP, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else this.__dis = !!v; } });
   const origInsert = P.insertRule, origDelete = P.deleteRule, origAdd = P.addRule;
   const need = (n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
   P.insertRule = function (rule, index) {
@@ -564,6 +582,7 @@
   };
   P.removeRule = function (index) { this.deleteRule(index === undefined ? 0 : index); };
   class StyleSheetList {
+    constructor() { illegal(); }
     get length() { return this.__l().length; }
     item(i) { const l = this.__l(); i = Number(i) >>> 0; return i < l.length ? l[i] : null; }
   }
@@ -571,10 +590,10 @@
   sheetList.__l = () => (N(SHEET, 0, 0, '') || []).map((id) => sheetOf(wrap(id)));
   const sheetListLive = liveList(sheetList, (t) => t.__l());
   def(document, 'styleSheets', { get() { return sheetListLive; } });
-  for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected ? (hasSheet(this) ? sheetOf(this) : null) : inertSheet(this); } });
+  for (const C of [globalThis.HTMLStyleElement, globalThis.HTMLLinkElement, globalThis.SVGStyleElement]) if (C) def(C.prototype, 'sheet', { get() { return this.isConnected ? (hasSheet(this) ? sheetOf(this) : null) : inertSheet(this); } });
   // <style>.disabled is its sheet's flag (<link> reflects its attribute, bindings/reflect.js).
   if (W.HTMLStyleElement) def(W.HTMLStyleElement.prototype, 'disabled', { get() { return !!this.sheet?.disabled; }, set(v) { const s = this.sheet; if (s) s.disabled = !!v; }, enumerable: true });
-  Object.assign(W, { CSSStyleDeclaration, CSSStyleProperties, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
+  Object.assign(W, { CSSStyleDeclaration, CSSStyleProperties, CSSPageDescriptors, CSSRule, CSSGroupingRule, CSSConditionRule, CSSRuleList, MediaList, StyleSheetList }, RULE_CLASSES);
   // CSS.escape (CSSOM 2.1).
   const escape = (s) => {
     s = String(s);

@@ -64,6 +64,8 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.svg-properties.enabled", true);
         // sarko patch: CSS Anchor Positioning (layout/anchor.rs)
         style_config::set_pref!("layout.css.anchor-positioning.enabled", true);
+        // sarko patch: margin rules inside `@page`, for the CSSOM (CSSMarginRule)
+        style_config::set_pref!("layout.css.margin-rules.enabled", true);
         style_config::set_pref!("layout.threads", -1);
     });
 }

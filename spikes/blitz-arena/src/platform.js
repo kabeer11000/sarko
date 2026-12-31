@@ -199,7 +199,7 @@
     get wholeText() { return this.data; }
   }
   Object.setPrototypeOf(Text.prototype, CharacterData.prototype);
-  class Comment extends CharacterData { constructor(data) { return document.createComment(data === undefined ? '' : data); } }
+  class Comment extends CharacterData { constructor(...a) { return document.createComment(a[0] === undefined ? '' : a[0]); } }
   class CDATASection extends Text {}
   // A processing instruction is a comment node natively with a target (nodeType 7, nodeName =
   // target). Its attributes are the pseudo-attributes of its data, parsed when asked
@@ -268,7 +268,12 @@
       return true;
     }
   }
-  class DocumentType extends Node {}
+  class DocumentType extends Node {
+    // __dt: [name, publicId, systemId] (webstd/selection.js createDocumentType).
+    get name() { return this.__dt[0]; }
+    get publicId() { return this.__dt[1]; }
+    get systemId() { return this.__dt[2]; }
+  }
   // Attr (https://dom.spec.whatwg.org/#interface-attr): one object per element and name (cached,
   // so getAttributeNode and attributes[i] are the same node); its value reads and writes the
   // owner element's attribute. createAttribute / removed attributes keep their own value.
@@ -1251,8 +1256,13 @@
   Object.defineProperty(globalThis, '__sarko_inert', { value: inertEls });
   // (webstd/selection.js dresses the root as the Document; it finds it via documentElement.)
   // `parsed`: [root, quirks] of a whole document parsed natively (Document.parseHTMLUnsafe).
+  // Taken at boot: conform-last.js later puts brand checks on Document's members, and the
+  // literal below calls them with itself as `this`.
+  const own = { createElement: document.createElement, createElementNS: document.createElementNS, createTextNode: document.createTextNode, createComment: document.createComment,
+    createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, adoptNode: document.adoptNode,
+    createTreeWalker: (r, w, f) => document.createTreeWalker(r, w, f), createRange: () => document.createRange() };
   function inertDocument(title, parsed) {
-    const mk = noUpgrade(document.createElement);
+    const mk = noUpgrade(own.createElement);
     let root, html, head, body;
     if (parsed) {
       N(1197, parsed[0]); // wpt-html: scripting is disabled, its scripts never run (src/html)
@@ -1261,8 +1271,8 @@
       head = html && html.querySelector(':scope > head');
       body = html && html.querySelector(':scope > body');
     } else {
-      root = document.createElement('#document-fragment');
-      html = document.createElement('html'); head = document.createElement('head'); body = document.createElement('body');
+      root = own.createElement.call(document, '#document-fragment');
+      html = own.createElement.call(document, 'html'); head = own.createElement.call(document, 'head'); body = own.createElement.call(document, 'body');
       root.appendChild(html);
       html.appendChild(head);
       html.appendChild(body);
@@ -1270,9 +1280,9 @@
     const q = (f) => (...a) => root[f](...a);
     return { root, nodeType: 9, nodeName: '#document', documentElement: html, head, body, title: title || '', defaultView: null, readyState: 'complete',
       contentType: 'text/html', compatMode: parsed && parsed[1] ? 'BackCompat' : 'CSS1Compat', URL: 'about:blank', documentURI: 'about:blank', location: null, characterSet: 'UTF-8', charset: 'UTF-8', inputEncoding: 'UTF-8',
-      createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(document.createElementNS), createTextNode: document.createTextNode, createComment: document.createComment,
-      createProcessingInstruction: document.createProcessingInstruction, createDocumentFragment: document.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__sarko_id, d ? 1 : 0))), adoptNode: document.adoptNode,
-      createTreeWalker: document.createTreeWalker, createNodeIterator: (r, w, f) => document.createNodeIterator(r, w, f), createRange: document.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
+      createElement(...a) { const e = mk.apply(this, a); inertEls.add(e); return e; }, createElementNS: noUpgrade(own.createElementNS), createTextNode: own.createTextNode, createComment: own.createComment,
+      createProcessingInstruction: own.createProcessingInstruction, createDocumentFragment: own.createDocumentFragment, importNode: noUpgrade((n, d) => wrap(N(43, n.__sarko_id, d ? 1 : 0))), adoptNode: own.adoptNode,
+      createTreeWalker: own.createTreeWalker, createNodeIterator: (r, w, f) => document.createNodeIterator(r, w, f), createRange: own.createRange, querySelector: q('querySelector'), querySelectorAll: q('querySelectorAll'),
       getElementById: (id) => root.querySelector('#' + CSS.escape(String(id))), getElementsByTagName: q('getElementsByTagName'), addEventListener() {}, removeEventListener() {} };
   }
   hooks.inertDocument = inertDocument; // webstd/shadow.js: Document.parseHTMLUnsafe
@@ -1325,10 +1335,31 @@
   // attachInternals / ElementInternals: webstd/internals.js.
 
   // --- TreeWalker / NodeIterator ---------------------------------------------------------
-  const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8,
-    SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_NOTATION: 2048, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
+  // A callback interface's object (WebIDL 3.7.2): a function with read-only constants and no
+  // prototype.
+  const NodeFilter = { NodeFilter() { throw new TypeError('Illegal constructor'); } }.NodeFilter;
+  for (const [k, v] of Object.entries({ FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8,
+    SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_NOTATION: 2048, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 })) {
+    Object.defineProperty(NodeFilter, k, { value: v, enumerable: true });
+  }
+  const PRIVATE = Symbol();
   class TreeWalker {
-    constructor(root, what, filter) { this.root = root; this.whatToShow = what === undefined || what === null ? 0xffffffff : what >>> 0; this.filter = filter || null; this.currentNode = root; }
+    #root; #what; #filter; #current;
+    constructor(...a) {
+      const [key, root, what, filter] = a;
+      if (key !== PRIVATE) throw new TypeError('Illegal constructor');
+      this.#root = this.#current = root;
+      this.#what = what === undefined ? 0xffffffff : what >>> 0;
+      this.#filter = filter || null;
+    }
+    get root() { return this.#root; }
+    get whatToShow() { return this.#what; }
+    get filter() { return this.#filter; }
+    get currentNode() { return this.#current; }
+    set currentNode(n) {
+      if (!n || typeof n.nodeType !== 'number') throw new TypeError("Failed to set the 'currentNode' property on 'TreeWalker': the value is not of type 'Node'.");
+      this.#current = n;
+    }
     _ok(n) {
       if (!(this.whatToShow & (1 << (n.nodeType - 1)))) return 3;
       const f = this.filter;
@@ -1383,14 +1414,14 @@
     nextSibling() { for (let n = this.currentNode.nextSibling; n; n = n.nextSibling) if (this._ok(n) === 1) return (this.currentNode = n); return null; }
     previousSibling() { for (let n = this.currentNode.previousSibling; n; n = n.previousSibling) if (this._ok(n) === 1) return (this.currentNode = n); return null; }
   }
-  document.createTreeWalker = (root, what, filter) => new TreeWalker(root, what, filter);
+  document.createTreeWalker = (root, what, filter) => new TreeWalker(PRIVATE, root, what, filter);
   // https://dom.spec.whatwg.org/#interface-nodeiterator
   // ponytail: no pre-removing steps, so removing the reference node strands the iterator.
   class NodeIterator {
     #w; #ref; #before = true; #active = false;
     constructor(key, root, what, filter) {
       if (key !== PRIVATE) throw new TypeError('Illegal constructor');
-      this.#w = new TreeWalker(root, what, filter);
+      this.#w = new TreeWalker(PRIVATE, root, what, filter);
       this.#ref = root;
     }
     get root() { return this.#w.root; }
@@ -1430,7 +1461,6 @@
     previousNode() { return this.#traverse(false); }
     detach() {}
   }
-  const PRIVATE = Symbol();
   document.createNodeIterator = (root, what, filter) => new NodeIterator(PRIVATE, root, what, filter);
 
   Object.assign(globalThis, { HTMLElement, CharacterData, Comment, DocumentFragment, ShadowRoot, Document, HTMLDocument: Document, NodeFilter, TreeWalker, NodeIterator });
@@ -1455,8 +1485,19 @@
   if (globalThis.HTMLImageElement) {
     const IP = globalThis.HTMLImageElement.prototype;
     const st = (el) => N(OP.imageState, el.__sarko_id);
+    // CSSOM View x / y: the layout position of the border edge in the document (transforms
+    // ignored), 0 without a box. Scrolled ancestor boxes move it, the viewport's scroll not.
+    const pagePos = (el, offset, client, scroll) => {
+      if (!el.getClientRects().length) return 0;
+      let v = 0;
+      for (let e = el; e && e !== document.body; e = e.offsetParent) v += e[offset] + (e === el || e === document.documentElement ? 0 : e[client]);
+      for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) v -= p[scroll];
+      return Math.round(v);
+    };
     Object.defineProperties(IP, {
       complete: { get() { return st(this)[2] !== 1; }, configurable: true, enumerable: true },
+      x: { get() { return pagePos(this, 'offsetLeft', 'clientLeft', 'scrollLeft'); }, configurable: true, enumerable: true },
+      y: { get() { return pagePos(this, 'offsetTop', 'clientTop', 'scrollTop'); }, configurable: true, enumerable: true },
       naturalWidth: { get() { return st(this)[0]; }, configurable: true, enumerable: true },
       naturalHeight: { get() { return st(this)[1]; }, configurable: true, enumerable: true },
       // HTML dom-img-width: the rendered content size, else the natural size (else the attribute).
@@ -1598,9 +1639,11 @@
     });
     return { type: 1, selectorText, style, parentStyleSheet: sheet, get cssText() { return selectorText + ' { ' + el.style.cssText + ' }'; } };
   }
-  class CSSStyleSheet {
+  // CSSOM's base interface; the attributes of both are webstd/dom.js.
+  class StyleSheet { constructor() { if (new.target === StyleSheet) throw new TypeError('Illegal constructor'); } }
+  class CSSStyleSheet extends StyleSheet {
     // Rule objects are parsed from the text on first cssRules access (most sheets never ask).
-    constructor() { this._text = ''; this._rules = null; this.disabled = false; this._owners = new Set(); }
+    constructor() { super(); this._text = ''; this._rules = null; this._owners = new Set(); }
     get cssRules() { return this._rules || (this._rules = splitRules(this._text).map((r) => rule(this, r))); }
     get _css() { return this._rules ? this._rules.map((r) => r.cssText).join('\n') : this._text; }
     _sync() { if (this._owners.size) { const css = this._css; for (const el of this._owners) el.textContent = css; } }
@@ -1629,7 +1672,7 @@
   Object.defineProperty(globalThis.Document.prototype, 'adoptedStyleSheets', adopted);
   Object.defineProperty(globalThis.ShadowRoot.prototype, 'adoptedStyleSheets', adopted);
   globalThis.CSSStyleSheet = globalThis.CSSStyleSheet || CSSStyleSheet;
-  globalThis.StyleSheet = globalThis.StyleSheet || CSSStyleSheet;
+  globalThis.StyleSheet = globalThis.StyleSheet || StyleSheet;
   globalThis.CSSRule = globalThis.CSSRule || class CSSRule {};
 
 })();
@@ -1914,6 +1957,24 @@
       if (recs.length) { try { mo._cb.call(mo, recs, mo); } catch (e) { globalThis.reportError(e); } }
     }
   };
+  const RECORD = Symbol();
+  class MutationRecord {
+    #v;
+    constructor(...a) {
+      if (a[0] !== RECORD) throw new TypeError('Illegal constructor');
+      this.#v = a[1];
+    }
+    get type() { return this.#v.type; }
+    get target() { return this.#v.target; }
+    get addedNodes() { return this.#v.addedNodes; }
+    get removedNodes() { return this.#v.removedNodes; }
+    get previousSibling() { return this.#v.previousSibling; }
+    get nextSibling() { return this.#v.nextSibling; }
+    get attributeName() { return this.#v.attributeName; }
+    get attributeNamespace() { return this.#v.attributeNamespace; }
+    get oldValue() { return this.#v.oldValue; }
+  }
+  globalThis.MutationRecord = MutationRecord;
   // DOM "queue a mutation record": every observer interested through the target or (with
   // subtree) an ancestor, shadow hosts included, gets one record.
   function queue(type, target, extra, check) {
@@ -1928,7 +1989,7 @@
         (seen || (seen = new Set())).add(r.mo);
         const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, oldValue: null }, extra);
         if (!((type === 'attributes' && o.attributeOldValue) || (type === 'characterData' && o.characterDataOldValue))) rec.oldValue = null;
-        r.mo._q.push(rec);
+        r.mo._q.push(new MutationRecord(RECORD, rec));
         pending.add(r.mo);
       }
     }
@@ -1970,7 +2031,6 @@
     takeRecords() { return this._q.splice(0); }
   }
   globalThis.MutationObserver = globalThis.WebKitMutationObserver = MutationObserver;
-  globalThis.MutationRecord = function MutationRecord() {};
   // editing (webstd/selection.js): records for the native CharacterData / splitText paths.
   queue.observing = () => regs.length > 0;
   Object.defineProperty(globalThis, '__sarko_mo_queue', { value: queue, configurable: true });

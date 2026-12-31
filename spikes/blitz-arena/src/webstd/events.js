@@ -69,8 +69,9 @@
     return target.dispatchEvent(ev);
   };
 
+  const MADE = Symbol();
   class AbortSignal extends EventTarget {
-    constructor() { super(); Object.defineProperty(this, '__a', { value: { aborted: false, reason: undefined }, writable: true }); this.onabort = null; }
+    constructor(...a) { if (a[0] !== MADE) throw new TypeError('Illegal constructor'); super(); Object.defineProperty(this, '__a', { value: { aborted: false, reason: undefined }, writable: true }); }
     get aborted() { return this.__a.aborted; }
     get reason() { return this.__a.reason; }
     throwIfAborted() { if (this.aborted) throw this.reason; }
@@ -79,18 +80,20 @@
       this.__a = { aborted: true, reason: reason === undefined ? new DOMException('signal is aborted without reason', 'AbortError') : reason };
       fire(this, 'abort');
     }
-    static abort(reason) { const s = new AbortSignal(); s._abort(reason); return s; }
-    static timeout(ms) { const s = new AbortSignal(); setTimeout(() => s._abort(new DOMException('signal timed out', 'TimeoutError')), ms); return s; }
+    static abort(...a) { const s = new AbortSignal(MADE); s._abort(a[0]); return s; }
+    static timeout(ms) { const s = new AbortSignal(MADE); setTimeout(() => s._abort(new DOMException('signal timed out', 'TimeoutError')), ms); return s; }
     static any(list) {
-      const s = new AbortSignal();
+      const s = new AbortSignal(MADE);
       for (const x of list) if (x.aborted) { s._abort(x.reason); return s; }
       for (const x of list) x.addEventListener('abort', () => s._abort(x.reason), { once: true });
       return s;
     }
   }
+  globalThis.__sarko_handlers(AbortSignal.prototype, ['abort']);
   class AbortController {
-    constructor() { Object.defineProperty(this, 'signal', { value: new AbortSignal(), enumerable: true }); }
-    abort(reason) { this.signal._abort(reason); }
+    #signal = new AbortSignal(MADE);
+    get signal() { return this.#signal; }
+    abort(...a) { this.#signal._abort(a[0]); }
   }
 
   class MessageEvent extends globalThis.Event {

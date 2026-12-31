@@ -288,7 +288,9 @@ impl AtRuleType {
             "keyframes" => Self::Keyframes(None),
             "-webkit-keyframes" => Self::Keyframes(Some(VendorPrefix::WebKit)),
             "-moz-keyframes" if cfg!(feature = "gecko") => Self::Keyframes(Some(VendorPrefix::Moz)),
-            "page" if cfg!(feature = "gecko") => Self::Page,
+            // sarko patch: `@page` and its margin rules in servo too, for the CSSOM (CSSPageRule);
+            // insertRule('@page {...}') threw SyntaxError.
+            "page" => Self::Page,
             "property" if crate::pref!("layout.css.properties-and-values.enabled") => Self::Property,
             "-moz-document" if cfg!(feature = "gecko") => Self::Document,
             "import" => Self::Import,
@@ -301,7 +303,7 @@ impl AtRuleType {
             "view-transition" if crate::pref!("dom.viewTransitions.cross-document.enabled") => Self::ViewTransition,
             _ => {
                 // The margin at-rules supported within @page.
-                if cfg!(feature = "gecko") && crate::pref!("layout.css.margin-rules.enabled")
+                if crate::pref!("layout.css.margin-rules.enabled")
                     && let Some(rule_type) = MarginRuleType::from_name(name) {
                         return Some(Self::Margin(rule_type));
                     }

@@ -46,8 +46,14 @@
   const fromSlot = (id) => { const r = Object.create(Range.prototype); RID.set(r, id); gone.register(r, id); N(868, id); return r; };
   const pts = (r) => N(852, rid(r));
 
+  // A StaticRange keeps its own boundary points (_s); a live Range's are native.
   class AbstractRange {
     constructor() { throw new TypeError('Illegal constructor'); }
+    get startContainer() { return this._s ? this._s[0] : wrap(pts(this)[0]); }
+    get startOffset() { return this._s ? this._s[1] : pts(this)[1]; }
+    get endContainer() { return this._s ? this._s[2] : wrap(pts(this)[2]); }
+    get endOffset() { return this._s ? this._s[3] : pts(this)[3]; }
+    get collapsed() { const s = this._s; if (s) return s[0] === s[2] && s[1] === s[3]; const p = pts(this); return p[0] === p[2] && p[1] === p[3]; }
   }
   class StaticRange extends AbstractRange {
     constructor(init) {
@@ -62,20 +68,10 @@
       Object.defineProperties(o, { _s: { value: [sc, u32(init.startOffset), ec, u32(init.endOffset)] } });
       return o;
     }
-    get startContainer() { return this._s[0]; }
-    get startOffset() { return this._s[1]; }
-    get endContainer() { return this._s[2]; }
-    get endOffset() { return this._s[3]; }
-    get collapsed() { return this._s[0] === this._s[2] && this._s[1] === this._s[3]; }
   }
 
   class Range extends AbstractRange {
     constructor() { const o = Object.create(new.target.prototype); const id = N(850); RID.set(o, id); gone.register(o, id); return o; }
-    get startContainer() { return wrap(pts(this)[0]); }
-    get startOffset() { return pts(this)[1]; }
-    get endContainer() { return wrap(pts(this)[2]); }
-    get endOffset() { return pts(this)[3]; }
-    get collapsed() { const p = pts(this); return p[0] === p[2] && p[1] === p[3]; }
     get commonAncestorContainer() {
       const p = pts(this);
       let a = wrap(p[0]);
@@ -848,7 +844,7 @@
     if (/[\t\n\f\r \0>]/.test(name)) throw new DOMException("Failed to execute 'createDocumentType' on 'DOMImplementation': '" + name + "' is not a valid doctype name.", 'InvalidCharacterError');
     const n = document.createComment('');
     Object.setPrototypeOf(n, globalThis.DocumentType.prototype);
-    Object.defineProperties(n, { nodeType: { value: 10 }, nodeName: { value: String(name) }, name: { value: String(name) }, publicId: { value: String(publicId) }, systemId: { value: String(systemId) } });
+    Object.defineProperties(n, { nodeType: { value: 10 }, nodeName: { value: String(name) }, __dt: { value: [name, String(publicId), String(systemId)] } });
     // Only another document's doctype needs its own: the page's inherits Node's getter.
     if (this.__doc) Object.defineProperty(n, 'ownerDocument', { value: this.__doc, configurable: true });
     // A doctype has no children: https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity

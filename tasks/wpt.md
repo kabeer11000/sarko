@@ -1,5 +1,52 @@
 # Stream: WPT toward 95% and real-site compatibility
 
+## idlharness: dom, cssom, cssom-view (2026-12-31)
+
+Windows, release, 1 job; before = the tree at 14:29, after = the tree with this change (other
+sessions' work in progress is in both). 07bfd6dd holds an early state of conform-last.js and
+idl-lengths.js; the rest is not committed.
+
+| set | before | after |
+|---|---|---|
+| idlharness, 36 files | 4256 / 5594 | **4756** / 5594, none lost |
+| the three files' failures | 776 | 309 |
+| css/cssom + cssom-view (509 files) | 6025 / 7153 | 6340, none lost |
+| dom/ | - | +204, none lost (before the img.x/y edit) |
+| selection, html/dom, custom-elements | - | +29, +1, 0, none lost |
+
+Done:
+- Brand checks on boot-script members of the interfaces in dom, cssom, cssom-view and
+  selection IDL (conform-last.js, lists from tools/webidl-gen/lengths.mjs): no `this`, the
+  prototype or a plain object throws "Illegal invocation". Objects of another realm pass; a
+  wrong interface is not caught. A boot script that calls such a member with a plain object
+  as `this` breaks: take the function at boot (platform.js inertDocument `own`).
+- Real behaviour: MutationRecord is an interface, TreeWalker/range/doctype/AbortController
+  members are on prototypes, signal.onabort, img.x/y, NodeFilter, StyleSheet base,
+  CSSPageDescriptors (margins), and `@page` with its margin rules is parsed (stylo patch:
+  insertRule('@page ...') threw SyntaxError).
+- Check: sarko-selftest/idl-shape.html (10/10).
+
+Cost of the brand checks alone (same tree built with them off; not yet weighed against the gain):
+- Per-tab arena +1.0 MB on example.com and HN (20.6 -> 21.6, 19.0 -> 20.0 MB, +5%),
+  +0.2 MB on Wikipedia. Budget is +10%.
+- Document boot +2 ms (30 iframes, median of 5: 53.5 -> 57.4 ms each).
+- Style set+get +3%, clientWidth unchanged (against the 14:29 build). `bench` not run.
+  Likely cause: one closure per accessor built at every boot. Next: build them natively.
+- Without the brand checks about 300 of the 500 gained subtests would go back (estimate).
+
+The last embedded-content run lost 4 lazy-loading subtests; relevant-mutations times out on
+both builds (3 of 8 before, 2 of 8 after), the other 3 flip between runs as noted below.
+Skipped on purpose (a stub would pass the test and mislead a site):
+- GeometryUtils getBoxQuads/convert*, CSSPseudoElement, XSLTProcessor, scrollParent,
+  currentCSSZoom, `@page` size/page-orientation/marks/bleed (Stylo parses them for Gecko only),
+  media list and `media` setters (lists are copies), ProcessingInstruction.sheet, MathMLElement,
+  createCDATASection, customElementRegistry.
+Left, larger:
+- Event and CustomEvent attributes as prototype accessors (41): every writer of ev.target,
+  isTrusted etc. must change; hot path.
+- Made documents inheriting Document.prototype (about 75), NodeList/HTMLCollection/MediaList
+  that are not Array subclasses, NodeRange.
+
 ## Smooth scrolling and scroll events (2026-12-31, not committed)
 
 Windows, release, 1 job, before = 688d5754, after = the same tree with this change. 1009 files

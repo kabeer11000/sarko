@@ -423,7 +423,7 @@
   }
   for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) argChecked.add(Node.prototype[k]);
   class Text extends Node {
-    constructor(data) { return document.createTextNode(data === undefined ? '' : data); }
+    constructor(...a) { return document.createTextNode(a[0] === undefined ? '' : a[0]); }
   }
 
   const styleCache = new Map();
@@ -487,7 +487,11 @@
   // the JS path below must run (custom elements or MutationObservers to notify, a bad token).
   const fast = (list, mode, c, force) => (list.name === 'class' ? B.tokens(list.el, mode, c, force) : undefined);
   class ClassList {
-    constructor(el, name = 'class', supported = null) { this.el = el; this.name = name; this.supported = supported; }
+    constructor(...a) {
+      const [el, name = 'class', supported = null] = a;
+      if (!el) throw new TypeError('Illegal constructor');
+      this.el = el; this.name = name; this.supported = supported;
+    }
     get raw() { return Element.prototype.getAttribute.call(this.el, this.name); }
     put(v) { Element.prototype.setAttribute.call(this.el, this.name, v); }
     get list() { return tokens(this.raw); }
@@ -529,6 +533,7 @@
     entries() { return this.list.entries(); }
   }
   Object.defineProperty(ClassList.prototype, Symbol.toStringTag, { value: 'DOMTokenList', configurable: true });
+  Object.defineProperty(ClassList, 'name', { value: 'DOMTokenList', configurable: true });
   // classList[i]. ponytail: getters for the first 64 tokens; more need a native exotic object.
   for (let i = 0; i < 64; i++) Object.defineProperty(ClassList.prototype, i, { get() { return this.list[i]; }, configurable: true });
   // The interface object: pages patch DOMTokenList.prototype (DevTools' dom_extension).
