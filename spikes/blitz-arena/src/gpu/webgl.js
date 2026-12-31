@@ -499,6 +499,7 @@ function extension(ctx, name) {
     });
     case 'OES_standard_derivatives': return ext({ FRAGMENT_SHADER_DERIVATIVE_HINT_OES: 0x8B8B });
     case 'OES_texture_half_float': return ext({ HALF_FLOAT_OES: 0x8D61 });
+    case 'EXT_texture_filter_anisotropic': return ext({ TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF });
     case 'EXT_blend_minmax': return ext({ MIN_EXT: 0x8007, MAX_EXT: 0x8008 });
     case 'WEBGL_depth_texture': return ext({ UNSIGNED_INT_24_8_WEBGL: 0x84FA });
     case 'WEBGL_debug_renderer_info': return ext({ UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 });
@@ -556,10 +557,9 @@ function context(canvas, kind, opts) {
   const v2 = kind === 'webgl2';
   const had = owners.get(canvas);
   if (had) return st(had).v2 === v2 ? had : null;
-  if (!N(OP.adapter)) return null;
   const o = opts && typeof opts === 'object' ? opts : {};
   const b = (v, d) => (v === undefined ? d : !!v);
-  const attrs = { alpha: b(o.alpha, true), depth: b(o.depth, true), stencil: b(o.stencil, false), antialias: false, premultipliedAlpha: b(o.premultipliedAlpha, true),
+  const attrs = { alpha: b(o.alpha, true), depth: b(o.depth, true), stencil: b(o.stencil, false), antialias: b(o.antialias, true), premultipliedAlpha: b(o.premultipliedAlpha, true),
     preserveDrawingBuffer: b(o.preserveDrawingBuffer, false), powerPreference: o.powerPreference || 'default', failIfMajorPerformanceCaveat: b(o.failIfMajorPerformanceCaveat, false), desynchronized: false, xrCompatible: false };
   const id = newContext(canvas, v2 ? 2 : 1, attrs);
   if (!id) return null;

@@ -16,16 +16,29 @@ struct Shared {
     queue: wgpu::Queue,
 }
 
-static SHARED: OnceLock<Shared> = OnceLock::new();
+static SHARED: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
 
-/// render.rs Gpu::open, outside arenas: the renderer's instance, adapter, device and queue.
+fn shared() -> Option<Arc<Shared>> {
+    lock(&SHARED).clone()
+}
+
+/// render.rs Gpu::open, outside arenas: the renderer's instance, adapter, device and queue. The
+/// newest renderer counts: pages still on an older one's device present by readback.
 pub fn share(instance: &wgpu::Instance, adapter: &wgpu::Adapter, device: &wgpu::Device, queue: &wgpu::Queue) {
-    let _ = SHARED.set(Shared { _instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
+    let new = Arc::new(Shared { _instance: instance.clone(), adapter: adapter.clone(), device: device.clone(), queue: queue.clone() });
+    if lock(&SHARED).replace(new).is_some() {
+        super::compose::renderer_changed();
+    }
+}
+
+/// Whether `device` is the current renderer's: a texture of any other must not reach vello.
+pub(super) fn is_renderer(device: &wgpu::Device) -> bool {
+    lock(&SHARED).as_ref().is_some_and(|s| s.device == *device)
 }
 
 /// Wait for the shared device's queue and let wgpu free what was dropped (diagnostics, trims).
 pub fn poll_shared() {
-    if let Some(s) = SHARED.get() {
+    if let Some(s) = shared() {
         let _ = s.device.poll(wgpu::PollType::wait_indefinitely());
     }
 }
@@ -33,8 +46,11 @@ pub fn poll_shared() {
 /// The renderer's adapter, else one opened here (renderer's backend order; CPU renderer,
 /// content processes). Initialised outside every arena.
 fn adapter() -> Option<wgpu::Adapter> {
-    if let Some(s) = SHARED.get() {
+    if let Some(s) = shared() {
         return Some(s.adapter.clone());
+    }
+    if super::gl::remote::on() {
+        return None; // a sandboxed content process cannot open one
     }
     lock(&OWN).get_or_insert_with(|| {
         for (backends, backend_options) in crate::render::instance_order() {
@@ -72,10 +88,10 @@ pub(super) fn reset() {
 }
 
 /// (UNMASKED_VENDOR_WEBGL, UNMASKED_RENDERER_WEBGL): the adapter's vendor and name with the
-/// backend, e.g. ("NVIDIA Corporation", "NVIDIA GeForce GTX 1070 (Dx12)"). Computed once,
-/// outside arenas; the caller gets copies.
-pub fn adapter_desc() -> (String, String) {
-    static DESC: OnceLock<(String, String)> = OnceLock::new();
+/// backend, e.g. ("NVIDIA Corporation", "NVIDIA GeForce GTX 1070 (Dx12)"). None: no adapter here
+/// or, in a content process, in the broker. Computed once, outside arenas; the caller gets copies.
+pub fn adapter_desc() -> Option<(String, String)> {
+    static DESC: OnceLock<Option<(String, String)>> = OnceLock::new();
     crate::arena::outside(|| {
         DESC.get_or_init(|| match adapter().map(|a| a.get_info()) {
             Some(i) => {
@@ -88,9 +104,9 @@ pub fn adapter_desc() -> (String, String) {
                     0x106b => "Apple".to_string(),
                     v => format!("0x{v:04x}"),
                 };
-                (vendor, format!("{} ({:?})", i.name, i.backend))
+                Some((vendor, format!("{} ({:?})", i.name, i.backend)))
             }
-            None => ("sarko".to_string(), "sarko (no GPU adapter)".to_string()),
+            None => super::gl::remote::adapter(),
         })
         .clone()
     })
@@ -101,13 +117,13 @@ pub(super) fn warm() {
     let _ = adapter();
 }
 
-/// Run `f` with error scopes on the renderer's device (wgpu's scopes are per thread, so the
+/// Run `f` with error scopes on `on` (None: the renderer's device; wgpu's scopes are per thread, so the
 /// render thread's errors stay its own): the errors `f` caused there, by GPUErrorFilter index.
-pub(super) fn scoped<R>(f: impl FnOnce() -> R) -> (R, Vec<(u8, String)>) {
-    let Some(s) = SHARED.get() else { return (f(), Vec::new()) };
-    let oom = s.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-    let internal = s.device.push_error_scope(wgpu::ErrorFilter::Internal);
-    let validation = s.device.push_error_scope(wgpu::ErrorFilter::Validation);
+pub(super) fn scoped<R>(on: Option<wgpu::Device>, f: impl FnOnce() -> R) -> (R, Vec<(u8, String)>) {
+    let Some(device) = on.or_else(|| shared().map(|s| s.device.clone())) else { return (f(), Vec::new()) };
+    let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let r = f();
     let mut errs = Vec::new();
     for (k, g) in [(0, validation), (2, internal), (1, oom)] {
@@ -196,7 +212,7 @@ pub(super) fn create_device(v: &V) -> Result<Dev, desc::E> {
     }
     let limits: wgpu::Limits = serde_json::from_value(limits).map_err(|e| desc::E::Type(e.to_string()))?;
     let errs = Arc::new(Mutex::new(Errs::default()));
-    if let Some(s) = SHARED.get().filter(|s| s.device.features().contains(features) && limits.check_limits(&s.device.limits())) {
+    if let Some(s) = shared().filter(|s| s.device.features().contains(features) && limits.check_limits(&s.device.limits())) {
         // Errors on it come back through `scoped` (table::with), not a device callback.
         return Ok(Dev { device: s.device.clone(), queue: s.queue.clone(), errs, shared: true });
     }

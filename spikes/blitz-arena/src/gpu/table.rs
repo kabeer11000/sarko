@@ -136,7 +136,7 @@ pub(super) fn with<R>(slot: usize, f: impl FnOnce(&mut Table) -> R) -> R {
     };
     let t = &mut all[i];
     t.last = None;
-    let (r, errs) = super::device::scoped(|| f(&mut *t));
+    let (r, errs) = super::device::scoped(t.shared_dev(), || f(&mut *t));
     if !errs.is_empty() {
         if let Some(id) = t.last {
             t.dead.insert(id); // an invalid object: never copied from at freeze
@@ -159,7 +159,7 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
         t.remap = saved.iter().map(|s| (s.id, s.mapped)).collect();
         t.rebuilding = true;
         for e in log {
-            let (_, errs) = super::device::scoped(|| t.create(e.op, e.id, e.parent, &e.json));
+            let (_, errs) = super::device::scoped(None, || t.create(e.op, e.id, e.parent, &e.json));
             if !errs.is_empty() {
                 t.dead.insert(e.id);
             }
@@ -173,7 +173,7 @@ pub(super) fn rebuild(slot: usize, log: &[Entry], saved: &[Saved]) -> u64 {
             }
         }
         let bytes: usize = saved.iter().map(|s| s.data.len()).sum();
-        super::device::scoped(|| {
+        super::device::scoped(None, || {
             for s in saved {
                 t.restore(s);
             }
@@ -227,7 +227,7 @@ pub(super) fn freeze(slot: usize, epoch: u64) -> Vec<(u32, Vec<u8>, bool)> {
         return Vec::new();
     }
     let t0 = std::time::Instant::now();
-    let (out, _) = super::device::scoped(|| super::readback::read_all(&t));
+    let (out, _) = super::device::scoped(t.shared_dev(), || super::readback::read_all(&t));
     if std::env::var_os("SARKO_GPU_TRACE").is_some() {
         log::info!(target: "gpu", "froze {} objects, {} KB read back in {:.1} ms", t.objs.len(), out.iter().map(|o| o.1.len()).sum::<usize>() / 1024, t0.elapsed().as_secs_f64() * 1000.0);
     }
@@ -622,9 +622,14 @@ impl Table {
         self.present(dev, tex, alpha)
     }
 
+    /// The renderer's device the last op ran on, if it did.
+    fn shared_dev(&self) -> Option<wgpu::Device> {
+        self.devs.get(&self.cur).filter(|d| d.shared).map(|d| d.device.clone())
+    }
+
     /// (w, h) if canvas texture `tex` of `dev` can be presented through the compositor.
     pub(super) fn compositable(&self, dev: u32, tex: u32) -> Option<(u32, u32)> {
-        self.devs.get(&dev).filter(|d| d.shared)?;
+        self.devs.get(&dev).filter(|d| d.shared && super::device::is_renderer(&d.device))?;
         match self.obj(tex) {
             Some(Obj::Texture { t, .. }) if t.sample_count() == 1 => Some((t.width(), t.height())),
             _ => None,

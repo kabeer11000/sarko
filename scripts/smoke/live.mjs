@@ -33,8 +33,11 @@ const SITES = {
   gemini: { url: 'https://gemini.google.com/app', ready: '[role="textbox"][contenteditable="true"], rich-textarea [contenteditable="true"], textarea', input: '[role="textbox"][contenteditable="true"], rich-textarea [contenteditable="true"], textarea' },
   instagram: { url: 'https://www.instagram.com/accounts/login/', ready: 'input[name="username"], input[name="email"]', input: 'input[name="username"], input[name="email"]' },
   youtube: { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', ready: 'ytd-watch-metadata #title h1', input: 'input[name="search_query"]', dwell: 30000, video: true },
-  maps: { url: 'https://maps.google.com/', ready: '#searchboxinput, input[name="q"]', input: '#searchboxinput, input[name="q"]' },
-  gnar: { url: 'https://wheeler.build/gnar', ready: 'canvas', dwell: 8000 },
+  // The same page with a process per tab (Settings): its frames take another path to the window.
+  'youtube-process': { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', ready: 'ytd-watch-metadata #title h1', input: 'input[name="search_query"]', dwell: 30000, video: true, env: { SARKO_PROCESS: '1' } },
+  maps: { url:'https://maps.google.com/', ready: '#searchboxinput, input[name="q"]', input: '#searchboxinput, input[name="q"]' },
+  gnar: { url: 'https://wheeler.build/gnar', ready: 'canvas', dwell: 20000 },
+  'gnar-process': { url: 'https://wheeler.build/gnar', ready: 'canvas', dwell: 20000, env: { SARKO_PROCESS: '1' } },
 };
 // Local pages: the run is only trusted if `good` and `swap` pass and the others fail as named.
 const page = (body, script = '') => 'data:text/html,' + encodeURIComponent(`<body style="margin:0;font:32px sans-serif"><div id=c><h1 id=ok>smoke fixture</h1><input id=i style="font-size:32px">${'<p>some words on the page</p>'.repeat(8)}</div>${body}<script>${script}</script>`);
@@ -141,6 +144,8 @@ async function run(name, site) {
   };
   delete env.SARKO_JS;
   delete env.SARKO_RENDER;
+  delete env.SARKO_PROCESS; // each site says its mode
+  Object.assign(env, site.env);
   const logFile = join(dir, 'browser.log');
   const fd = openSync(logFile, 'w');
   const proc = spawn(exe, ['--remote-debugging-port=0', '--fresh'], { cwd: dir, env, stdio: ['ignore', fd, fd], windowsHide: true });

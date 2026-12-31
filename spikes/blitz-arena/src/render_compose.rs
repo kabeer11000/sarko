@@ -342,6 +342,9 @@ impl Compositor {
             }
             // Without a texture the item is left out (the main thread lost track).
             let ok = self.held.get(i).is_some_and(|x| (x.tex.width(), x.tex.height()) == (tw, th));
+            if !ok {
+                log::warn!(target: "render", "layer without a texture left out of the page: it may show white");
+            }
             parts.push((body, ok));
         }
         self.held.truncate(parts.len());

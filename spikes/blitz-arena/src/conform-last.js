@@ -75,12 +75,25 @@
   // Operations that check inline (prelude.js argChecked: the hottest ones) are left alone.
   const apply = Reflect.apply, reject = Promise.reject.bind(Promise), checked = g.__sarko_argchecked || new WeakSet();
   delete g.__sarko_argchecked;
-  const required = (o, k, d, n, iface) => {
+  // Brand checks (WebIDL 3.7.6) for the boot-script members of the interfaces in `attrs`.
+  // ponytail: only what can never be a platform object is refused (no `this`, the prototype
+  // itself, a plain object), so objects of another realm always pass; an object of the wrong
+  // interface is not caught. A full check needs a native class per interface.
+  const attrs = g.__sarko_idl_attrs || {};
+  delete g.__sarko_idl_attrs;
+  const gp = Object.getPrototypeOf, OP = Object.prototype;
+  const alien = (t, P) => t === null || t === undefined || t === P || gp(t) === OP;
+  const illegal = () => new TypeError('Illegal invocation');
+  const required = (o, k, d, n, iface, bad) => {
     const f = d.value;
     // Natives (the generated bindings) check their arguments themselves (bindings/sm.rs need).
-    if (!(n > 0) || typeof f !== 'function' || !d.configurable || checked.has(f) || isNative(f)) return f;
+    if (!(n > 0 || bad) || typeof f !== 'function' || !d.configurable || checked.has(f) || isNative(f)) return f;
     const async = (promised[iface] || []).includes(k);
     const w = { [k]() {
+      if (bad && bad(this)) {
+        if (async) return reject(illegal());
+        throw illegal();
+      }
       if (arguments.length < n) {
         const e = new TypeError("Failed to execute '" + k + "' on '" + iface + "': " + n + ' argument' + (n > 1 ? 's' : '') + ' required, but only ' + arguments.length + ' present.');
         if (async) return reject(e);
@@ -93,16 +106,29 @@
     try { Object.defineProperty(o, k, { ...d, value: w }); } catch (e) { return f; }
     return w;
   };
-  const len = (o, ops, iface) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) required(o, k, d, ops[k], iface); } };
+  const len = (o, ops, iface, bad) => { for (const k in ops) { const d = Object.getOwnPropertyDescriptor(o, k); if (d) required(o, k, d, ops[k], iface, bad); } };
+  // Attribute accessors with the same check. `bad(this)` says which `this` is refused.
+  const brand = (o, names, bad) => {
+    for (const k of names) {
+      const d = Object.getOwnPropertyDescriptor(o, k);
+      if (!d || !d.configurable || !d.get || isNative(d.get)) continue;
+      const get = d.get, set = d.set;
+      d.get = Object.getOwnPropertyDescriptor({ get [k]() { if (bad(this)) throw illegal(); return apply(get, this, []); } }, k).get;
+      if (set && !isNative(set)) d.set = Object.getOwnPropertyDescriptor({ set [k](v) { if (bad(this)) throw illegal(); apply(set, this, [v]); } }, k).set;
+      Object.defineProperty(o, k, d);
+    }
+  };
 
   // One pass over the global (it has ~700 properties): @@toStringTag, enumerability, names.
   // Engine plumbing (__sarko_*, __n) stays reachable for the host but hidden. Then Window's
   // operation lengths.
   conform(g, true);
+  // Window's members are own properties of the global; an unqualified call has no `this`.
+  const foreign = (t) => t !== g && t !== null && t !== undefined && gp(t) === OP;
   const winLen = lengths.Window || {};
   for (const k in winLen) {
     const d = !/^[A-Z]/.test(k) && Object.getOwnPropertyDescriptor(g, k);
-    if (d && 'value' in d) required(g, k, d, winLen[k], 'Window');
+    if (d && 'value' in d) required(g, k, d, winLen[k], 'Window', attrs.Window && foreign);
   }
   if (g.Document) Object.defineProperty(g.Document.prototype, Symbol.toStringTag, { value: 'HTMLDocument', configurable: true });
   if (g.History) conform(g.History.prototype);
@@ -111,8 +137,14 @@
     if (n === 'Window') continue;
     // Lazily built APIs (canvas, WebGL, ...) stay unbuilt: a getter is skipped, not called.
     const d = Object.getOwnPropertyDescriptor(g, n), C = d && d.value;
-    if (typeof C === 'function') { conform(C.prototype); conform(C); len(C.prototype, lengths[n], n); }
+    if (typeof C === 'function') {
+      const P = C.prototype, names = Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null;
+      const bad = names ? (t) => alien(t, P) : null;
+      conform(P); conform(C); len(P, lengths[n], n, bad);
+      if (bad) brand(P, names, bad);
+    }
   }
+  brand(g, (attrs.Window || []).filter((k) => !/^[A-Z]/.test(k)), foreign);
   // Constructors (WebIDL overload resolution, as for operations): an interface object a boot
   // script made is replaced by a function that checks the count and constructs the original
   // with the caller's new.target, sharing its prototype object (so instances the boot scripts

@@ -9,7 +9,8 @@
 //!   length) and checked against the broker's own pack mapping;
 //! - every other blob (web fonts, decoded images, filter images) goes over once per process
 //!   with its id; the broker keeps it until the content process says to forget it (unused for
-//!   `KEEP` frames).
+//!   `KEEP` frames);
+//! - a WebGL canvas is named by its node: the broker drew it (gpu/gl/remote.rs) and has the texture.
 //!
 //! The content process is untrusted: decoding never panics, and resource indices and ranges
 //! are checked against the decoded streams (vello indexes with them on the broker's CPU side).
@@ -56,10 +57,17 @@ pub struct Rx {
     /// keeps hitting across frames and processes.
     pinned: HashMap<(usize, usize), Blob<u8>>,
     pack: Arc<Vec<&'static [u8]>>,
+    /// The process's key for its WebGL canvases (gpu/gl/remote.rs `owner`).
+    slot: usize,
 }
 
 fn pinned(addr: usize) -> bool {
     (pack::PACK_BASE..pack::PACK_BASE + pack::FILES.len() * (32 << 20)).contains(&addr)
+}
+
+/// The canvas a stand-in blob is for (gpu/compose.rs `stand_in`; those hold no bytes).
+fn canvas(b: &Blob<u8>) -> Option<u64> {
+    if b.data().is_empty() { crate::gpu::node_of(b.id()) } else { None }
 }
 
 /// Writes into the section; `ok` turns false once it is full (the frame then goes as pixels).
@@ -119,6 +127,9 @@ impl Out<'_> {
             self.u8(0);
             self.u64(d.as_ptr() as u64);
             self.u64(d.len() as u64);
+        } else if let Some(node) = canvas(b) {
+            self.u8(2);
+            self.u64(node);
         } else {
             self.u8(1);
             self.u64(b.id());
@@ -155,7 +166,7 @@ impl Tx {
         let mut fresh: Vec<&Blob<u8>> = Vec::new();
         let images = r.patches.iter().filter_map(|p| if let Patch::Image { image, .. } = p { Some(&image.data) } else { None });
         for b in images.chain(r.glyph_runs.iter().map(|g| &g.font.data)) {
-            if !pinned(b.data().as_ptr() as usize) && !self.sent.contains_key(&b.id()) && !fresh.iter().any(|f| f.id() == b.id()) {
+            if !pinned(b.data().as_ptr() as usize) && !self.sent.contains_key(&b.id()) && canvas(b).is_none() && !fresh.iter().any(|f| f.id() == b.id()) {
                 fresh.push(b);
             }
         }
@@ -424,8 +435,31 @@ fn color_space(v: u8) -> io::Result<ColorSpaceTag> {
 }
 
 impl Rx {
-    pub fn new(pack: Arc<Vec<&'static [u8]>>) -> Rx {
-        Rx { blobs: HashMap::new(), pinned: HashMap::new(), pack }
+    pub fn new(pack: Arc<Vec<&'static [u8]>>, slot: usize) -> Rx {
+        Rx { blobs: HashMap::new(), pinned: HashMap::new(), pack, slot }
+    }
+
+    /// The image a patch draws: a blob sent before, or a WebGL canvas.
+    fn image(&mut self, i: &mut In) -> io::Result<ImageData> {
+        let node = (i.0.first() == Some(&2)).then(|| i.u8().and_then(|_| i.u64())).transpose()?;
+        let data = if node.is_none() { self.blob(i)? } else { Blob::new(Arc::new(Vec::<u8>::new())) };
+        let format = if i.u8()? == 0 { ImageFormat::Rgba8 } else { ImageFormat::Bgra8 };
+        let alpha_type = if i.u8()? == 0 { ImageAlphaType::Alpha } else { ImageAlphaType::AlphaPremultiplied };
+        let (width, height) = (i.u32()?, i.u32()?);
+        if let Some(node) = node {
+            if width.max(height) > 8192 {
+                return Err(bad());
+            }
+            // Another size (a resize between the two messages) or not presented yet: vello draws
+            // an image without bytes or texture as transparent.
+            let shown = crate::gpu::image(self.slot, node).filter(|c| (c.width, c.height) == (width, height));
+            return Ok(shown.unwrap_or(ImageData { data, format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height }));
+        }
+        // vello reads width * height pixels from the blob.
+        if (width as usize).checked_mul(height as usize).and_then(|p| p.checked_mul(4)).is_none_or(|n| n > data.data().len()) {
+            return Err(bad());
+        }
+        Ok(ImageData { data, format, alpha_type, width, height })
     }
 
     fn blob(&mut self, i: &mut In) -> io::Result<Blob<u8>> {
@@ -452,6 +486,12 @@ impl Rx {
     /// Decode a frame of either kind: `scene` is what is under the first video, `overs` the
     /// videos. Returns the frame size.
     pub fn decode_frame(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>) -> io::Result<(u32, u32)> {
+        let size = self.decode_parts(b, scene, overs)?;
+        crate::gpu::retire(self.slot);
+        Ok(size)
+    }
+
+    fn decode_parts(&mut self, b: &[u8], scene: &mut vello::Scene, overs: &mut Vec<Over>) -> io::Result<(u32, u32)> {
         overs.clear();
         let mut i = In(b);
         if i.u32()? != CUT {
@@ -528,15 +568,7 @@ impl Rx {
                 1 => Patch::GlyphRun { index: i.usize()? },
                 2 => {
                     let draw_data_offset = i.usize()?;
-                    let data = self.blob(&mut i)?;
-                    let format = if i.u8()? == 0 { ImageFormat::Rgba8 } else { ImageFormat::Bgra8 };
-                    let alpha_type = if i.u8()? == 0 { ImageAlphaType::Alpha } else { ImageAlphaType::AlphaPremultiplied };
-                    let (width, height) = (i.u32()?, i.u32()?);
-                    // vello reads width * height pixels from the blob.
-                    if (width as usize).checked_mul(height as usize).and_then(|p| p.checked_mul(4)).is_none_or(|n| n > data.data().len()) {
-                        return Err(bad());
-                    }
-                    Patch::Image { draw_data_offset, image: ImageData { data, format, alpha_type, width, height } }
+                    Patch::Image { draw_data_offset, image: self.image(&mut i)? }
                 }
                 _ => return Err(bad()),
             });
@@ -603,7 +635,7 @@ mod tests {
         let mut buf = vec![0u8; 1 << 16];
         let mut tx = Tx::default();
         let n = tx.encode(&s, 10, 20, &mut buf).unwrap();
-        let mut rx = Rx::new(Arc::new(Vec::new()));
+        let mut rx = Rx::new(Arc::new(Vec::new()), 0);
         let mut out = vello::Scene::new();
         assert_eq!(rx.decode(&buf[..n], &mut out).unwrap(), (10, 20));
         let (a, b) = (s.encoding(), out.encoding());

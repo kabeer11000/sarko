@@ -426,6 +426,13 @@ pub fn serve(mut s: TcpStream) {
         "/blank" => ("200 OK", "text/html", "", "<!doctype html><title>opener</title><script>document.body</script><a href='/tall' target='_blank' style='position:fixed;left:0;top:0;width:200px;height:100px'>go</a>".to_string()),
         "/open" => ("200 OK", "text/html", "", "<!doctype html><title>opener</title><button onclick=\"window.open('/tall')\" style='position:fixed;left:0;top:0;width:200px;height:100px'>go</button>".to_string()),
         "/dpr" => ("200 OK", "text/html", "", "<!doctype html><title>d</title><body style='font:20px sans-serif'><div style='width:300px;height:100px;background:#2457c5'></div><p>Text at a device scale, 0123456789</p><script>setInterval(() => { document.title = 'dpr ' + devicePixelRatio; }, 50);</script>".to_string()),
+        // Over the 40 MB a content process may send: a document that size must still reach it.
+        "/big" => ("200 OK", "text/html", "", format!("<!doctype html><title>big</title><!--{}-->", "x".repeat(41 << 20))),
+        "/poll" => ("200 OK", "text/html", "", "<!doctype html><title>poll</title><script>fetch('/hold').catch(() => {});</script>".to_string()),
+        "/hold" => {
+            std::thread::sleep(Duration::from_secs(60));
+            ("200 OK", "text/plain", "", String::new())
+        }
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
@@ -715,6 +722,7 @@ pub fn shell(exe: PathBuf, app: &mut Browser) -> bool {
     super::proc_parity::run(app, &base, &tall, &mut check);
 
     super::proc_media::run(app, &mut check);
+    super::proc_gl::run(app, &mut check);
     app.app.activate(0);
     until(app, settled);
 

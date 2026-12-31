@@ -9,6 +9,7 @@
 use super::{enabled, mut_lock};
 use crate::engine::Root;
 use serde_json::json;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone)]
@@ -26,6 +27,66 @@ pub(super) struct Reg {
 }
 
 pub(super) static REGS: Mutex<Vec<Reg>> = Mutex::new(Vec::new());
+/// Bumped on every change to `REGS`: content processes are told again (`sync`).
+static GEN: AtomicU64 = AtomicU64::new(0);
+/// The method that carries the registrations to a content process.
+const SET: &str = "Sarko.setInjections";
+
+pub(super) fn add(reg: Reg) {
+    mut_lock(&REGS).push(reg);
+    GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Broker: tell `c` what goes into the documents of the tab it shows, if that changed.
+pub(crate) fn sync(c: &crate::ipc::broker::Content) {
+    let tab = c.tab.load(Ordering::Relaxed);
+    if tab == 0 {
+        return; // a spare: it has no tab yet
+    }
+    let now = GEN.load(Ordering::Relaxed);
+    if c.injected.swap(now, Ordering::Relaxed) == now {
+        return;
+    }
+    let (mut scripts, mut bindings) = (Vec::new(), Vec::new());
+    for r in mut_lock(&REGS).iter().filter(|r| r.tab == tab) {
+        match &r.what {
+            What::Script(_, s) => scripts.push(s.clone()),
+            What::Binding(n) => bindings.push(n.clone()),
+        }
+    }
+    let text = json!({ "method": SET, "params": { "scripts": scripts, "bindings": bindings } }).to_string();
+    let _ = c.write_msg(&crate::ipc::Msg::Cdp { conn: super::remote::EVENTS, session: String::new(), text });
+}
+
+/// Content process: take the broker's registrations for its one tab. New bindings also go into
+/// the document that is showing.
+/// ponytail: `runImmediately` scripts do not run in a document that is already there.
+pub(super) fn replace(app: &mut crate::engine::App, msg: &serde_json::Value) {
+    if msg["method"] != SET {
+        return;
+    }
+    let list = |key: &str| msg["params"][key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>();
+    let (scripts, bindings) = (list("scripts"), list("bindings"));
+    let tab = crate::ipc::content::TAB;
+    let new: Vec<&String> = {
+        let mut regs = mut_lock(&REGS);
+        let new = bindings.iter().filter(|n| !regs.iter().any(|r| matches!(&r.what, What::Binding(o) if o == *n))).collect();
+        regs.clear();
+        let what = scripts.into_iter().map(|s| What::Script(0, s)).chain(bindings.iter().cloned().map(What::Binding));
+        regs.extend(what.map(|what| Reg { conn: super::remote::EVENTS, session: String::new(), tab, what }));
+        new
+    };
+    let Some(t) = app.tabs.first() else { return };
+    if let (Some(a), Some(r)) = (t.arena(), t.root()) {
+        let top = r as *mut Root;
+        a.enter(|| {
+            for f in crate::frames::documents(top) {
+                run(f, new.iter().map(|n| n.as_str()), std::iter::empty());
+            }
+        });
+    }
+}
+
 /// Binding calls not yet sent: (tab, name, payload).
 pub(super) static CALLS: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
 
@@ -90,4 +151,5 @@ pub(super) fn called(p: *mut Root, name: &str, payload: &str) {
 /// Drop the registrations `gone` picks (session end, tab closed, remove commands).
 pub(super) fn forget(gone: impl Fn(&Reg) -> bool) {
     mut_lock(&REGS).retain(|r| !gone(r));
+    GEN.fetch_add(1, Ordering::Relaxed);
 }

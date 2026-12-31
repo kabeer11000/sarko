@@ -69,6 +69,12 @@ impl Renderer {
         true
     }
 
+    /// Tests: the frame painted and not yet presented holds a compositor page that goes to the
+    /// screen by itself, not through vello with the rest of the frame.
+    pub fn composites_alone(&self) -> bool {
+        matches!(&self.backend, Backend::Gpu(g) if g.frame.layers.is_some() && !g.frame.list.overlay)
+    }
+
     /// The recorder: the frame's scenes cut at its videos, if it has any. What was painted
     /// after the document (in `scene()`) goes above the last one. None: `scene()` is all.
     pub(crate) fn take_video_parts(&mut self) -> Option<(vello::Scene, Vec<Over>)> {

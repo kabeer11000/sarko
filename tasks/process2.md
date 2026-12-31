@@ -476,3 +476,41 @@ Left:
 Window-up time, the ACL problem and most of the start cost are gone. Against it: the 150%
 first-page gap above, memory (section 8), and the "still differs" list. Owner's call.
 
+
+## 10. Process-mode bug pass, 2026-12-31 (not committed; default stays single-process)
+
+Fixed: a response over 40 MB killed the content process in a reload loop (`ipc::recv_broker`);
+CDP init scripts and bindings did not reach content processes (`devtools/inject.rs` `sync`);
+a page's open `fetch()` counted as loading, so polling pages never finished or slept
+(`ipc/content.rs`); auto-sleep took process tabs that were playing audio (`engine.rs`).
+
+Open, blocks the default: no WebGL or WebGPU in a content process (both false; true in one
+process); YouTube watch page flashes blank in process mode (live smoke: process 5/5 FAIL, some
+ending blank; one process 2/2 PASS; skipping the paint while `hold_paint` did not help);
+`gnar` needs WebGL. Start-up was not re-measured (section 9 numbers stand).
+
+Real window, GTX 1070, shared desktop, one process / process per tab:
+wheel to present 6.9-9.1 / 7.5-9.2 ms; tab switch 11.9-12.8 / 7.8-9.8 ms; hibernate
+2.2-2.7 / 8.3-10.7 ms; revive call 5-6 / 26-32 ms; private memory 1 tab 387 / 339 MB, 5 tabs
+772 / 740 MB; private working set 180 / 206 and 458 / 555 MB.
+
+## 11. White flashes with a video, 2026-12-31 (not committed)
+
+Cause: `remote.rs` `remote_paint` filled the page region white before `paint_remote` added the
+compositor's page. The page layer then overlapped a layer, so `LayerList` marked every video
+frame `overlay` and `render_gpu.rs` sent the whole frame through vello, with the composite bound
+as an image (`override_image`), instead of copying the composite straight to the window. That
+path intermittently drew the page white. The fill now happens only when there is no compositor
+page. In-process pages never had the fill.
+
+Proof: `--selftest --process` "media: the video page's composite is not drawn over another
+layer" fails with the fill restored. Live YouTube in process mode: 4 of 4 runs flashed before,
+3 of 3 passed after (one run each of `youtube,youtube,youtube`).
+
+Not explained: why vello's image path drops the composite for a few frames (not an overflow, not
+a missing item texture: both were logged; image atlas pressure is a guess). The same path is
+still used when something overlaps a video page (load bar, menu, popup), in both modes; it may
+be the single-process YouTube flash of quality-gates.md "Live smoke".
+
+The live smoke now has `youtube-process` beside `youtube`, and a run in process mode reports the
+telemetry event `session: process per tab`.

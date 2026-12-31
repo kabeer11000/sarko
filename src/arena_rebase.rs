@@ -29,7 +29,7 @@
 //! hibernate (E), background file rebase after a reboot (G).
 
 use super::*;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, AtomicU8};
 
 /// Last rebase in this process: (words patched, microseconds, modules with another version,
 /// words that could not be moved), for selftests and logs.
@@ -343,61 +343,61 @@ unsafe fn patch(addr: usize, len: usize, state: u32, moves: &[Move]) -> (usize, 
     (hits.len(), lost)
 }
 
-/// Per slot: a background file rebase (`start_file_rebase`) is running.
-static REBASING: [std::sync::atomic::AtomicBool; MAX_SLOTS] = [const { std::sync::atomic::AtomicBool::new(false) }; MAX_SLOTS];
-/// What a background rebase made the file record.
-type Rebased = (u64, Vec<Module>, SnapLayout);
-/// Per slot: the result of a finished background rebase.
-static REBASED: [std::sync::Mutex<Option<Rebased>>; MAX_SLOTS] = [const { std::sync::Mutex::new(None) }; MAX_SLOTS];
+const IDLE: u8 = 0;
+const QUEUED: u8 = 1;
+const RUNNING: u8 = 2;
+/// Per slot: the state of its background file rebase (`start_file_rebase`).
+static REBASING: [AtomicU8; MAX_SLOTS] = [const { AtomicU8::new(IDLE) }; MAX_SLOTS];
 
-/// Rebase the snapshot file `f` (described by `info`) on a helper thread if its images moved.
-/// Only plain deltas: a snapshot pointing into an updated DLL is left to the revive, which
-/// can refuse it.
-pub(super) fn start_file_rebase(f: File, info: SnapInfo, writable: bool) {
-    let moves = moves(info.code_addr, &info.modules);
-    if moves.is_empty() || !writable || moves.iter().any(|m| m.remap.is_some()) || ambiguous(&moves) || REBASING[info.slot].swap(true, Ordering::AcqRel) {
+/// Rebase `slot`'s snapshot file on a helper thread if its images moved; `open` (run there)
+/// opens and checks it. Only plain deltas: a snapshot pointing into an updated DLL is left to
+/// the revive, which can refuse it.
+pub(super) fn start_file_rebase(slot: usize, open: impl FnOnce() -> Option<(File, SnapInfo)> + Send + 'static) {
+    if REBASING[slot].compare_exchange(IDLE, QUEUED, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
     }
-    let slot = info.slot;
     let job = move || {
         // One file at a time: a restore with many tabs must not read them all at once.
         static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let t = std::time::Instant::now();
-        let r = rebase_file(&f, &info, &moves);
-        match &r {
-            Ok(Some(_)) => log::info!(target: "arena", "slot {slot}: snapshot file rebased in {:.1} ms", t.elapsed().as_secs_f64() * 1e3),
-            Ok(None) => {}
-            Err(e) => log::warn!(target: "arena", "slot {slot}: background rebase failed: {e}"),
+        // Cancelled: a revive got there first and rebases in memory (`settle`).
+        if REBASING[slot].compare_exchange(QUEUED, RUNNING, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return;
         }
-        *REBASED[slot].lock().unwrap_or_else(|e| e.into_inner()) = r.ok().flatten();
-        REBASING[slot].store(false, Ordering::Release);
+        if let Some((f, info)) = open() {
+            let moves = moves(info.code_addr, &info.modules);
+            if !moves.is_empty() && !moves.iter().any(|m| m.remap.is_some()) && !ambiguous(&moves) {
+                let t = std::time::Instant::now();
+                match rebase_file(&f, &info, &moves) {
+                    Ok(true) => log::info!(target: "arena", "slot {slot}: snapshot file rebased in {:.1} ms", t.elapsed().as_secs_f64() * 1e3),
+                    Ok(false) => {}
+                    Err(e) => log::warn!(target: "arena", "slot {slot}: background rebase failed: {e}"),
+                }
+            }
+        }
+        REBASING[slot].store(IDLE, Ordering::Release);
     };
     let spawned = outside(|| std::thread::Builder::new().name("arena-rebase".into()).spawn(job).is_ok());
     if !spawned {
-        REBASING[slot].store(false, Ordering::Release);
+        REBASING[slot].store(IDLE, Ordering::Release);
     }
 }
 
-/// Before mapping `info`'s snapshot: wait for a background rebase of its slot and take what it
-/// wrote, so the revive does not move the values a second time.
-pub(super) fn finish_file_rebase(info: &mut SnapInfo) {
-    while REBASING[info.slot].load(Ordering::Acquire) {
+/// Before a revive opens `slot`'s file: cancel a queued background rebase, wait for a running
+/// one (it rewrites the file).
+pub(super) fn settle(slot: usize) {
+    let _ = REBASING[slot].compare_exchange(QUEUED, IDLE, Ordering::AcqRel, Ordering::Acquire);
+    while REBASING[slot].load(Ordering::Acquire) != IDLE {
         std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    if let Some((code, modules, layout)) = REBASED[info.slot].lock().unwrap_or_else(|e| e.into_inner()).take() {
-        info.code_addr = code;
-        info.modules = modules;
-        info.layout = layout;
     }
 }
 
 /// Move the values of every stored run in the file, then record this process's exe and
 /// modules. The footer is cleared first and written last: a crash part-way leaves a file that
-/// fails to open (the tab reloads with its page state), never a half-moved one. Ok(None): the
-/// new table would not fit (the revive rebases instead). Err also for a damaged file: moving
-/// values would give damaged pages new checksums.
-fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<Rebased>> {
+/// fails to open (the tab reloads with its page state), never a half-moved one. Ok(false):
+/// the new table would not fit (the revive rebases instead). Err also for a damaged file:
+/// moving values would give damaged pages new checksums.
+fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<bool> {
     let table_off = (info.data_chunks * GRAN) as u64;
     // Where the images are now (no test hooks: the values were just moved there).
     let now = outside(os::modules);
@@ -405,7 +405,7 @@ fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<R
     let mut new_sums = info.layout.sums.get().ok_or_else(damaged)?.clone();
     let table = encode_table(&info.layout, &now);
     if table_off + table.len() as u64 + 16 > info.file_len {
-        return Ok(None);
+        return Ok(false);
     }
     write_at(f, &[0; 16], info.file_len - 16)?;
     let mut at_sum = 0; // index of the run's first page in the sums
@@ -471,7 +471,7 @@ fn rebase_file(f: &File, info: &SnapInfo, moves: &[Move]) -> io::Result<Option<R
     table.extend(FOOTER_MAGIC.to_le_bytes());
     write_at(f, &table, table_off)?;
     f.sync_data()?;
-    Ok(Some((code, now, layout)))
+    Ok(true)
 }
 
 /// Test hook `SARKO_TEST_DLL_SHIFT=<hex>`: a hibernation records every module that much

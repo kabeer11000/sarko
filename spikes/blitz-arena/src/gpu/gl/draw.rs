@@ -4,26 +4,18 @@
 //! Entry points for clears and reads forward to pass.rs.
 
 use super::api::A;
+use super::attrs::{attr_bytes, elem_bytes, stride};
 use super::api_tex::{att_image, status};
 use super::format::Kind;
 use super::k::*;
 use super::out::GlOut;
 use super::pass::{self, ClearVals, Targets};
 use super::program::shape;
-use super::{cap_bit, Attr, Ctx};
+use super::{cap_bit, Ctx};
 use crate::js::Ret;
-use std::hash::{Hash, Hasher};
 use vello::wgpu;
 
 pub use pass::read_format;
-
-pub fn attr_bytes(ty: u32) -> u32 {
-    match ty {
-        BYTE | UNSIGNED_BYTE => 1,
-        SHORT | UNSIGNED_SHORT | HALF_FLOAT => 2,
-        _ => 4,
-    }
-}
 
 fn on(c: &Ctx, cap: u32) -> bool {
     c.raster.caps & cap_bit(cap).unwrap_or(0) != 0
@@ -119,7 +111,7 @@ pub fn blit(slot: usize, ctx: u32, c: &mut Ctx, a: &A) {
     if let Err(e) = blit_check(c, a) {
         return c.error(e);
     }
-    pass::with(slot, ctx, c, |o, c| pass::blit(o, c, a));
+    pass::with(slot, ctx, c, |o, c| super::blit::blit(o, c, a));
 }
 
 /// Component type of the color buffer draw buffer `i` writes (None: no buffer).
@@ -279,8 +271,7 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
                 continue;
             }
             let Some(b) = c.bufs.get(&at.buf).filter(|_| at.buf != 0) else { return c.error(INVALID_OPERATION) };
-            let elem = (at.size * attr_bytes(at.ty)) as u64;
-            let stride = if at.stride == 0 { elem } else { at.stride as u64 };
+            let (elem, stride) = (elem_bytes(at), stride(at));
             let n = if at.divisor == 0 { max_vertex.map(|m| m + 1) } else { (instances > 0).then(|| (instances as u64).div_ceil(at.divisor as u64)) };
             if let Some(n) = n.filter(|n| *n > 0) {
                 if at.offset + (n - 1) * stride + elem > b.data.len() as u64 {
@@ -294,55 +285,6 @@ pub fn draw(slot: usize, ctx: u32, c: &mut Ctx, a: &A, indexed: bool) {
     }
     let d = Draw { mode, first: first as u32, count: count as u32, instances: instances as u32, index: indexed.then_some((ty, offset as u64)) };
     pass::with(slot, ctx, c, |o, c| exec(o, c, &d));
-}
-
-pub fn vertex_format(at: &Attr) -> Option<wgpu::VertexFormat> {
-    use wgpu::VertexFormat as V;
-    Some(match (at.ty, at.size, at.norm, at.int) {
-        (FLOAT, 1, ..) => V::Float32,
-        (FLOAT, 2, ..) => V::Float32x2,
-        (FLOAT, 3, ..) => V::Float32x3,
-        (FLOAT, 4, ..) => V::Float32x4,
-        (HALF_FLOAT, 1, ..) => V::Float16,
-        (HALF_FLOAT, 2, ..) => V::Float16x2,
-        (HALF_FLOAT, 4, ..) => V::Float16x4,
-        (UNSIGNED_BYTE, 1, true, _) => V::Unorm8,
-        (UNSIGNED_BYTE, 2, true, _) => V::Unorm8x2,
-        (UNSIGNED_BYTE, 3 | 4, true, _) => V::Unorm8x4,
-        (BYTE, 1, true, _) => V::Snorm8,
-        (BYTE, 2, true, _) => V::Snorm8x2,
-        (BYTE, 3 | 4, true, _) => V::Snorm8x4,
-        (UNSIGNED_SHORT, 1, true, _) => V::Unorm16,
-        (UNSIGNED_SHORT, 2, true, _) => V::Unorm16x2,
-        (UNSIGNED_SHORT, 3 | 4, true, _) => V::Unorm16x4,
-        (SHORT, 1, true, _) => V::Snorm16,
-        (SHORT, 2, true, _) => V::Snorm16x2,
-        (SHORT, 3 | 4, true, _) => V::Snorm16x4,
-        (UNSIGNED_BYTE, 1, false, true) => V::Uint8,
-        (UNSIGNED_BYTE, 2, false, true) => V::Uint8x2,
-        (UNSIGNED_BYTE, 3 | 4, false, true) => V::Uint8x4,
-        (BYTE, 1, false, true) => V::Sint8,
-        (BYTE, 2, false, true) => V::Sint8x2,
-        (BYTE, 3 | 4, false, true) => V::Sint8x4,
-        (UNSIGNED_SHORT, 1, false, true) => V::Uint16,
-        (UNSIGNED_SHORT, 2, false, true) => V::Uint16x2,
-        (UNSIGNED_SHORT, 3 | 4, false, true) => V::Uint16x4,
-        (SHORT, 1, false, true) => V::Sint16,
-        (SHORT, 2, false, true) => V::Sint16x2,
-        (SHORT, 3 | 4, false, true) => V::Sint16x4,
-        (INT, 1, ..) => V::Sint32,
-        (INT, 2, ..) => V::Sint32x2,
-        (INT, 3, ..) => V::Sint32x3,
-        (INT, 4, ..) => V::Sint32x4,
-        (UNSIGNED_INT, 1, ..) => V::Uint32,
-        (UNSIGNED_INT, 2, ..) => V::Uint32x2,
-        (UNSIGNED_INT, 3, ..) => V::Uint32x3,
-        (UNSIGNED_INT, 4, ..) => V::Uint32x4,
-        (UNSIGNED_INT_2_10_10_10_REV, 4, true, _) => V::Unorm10_10_10_2,
-        // ponytail: non-normalized 8/16-bit data read as float (GL converts; WebGPU has no such
-        // format) would need a shader-side conversion; not drawn.
-        _ => return None,
-    })
 }
 
 fn blend_factor(f: u32) -> wgpu::BlendFactor {
@@ -433,7 +375,7 @@ pub fn targets_state(c: &Ctx, t: &Targets, outputs: &[(u32, Kind)]) -> Vec<Optio
 }
 
 pub fn depth_state(c: &Ctx, t: &Targets, triangles: bool) -> Option<wgpu::DepthStencilState> {
-    let (_, f) = t.ds.as_ref()?;
+    let f = &t.ds.as_ref()?.format;
     let r = c.raster;
     let depth = on(c, DEPTH_TEST) && f.has_depth_aspect();
     let stencil = on(c, STENCIL_TEST) && f.has_stencil_aspect();
@@ -450,13 +392,5 @@ pub fn depth_state(c: &Ctx, t: &Targets, triangles: bool) -> Option<wgpu::DepthS
         },
         bias: if off { wgpu::DepthBiasState { constant: r.polygon_offset[1] as i32, slope_scale: r.polygon_offset[0], clamp: 0.0 } } else { Default::default() },
     })
-}
-
-pub fn key_of(parts: &[&dyn std::fmt::Debug]) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for p in parts {
-        format!("{p:?}").hash(&mut h);
-    }
-    h.finish()
 }
 

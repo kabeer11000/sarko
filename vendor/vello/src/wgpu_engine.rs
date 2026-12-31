@@ -546,6 +546,27 @@ impl WgpuEngine {
                         .block_copy_size(None)
                         .expect("ImageFormat must have a valid block size");
                     if let Some(overrider) = self.image_overrides.get(&image.data.id()) {
+                        // sarko patch: a texture smaller than the image would fail wgpu's
+                        // validation, which ends the process: draw it as transparent instead.
+                        let have = overrider
+                            .texture
+                            .size()
+                            .mip_level_size(overrider.mip_level, overrider.texture.dimension());
+                        if have.width < overrider.origin.x + image.width
+                            || have.height < overrider.origin.y + image.height
+                        {
+                            eprintln!(
+                                "vello: skipped image {} ({}x{}): its texture is {}x{} {:?} {:?}",
+                                image.data.id(),
+                                image.width,
+                                image.height,
+                                have.width,
+                                have.height,
+                                overrider.texture.format(),
+                                overrider.texture.usage()
+                            );
+                            continue;
+                        }
                         encoder.copy_texture_to_texture(
                             wgpu::TexelCopyTextureInfo {
                                 texture: &overrider.texture,

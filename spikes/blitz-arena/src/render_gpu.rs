@@ -232,6 +232,7 @@ impl GpuRender {
         match &mut self.target {
             Target::Surface { surface, config, view, .. } => {
                 *view = target_view(&self.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING);
+                log::info!(target: "render", "window surface resized from {}x{} to {w}x{h}", config.width, config.height);
                 (config.width, config.height) = (w, h);
                 surface.configure(&self.device, config);
             }
@@ -311,7 +312,7 @@ impl GpuRender {
         // take_repaint (bench, probes).
         self.repaint |= self.overflowed(false);
         self.forget_hidden();
-        crate::gpu::sync_overrides(&mut self.vello); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
+        crate::gpu::sync_overrides(&mut self.vello, &self.device); // gpu-apis: WebGPU canvases (src/gpu/compose.rs)
         let (w, h) = (f.w, f.h);
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
         f.times = RenderTimes::default();
@@ -649,12 +650,17 @@ impl GpuRender {
                 let tex = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        // The window can show white until the next present: say so (telemetry).
+                        log::warn!(target: "render", "window surface lost or outdated: reconfigured");
                         surface.configure(device, config);
                         self.repaint = true;
                         self.held.clear();
                         return;
                     }
-                    _ => {
+                    other => {
+                        if !matches!(other, wgpu::CurrentSurfaceTexture::Occluded) {
+                            log::warn!(target: "render", "window surface gave no image (timeout or invalid): frame not shown");
+                        }
                         self.held.clear(); // not on screen: a repeat must not be skipped
                         return; // timeout / occluded: skip this frame
                     }

@@ -676,6 +676,8 @@ pub struct Hibernated {
     claim: Claim,
     /// The snapshot as the hibernate left it, still open (see `snapshot::Kept`).
     kept: Option<snapshot::Kept>,
+    /// (user word, value) the file must hold for the revive (`deferred`: not read yet).
+    want: Option<(usize, usize)>,
 }
 
 /// Identifies the exact binary: snapshots contain raw code pointers, so they only make

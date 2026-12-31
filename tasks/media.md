@@ -194,3 +194,17 @@ again (HTML clears the show-poster flag for good on play).
 
 Slow-frame log line: ends in `| why: name=ms` for input steps, wake, sleep steps and idle GC
 (framelog.rs `Cause`); slow turns that paint nothing now log a `turn ... nothing painted` line.
+
+## Whole window flashes white during playback (2026-12-31, open: not reproduced)
+
+Owner's laptop (Intel UHD, DX12, 1920x1008). Not reproduced on a GTX 1070 or WARP with a local
+page (progressive and MSE; loading bar, animation, scroll, video under opacity and rotation, menu
+open, scales 1.0 and 1.5, tiny vello buffers, CPU renderer) or signed-out YouTube: no white frame
+after load in PrintWindow samples (about 30 a second; on-screen-only faults such as overlay plane
+flicker cannot show there). Fullscreen and maximize were not tried.
+
+Added log lines to read from the laptop (warn and error ones also reach telemetry):
+`window surface lost or outdated: reconfigured`, `window surface gave no image`,
+`GPU device lost`, `layer without a texture left out of the page`, and (info, local log)
+`window surface resized`. A flash with none of them points at the presentation path or driver;
+next steps there: try `SARKO_DCOMP=1`, or sample the shown frame on the render side.

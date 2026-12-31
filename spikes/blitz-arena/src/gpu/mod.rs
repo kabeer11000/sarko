@@ -22,7 +22,7 @@ pub mod gl;
 mod readback;
 pub mod selftest;
 mod table;
-pub use compose::{is_stand_in, mirror_blob, sync_overrides};
+pub use compose::{image, is_stand_in, mirror_blob, node_of, retire, sync_overrides};
 pub use device::{poll_shared, share};
 
 use crate::arena;
@@ -226,7 +226,7 @@ pub(crate) fn canvas_pixels(p: *mut Root, node: u64) -> Option<(u32, u32, Blob<u
 /// web::on_revive: a tab that used WebGPU will rebuild its objects on first use; open the
 /// adapter (hundreds of ms in a fresh process: instance + driver load) off the page thread now.
 pub fn on_revive(p: *mut Root) {
-    if peek(p).is_some_and(|s| !s.log.is_empty()) {
+    if !gl::remote::on() && peek(p).is_some_and(|s| !s.log.is_empty()) {
         arena::outside(|| std::thread::spawn(device::warm));
     }
 }
@@ -432,11 +432,28 @@ fn with_table<R>(slot: usize, st: &mut GpuState, f: impl FnOnce(&mut table::Tabl
 
 /// Make `px` (straight-alpha RGBA, system heap) the raster image of <canvas> `node`.
 fn set_image(p: *mut Root, node: u64, w: u32, h: u32, blob: Blob<u8>) {
+    replace_image(p, node, w, h, blob);
     // SAFETY: p is the live root of the arena we are running in (engine contract).
+    unsafe { (*p).js.dirty = true };
+}
+
+/// `set_image` without asking for a repaint (called while painting).
+fn replace_image(p: *mut Root, node: u64, w: u32, h: u32, blob: Blob<u8>) {
+    // SAFETY: as in set_image.
     let r = unsafe { &mut *p };
     if let Some(el) = r.doc.get_node_mut(NodeId::from_u64(node)).and_then(|n| n.element_data_mut()) {
         el.special_data = SpecialElementData::Image(Box::new(DomImage::Raster(RasterImageData { width: w, height: h, data: blob, encoded: None })));
-        r.js.dirty = true;
+    }
+}
+
+/// Content process, in the tab's arena, before it paints pixels itself (no GPU in the broker): the
+/// WebGL frames the broker holds, onto their elements.
+pub fn pull_canvases(p: *mut Root) {
+    let Some(st) = peek(p) else { return };
+    for (&id, c) in &st.gl.all {
+        let Some((w, h, px)) = gl::remote::frame(id, c) else { continue };
+        replace_image(p, c.node, w, h, Blob::new(Arc::new(px.to_vec()))); // copied into the arena
+        arena::outside(|| drop(px));
     }
 }
 

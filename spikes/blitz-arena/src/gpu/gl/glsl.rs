@@ -100,6 +100,8 @@ pub struct Plan {
     pub samplers: HashMap<String, u32>,
     /// Block name -> program-wide block index.
     pub blocks: HashMap<String, u32>,
+    /// Fragment inputs the vertex shader does not write (and nothing reads): plain globals.
+    pub unlinked: Vec<String>,
 }
 
 const PRECISION: &[&str] = &["highp", "mediump", "lowp"];
@@ -397,6 +399,17 @@ fn declaration(s: &mut Scan, start: usize, end: usize, stage: Stage) -> Result<(
     Ok(())
 }
 
+impl Scan {
+    /// Whether the global `name` is used outside its declaration (GLSL's "static use").
+    pub fn uses(&self, name: &str) -> bool {
+        let mut prev = "";
+        self.toks.iter().enumerate().filter(|(_, t)| !blank(t)).any(|(i, t)| {
+            let member = std::mem::replace(&mut prev, t.text.as_str()) == ".";
+            t.ident && t.orig == name && !member && !self.decls.iter().any(|d| (d.0..d.1).contains(&i))
+        })
+    }
+}
+
 /// Locations a type takes (matrices: one per column).
 pub fn slots(ty: &str) -> u32 {
     match ty.strip_prefix("mat").or_else(|| ty.strip_prefix("dmat")) {
@@ -532,6 +545,10 @@ pub fn emit(s: &Scan, stage: Stage, plan: &Plan) -> String {
                     let list = if matches!(d, Decl::In(_)) { &s.ins } else { &s.outs };
                     for &k in vs {
                         let v = &list[k];
+                        if dir == "in" && plan.unlinked.contains(&v.name) {
+                            let _ = write!(out, "{} {}{}; ", v.ty, v.emitted, arr(v));
+                            continue;
+                        }
                         let l = locs.get(&v.name).copied().or(v.loc).unwrap_or(0);
                         match v.ty.strip_prefix("mat").filter(|_| v.array == 0) {
                             Some(shape) => {

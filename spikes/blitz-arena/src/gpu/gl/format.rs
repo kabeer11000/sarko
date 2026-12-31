@@ -5,7 +5,7 @@
 use super::k::*;
 use vello::wgpu::TextureFormat as T;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Float,
     Int,
@@ -120,7 +120,7 @@ pub fn pixel_bytes(format: u32, ty: u32) -> Option<u32> {
 }
 
 /// Unpack state (pixelStorei) that shapes client data.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Unpack {
     pub alignment: u32,
     pub row_length: u32,

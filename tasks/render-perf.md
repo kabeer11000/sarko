@@ -200,6 +200,28 @@ cost that remains is per vello render (one encode and about 16 dispatches per it
 drawing the items' rows in one vello render removes it, and that does not keep pixels exact
 by construction.
 
+## Scroll frames on big pages, 2026-12-31 (owner: still slow on an Intel UHD laptop)
+
+Fixed: a layer with a plain rectangle clip and an identity transform (opacity groups) was
+compared by its encoding, which holds viewport coordinates, so its rows were redrawn on every
+scroll step. It is now compared like a clip, cut to the tile (render/scroll.rs). Wikipedia long
+article, three alternating runs before -> after (medians): rows re-rendered GPU 0.6-0.7 -> 0 ms,
+frame GPU 1.1-1.2 -> 0.4 ms, render-thread compose 4.6-4.7 -> 2.9-3.8 ms. Late frames on this PC
+stayed within noise (1.5-3.5% -> 2.9-12.3%, other builds running). Partial vs full redraw differs
+by 1 level on about 118 pixels with and without the fix (old).
+
+Measured with `SARKO_AUTOSCROLL=60`, `--remote-debugging-port` (else a covered window paints
+nothing), 1920x1008 at 125%, GTX 1070, process affinity 0xFF. No integrated GPU here; nothing
+above is a measurement of the laptop.
+
+Open, by size:
+- **Process per tab (the owner's setting)** has no retained layers and no async scroll: the
+  content process records the whole viewport each step and the broker rasters all of it.
+  YouTube search, one run each, 8 px per frame: process 31 ms p50, 65% late; in-process 16.4 ms,
+  9.5%. At 60 px: 47 ms / 89% against 20 ms / 52%. See process2.md section 5 item 2.
+- In-process YouTube: page script tasks of 180-360 ms during scroll (lazy loading) hold frames.
+- The telemetry's 1-3 s input frames were not reproduced (no clicks or typing driven here).
+
 ## Load line repaints only the toolbar (2026-12-31)
 While anything loaded, each spinner step (about 20/s) painted the whole page on the GPU path;
 pages that never finish loading did so for good. `Renderer::only_region` now makes such a frame

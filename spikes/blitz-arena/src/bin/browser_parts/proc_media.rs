@@ -191,6 +191,12 @@ pub fn run(app: &mut Browser, check: &mut impl FnMut(&str, bool)) {
         let coloured = pa.iter().filter(|&&p| p != 0xffffff && p != 0).count();
         let moved = pa.iter().zip(&pb).filter(|(x, y)| x != y).count();
         check(&format!("media: the broker composites the frame at the element ({videos} video cut; {coloured}/{} coloured)", pa.len()), videos == 1 && coloured * 2 > pa.len());
+        // Something under the page's composite puts every frame through vello with the page as an
+        // image of its atlas: live YouTube then flashed white.
+        app.app.render_content(&mut vec![0u32; app.app.w * app.app.h]);
+        let alone = app.app.renderer.as_ref().is_some_and(|r| r.composites_alone());
+        let _ = app.app.renderer.as_mut().and_then(|r| r.present());
+        check("media: the video page's composite is not drawn over another layer", alone);
         check(&format!("media: new frames show with no new scene from the tab ({moved} samples changed)"), moved > 0 && same_scene);
         let bar = b.get((s.rect[1] + s.rect[3] - 4.0) as usize * app.app.w + CHROME_H * app.app.w + s.rect[0] as usize + 60).copied().unwrap_or(0xffffff);
         check(&format!("media: controls painted above the video (bar {bar:06x})"), [16, 8, 0].iter().all(|k| (bar >> k) & 255 < 110));

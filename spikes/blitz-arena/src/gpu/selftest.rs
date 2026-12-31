@@ -139,11 +139,13 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("FinalizationRegistry releases dropped GPU objects", freed, format!("[log, released, objects, compositor] before/after create/after gc: {churn}"));
     // WebGL 2: a textured, tinted quad (tests/gpu/webgl.html).
     app.new_tab(&page("webgl.html"));
-    let gl_done = wait(app, 1, "window.__gl !== undefined", 20);
+    let gl_done = wait(app, 1, "window.__features !== undefined", 20);
     let px = eval(app, 1, "window.__gl.px + ' err ' + window.__gl.err");
     c.check("WebGL 2 textured quad (readPixels)", gl_done && px == format!("{GL_PX} err 0"), px);
     let sh = eval(app, 1, "window.__shaders");
     c.check("GLSL features + drawImage of a WebGL canvas", sh == "255,255,255,255 255,255,255,255 err 0", sh.chars().take(300).collect());
+    let fe = eval(app, 1, "window.__features");
+    c.check("WebGL antialiasing, attribute formats, mipmaps, resolve, feedback loop", fe == "ok", fe);
     // Hibernate (reads GPU contents into the arena) and revive in a new process.
     app.renderer = None;
     app.save_session();

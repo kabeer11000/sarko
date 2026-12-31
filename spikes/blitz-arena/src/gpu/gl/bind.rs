@@ -2,10 +2,11 @@
 //! vertex buffers (grouped per interleaved buffer; constants from the ring), indices (8-bit
 //! widened, fans and loops expanded), the pipeline (cached by state) and the render pass.
 
-use super::draw::{depth_state, key_of, targets_state, vertex_format};
+use super::attrs::{attr_bytes, converted, native, stride};
+use super::draw::{depth_state, targets_state};
 use super::format::{self, Kind};
 use super::k::*;
-use super::out::GlOut;
+use super::out::{hash_of, GlOut};
 use super::pass;
 use super::program::shape;
 use super::{glsl, Ctx, Sampling};
@@ -51,8 +52,8 @@ fn mipmapped(s: &Sampling) -> bool {
     !matches!(s.min, NEAREST | LINEAR)
 }
 
-/// Texture `id` sampled as `ty` through `s`: (view, filterable) if complete.
-fn texture_view(o: &mut GlOut, c: &mut Ctx, id: u32, ty: u32, s: &Sampling) -> Option<(wgpu::TextureView, bool)> {
+/// Texture `id` sampled as `ty` through `s`: (view, filterable, levels) if complete.
+fn texture_view(o: &mut GlOut, c: &mut Ctx, id: u32, ty: u32, s: &Sampling) -> Option<(wgpu::TextureView, bool, (u32, u32))> {
     let (bind, dim, _) = sampler_dim(ty);
     let t = c.texs.get(&id)?;
     if t.target != super::UNIT_TARGETS[bind] {
@@ -92,7 +93,11 @@ fn texture_view(o: &mut GlOut, c: &mut Ctx, id: u32, ty: u32, s: &Sampling) -> O
     if !c.v2 && !(al.w.is_power_of_two() && al.h.is_power_of_two()) && (s.wrap[0] != CLAMP_TO_EDGE || s.wrap[1] != CLAMP_TO_EDGE) {
         return None;
     }
+    let key = (id, t.generation, bind as u8, base, top);
     let tex = o.texture(c, id)?;
+    if let Some(v) = o.views.get(&key) {
+        return Some((v.clone(), filterable, (base, top)));
+    }
     let view = tex.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(dim),
         base_mip_level: base,
@@ -100,16 +105,19 @@ fn texture_view(o: &mut GlOut, c: &mut Ctx, id: u32, ty: u32, s: &Sampling) -> O
         aspect: if matches!(f.kind, Kind::Depth | Kind::DepthStencil) { wgpu::TextureAspect::DepthOnly } else { wgpu::TextureAspect::All },
         ..Default::default()
     });
-    Some((view, filterable))
+    o.views.insert(key, view.clone());
+    Some((view, filterable, (base, top)))
 }
 
 fn sampler(o: &mut GlOut, s: &Sampling, filtering: bool, shadow: bool) -> wgpu::Sampler {
-    let key = key_of(&[s, &filtering, &shadow]);
+    let key = hash_of(&(s.min, s.mag, s.wrap, s.min_lod.to_bits(), s.max_lod.to_bits(), s.compare_func, s.aniso.to_bits(), filtering, shadow));
     if let Some(x) = o.samplers.get(&key) {
         return x.clone();
     }
     let f = |lin: bool| if lin && filtering { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
     let mip = if filtering && matches!(s.min, NEAREST_MIPMAP_LINEAR | LINEAR_MIPMAP_LINEAR) { wgpu::MipmapFilterMode::Linear } else { wgpu::MipmapFilterMode::Nearest };
+    // WebGPU wants every filter linear for it (three.js asks for it on trilinear textures only).
+    let trilinear = filtering && s.mag == LINEAR && s.min == LINEAR_MIPMAP_LINEAR;
     let x = o.dev.device.create_sampler(&wgpu::SamplerDescriptor {
         label: None,
         address_mode_u: address(s.wrap[0]),
@@ -121,7 +129,7 @@ fn sampler(o: &mut GlOut, s: &Sampling, filtering: bool, shadow: bool) -> wgpu::
         lod_min_clamp: s.min_lod.clamp(0.0, 32.0),
         lod_max_clamp: if mipmapped(s) { s.max_lod.clamp(0.0, 32.0).max(s.min_lod.clamp(0.0, 32.0)) } else { 0.0 },
         compare: shadow.then(|| super::draw::compare(s.compare_func)),
-        anisotropy_clamp: 1,
+        anisotropy_clamp: if trilinear { s.aniso.clamp(1.0, 16.0) as u16 } else { 1 },
         border_color: None,
     });
     o.samplers.insert(key, x.clone());
@@ -134,43 +142,34 @@ struct VSlot {
     stride: u64,
     step: wgpu::VertexStepMode,
     attrs: Vec<wgpu::VertexAttribute>,
-    key: (u32, u64, u32, u64),
+    /// Source buffer, stride, divisor, offset (None: a converted array, never shared).
+    key: Option<(u32, u64, u32, u64)>,
 }
 
-/// WebGPU steps instance buffers once per instance: a divisor above 1 gets a buffer with every
-/// element repeated.
-/// ponytail: built per draw and capped at 64 MB; cache by (buffer version, divisor) if a page
-/// draws such instances every frame.
-fn per_instance(o: &GlOut, c: &Ctx, buf: u32, offset: u64, stride: u64, divisor: u32, instances: u32) -> Option<wgpu::Buffer> {
-    let data = &c.bufs.get(&buf)?.data;
-    let size = stride.checked_mul(instances as u64).filter(|&s| s > 0 && s <= 64 << 20)?;
-    let mut out = vec![0u8; size as usize];
-    for (i, dst) in out.chunks_exact_mut(stride as usize).enumerate() {
-        let at = offset as usize + (i / divisor as usize) * stride as usize;
-        let src = data.get(at..).unwrap_or(&[]);
-        let n = src.len().min(dst.len());
-        dst[..n].copy_from_slice(&src[..n]);
+/// SARKO_GPU_TRACE: what a first draw spent building (tasks/gpu-apis.md).
+pub(super) fn slow(what: &str, prog: u32, t0: std::time::Instant) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("SARKO_GPU_TRACE").is_some()) {
+        eprintln!("webgl {what} {prog} {:.1} ms", t0.elapsed().as_secs_f64() * 1e3);
     }
-    let b = o.dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl instances"), size: size.next_multiple_of(4), usage: wgpu::BufferUsages::VERTEX, mapped_at_creation: true });
-    b.slice(..size).get_mapped_range_mut().ok()?.copy_from_slice(&out);
-    b.unmap();
-    Some(b)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, instances: u32, index: Option<(u32, u64)>) {
     let prog = c.program;
     let Some(l) = c.progs.get(&prog).and_then(|p| p.linked.as_ref()) else { return };
-    let (generation, attribs, samplers, outputs, vp) = (l.generation, l.attribs.clone(), l.samplers.clone(), l.outputs.clone(), l.vp);
+    let (generation, attribs, samplers, outputs, vp) = (l.generation, l.attribs.iter().map(|x| (x.1, x.2, x.3)).collect::<Vec<_>>(), l.samplers.clone(), l.outputs.clone(), l.vp);
     let units: Vec<i32> = (0..samplers.len()).map(|i| l.uniforms.iter().find_map(|u| u.sampler.filter(|s| s.0 == i as u32).map(|s| s.1)).unwrap_or(0)).collect();
     let blocks: Vec<(u32, u32)> = l.blocks.iter().map(|b| (b.1, b.2)).collect();
     let mut values = l.values.clone();
     if !o.modules.contains_key(&(prog, generation)) {
+        let t0 = std::time::Instant::now();
         let (vs, fs) = (l.vs.clone(), l.fs.clone());
         let (Ok(vm), Ok(fm)) = (glsl::parse(&vs, glsl::Stage::Vertex), glsl::parse(&fs, glsl::Stage::Fragment)) else { return trace("shader no longer parses") };
         let mk = |m: naga::Module| o.dev.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("webgl"), source: wgpu::ShaderSource::Naga(Cow::Owned(m)) });
         let pair = (mk(vm), mk(fm));
         o.modules.insert((prog, generation), pair);
+        slow("shader modules", prog, t0);
     }
     let Some(t) = pass::targets(o, c, false) else { return };
     // Viewport: the part inside the framebuffer, and the clip-space fit (glsl.rs _sarko_vp).
@@ -210,7 +209,9 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
         let id = c.units[unit][bind];
         let s = c.samplers.get(&c.unit_samplers[unit]).copied().or_else(|| c.texs.get(&id).map(|t| t.sampling)).unwrap_or_default();
         let (view, filterable) = match texture_view(o, c, id, ty, &s) {
-            Some(x) => x,
+            // A feedback loop: sampling a level that is being drawn to.
+            Some((_, _, (base, top))) if t.textures.iter().any(|x| x.0 == id && (base..=top).contains(&x.1)) => return c.error(INVALID_OPERATION),
+            Some((view, filterable, _)) => (view, filterable),
             None => {
                 let d = o.dummy(dcode, kind);
                 (d.create_view(&wgpu::TextureViewDescriptor { dimension: Some(dim), ..Default::default() }), kind == 0)
@@ -235,8 +236,8 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
     let mut slots: Vec<VSlot> = Vec::new();
     let mut consts: Vec<u8> = Vec::new();
     let mut const_attrs = Vec::new();
-    for (_, gl_ty, size, loc) in &attribs {
-        let (base, cols, _) = shape(*gl_ty);
+    for (gl_ty, size, loc) in &attribs {
+        let (base, cols, rows) = shape(*gl_ty);
         for sl in *loc..*loc + cols * size {
             let Some(at) = vattrs.get(sl as usize).copied() else { continue };
             if !at.enabled {
@@ -250,44 +251,35 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
                 consts.extend(bytes);
                 continue;
             }
-            let Some(fmt) = vertex_format(&at) else { return trace("vertex format not supported") };
-            let elem = (at.size * super::draw::attr_bytes(at.ty)) as u64;
-            let stride = if at.stride == 0 { elem } else { at.stride as u64 };
-            if stride % 4 != 0 {
-                return trace("vertex stride not a multiple of 4");
-            }
-            let (base_off, rel) = (at.offset - at.offset % stride, at.offset % stride);
-            if rel + fmt.size() > stride || base_off % 4 != 0 {
-                return trace("vertex attribute layout not representable");
-            }
             let step = if at.divisor > 0 { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex };
-            let key = (at.buf, stride, at.divisor, base_off);
+            let Some(fmt) = native(&at, rows) else {
+                let Some((buf, offset, stride, format)) = converted(o, c, &at, instances) else { return trace("vertex array too large to convert") };
+                slots.push(VSlot { buf, offset, stride, step, attrs: vec![wgpu::VertexAttribute { format, offset: 0, shader_location: sl }], key: None });
+                continue;
+            };
+            let stride = stride(&at);
+            let (base_off, rel) = (at.offset - at.offset % stride, at.offset % stride);
+            let key = Some((at.buf, stride, at.divisor, base_off));
             let attr = wgpu::VertexAttribute { format: fmt, offset: rel, shader_location: sl };
             match slots.iter_mut().find(|s| s.key == key) {
                 Some(s) => s.attrs.push(attr),
                 None => {
-                    let (buf, offset) = if at.divisor > 1 {
-                        let Some(b) = per_instance(o, c, at.buf, base_off, stride, at.divisor, instances) else { return };
-                        (b, 0)
-                    } else {
-                        let Some(b) = o.buffer(c, at.buf) else { return };
-                        (b, base_off)
-                    };
-                    slots.push(VSlot { buf, offset, stride, step, attrs: vec![attr], key });
+                    let Some(buf) = o.buffer(c, at.buf) else { return };
+                    slots.push(VSlot { buf, offset: base_off, stride, step, attrs: vec![attr], key });
                 }
             }
         }
     }
     if !const_attrs.is_empty() {
         let off = o.ring_write(&consts, 16);
-        slots.push(VSlot { buf: o.ring.clone(), offset: off, stride: 0, step: wgpu::VertexStepMode::Instance, attrs: const_attrs, key: (0, 0, 0, 0) });
+        slots.push(VSlot { buf: o.ring.clone(), offset: off, stride: 0, step: wgpu::VertexStepMode::Instance, attrs: const_attrs, key: None });
     }
     // Indices.
     let element = c.vao().element;
     let source: Option<Vec<u32>> = match (mode, index) {
         (LINE_LOOP | TRIANGLE_FAN, Some((ty, off))) => {
             let d = &c.bufs.get(&element).map(|b| b.data.as_slice()).unwrap_or(&[]);
-            let n = super::draw::attr_bytes(ty) as usize;
+            let n = attr_bytes(ty) as usize;
             Some((0..count as usize).map(|i| {
                 let p = off as usize + i * n;
                 match n {
@@ -357,10 +349,12 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
     let front = if r.front_face == CCW { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw };
     let vlayout: Vec<(u64, wgpu::VertexStepMode, Vec<wgpu::VertexAttribute>)> = slots.iter().map(|s| (s.stride, s.step, s.attrs.clone())).collect();
     let tex_sig: Vec<_> = tex_entries.iter().map(|e| (e.3, e.4, e.5)).collect();
-    let key = key_of(&[&(prog, generation), &vlayout, &topology, &strip, &color_targets, &ds, &cull, &front, &tex_sig, &fs_off.is_some(), &ubos.len()]);
+    let coverage = t.samples > 1 && r.caps & super::cap_bit(SAMPLE_ALPHA_TO_COVERAGE).unwrap_or(0) != 0;
+    let key = hash_of(&((prog, generation), &vlayout, (topology, strip, cull, front), &color_targets, &ds, &tex_sig, (fs_off.is_some(), ubos.len(), t.samples, coverage)));
     let (pipe, bgl) = match o.pipelines.get(&key) {
         Some(p) => p.clone(),
         None => {
+            let t0 = std::time::Instant::now();
             let vis = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
             let ubo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: vis, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None };
             let mut entries = vec![ubo(glsl::BLOCK_VS)];
@@ -382,12 +376,13 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
                 vertex: wgpu::VertexState { module: vm, entry_point: Some("main"), compilation_options: Default::default(), buffers: &buffers },
                 primitive: wgpu::PrimitiveState { topology, strip_index_format: strip, front_face: front, cull_mode: cull, unclipped_depth: false, polygon_mode: wgpu::PolygonMode::Fill, conservative: false },
                 depth_stencil: ds.clone(),
-                multisample: Default::default(),
+                multisample: wgpu::MultisampleState { count: t.samples, mask: !0, alpha_to_coverage_enabled: coverage },
                 fragment: Some(wgpu::FragmentState { module: fm, entry_point: Some("main"), compilation_options: Default::default(), targets: &color_targets }),
                 multiview_mask: None,
                 cache: None,
             });
             o.pipelines.insert(key, (pipe.clone(), bgl.clone()));
+            slow("pipeline", prog, t0);
             (pipe, bgl)
         }
     };
@@ -404,20 +399,7 @@ pub fn draw(o: &mut GlOut, c: &mut Ctx, mode: u32, first: u32, count: u32, insta
         bg_entries.push(wgpu::BindGroupEntry { binding: glsl::SAMPLERS + 2 * i + 1, resource: wgpu::BindingResource::Sampler(smp) });
     }
     let bg = o.dev.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &bgl, entries: &bg_entries });
-    let colors: Vec<Option<wgpu::RenderPassColorAttachment>> = t.colors.iter().map(|col| col.as_ref().map(|col| wgpu::RenderPassColorAttachment { view: &col.view, depth_slice: col.slice, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })).collect();
-    let enc = o.encoder();
-    let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("webgl draw"),
-        color_attachments: &colors,
-        depth_stencil_attachment: t.ds.as_ref().map(|(view, f)| wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: f.has_depth_aspect().then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-            stencil_ops: f.has_stencil_aspect().then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
+    let p = pass::open(o, &t);
     p.set_pipeline(&pipe);
     p.set_bind_group(0, &bg, &[]);
     for (i, s) in slots.iter().enumerate() {

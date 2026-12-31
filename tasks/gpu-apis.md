@@ -155,8 +155,7 @@ regenerates the manifest lines).
   pipelines (key: program, vertex layout, topology, targets, blend/depth/stencil, cull, sampler
   types), samplers, a 4 MB ring for uniforms/constant attributes/generated indices, one pending
   encoder submitted at flush points (uploads into used resources, readPixels, present).
-  Draws are one render pass each (ponytail: keep the pass open across draws to the same
-  framebuffer). Clears use the load op when unscissored and unmasked, else a quad pipeline.
+  Draws to the same framebuffer share one open render pass. Clears use the load op when unscissored and unmasked, else a quad pipeline.
 - Rendering is y-flipped in clip space (and the GL viewport fitted to the part inside the
   framebuffer, `_sarko_vp`), so framebuffer memory keeps GL's bottom-up rows: readPixels,
   texImage and gl_FragCoord need no flipping; present flips (compose.rs `_flip` pipelines on
@@ -164,13 +163,26 @@ regenerates the manifest lines).
 - Hibernation: freeze reads every texture (saveable formats) and the default framebuffer
   into the arena and drops the GPU side; nothing happens at revive; the first GL call in any
   process recreates objects from the arena state and uploads the saved contents.
-- ponytail limits: antialias is reported false (no MSAA default framebuffer); multisample
-  renderbuffers are single-sampled; blitFramebuffer is color-only nearest through the CPU;
-  generateMipmap is a CPU box filter on RGBA8 only; transform feedback is not implemented;
-  pixel pack/unpack buffers are not implemented; non-normalized 8/16-bit float attributes and
-  3-component 8/16-bit attributes are not drawn (WebGPU has no such vertex formats); points are
-  1 pixel; samplers as function parameters, sampler arrays, mat2 and bool uniforms are not
-  rewritten; getFragDataLocation returns -1.
+- 4x MSAA default framebuffer and multisampled renderbuffers, anisotropic filtering, blits and
+  2D mipmaps on the GPU (gl/blit.rs). Vertex formats WebGPU lacks (non-normalized or
+  3-component 8/16-bit, odd strides) are converted into a buffer of their own (gl/attrs.rs).
+- Limits: transform feedback, compressed textures, OES_texture_float_linear and 3D mipmaps are
+  not implemented; points are 1 pixel; one bind group per draw; one `OUTS` lock for all tabs.
+
+### WebGL in a content process (gl/remote.rs)
+- A content process has no GPU. It runs the same state machine as the broker: it validates and
+  answers queries from its own `Ctx`, and queues the calls that change state or draw. The broker
+  replays them on a mirror `Ctx` with the window's device and presents into the compositor; the
+  page's scene names the canvas by node. Object ids come out equal on both sides.
+- Only getError, readPixels, finish, reading the canvas, freeze and the adapter's name wait for
+  the broker.
+- Freeze brings texture and framebuffer contents back into the arena. After a revive the first
+  changing call sends the whole state again, so the broker needs nothing from before.
+- The broker does not trust the calls: sizes are checked, replay is under `catch_unwind`, 32
+  contexts per process, 2 GB per message.
+- Limits: texture conversion runs on both sides; a video element as a texture source has no
+  pixels in a content process; a non-finite uniform loses the context after a revive; WebGPU is
+  still not available there (the adapter is null).
 - Measured (GTX 1070, release): the selftest's first GL call after a cross-process revive
   (GPU renderer, shared device) 63 ms, mostly recompiling the program; a pipeline cache by
   source hash would remove most of it.

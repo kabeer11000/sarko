@@ -915,6 +915,24 @@ fn user_word_read_from_file() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A `deferred` snapshot (session restore) reads nothing until the revive, which refuses a
+/// file that does not hold the expected word.
+#[test]
+fn deferred_checks_its_word_at_revive() {
+    let path = snap_path("deferred");
+    for (want, ok) in [(77, true), (78, false)] {
+        let a = Arena::create().unwrap();
+        *user_word(a.slot(), 6) = 77;
+        let mut h = a.hibernate(&path).unwrap();
+        h.close_file();
+        h.want = Some((6, want)); // as `Hibernated::deferred`, keeping the slot claimed
+        assert_eq!(h.user_word(6).unwrap(), want);
+        h.rebase_later(&path); // nothing moved: the revive cancels it or waits for it
+        assert_eq!(h.revive(&path).is_ok(), ok);
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
 /// `hibernate_later` writes on a thread: a revive right away waits for it and sees the data,
 /// and after `wait_written` the file opens on its own (another process could map it).
 #[test]

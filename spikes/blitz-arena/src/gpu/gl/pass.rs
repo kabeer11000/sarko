@@ -1,5 +1,5 @@
 //! Framebuffer targets (default or attachments) as wgpu views, clears (load-op or a quad that
-//! honours scissor and masks), readPixels, blitFramebuffer and the RGBA reads of copyTexImage.
+//! honours scissor and masks), the open render pass, readPixels and the RGBA reads of copyTexImage.
 
 use super::api::A;
 use super::api_tex::{att_image, status};
@@ -8,6 +8,7 @@ use super::k::*;
 use super::out::{self, GlOut};
 use super::{Att, Ctx};
 use crate::js::Ret;
+use std::sync::Arc;
 use vello::wgpu;
 
 pub struct Color {
@@ -20,12 +21,26 @@ pub struct Color {
     pub slice: Option<u32>,
 }
 
+pub struct Ds {
+    pub view: wgpu::TextureView,
+    pub tex: wgpu::Texture,
+    pub format: wgpu::TextureFormat,
+    pub level: u32,
+    pub layer: u32,
+}
+
 pub struct Targets {
+    /// Unique per process (the open render pass is matched by it).
+    pub id: u64,
     /// By draw buffer index; None: NONE or nothing attached.
     pub colors: Vec<Option<Color>>,
-    pub ds: Option<(wgpu::TextureView, wgpu::TextureFormat)>,
+    pub ds: Option<Ds>,
     pub size: (u32, u32),
     pub default: bool,
+    /// Sample count of every attachment (1 or 4).
+    pub samples: u32,
+    /// (texture, level) of the attached textures: sampling one of them is a feedback loop.
+    pub textures: Vec<(u32, u32)>,
 }
 
 pub fn kind_of(f: wgpu::TextureFormat) -> Kind {
@@ -55,15 +70,58 @@ fn att_view(o: &mut GlOut, c: &mut Ctx, a: &Att) -> Option<(wgpu::Texture, wgpu:
     Some((tex, view, three.then_some(a.layer)))
 }
 
-/// The draw (`read == false`) or read framebuffer's targets.
-pub fn targets(o: &mut GlOut, c: &mut Ctx, read: bool) -> Option<Targets> {
+/// What the targets of framebuffer `fb` depend on (GlOut keeps the last ones by it).
+fn key(c: &Ctx, fb: u32, read: bool) -> Vec<u64> {
+    if fb == 0 {
+        return vec![0, c.size.0 as u64, c.size.1 as u64, if read { c.default_read_buf } else { c.default_draw_buf } as u64];
+    }
+    let Some(fbo) = c.fbs.get(&fb) else { return Vec::new() };
+    let mut out = vec![fb as u64];
+    let bufs = if read { std::slice::from_ref(&fbo.read_buf) } else { fbo.draw_bufs.as_slice() };
+    for b in bufs.iter().chain(&[DEPTH_ATTACHMENT, STENCIL_ATTACHMENT]) {
+        let Some(a) = fbo.att.get(b) else {
+            out.push(0);
+            continue;
+        };
+        let generation = if a.kind == RENDERBUFFER { c.rbs.get(&a.id).map(|r| r.generation) } else { c.texs.get(&a.id).map(|t| t.generation) };
+        let size = att_image(c, a).map_or(0, |i| (i.1 as u64) << 32 | i.2 as u64);
+        out.extend([1 + a.id as u64, generation.unwrap_or(0), (a.level as u64) << 32 | a.layer as u64, size]);
+    }
+    out
+}
+
+/// The draw (`read == false`) or read framebuffer's targets. The default framebuffer is given
+/// multisampled to draw to and resolved to read from.
+pub fn targets(o: &mut GlOut, c: &mut Ctx, read: bool) -> Option<Arc<Targets>> {
     let fb = if read { c.read_fb } else { c.draw_fb };
     if fb == 0 {
-        let (color, ds) = o.default_fb(c);
+        o.default_fb(c); // the pending clear
+        if read {
+            o.resolve_default();
+        } else if let Some(d) = &mut o.default {
+            d.stale = d.ms.is_some();
+        }
+    }
+    let key = key(c, fb, read);
+    if let Some((k, t)) = &o.targets[read as usize] {
+        if *k == key {
+            return Some(t.clone());
+        }
+    }
+    let t = Arc::new(make_targets(o, c, fb, read)?);
+    o.targets[read as usize] = Some((key, t.clone()));
+    Some(t)
+}
+
+fn make_targets(o: &mut GlOut, c: &mut Ctx, fb: u32, read: bool) -> Option<Targets> {
+    let id = super::next_gen();
+    if fb == 0 {
+        let d = o.default.as_ref()?;
+        let color = if read { &d.color } else { d.ms.as_ref().unwrap_or(&d.color) };
         let buf = if read { c.default_read_buf } else { c.default_draw_buf };
         let col = (buf != NONE).then(|| Color { view: color.create_view(&Default::default()), format: color.format(), tex: color.clone(), kind: Kind::Float, level: 0, layer: 0, slice: None });
-        let ds = ds.map(|t| (t.create_view(&Default::default()), t.format()));
-        return Some(Targets { colors: vec![col], ds, size: (color.width(), color.height()), default: true });
+        let ds = d.ds.as_ref().map(|t| Ds { view: t.create_view(&Default::default()), format: t.format(), tex: t.clone(), level: 0, layer: 0 });
+        return Some(Targets { id, size: d.size, samples: color.sample_count(), colors: vec![col], ds, default: true, textures: Vec::new() });
     }
     let fbo = c.fbs.get(&fb)?;
     let bufs: Vec<u32> = if read { vec![fbo.read_buf] } else { fbo.draw_bufs.clone() };
@@ -75,6 +133,19 @@ pub fn targets(o: &mut GlOut, c: &mut Ctx, read: bool) -> Option<Targets> {
             size = (size.0.min(w), size.1.min(h));
         }
     }
+    if size.0 == u32::MAX {
+        return None;
+    }
+    // Not every format can be multisampled here (RGBA32F cannot): then none of the framebuffer is.
+    let used: Vec<Att> = atts.iter().flatten().chain(&ds_att).copied().collect();
+    let counts: Vec<u32> = used.iter().filter_map(|a| att_view(o, c, a)).map(|v| v.0.sample_count()).collect();
+    if counts.iter().any(|n| *n != counts[0]) {
+        for a in used.iter().filter(|a| a.kind == RENDERBUFFER) {
+            if o.single.insert(a.id) {
+                o.texs.remove(&a.id);
+            }
+        }
+    }
     let mut colors = Vec::new();
     for a in atts {
         colors.push(a.and_then(|a| {
@@ -82,8 +153,49 @@ pub fn targets(o: &mut GlOut, c: &mut Ctx, read: bool) -> Option<Targets> {
             Some(Color { view, format: tex.format(), kind: kind_of(tex.format()), tex, level: a.level, layer: a.layer, slice })
         }));
     }
-    let ds = ds_att.and_then(|a| att_view(o, c, &a)).map(|(t, v, _)| (v, t.format()));
-    (size.0 != u32::MAX).then_some(Targets { colors, ds, size, default: false })
+    let ds = ds_att.and_then(|a| att_view(o, c, &a).map(|(tex, view, _)| Ds { view, format: tex.format(), tex, level: a.level, layer: a.layer }));
+    let samples = colors.iter().flatten().map(|x| x.tex.sample_count()).chain(ds.as_ref().map(|d| d.tex.sample_count())).next().unwrap_or(1);
+    let textures = used.iter().filter(|a| a.kind == TEXTURE).map(|a| (a.id, a.level)).collect();
+    Some(Targets { id, colors, ds, size, default: false, samples, textures })
+}
+
+/// Samples of the read framebuffer's color buffer (reading pixels from it is an error if any).
+pub fn read_samples(c: &Ctx) -> u32 {
+    c.fbs.get(&c.read_fb).and_then(|f| f.att.get(&f.read_buf)).and_then(|a| att_image(c, a)).map_or(0, |i| i.3)
+}
+
+/// Load operations of a new render pass: colors by target, depth, stencil.
+type Loads = (Vec<wgpu::LoadOp<wgpu::Color>>, wgpu::LoadOp<f32>, wgpu::LoadOp<u32>);
+
+/// Begin a render pass on `t` and leave it open for the draws that follow.
+fn begin<'a>(o: &'a mut GlOut, t: &Targets, loads: &Loads) -> &'a mut wgpu::RenderPass<'static> {
+    let store = wgpu::StoreOp::Store;
+    let colors: Vec<_> = t.colors.iter().enumerate().map(|(i, col)| col.as_ref().map(|col| wgpu::RenderPassColorAttachment { view: &col.view, depth_slice: col.slice, resolve_target: None, ops: wgpu::Operations { load: loads.0.get(i).copied().unwrap_or(wgpu::LoadOp::Load), store } })).collect();
+    let pass = o
+        .encoder()
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("webgl"),
+            color_attachments: &colors,
+            depth_stencil_attachment: t.ds.as_ref().map(|d| wgpu::RenderPassDepthStencilAttachment {
+                view: &d.view,
+                depth_ops: d.format.has_depth_aspect().then_some(wgpu::Operations { load: loads.1, store }),
+                stencil_ops: d.format.has_stencil_aspect().then_some(wgpu::Operations { load: loads.2, store }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+        .forget_lifetime();
+    &mut o.open.insert((t.id, pass)).1
+}
+
+/// The open render pass if it draws to `t`, else a new one: consecutive draws to one
+/// framebuffer share a pass (a pass per draw loads and stores every attachment each time).
+pub fn open<'a>(o: &'a mut GlOut, t: &Targets) -> &'a mut wgpu::RenderPass<'static> {
+    if o.open.as_ref().is_some_and(|p| p.0 == t.id) {
+        return &mut o.open.as_mut().expect("just checked").1;
+    }
+    begin(o, t, &(Vec::new(), wgpu::LoadOp::Load, wgpu::LoadOp::Load))
 }
 
 /// The color kind of the read buffer (None: incomplete framebuffer or NONE).
@@ -139,72 +251,38 @@ pub fn clear(o: &mut GlOut, c: &mut Ctx, t: &Targets, v: &ClearVals) {
     let mask = r.color_mask;
     let full_color = mask[0] && mask[1] && mask[2] && (mask[3] || !alpha_mask);
     let st_mask = r.stencil[0].writemask & 0xff;
-    let ds_has_stencil = t.ds.as_ref().is_some_and(|d| d.1.has_stencil_aspect());
-    let ds_has_depth = t.ds.as_ref().is_some_and(|d| d.1.has_depth_aspect());
     let simple = full_rect && full_color && (v.stencil.is_none() || st_mask == 0xff) && (v.depth.is_none() || r.depth_mask);
-    let enc_targets: Vec<Option<wgpu::RenderPassColorAttachment>> = t
-        .colors
-        .iter()
-        .zip(v.colors.iter().chain(std::iter::repeat(&None)))
-        .map(|(col, val)| {
-            col.as_ref().map(|col| {
-                let load = match (simple, val) {
-                    (true, Some(x)) => {
-                        let a = if t.default && !c.attrs.alpha { 1.0 } else { x[3] };
-                        wgpu::LoadOp::Clear(wgpu::Color { r: x[0], g: x[1], b: x[2], a })
-                    }
-                    _ => wgpu::LoadOp::Load,
-                };
-                wgpu::RenderPassColorAttachment { view: &col.view, depth_slice: col.slice, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } }
+    if simple {
+        let colors = (0..t.colors.len())
+            .map(|i| match v.colors.get(i).copied().flatten() {
+                Some(x) => wgpu::LoadOp::Clear(wgpu::Color { r: x[0], g: x[1], b: x[2], a: if t.default && !c.attrs.alpha { 1.0 } else { x[3] } }),
+                None => wgpu::LoadOp::Load,
             })
-        })
-        .collect();
-    let depth_load = match (simple, v.depth) {
-        (true, Some(d)) if r.depth_mask => wgpu::LoadOp::Clear(d),
-        _ => wgpu::LoadOp::Load,
-    };
-    let stencil_load = match (simple, v.stencil) {
-        (true, Some(s)) => wgpu::LoadOp::Clear(s),
-        _ => wgpu::LoadOp::Load,
-    };
-    let quad = if simple { None } else { Some(quad_pipeline(o, c, t, v)) };
-    let uniform = quad.as_ref().map(|_| {
-        let first = v.colors.iter().flatten().next().copied().unwrap_or([0.0; 4]);
-        let mut b = Vec::with_capacity(64);
-        first.iter().for_each(|x| b.extend_from_slice(&(*x as f32).to_le_bytes()));
-        first.iter().for_each(|x| b.extend_from_slice(&(*x as i32).to_le_bytes()));
-        first.iter().for_each(|x| b.extend_from_slice(&(*x as u32).to_le_bytes()));
-        b.extend_from_slice(&v.depth.unwrap_or(0.0).to_le_bytes());
-        b.extend_from_slice(&[0; 12]);
-        o.ring_write(&b, 256)
-    });
-    let bg = quad.as_ref().zip(uniform).map(|((_, layout), off)| {
-        o.dev.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &o.ring, offset: off, size: std::num::NonZeroU64::new(64) }) }],
-        })
-    });
-    let enc = o.encoder();
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("webgl clear"),
-        color_attachments: &enc_targets,
-        depth_stencil_attachment: t.ds.as_ref().map(|(view, _)| wgpu::RenderPassDepthStencilAttachment {
-            view,
-            depth_ops: ds_has_depth.then_some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
-            stencil_ops: ds_has_stencil.then_some(wgpu::Operations { load: stencil_load, store: wgpu::StoreOp::Store }),
-        }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    if let (Some((pipe, _)), Some(bg)) = (&quad, &bg) {
-        pass.set_pipeline(pipe);
-        pass.set_bind_group(0, bg, &[]);
-        pass.set_scissor_rect(rect[0], rect[1], rect[2], rect[3]);
-        pass.set_stencil_reference(v.stencil.unwrap_or(0));
-        pass.draw(0..3, 0..1);
+            .collect();
+        begin(o, t, &(colors, v.depth.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), v.stencil.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear)));
+        return;
     }
+    let (pipe, layout) = quad_pipeline(o, c, t, v);
+    let first = v.colors.iter().flatten().next().copied().unwrap_or([0.0; 4]);
+    let mut b = Vec::with_capacity(64);
+    first.iter().for_each(|x| b.extend_from_slice(&(*x as f32).to_le_bytes()));
+    first.iter().for_each(|x| b.extend_from_slice(&(*x as i32).to_le_bytes()));
+    first.iter().for_each(|x| b.extend_from_slice(&(*x as u32).to_le_bytes()));
+    b.extend_from_slice(&v.depth.unwrap_or(0.0).to_le_bytes());
+    b.extend_from_slice(&[0; 12]);
+    let off = o.ring_write(&b, 256);
+    let bg = o.dev.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &layout,
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &o.ring, offset: off, size: std::num::NonZeroU64::new(64) }) }],
+    });
+    let pass = open(o, t);
+    pass.set_pipeline(&pipe);
+    pass.set_bind_group(0, &bg, &[]);
+    pass.set_viewport(0.0, 0.0, t.size.0 as f32, t.size.1 as f32, 0.0, 1.0);
+    pass.set_scissor_rect(rect[0], rect[1], rect[2], rect[3]);
+    pass.set_stencil_reference(v.stencil.unwrap_or(0));
+    pass.draw(0..3, 0..1);
 }
 
 /// The clear quad's pipeline for these targets and masks.
@@ -224,7 +302,8 @@ fn quad_pipeline(o: &mut GlOut, c: &Ctx, t: &Targets, v: &ClearVals) -> (wgpu::R
         .enumerate()
         .map(|(i, col)| col.as_ref().map(|col| wgpu::ColorTargetState { format: col.format, blend: None, write_mask: if v.colors.get(i).is_some_and(Option::is_some) { mask } else { wgpu::ColorWrites::empty() } }))
         .collect();
-    let ds = t.ds.as_ref().map(|(_, f)| {
+    let ds = t.ds.as_ref().map(|d| {
+        let f = &d.format;
         let st = wgpu::StencilFaceState { compare: wgpu::CompareFunction::Always, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: wgpu::StencilOperation::Keep, pass_op: wgpu::StencilOperation::Replace };
         wgpu::DepthStencilState {
             format: *f,
@@ -235,7 +314,7 @@ fn quad_pipeline(o: &mut GlOut, c: &Ctx, t: &Targets, v: &ClearVals) -> (wgpu::R
         }
     });
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    "clear".hash(&mut h);
+    ("clear", t.samples).hash(&mut h);
     for tg in &targets {
         tg.as_ref().map(|t| (format!("{:?}", t.format), t.write_mask.bits())).hash(&mut h);
     }
@@ -270,7 +349,7 @@ fn quad_pipeline(o: &mut GlOut, c: &Ctx, t: &Targets, v: &ClearVals) -> (wgpu::R
         vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         primitive: Default::default(),
         depth_stencil: ds,
-        multisample: Default::default(),
+        multisample: wgpu::MultisampleState { count: t.samples, ..Default::default() },
         fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &targets }),
         multiview_mask: None,
         cache: None,
@@ -290,14 +369,14 @@ fn read_target(o: &mut GlOut, col: &Color, x: u32, y: u32, w: u32, h: u32) -> Op
 pub fn read_rgba(o: &mut GlOut, c: &mut Ctx, x: i32, y: i32, w: u32, h: u32) -> Vec<u8> {
     let mut out = vec![0u8; (w * h * 4) as usize];
     let Some(t) = targets(o, c, true) else { return out };
-    let Some(Some(col)) = t.colors.into_iter().next() else { return out };
+    let Some(Some(col)) = t.colors.first() else { return out };
     let (x0, y0) = (x.max(0), y.max(0));
     let (x1, y1) = ((x + w as i32).min(t.size.0 as i32), (y + h as i32).min(t.size.1 as i32));
     if x1 <= x0 || y1 <= y0 {
         return out;
     }
     let (rw, rh) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some((px, bpp)) = read_target(o, &col, x0 as u32, y0 as u32, rw, rh) else { return out };
+    let Some((px, bpp)) = read_target(o, col, x0 as u32, y0 as u32, rw, rh) else { return out };
     let alpha_one = t.default && !c.attrs.alpha;
     for row in 0..rh {
         for colx in 0..rw {
@@ -341,6 +420,10 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
         Kind::Uint => fmt_ == RGBA_INTEGER && ty == UNSIGNED_INT,
         _ => fmt_ == RGBA && (ty == UNSIGNED_BYTE || (ty == FLOAT && c.v2)),
     };
+    if read_samples(c) > 0 {
+        c.error(INVALID_OPERATION);
+        return Ret::Null;
+    }
     if format::pixel_bytes(fmt_, ty).is_none() {
         c.error(INVALID_ENUM);
         return Ret::Null;
@@ -360,14 +443,14 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
         return Ret::Null;
     }
     let Some(t) = targets(o, c, true) else { return Ret::Null };
-    let Some(Some(col)) = t.colors.into_iter().next() else { return Ret::Bytes(dest) };
+    let Some(Some(col)) = t.colors.first() else { return Ret::Bytes(dest) };
     let (x0, y0) = (x.max(0), y.max(0));
     let (x1, y1) = ((x + w).min(t.size.0 as i32), (y + h).min(t.size.1 as i32));
     if x1 <= x0 || y1 <= y0 {
         return Ret::Bytes(dest);
     }
     let (rw, rh) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some((px, tb)) = read_target(o, &col, x0 as u32, y0 as u32, rw, rh) else { return Ret::Bytes(dest) };
+    let Some((px, tb)) = read_target(o, col, x0 as u32, y0 as u32, rw, rh) else { return Ret::Bytes(dest) };
     let row = format::row_stride(&c.pack, bpp, w as u32) as usize;
     let alpha_one = t.default && !c.attrs.alpha;
     for r in 0..rh as usize {
@@ -422,99 +505,6 @@ pub fn read_pixels(o: &mut GlOut, c: &mut Ctx, a: &A) -> Ret {
         }
     }
     Ret::Bytes(dest)
-}
-
-/// blitFramebuffer, color only (ponytail: CPU sampling through RGBA8; depth/stencil are not
-/// blitted). Pixels whose source lies outside the read buffer stay untouched (GLES 3.0.6
-/// section 4.3.2); sRGB sources are filtered in linear space.
-pub fn blit(o: &mut GlOut, c: &mut Ctx, a: &A) {
-    let s = [a.i(0), a.i(1), a.i(2), a.i(3)].map(f64::from);
-    let d = [a.i(4), a.i(5), a.i(6), a.i(7)];
-    let mask = a.u(8);
-    let linear = a.u(9) == LINEAR;
-    if mask & COLOR_BUFFER_BIT == 0 || d[0] == d[2] || d[1] == d[3] {
-        return;
-    }
-    let Some(read) = targets(o, c, true) else { return };
-    let Some(Some(src_col)) = read.colors.into_iter().next() else { return };
-    let (rw, rh) = (f64::from(read.size.0), f64::from(read.size.1));
-    let Some(t) = targets(o, c, false) else { return };
-    let Some([sx, sy, sw, sh]) = scissor(c, t.size) else { return };
-    // Source coordinate of destination pixel centre `p` on one axis.
-    let map = |p: i32, d0: i32, d1: i32, s0: f64, s1: f64| s0 + (f64::from(p - d0) + 0.5) * (s1 - s0) / f64::from(d1 - d0);
-    // The destination pixels in [lo, hi) with a source inside [0, size): one interval.
-    let span = |lo: i32, hi: i32, d0: i32, d1: i32, s0: f64, s1: f64, size: f64| {
-        let inside = |p: &i32| (0.0..size).contains(&map(*p, d0, d1, s0, s1));
-        let first = (lo..hi).find(inside)?;
-        let last = (first..hi).rev().find(inside)?;
-        Some((first, last + 1))
-    };
-    let (sx0, sy0) = (sx as i32, sy as i32);
-    let Some((cx0, cx1)) = span(d[0].min(d[2]).max(sx0), d[0].max(d[2]).min(sx0 + sw as i32), d[0], d[2], s[0], s[2], rw) else { return };
-    let Some((cy0, cy1)) = span(d[1].min(d[3]).max(sy0), d[1].max(d[3]).min(sy0 + sh as i32), d[1], d[3], s[1], s[3], rh) else { return };
-    // The source texels the samples touch.
-    let bx = (s[0].min(s[2]) - 1.0).max(0.0) as i32;
-    let by = (s[1].min(s[3]) - 1.0).max(0.0) as i32;
-    let bw = ((s[0].max(s[2]) + 1.0).min(rw) as i32 - bx).max(0) as u32;
-    let bh = ((s[1].max(s[3]) + 1.0).min(rh) as i32 - by).max(0) as u32;
-    if bw == 0 || bh == 0 {
-        return;
-    }
-    let src = read_rgba(o, c, bx, by, bw, bh);
-    let texel = |x: i32, y: i32| {
-        let x = (x - bx).clamp(0, bw as i32 - 1) as usize;
-        let y = (y - by).clamp(0, bh as i32 - 1) as usize;
-        let i = (y * bw as usize + x) * 4;
-        [src[i], src[i + 1], src[i + 2], src[i + 3]]
-    };
-    let src_srgb = src_col.format.is_srgb();
-    let decode: [f32; 256] = std::array::from_fn(|v| {
-        let v = v as f32 / 255.0;
-        if !src_srgb {
-            v
-        } else if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    });
-    let (w, h) = ((cx1 - cx0) as u32, (cy1 - cy0) as u32);
-    o.flush();
-    for col in t.colors.iter().flatten() {
-        if !matches!(col.format, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb) {
-            continue;
-        }
-        let dst_srgb = col.format.is_srgb();
-        let mut px = Vec::with_capacity((w * h * 4) as usize);
-        for y in cy0..cy1 {
-            let v = map(y, d[1], d[3], s[1], s[3]);
-            for x in cx0..cx1 {
-                let u = map(x, d[0], d[2], s[0], s[2]);
-                if !linear && src_srgb == dst_srgb {
-                    px.extend_from_slice(&texel(u.floor() as i32, v.floor() as i32));
-                    continue;
-                }
-                let (u, v) = if linear { (u - 0.5, v - 0.5) } else { (u.floor(), v.floor()) };
-                let (x0, y0) = (u.floor() as i32, v.floor() as i32);
-                let (ax, ay) = ((u - u.floor()) as f32, (v - v.floor()) as f32);
-                let taps = [texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1)];
-                let weights = [(1.0 - ax) * (1.0 - ay), ax * (1.0 - ay), (1.0 - ax) * ay, ax * ay];
-                for ch in 0..4 {
-                    let mut l: f32 = taps.iter().zip(weights).map(|(t, k)| if ch < 3 { decode[t[ch] as usize] * k } else { f32::from(t[ch]) / 255.0 * k }).sum();
-                    if dst_srgb && ch < 3 {
-                        l = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
-                    }
-                    px.push((l.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
-                }
-            }
-        }
-        o.dev.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &col.tex, mip_level: col.level, origin: wgpu::Origin3d { x: cx0 as u32, y: cy0 as u32, z: col.layer.min(col.tex.depth_or_array_layers() - 1) }, aspect: wgpu::TextureAspect::All },
-            &px,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        );
-    }
 }
 
 pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &mut Ctx) -> R) -> Option<R> {

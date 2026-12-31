@@ -27,7 +27,10 @@ impl Page {
 
     /// A command from connection `conn` of the broker.
     pub fn command(&mut self, app: &mut App, conn: u32, session: &str, text: &str) {
-        let Some(tab) = app.tabs.first().map(|t| t.id).filter(|_| conn != EVENTS) else { return };
+        if conn == EVENTS {
+            return super::inject::replace(app, &serde_json::from_str(text).unwrap_or(Value::Null));
+        }
+        let Some(tab) = app.tabs.first().map(|t| t.id) else { return };
         let c = self.0.conns.entry(conn).or_insert_with(|| Conn { w: None, sessions: Default::default(), discover: false, auto_attach: false });
         c.sessions.entry(session.to_string()).or_insert_with(|| Sess { tab, runtime: false, page: false, network: false, lifecycle: false, dom: false, overlay: false, replayed: false });
         let msg: Value = serde_json::from_str(text).unwrap_or(Value::Null);
@@ -51,6 +54,7 @@ impl Page {
             self.0.page_reply(id, &json);
         }
         let mut out = std::mem::take(&mut *self.0.captured.borrow_mut());
+        out.extend(std::mem::take(&mut *mut_lock(&super::inject::CALLS)).into_iter().map(|(_, name, payload)| (EVENTS, json!({ "call": [name, payload] }).to_string())));
         out.extend(std::mem::take(&mut *mut_lock(&LOGS)).into_iter().map(|(_, level, msg, console)| (EVENTS, json!({ "log": [level, msg, console] }).to_string())));
         out.extend(std::mem::take(&mut *mut_lock(&NET)).into_iter().map(|(_, method, params)| (EVENTS, json!({ "net": [method, params] }).to_string())));
         out
@@ -78,6 +82,8 @@ impl Devtools {
         if let Some(l) = v["log"].as_array() {
             let (level, msg, console) = (l.first().and_then(Value::as_i64).unwrap_or(0) as i32, l.get(1).and_then(Value::as_str).unwrap_or(""), l.get(2).and_then(Value::as_bool).unwrap_or(false));
             self.log_event(tab, level, msg, console);
+        } else if let Some([name, payload]) = v["call"].as_array().map(Vec::as_slice) {
+            self.binding_called(tab, name.as_str().unwrap_or(""), payload.as_str().unwrap_or(""));
         } else if let Some((Some(name), Some(params))) = v["net"].as_array().map(|n| (n.first().and_then(Value::as_str).and_then(method), n.get(1))) {
             if app.tabs.iter().any(|t| t.id == tab) {
                 mut_lock(&NET).push((tab, name, params.clone()));

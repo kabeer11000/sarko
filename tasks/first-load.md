@@ -592,3 +592,20 @@ A load over 30 s now logs what it waits for (slowload.rs, `warn` area `load`, no
 youtube.com and mail.google.com fire `load` in 2-5 s. Ask for the `load:` lines from the
 owner's log. Not covered: a reload loop whose every load completes within 30 s of the chain's
 start is only reported if the next navigation follows within 2 s. `bench` not run.
+
+## Launch: no snapshot opened before its tab wakes (2026-12-31)
+
+Laptop telemetry showed `restore open` at 8-16 s. Restore opened every tab's snapshot (header,
+footer, table) on the window thread; now it only claims the slot (`Hibernated::deferred`) and
+the wake opens the file and checks the stamp. A background rebase after a reboot still runs
+(a wake cancels it while queued, waits while running). Process mode no longer starts kept
+old engines before the window shows.
+
+Local repro (GTX 1070, profile on the E: hard disk, 6 tabs of ~118 MB, fresh copies, dropped
+from the file cache, 3 runs): `restore open` 215 / 470 / 1493 ms -> 1 ms; `wake tab`
+3.0-5.5 s -> 2.1-2.2 s; first frame 5.3-11.9 s -> 2.5-5.3 s (GPU start is noisy). The first
+revive of a freshly written snapshot took up to 7.5 s once ("revive map"), 2-8 ms after:
+probably the virus scanner, not fixed. The laptop's 8-16 s was not reproduced.
+
+Remains: after an update, unusable snapshots of tabs never visited stay on disk until the tab
+is woken or closed (before, restore deleted them). `bench` was not run.

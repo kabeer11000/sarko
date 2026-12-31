@@ -1798,7 +1798,7 @@ impl App {
         let _part = crate::framelog::scope(crate::framelog::Part::Sleep);
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            if i != self.active && t.doc_req.is_none() && t.last_active.elapsed() > self.idle_after {
+            if i != self.active && t.doc_req.is_none() && t.last_active.elapsed() > self.idle_after && !self.audible(i) {
                 self.remote_with(i, |tabs, j| tabs.begin_hibernate(j, false, false));
             }
             self.idle_gc(i);
@@ -1850,7 +1850,7 @@ impl App {
     /// reason to stay live (tasks/multitasking.md "Keep-alive"): fail those requests as a dropped
     /// connection, so the page retries, and the retry goes out after the revive. Sleeping by
     /// hand or at exit does not come here.
-    fn drop_requests(&mut self, i: usize) {
+    pub(crate) fn drop_requests(&mut self, i: usize) {
         let t = &self.tabs[i];
         let (Some(a), Some(r), None) = (t.arena(), t.root(), &t.doc_req) else { return };
         let mut drops = Vec::new();

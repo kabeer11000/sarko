@@ -20,6 +20,27 @@ pub fn run(app: &mut Browser, base: &str, tall: &str, check: &mut impl FnMut(&st
     let t = app.app.remote_tab(app.app.active);
     check(&format!("shell: a process tab gets the icon its page names ({:?})", t.map(|t| (&t.url, &t.icon))), got && app.app.remote_live(app.app.active));
 
+    app.navigate_user(&format!("{base}/big"), false);
+    let got = until(app, |a| settled(a) && a.app.tabs[a.app.active].title == "big");
+    check(&format!("shell: a 41 MB page loads in a content process ({})", app.app.tabs[app.app.active].title), got);
+
+    // A fetch() that never ends is not a load, and does not keep a hidden tab awake.
+    let back = app.app.active;
+    app.app.new_tab(&format!("{base}/poll"));
+    let poll = app.app.active;
+    let loaded = until(app, |a| settled(a) && a.app.tabs[poll].title == "poll");
+    app.app.activate(0);
+    app.app.set_idle_after(Duration::ZERO);
+    let slept = until_with(app, |a| {
+        a.app.auto_sleep();
+        !a.app.remote_live(poll)
+    });
+    app.app.set_idle_after(Duration::from_secs(3600));
+    check(&format!("shell: a page with an open fetch() loads, and sleeps when hidden (loaded {loaded}, slept {slept})"), loaded && slept);
+    app.command(&format!("close-{poll}"));
+    app.app.activate(back);
+    until(app, settled);
+
     // Right click in a text field, then Paste in the menu.
     app.navigate_user(&format!("{base}/f"), false);
     until(app, |a| settled(a) && a.app.tabs[a.app.active].title == "c|written");

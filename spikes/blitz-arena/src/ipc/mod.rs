@@ -29,7 +29,8 @@ mod linux_sandbox;
 use crate::net::Response;
 use std::io::{self, Read, Write};
 
-/// Largest accepted frame (a 32 MiB response body plus headers).
+/// Largest frame accepted from a content process (untrusted). The broker's frames are not
+/// capped (`recv_broker`): a response body goes whole, however large the page is.
 pub const MAX_FRAME: usize = 40 << 20;
 
 /// The dialect this build speaks, sent in `Hello` (tasks/engine-split.md 4.2). Tags and op
@@ -108,6 +109,9 @@ pub enum Msg {
     /// A media op of the tab's page, which the broker runs (media/proxy.rs): `op` and its
     /// arguments. `id` != 0: answered with `CallDone`.
     Media { id: u32, op: u16, h: f64, sb: u32, a: f64, b: f64, data: Vec<u8> },
+    /// WebGL of context `ctx`, run by the broker (gpu/gl/remote.rs). `id` != 0: answered with
+    /// `CallDone`.
+    Gl { id: u32, op: u16, ctx: u32, data: Vec<u8> },
     /// window.open / target=_blank: a new foreground tab (engines before `OpenWindow`).
     NewWindow { url: String },
     /// window.open / target=_blank: window `window` of the popup table (0: noopener).
@@ -328,6 +332,7 @@ impl Msg {
             }
             Msg::CdpOut { conn, text } => w.u8(80).u32(*conn).str(text),
             Msg::Media { id, op, h, sb, a, b, data } => w.u8(77).u32(*id).u32(*op as u32).u64(h.to_bits()).u32(*sb).u64(a.to_bits()).u64(b.to_bits()).bytes(data),
+            Msg::Gl { id, op, ctx, data } => w.u8(81).u32(*id).u32(*op as u32).u32(*ctx).bytes(data),
             Msg::LsChanged { origin, op, key, value } => w.u8(22).str(origin).u32(*op as u32).str(key).str(value),
             Msg::Call { id, op, url, a, b, reply } => w.u8(74).u32(*id).u32(*op as u32).str(url).str(a).str(b).u8(*reply as u8),
             Msg::Visible { visible } => w.u8(23).u8(*visible as u8),
@@ -410,6 +415,7 @@ impl Msg {
             }
             80 => Msg::CdpOut { conn: r.u32()?, text: r.str()? },
             77 => Msg::Media { id: r.u32()?, op: r.u32()? as u16, h: f64::from_bits(r.u64()?), sb: r.u32()?, a: f64::from_bits(r.u64()?), b: f64::from_bits(r.u64()?), data: r.bytes()? },
+            81 => Msg::Gl { id: r.u32()?, op: r.u32()? as u16, ctx: r.u32()?, data: r.bytes()? },
             22 => Msg::LsChanged { origin: r.str()?, op: r.u32()? as u16, key: r.str()?, value: r.str()? },
             74 => Msg::Call { id: r.u32()?, op: r.u32()? as u16, url: r.str()?, a: r.str()?, b: r.str()?, reply: r.u8()? != 0 },
             23 => Msg::Visible { visible: r.u8()? != 0 },
@@ -459,8 +465,17 @@ pub fn framed(m: &Msg) -> Vec<u8> {
     f
 }
 
-/// Read one framed message; Ok(None) at a clean end of stream.
+/// Read one framed message of a content process; Ok(None) at a clean end of stream.
 pub fn recv(r: &mut impl Read) -> io::Result<Option<Msg>> {
+    recv_max(r, MAX_FRAME)
+}
+
+/// `recv` in a content process: the broker is trusted.
+pub fn recv_broker(r: &mut impl Read) -> io::Result<Option<Msg>> {
+    recv_max(r, u32::MAX as usize)
+}
+
+fn recv_max(r: &mut impl Read, max: usize) -> io::Result<Option<Msg>> {
     let mut len = [0u8; 4];
     match r.read_exact(&mut len) {
         Ok(()) => {}
@@ -468,7 +483,7 @@ pub fn recv(r: &mut impl Read) -> io::Result<Option<Msg>> {
         Err(e) => return Err(e),
     }
     let n = u32::from_le_bytes(len) as usize;
-    if n == 0 || n > MAX_FRAME {
+    if n == 0 || n > max {
         return Err(bad());
     }
     let mut b = vec![0u8; n];
@@ -502,6 +517,7 @@ mod tests {
             Msg::OpenWindow { window: 5, url: "u".into(), method: "POST".into(), content_type: None, body: Some(vec![1]) },
             Msg::PageData { op: page_op::SOURCE, flag: true, text: "<p>".into() },
             Msg::Media { id: 9, op: 222, h: 5.0, sb: 1, a: -1.5, b: 0.0, data: vec![1, 2, 3] },
+            Msg::Gl { id: 3, op: 2, ctx: 1, data: vec![4, 5] },
             Msg::LsChanged { origin: "https://a".into(), op: 301, key: "k".into(), value: "v".into() },
             Msg::Frame { w: 3, h: 4, us: 5, scene: 6 },
             Msg::State { url: "u".into(), title: "t".into(), loading: true, history: vec!["u".into()], hist: 0, hover: String::new(), cursor: "pointer".into() },
@@ -526,5 +542,9 @@ mod tests {
         assert!(Msg::decode(&[3, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]).is_err());
         assert!(matches!(Msg::decode(&[200, 1, 2, 3]), Ok(Msg::Unknown { tag: 200 })));
         assert!(recv(&mut &[0xff, 0xff, 0xff, 0xff][..]).is_err());
+        // A page over the cap reaches its content process; the other way it is refused.
+        let big = framed(&Msg::FetchDone { id: 1, res: Ok(Response { url: "u".into(), status: 200, content_type: "t".into(), body: vec![0; MAX_FRAME + 1], headers: Vec::new() }) });
+        assert!(recv(&mut big.as_slice()).is_err());
+        assert!(recv_broker(&mut big.as_slice()).unwrap().is_some());
     }
 }

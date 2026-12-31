@@ -23,25 +23,61 @@ pub struct GlOut {
     pub bufs: HashMap<u32, (wgpu::Buffer, u64)>,
     /// Texture / renderbuffer id -> (texture, generation).
     pub texs: HashMap<u32, (wgpu::Texture, u64)>,
-    /// Default framebuffer: color, depth-stencil, size.
-    pub default: Option<(wgpu::Texture, Option<wgpu::Texture>, (u32, u32))>,
+    /// Multisampled renderbuffers kept single-sampled (pass.rs make_targets).
+    pub single: std::collections::HashSet<u32>,
+    /// Views of sampled textures: (texture, generation, binding kind, first level, last level).
+    pub views: HashMap<(u32, u64, u8, u32, u32), wgpu::TextureView>,
+    /// Vertex arrays WebGPU has no layout for (attrs.rs).
+    pub converted: HashMap<super::attrs::ConvKey, super::attrs::Conv>,
+    /// Single-sampled copies blits read from (blit.rs): (format, w, h).
+    pub scratch: HashMap<(wgpu::TextureFormat, u32, u32), wgpu::Texture>,
+    pub default: Option<DefaultFb>,
+    /// The last draw and read targets, by what they depend on (pass.rs).
+    pub targets: [Option<(Vec<u64>, std::sync::Arc<super::pass::Targets>)>; 2],
+    /// The render pass still being recorded, by its targets' id. It locks `enc`: only
+    /// `encoder` and `submit` touch that, and both end it first.
+    pub open: Option<(u64, wgpu::RenderPass<'static>)>,
     pub modules: HashMap<(u32, u32), (wgpu::ShaderModule, wgpu::ShaderModule)>,
     pub pipelines: HashMap<u64, (wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     pub samplers: HashMap<u64, wgpu::Sampler>,
     /// Per-draw data (uniforms, generated indices, constant attributes).
     pub ring: wgpu::Buffer,
     pub ring_at: u64,
-    pub enc: Option<wgpu::CommandEncoder>,
+    enc: Option<wgpu::CommandEncoder>,
     pub dummies: HashMap<(u8, u8), wgpu::Texture>,
 }
 
+/// The default framebuffer.
+pub struct DefaultFb {
+    /// What is read and presented.
+    pub color: wgpu::Texture,
+    /// What is drawn to with antialiasing; `stale`: not resolved into `color` yet.
+    pub ms: Option<wgpu::Texture>,
+    pub stale: bool,
+    pub ds: Option<wgpu::Texture>,
+    pub size: (u32, u32),
+}
+
 pub const RING: u64 = 4 << 20;
+/// Largest drawing buffer that is antialiased (a 4K canvas; 4 samples of color and depth there
+/// take 265 MB).
+const MSAA_PIXELS: u64 = 9 << 20;
+
+pub fn hash_of(v: &impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish()
+}
 
 static OUTS: Mutex<Vec<GlOut>> = Mutex::new(Vec::new());
 
 /// Run `f` on the context's GPU side (outside the arena), creating it first if the arena state
 /// is not live in it (first use, after a freeze or in another process). wgpu errors are logged.
 pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &mut Ctx) -> R) -> Option<R> {
+    if super::remote::on() {
+        return None; // the broker has the GPU side
+    }
     arena::outside(|| {
         let mut all = lock(&OUTS);
         let live = all.iter().position(|o| o.slot == slot && o.ctx == ctx && o.epoch == c.epoch && c.epoch != 0);
@@ -62,12 +98,12 @@ pub fn with<R>(slot: usize, ctx: u32, c: &mut Ctx, f: impl FnOnce(&mut GlOut, &m
                 let ring = dev.device.create_buffer(&wgpu::BufferDescriptor { label: Some("webgl ring"), size: RING, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
                 let epoch = super::next_gen();
                 c.epoch = epoch;
-                all.push(GlOut { slot, ctx, epoch, dev, bufs: HashMap::new(), texs: HashMap::new(), default: None, modules: HashMap::new(), pipelines: HashMap::new(), samplers: HashMap::new(), ring, ring_at: 0, enc: None, dummies: HashMap::new() });
+                all.push(GlOut { slot, ctx, epoch, dev, bufs: HashMap::new(), texs: HashMap::new(), single: Default::default(), views: HashMap::new(), converted: HashMap::new(), scratch: HashMap::new(), default: None, targets: [None, None], open: None, modules: HashMap::new(), pipelines: HashMap::new(), samplers: HashMap::new(), ring, ring_at: 0, enc: None, dummies: HashMap::new() });
                 all.len() - 1
             }
         };
         let o = &mut all[i];
-        let (r, errs) = device::scoped(|| f(o, c));
+        let (r, errs) = device::scoped(o.dev.shared.then(|| o.dev.device.clone()), || f(o, c));
         let errs: Vec<String> = errs.into_iter().map(|e| e.1).chain(o.dev.drain_errors().into_iter().map(|e| e.1)).collect();
         if !errs.is_empty() && std::env::var_os("SARKO_GL_QUIET").is_none() {
             log::warn!(target: "gpu", "wgpu: {}", errs.join(" | ").chars().take(600).collect::<String>());
@@ -94,13 +130,20 @@ pub fn drop_slot(slot: usize) {
 impl GlOut {
     /// Submit the pending encoder.
     pub fn flush(&mut self) {
-        if let Some(e) = self.enc.take() {
-            self.dev.queue.submit([e.finish()]);
-        }
+        self.submit();
         self.ring_at = 0;
     }
 
+    fn submit(&mut self) {
+        self.open = None;
+        if let Some(e) = self.enc.take() {
+            self.dev.queue.submit([e.finish()]);
+        }
+    }
+
+    /// The pending encoder, with no render pass open on it.
     pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.open = None;
         self.enc.get_or_insert_with(|| self.dev.device.create_command_encoder(&Default::default()))
     }
 
@@ -146,10 +189,7 @@ impl GlOut {
         match fresh {
             Some(buf) => {
                 if let Some((s, e)) = b.dirty.take() {
-                    // Draws already recorded read the old bytes: submit them first.
-                    if let Some(enc) = self.enc.take() {
-                        self.dev.queue.submit([enc.finish()]);
-                    }
+                    self.submit(); // draws already recorded read the old bytes
                     let s = s & !3;
                     let e = e.min(b.data.len());
                     self.dev.queue.write_buffer(&buf, s as u64, &pad(&b.data[s..e]));
@@ -221,11 +261,15 @@ impl GlOut {
             x => x,
         };
         let f = format::fmt(internal)?;
+        use wgpu::TextureFormatFeatureFlags as Can;
+        let can = f.wgpu.guaranteed_format_features(self.dev.device.features()).flags;
+        let need = if f.kind == Kind::Float { Can::MULTISAMPLE_X4 | Can::MULTISAMPLE_RESOLVE } else { Can::MULTISAMPLE_X4 };
+        let multi = rb.samples > 0 && can.contains(need) && !matches!(f.kind, Kind::Int | Kind::Uint) && !self.single.contains(&id);
         let tex = self.dev.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("webgl renderbuffer"),
             size: wgpu::Extent3d { width: rb.w.max(1), height: rb.h.max(1), depth_or_array_layers: 1 },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: if multi { 4 } else { 1 },
             dimension: wgpu::TextureDimension::D2,
             format: f.wgpu,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -236,56 +280,90 @@ impl GlOut {
     }
 
     /// The default framebuffer at the drawing buffer size, cleared when (re)made or presented.
-    pub fn default_fb(&mut self, c: &mut Ctx) -> (wgpu::Texture, Option<wgpu::Texture>) {
+    pub fn default_fb(&mut self, c: &mut Ctx) {
         let size = (c.size.0.max(1), c.size.1.max(1));
-        if self.default.as_ref().is_none_or(|d| d.2 != size) {
-            let mk = |format, usage| {
+        if self.default.as_ref().is_none_or(|d| d.size != size) {
+            let samples = if c.attrs.antialias && size.0 as u64 * size.1 as u64 <= MSAA_PIXELS { 4 } else { 1 };
+            let mk = |format, usage, samples| {
                 self.dev.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("webgl default framebuffer"),
                     size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                     mip_level_count: 1,
-                    sample_count: 1,
+                    sample_count: samples,
                     dimension: wgpu::TextureDimension::D2,
                     format,
                     usage,
                     view_formats: &[],
                 })
             };
-            let all = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
-            let color = mk(wgpu::TextureFormat::Rgba8Unorm, all);
-            let ds = (c.attrs.depth || c.attrs.stencil).then(|| mk(if c.attrs.stencil { wgpu::TextureFormat::Depth24PlusStencil8 } else { wgpu::TextureFormat::Depth24Plus }, wgpu::TextureUsages::RENDER_ATTACHMENT));
-            self.default = Some((color, ds, size));
+            let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let color = mk(wgpu::TextureFormat::Rgba8Unorm, drawn | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST, 1);
+            let ms = (samples > 1).then(|| mk(wgpu::TextureFormat::Rgba8Unorm, drawn, samples));
+            let ds = (c.attrs.depth || c.attrs.stencil).then(|| mk(if c.attrs.stencil { wgpu::TextureFormat::Depth24PlusStencil8 } else { wgpu::TextureFormat::Depth24Plus }, drawn, samples));
+            self.targets = [None, None];
+            self.default = Some(DefaultFb { color: color.clone(), ms: ms.clone(), ds, size, stale: false });
             c.needs_clear = true;
             if !c.saved_default.is_empty() && c.saved_default.len() == (size.0 * size.1 * 4) as usize {
-                let color = &self.default.as_ref().expect("just set").0;
-                readback::upload_texture(&self.dev, color, &c.saved_default);
+                self.clear_default(c); // depth and stencil
+                self.submit();
+                readback::upload_texture(&self.dev, &color, &c.saved_default);
                 c.saved_default = Vec::new();
-                c.needs_clear = false;
+                if let Some(ms) = &ms {
+                    super::blit::spread(self, &color, ms);
+                }
+                if let Some(d) = &mut self.default {
+                    d.stale = false;
+                }
             }
         }
-        let d = self.default.as_ref().expect("just set");
-        let out = (d.0.clone(), d.1.clone());
         if c.needs_clear {
-            c.needs_clear = false;
-            let a = if c.attrs.alpha { 0.0 } else { 1.0 };
-            let view = out.0.create_view(&Default::default());
-            let dsv = out.1.as_ref().map(|t| t.create_view(&Default::default()));
-            let stencil = c.attrs.stencil;
-            let enc = self.encoder();
-            let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("webgl implicit clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a }), store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: dsv.as_ref().map(|v| wgpu::RenderPassDepthStencilAttachment {
-                    view: v,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: stencil.then_some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            self.clear_default(c);
         }
-        out
+    }
+
+    fn clear_default(&mut self, c: &mut Ctx) {
+        c.needs_clear = false;
+        let Some(d) = &mut self.default else { return };
+        d.stale = d.ms.is_some();
+        let view = d.ms.as_ref().unwrap_or(&d.color).create_view(&Default::default());
+        let dsv = d.ds.as_ref().map(|t| t.create_view(&Default::default()));
+        let (a, stencil) = (if c.attrs.alpha { 0.0 } else { 1.0 }, c.attrs.stencil);
+        self.encoder().begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("webgl implicit clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a }), store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: dsv.as_ref().map(|v| wgpu::RenderPassDepthStencilAttachment {
+                view: v,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: stencil.then_some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+
+    /// Bring the single-sampled color up to date with what was drawn. None before first use.
+    pub fn resolve_default(&mut self) -> Option<wgpu::Texture> {
+        let d = self.default.as_mut()?;
+        let color = d.color.clone();
+        if let Some(ms) = d.ms.clone().filter(|_| std::mem::take(&mut d.stale)) {
+            super::blit::resolve(self, &ms.create_view(&Default::default()), &color.create_view(&Default::default()));
+        }
+        Some(color)
+    }
+
+    /// Drop the GPU objects of buffers, textures and programs the page deleted.
+    fn purge(&mut self, c: &mut Ctx) {
+        if !std::mem::take(&mut c.dropped) {
+            return;
+        }
+        self.bufs.retain(|id, _| c.bufs.contains_key(id));
+        self.converted.retain(|k, _| c.bufs.contains_key(&k.0));
+        self.texs.retain(|id, _| c.texs.contains_key(id) || c.rbs.contains_key(id));
+        self.single.retain(|id| c.rbs.contains_key(id));
+        self.views.retain(|k, _| c.texs.contains_key(&k.0));
+        self.modules.retain(|k, _| c.progs.contains_key(&k.0));
+        self.targets = [None, None];
     }
 
     /// A 1x1 texture for incomplete textures: (view dimension 0 2D | 1 cube | 2 3D | 3 array,
@@ -324,11 +402,13 @@ impl GlOut {
     }
 }
 
-/// flush/finish, fenceSync.
-pub fn flush(slot: usize, ctx: u32, c: &mut Ctx) {
+/// flush, fenceSync and finish (`wait`: for the GPU to be done).
+pub fn flush(slot: usize, ctx: u32, c: &mut Ctx, wait: bool) {
     with(slot, ctx, c, |o, _| {
         o.flush();
-        let _ = o.dev.device.poll(wgpu::PollType::wait_indefinitely());
+        if wait {
+            let _ = o.dev.device.poll(wgpu::PollType::wait_indefinitely());
+        }
     });
 }
 
@@ -348,51 +428,13 @@ pub fn upload(slot: usize, ctx: u32, c: &mut Ctx, id: u32, level: u32, origin: [
         if data.len() < (size[0] * size[1] * size[2] * bpp) as usize {
             return;
         }
-        if let Some(e) = o.enc.take() {
-            o.dev.queue.submit([e.finish()]);
-        }
+        o.submit();
         o.dev.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level, origin: wgpu::Origin3d { x: origin[0], y: origin[1], z: origin[2] }, aspect: wgpu::TextureAspect::All },
             data,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0] * bpp), rows_per_image: Some(size[1]) },
             wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
         );
-    });
-}
-
-/// generateMipmap on 8-bit RGBA textures: box filter on the CPU (ponytail: other formats keep
-/// their lower levels as uploaded; a render-pass downsampler covers them).
-pub fn generate_mipmap(slot: usize, ctx: u32, c: &mut Ctx, id: u32) {
-    with(slot, ctx, c, |o, c| {
-        let Some(tex) = o.texture(c, id) else { return };
-        if !matches!(tex.format(), wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb) || tex.dimension() == wgpu::TextureDimension::D3 {
-            return;
-        }
-        o.flush();
-        for layer in 0..tex.depth_or_array_layers() {
-            let (mut w, mut h) = (tex.width(), tex.height());
-            let Some((mut px, _)) = readback::read_region(&o.dev, &tex, 0, layer, 0, 0, w, h, wgpu::TextureAspect::All) else { return };
-            for level in 1..tex.mip_level_count() {
-                let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-                let mut next = vec![0u8; (nw * nh * 4) as usize];
-                for y in 0..nh {
-                    for x in 0..nw {
-                        for ch in 0..4 {
-                            let s = |xx: u32, yy: u32| px[((yy.min(h - 1) * w + xx.min(w - 1)) * 4 + ch) as usize] as u32;
-                            let v = s(2 * x, 2 * y) + s(2 * x + 1, 2 * y) + s(2 * x, 2 * y + 1) + s(2 * x + 1, 2 * y + 1);
-                            next[((y * nw + x) * 4 + ch) as usize] = ((v + 2) / 4) as u8;
-                        }
-                    }
-                }
-                o.dev.queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: level, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
-                    &next,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(nw * 4), rows_per_image: Some(nh) },
-                    wgpu::Extent3d { width: nw, height: nh, depth_or_array_layers: 1 },
-                );
-                (px, w, h) = (next, nw, nh);
-            }
-        }
     });
 }
 
@@ -417,7 +459,8 @@ pub fn snapshot(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>
         return Some((w, h, arena::outside(|| [0, 0, 0, if c.attrs.alpha { 0 } else { 255 }].repeat((w * h) as usize))));
     }
     with(slot, ctx, c, |o, c| {
-        let (color, _) = o.default_fb(c);
+        o.default_fb(c);
+        let color = o.resolve_default()?;
         o.flush();
         readback::read_texture_rgba(&o.dev, &color).map(|mut px| {
             fix_frame(&mut px, color.width(), color.height(), alpha);
@@ -427,35 +470,48 @@ pub fn snapshot(slot: usize, ctx: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>
     .flatten()
 }
 
-pub fn present(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, canvas_px: &mut HashMap<u64, std::sync::Arc<Vec<u8>>>) {
-    let alpha = alpha_mode(c);
-    let node = c.node;
-    let (w, h) = (c.size.0.max(1), c.size.1.max(1));
+/// A new blob over the shared (never read) bytes of canvas `node`'s element image: its id tells
+/// the renderer the canvas changed.
+pub fn canvas_blob(canvas_px: &mut HashMap<u64, std::sync::Arc<Vec<u8>>>, node: u64, w: u32, h: u32) -> vello::peniko::Blob<u8> {
     let px = canvas_px.entry(node).or_insert_with(|| std::sync::Arc::new(Vec::new()));
     if px.len() != (w * h * 4) as usize {
         *px = std::sync::Arc::new(vec![0u8; (w * h * 4) as usize]);
     }
-    let blob = vello::peniko::Blob::new(px.clone() as std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>);
-    let blob_id = blob.id();
+    vello::peniko::Blob::new(px.clone() as std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>)
+}
+
+/// Hand the frame to the compositor, or return its pixels where that is not possible (no GPU
+/// renderer, or another device).
+pub fn present_gpu(slot: usize, ctx: u32, c: &mut Ctx, blob_id: u64) -> Option<(u32, u32, Vec<u8>)> {
+    let (alpha, node) = (alpha_mode(c), c.node);
     let r = with(slot, ctx, c, |o, c| {
-        let (color, _) = o.default_fb(c);
+        o.default_fb(c);
+        let color = o.resolve_default()?;
         o.flush();
+        o.purge(c);
         if super::super::compose::present(&o.dev, slot, node, &color, alpha, blob_id, true) {
             return None;
         }
-        readback::read_texture_rgba(&o.dev, &color).map(|px| (color.width(), color.height(), px))
+        let mut px = readback::read_texture_rgba(&o.dev, &color)?;
+        fix_frame(&mut px, color.width(), color.height(), alpha);
+        Some((color.width(), color.height(), px))
     })
     .flatten();
-    match r {
+    if !c.attrs.preserve {
+        c.needs_clear = true;
+    }
+    r
+}
+
+pub fn present(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, canvas_px: &mut HashMap<u64, std::sync::Arc<Vec<u8>>>) {
+    let (node, w, h) = (c.node, c.size.0.max(1), c.size.1.max(1));
+    let blob = canvas_blob(canvas_px, node, w, h);
+    match present_gpu(slot, ctx, c, blob.id()) {
         None => super::super::set_image(p, node, w, h, blob),
-        Some((w, h, mut px)) => {
-            arena::outside(|| fix_frame(&mut px, w, h, alpha));
+        Some((w, h, px)) => {
             super::super::set_image(p, node, w, h, vello::peniko::Blob::new(std::sync::Arc::new(px.to_vec())));
             arena::outside(|| drop(px));
         }
-    }
-    if !c.attrs.preserve {
-        c.needs_clear = true;
     }
 }
 
@@ -486,6 +542,24 @@ pub fn freeze(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx) {
     if c.epoch == 0 {
         return;
     }
+    if super::remote::on() {
+        super::remote::freeze(ctx, c);
+    } else {
+        read_back(slot, ctx, c);
+    }
+    let (w, h) = (c.size.0.max(1), c.size.1.max(1));
+    if c.saved_default.len() == (w * h * 4) as usize {
+        let mut frame = c.saved_default.clone();
+        fix_frame(&mut frame, w, h, alpha_mode(c));
+        super::super::set_image(p, c.node, w, h, vello::peniko::Blob::new(std::sync::Arc::new(frame)));
+    }
+}
+
+/// Textures and default framebuffer into the state; the GPU side is not live after this.
+pub fn read_back(slot: usize, ctx: u32, c: &mut Ctx) {
+    if c.epoch == 0 {
+        return;
+    }
     let ids: Vec<u32> = c.texs.keys().copied().collect();
     let got = with(slot, ctx, c, |o, _| {
         o.flush();
@@ -496,7 +570,10 @@ pub fn freeze(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx) {
                 out.push((id, data));
             }
         }
-        let default = o.default.as_ref().and_then(|d| readback::read_texture_rgba(&o.dev, &d.0));
+        let default = o.resolve_default().and_then(|color| {
+            o.flush();
+            readback::read_texture_rgba(&o.dev, &color)
+        });
         (out, default)
     });
     let Some((texs, default)) = got else { return };
@@ -507,13 +584,6 @@ pub fn freeze(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx) {
     }
     if let Some(px) = &default {
         c.saved_default = px.clone();
-        let mut frame = px.clone();
-        let alpha = if !c.attrs.alpha { "opaque" } else if c.attrs.premultiplied { "premultiplied" } else { "straight" };
-        fix_frame(&mut frame, c.size.0.max(1), c.size.1.max(1), alpha);
-        let (w, h) = (c.size.0.max(1), c.size.1.max(1));
-        if frame.len() == (w * h * 4) as usize {
-            super::super::set_image(p, c.node, w, h, vello::peniko::Blob::new(std::sync::Arc::new(frame)));
-        }
     }
     arena::outside(|| drop((texs, default)));
     c.epoch = 0;

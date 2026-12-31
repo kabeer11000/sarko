@@ -372,8 +372,10 @@ impl App {
                     let want = ((o.rect.width() * s).round() as u32, (o.rect.height() * s).round() as u32);
                     Some((o, crate::media::remote_out(pid, o.handle, want)?))
                 }).collect();
-                r.fill(region, 0xffffff);
+                // No fill under the compositor: its page would then overlap a layer, and every
+                // frame would go through vello with the composite as an image (white flashes).
                 if videos.is_empty() || !r.paint_remote(region, t.frame_id, scene, &videos) {
+                    r.fill(region, 0xffffff);
                     r.paint_scene(scene, region);
                     t.videos.iter().for_each(|o| r.paint_scene(&o.above, region));
                 }

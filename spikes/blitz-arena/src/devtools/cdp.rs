@@ -539,7 +539,7 @@ impl Devtools {
     }
 
     /// Runtime.bindingCalled to the sessions that added `name`, Runtime.enable or not (Chrome).
-    fn binding_called(&mut self, tab: u64, name: &str, payload: &str) {
+    pub(super) fn binding_called(&mut self, tab: u64, name: &str, payload: &str) {
         let ctx = self.track(tab).ctx;
         let to: Vec<(u32, String)> = super::mut_lock(&super::inject::REGS).iter().filter(|r| r.tab == tab && matches!(&r.what, super::inject::What::Binding(n) if n == name)).map(|r| (r.conn, r.session.clone())).collect();
         for (conn, session) in to {

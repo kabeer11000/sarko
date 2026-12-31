@@ -143,10 +143,27 @@ impl Calls {
         answer?.recv().ok()?.ok()?
     }
 
-    /// Route storage, clipboard, file picks and media of this process through the broker.
+    /// A WebGL message for the broker (gpu/gl/remote.rs), in order with the queued calls.
+    fn gl(&self, op: u16, ctx: u32, data: Vec<u8>, reply: bool) -> Option<Vec<u8>> {
+        let id = if reply { self.next.fetch_add(1, Ordering::Relaxed) } else { 0 };
+        let answer = reply.then(|| {
+            let (s, r) = channel();
+            self.waiting.lock().unwrap().insert(id, (s, None));
+            r
+        });
+        self.flush();
+        if send(&mut *self.tx.lock().unwrap(), &Msg::Gl { id, op, ctx, data }).is_err() {
+            return None;
+        }
+        answer?.recv().ok()?.ok()?
+    }
+
+    /// Route storage, clipboard, file picks, media and WebGL of this process through the broker.
     pub fn install(&self) {
         let c = self.clone();
         crate::media::set_remote(Box::new(move |req, reply| c.media(req, reply)));
+        let c = self.clone();
+        crate::gpu::gl::remote::set_remote(Box::new(move |op, ctx, data, reply| c.gl(op, ctx, data, reply)));
         let c = self.clone();
         crate::web::store::set_remote(Box::new(move |op, url, a, b, reply| {
             if (300..=304).contains(&op) {

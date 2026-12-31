@@ -28,6 +28,9 @@ fn bound(c: &Ctx, bind: usize) -> u32 {
     c.units[c.active_unit as usize][bind]
 }
 
+/// Layers of an array texture (wgpu's default limit).
+pub const MAX_LAYERS: i32 = 256;
+
 pub fn max_size(bind: usize) -> u32 {
     if bind == 2 { 2048 } else { 8192 }
 }
@@ -58,6 +61,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
         F::deleteTexture => {
             let id = a.u(0);
             if c.texs.remove(&id).is_some() {
+                c.dropped = true;
                 c.units.iter_mut().flatten().filter(|t| **t == id).for_each(|t| *t = 0);
                 detach(c, TEXTURE, id);
             }
@@ -84,6 +88,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
             }
             let (pname, v) = (a.u(1), a.n(2));
             match pname {
+                TEXTURE_MAX_ANISOTROPY_EXT if !aniso_on(c) => c.error(INVALID_ENUM),
                 TEXTURE_BASE_LEVEL | TEXTURE_MAX_LEVEL if c.v2 => {
                     if v < 0.0 {
                         return Some(err(c, INVALID_VALUE));
@@ -105,6 +110,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
             let Some(bind) = bind_index(c, a.u(0)) else { return Some(err_null(c, INVALID_ENUM)) };
             let Some(t) = c.texs.get(&bound(c, bind)) else { return Some(err_null(c, INVALID_OPERATION)) };
             match a.u(1) {
+                TEXTURE_MAX_ANISOTROPY_EXT if !aniso_on(c) => err_null(c, INVALID_ENUM),
                 TEXTURE_BASE_LEVEL if c.v2 => Ret::Num(t.base_level as f64),
                 TEXTURE_MAX_LEVEL if c.v2 => Ret::Num(t.max_level as f64),
                 TEXTURE_IMMUTABLE_FORMAT if c.v2 => Ret::Bool(t.immutable.is_some()),
@@ -134,7 +140,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
                     return Some(err(c, INVALID_OPERATION));
                 }
             }
-            out::generate_mipmap(slot, ctx, c, id);
+            super::blit::generate_mipmap(slot, ctx, c, id);
             let t = c.texs.get_mut(&id).expect("bound");
             let base = t.images.get(&(0, t.base_level)).copied().unwrap_or_default();
             for face in 0..al.layers.min(if bind == 1 { 6 } else { 1 }) {
@@ -165,14 +171,19 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
         }
         F::isSampler => Ret::Bool(c.samplers.contains_key(&a.u(0))),
         F::samplerParameter => {
+            let refuse = a.u(1) == TEXTURE_MAX_ANISOTROPY_EXT && !aniso_on(c);
             let Some(s) = c.samplers.get_mut(&a.u(0)) else { return Some(err(c, INVALID_OPERATION)) };
+            if refuse {
+                return Some(err(c, INVALID_ENUM));
+            }
             if let Err(e) = set_sampling(s, a.u(1), a.n(2), true) {
                 c.error(e);
             }
             Ret::Undef
         }
         F::getSamplerParameter => {
-            let Some(s) = c.samplers.get(&a.u(0)) else { return Some(err_null(c, INVALID_OPERATION)) };
+            let refuse = a.u(1) == TEXTURE_MAX_ANISOTROPY_EXT && !aniso_on(c);
+            let Some(s) = c.samplers.get(&a.u(0)).filter(|_| !refuse) else { return Some(err_null(c, if refuse { INVALID_ENUM } else { INVALID_OPERATION })) };
             match get_sampling(s, a.u(1), true) {
                 Some(r) => r,
                 None => err_null(c, INVALID_ENUM),
@@ -260,6 +271,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: F, a: &A) -> Op
         F::deleteRenderbuffer => {
             let id = a.u(0);
             if c.rbs.remove(&id).is_some() {
+                c.dropped = true;
                 if c.rb == id {
                     c.rb = 0;
                 }
@@ -360,6 +372,11 @@ pub fn bits_of(internal: u32, f: Option<format::Fmt>) -> [u32; 6] {
     }
 }
 
+/// EXT_texture_filter_anisotropic was asked for.
+fn aniso_on(c: &Ctx) -> bool {
+    c.extensions.iter().any(|e| e == "EXT_texture_filter_anisotropic")
+}
+
 fn set_sampling(s: &mut Sampling, pname: u32, v: f64, v2: bool) -> Result<(), u32> {
     let e = v as u32;
     match pname {
@@ -379,7 +396,8 @@ fn set_sampling(s: &mut Sampling, pname: u32, v: f64, v2: bool) -> Result<(), u3
         TEXTURE_MAX_LOD if v2 => s.max_lod = v as f32,
         TEXTURE_COMPARE_MODE if v2 && matches!(e, NONE | COMPARE_REF_TO_TEXTURE) => s.compare_mode = e,
         TEXTURE_COMPARE_FUNC if v2 && (NEVER..=ALWAYS).contains(&e) => s.compare_func = e,
-        TEXTURE_MAX_ANISOTROPY_EXT => {}
+        TEXTURE_MAX_ANISOTROPY_EXT if v >= 1.0 => s.aniso = v as f32,
+        TEXTURE_MAX_ANISOTROPY_EXT => return Err(INVALID_VALUE),
         TEXTURE_MIN_FILTER | TEXTURE_MAG_FILTER | TEXTURE_WRAP_S | TEXTURE_WRAP_T | TEXTURE_COMPARE_MODE | TEXTURE_COMPARE_FUNC => return Err(INVALID_ENUM),
         TEXTURE_WRAP_R if v2 => return Err(INVALID_ENUM),
         _ => return Err(INVALID_ENUM),
@@ -398,6 +416,7 @@ fn get_sampling(s: &Sampling, pname: u32, v2: bool) -> Option<Ret> {
         TEXTURE_MAX_LOD if v2 => Ret::Num(s.max_lod as f64),
         TEXTURE_COMPARE_MODE if v2 => Ret::Num(s.compare_mode as f64),
         TEXTURE_COMPARE_FUNC if v2 => Ret::Num(s.compare_func as f64),
+        TEXTURE_MAX_ANISOTROPY_EXT => Ret::Num(s.aniso as f64),
         _ => return None,
     })
 }
@@ -417,7 +436,7 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
         return err(c, INVALID_VALUE);
     }
     let lim = max_size(bind) >> level;
-    if !sub && (w as u32 > lim || h as u32 > lim || (bind == 1 && w != h) || (bind == 2 && d as u32 > lim)) {
+    if !sub && (w as u32 > lim || h as u32 > lim || (bind == 1 && w != h) || (bind == 2 && d as u32 > lim) || (bind == 3 && d > MAX_LAYERS)) {
         return err(c, INVALID_VALUE);
     }
     if !c.v2 && !matches!(fmt_, ALPHA | RGB | RGBA | LUMINANCE | LUMINANCE_ALPHA | DEPTH_COMPONENT | DEPTH_STENCIL | SRGB_EXT | SRGB_ALPHA_EXT) {
@@ -461,6 +480,7 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
             }
             format::convert(&f, fmt_, ty, &unpack, w, h, d, a.bytes(10))
         }
+        3 if p.is_null() => return err(c, INVALID_OPERATION), // the broker has no page (remote.rs)
         3 if super::super::refused(p, a.n(11) as u64) => return Ret::Bool(false), // webgl.js: SecurityError
         _ => {
             let rgba = if src == 3 { super::super::image_of(p, a.n(11) as u64).map(|i| i.2.data().to_vec()) } else { Some(a.bytes(10).to_vec()) };
@@ -486,7 +506,9 @@ fn tex_image(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
         Some(t) => t.as_slice(),
         None if sub => return Ret::Undef,
         None => {
-            zero = vec![0u8; (w * h * d.max(1)) as usize * f.wgpu.block_copy_size(None).unwrap_or(4) as usize];
+            let n = w as usize * h as usize * d.max(1) as usize * f.wgpu.block_copy_size(None).unwrap_or(4) as usize;
+            let Some(z) = super::api::zeros(n) else { return err(c, OUT_OF_MEMORY) };
+            zero = z;
             &zero
         }
     };
@@ -520,7 +542,7 @@ fn tex_storage(c: &mut Ctx, a: &A) -> Ret {
     if id == 0 || c.texs[&id].immutable.is_some() {
         return err(c, INVALID_OPERATION);
     }
-    if levels < 1 || w < 1 || h < 1 {
+    if levels < 1 || w < 1 || h < 1 || w.max(h) > max_size(bind) as i32 || (bind == 2 && d > max_size(bind) as i32) || (bind == 3 && d > MAX_LAYERS) {
         return err(c, INVALID_VALUE);
     }
     let Some(f) = format::fmt(internal).filter(|_| !matches!(internal, LUMINANCE | ALPHA | LUMINANCE_ALPHA | RGBA | RGB)) else { return err(c, INVALID_ENUM) };
@@ -553,13 +575,16 @@ fn copy_tex_image(slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     if id == 0 {
         return err(c, INVALID_OPERATION);
     }
-    if level < 0 || w < 0 || h < 0 || xo < 0 || yo < 0 || zo < 0 {
+    if level < 0 || w < 0 || h < 0 || xo < 0 || yo < 0 || zo < 0 || w.max(h) > max_size(bind) as i32 {
         return err(c, INVALID_VALUE);
     }
     let Some(read_fmt) = super::draw::read_format(c) else {
         let complete = status(c, c.read_fb) == FRAMEBUFFER_COMPLETE;
         return err(c, if complete { INVALID_OPERATION } else { INVALID_FRAMEBUFFER_OPERATION });
     };
+    if super::pass::read_samples(c) > 0 {
+        return err(c, INVALID_OPERATION);
+    }
     // A framebuffer must not be copied into the image it reads.
     let source = c.fbs.get(&c.read_fb).and_then(|f| f.att.get(&f.read_buf));
     if source.is_some_and(|s| s.kind == TEXTURE && s.id == id && s.level == level as u32 && s.layer == if bind == 1 { face } else { zo as u32 }) {
@@ -595,6 +620,9 @@ fn copy_tex_image(slot: usize, ctx: u32, c: &mut Ctx, a: &A) -> Ret {
     let Some(f) = format::fmt(image.internal) else { return err(c, INVALID_OPERATION) };
     if f.kind != read_fmt || (!c.v2 && matches!(f.internal, RGBA8 | ALPHA | LUMINANCE_ALPHA) && !c.attrs.alpha && c.read_fb == 0) {
         return err(c, INVALID_OPERATION);
+    }
+    if super::remote::on() {
+        return Ret::Undef; // the broker copies
     }
     // copyTexSubImage leaves the texels of pixels outside the framebuffer as they are.
     if sub {

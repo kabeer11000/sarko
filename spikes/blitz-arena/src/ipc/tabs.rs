@@ -135,9 +135,6 @@ pub struct Tabs {
     /// Kept content binaries (ipc/engines.rs) and the id of `exe` (0: unknown).
     store: PathBuf,
     engine: u64,
-    /// One started process per older engine that restored tabs need (`restore_session`): a
-    /// cold start costs ~350 ms, the spare hides it like `spare` does for the current one.
-    old_spares: Vec<(u64, Content)>,
     /// The session file as last written.
     written: String,
 }
@@ -151,7 +148,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, starting: None, waiting: Vec::new(), defer: false, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, old_spares: Vec::new(), written: String::new() };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, starting: None, waiting: Vec::new(), defer: false, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, written: String::new() };
         t.start_spare();
         t
     }
@@ -233,7 +230,7 @@ impl Tabs {
 
     /// Size `c` to the view and give it the scene receiver.
     fn prepare(&self, mut c: Content) -> Result<Content, String> {
-        c.scene_rx = Some(super::scene::Rx::new(self.pack.clone()));
+        c.scene_rx = Some(super::scene::Rx::new(self.pack.clone(), crate::gpu::gl::remote::owner(c.child.pid)));
         c.send(&Msg::Resize { w: self.w, h: self.h }).map_err(|e| e.to_string())?;
         // Before the page loads: it picks its images by the scale.
         tell_dpr(&mut c, self.dpr);
@@ -244,10 +241,7 @@ impl Tabs {
     /// the current one (after an update), else the spare.
     fn process_for(&mut self, snapshot: &Path) -> Result<(Content, Option<u64>), String> {
         if let Some(old) = self.old_engine(snapshot) {
-            let c = match self.old_spares.iter().position(|s| s.0 == old) {
-                Some(k) => self.old_spares.swap_remove(k).1,
-                None => self.spawn_old(old).map_err(|e| e.to_string())?,
-            };
+            let c = self.spawn_old(old).map_err(|e| e.to_string())?;
             let c = self.prepare(c)?;
             return Ok((wait_ready(c)?, Some(old)));
         }
@@ -774,15 +768,8 @@ impl Tabs {
             return false;
         }
         self.active = active.min(self.tabs.len() - 1);
-        let mut olds: Vec<u64> = self.tabs.iter().filter_map(|t| t.snapshot.as_deref().and_then(|p| self.old_engine(p))).collect();
-        olds.sort_unstable();
-        olds.dedup();
-        for id in olds {
-            match self.spawn_old(id) {
-                Ok(c) => self.old_spares.push((id, c)),
-                Err(e) => log::warn!(target: "process", "cannot start kept engine {id:016x}: {e}"),
-            }
-        }
+        // Kept engines start when a tab of theirs wakes (`process_for`): this runs before the
+        // window shows, and starting one (a virus scan of its exe) takes seconds.
         true
     }
 }

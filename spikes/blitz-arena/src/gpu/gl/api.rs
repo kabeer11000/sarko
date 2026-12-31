@@ -13,7 +13,7 @@ macro_rules! fns {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub enum F { $($n),* }
         pub const NAMES: &[&str] = &[$(stringify!($n)),*];
-        const ALL: &[F] = &[$(F::$n),*];
+        pub const ALL: &[F] = &[$(F::$n),*];
     };
 }
 
@@ -247,9 +247,9 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: usize, args: &[
             c.err = NO_ERROR;
             return Ret::Num(e as f64);
         }
-        F::finish | F::flush => super::out::flush(slot, ctx, c),
+        F::finish | F::flush => super::out::flush(slot, ctx, c, f == F::finish),
         F::resize => {
-            let size = (a.u(0), a.u(1));
+            let size = (a.u(0).min(8192), a.u(1).min(8192));
             if size != c.size {
                 c.size = size;
                 c.needs_clear = true;
@@ -260,6 +260,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: usize, args: &[
         F::deleteBuffer => {
             let id = a.u(0);
             if c.bufs.remove(&id).is_some() {
+                c.dropped = true;
                 if c.array_buffer == id {
                     c.array_buffer = 0;
                 }
@@ -495,7 +496,7 @@ pub fn call(p: *mut Root, slot: usize, ctx: u32, c: &mut Ctx, f: usize, args: &[
             }
         }
         F::fenceSync => {
-            super::out::flush(slot, ctx, c);
+            super::out::flush(slot, ctx, c, false);
             return new(c, |c, id| { let _ = c.syncs.insert(id, ()); });
         }
         F::deleteSync => drop(c.syncs.remove(&a.u(0))),
@@ -542,6 +543,7 @@ pub fn new(c: &mut Ctx, insert: impl FnOnce(&mut Ctx, u32)) -> Ret {
 
 fn remove_program(c: &mut Ctx, id: u32) {
     if let Some(p) = c.progs.remove(&id) {
+        c.dropped = true;
         for s in p.shaders {
             if let Some(sh) = c.shaders.get_mut(&s) {
                 sh.attached -= 1;
@@ -601,6 +603,15 @@ fn usage_ok(c: &Ctx, u: u32) -> bool {
     matches!(u, STREAM_DRAW | STATIC_DRAW | DYNAMIC_DRAW) || (c.v2 && matches!(u, STREAM_READ | STREAM_COPY | STATIC_READ | STATIC_COPY | DYNAMIC_READ | DYNAMIC_COPY))
 }
 
+/// `n` zero bytes, or None where the allocation fails: the page picks the size, and a failed
+/// plain allocation would end the process.
+pub fn zeros(n: usize) -> Option<Vec<u8>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, 0);
+    Some(v)
+}
+
 /// bufferData(target, data | null, size, usage)
 fn buffer_data(c: &mut Ctx, a: &A) {
     let target = a.u(0);
@@ -614,11 +625,17 @@ fn buffer_data(c: &mut Ctx, a: &A) {
     if id == 0 {
         return c.error(INVALID_OPERATION);
     }
-    let data = if a.none(1) { vec![0; a.n(2) as usize] } else { a.bytes(1).to_vec() };
+    let data = if a.none(1) {
+        let Some(z) = zeros(a.n(2) as usize) else { return c.error(OUT_OF_MEMORY) };
+        z
+    } else {
+        a.bytes(1).to_vec()
+    };
     let b = c.bufs.get_mut(&id).expect("bound buffers exist");
     b.data = data;
     b.usage = a.u(3);
     b.ver += 1;
+    b.rev += 1;
     b.dirty = None;
 }
 
@@ -639,6 +656,7 @@ fn buffer_sub_data(c: &mut Ctx, a: &A) {
     b.data[off..off + d.len()].copy_from_slice(d);
     let (s, e) = b.dirty.unwrap_or((off, off + d.len()));
     b.dirty = Some((s.min(off), e.max(off + d.len())));
+    b.rev += 1;
 }
 
 /// copyBufferSubData(read target, write target, read offset, write offset, size): on the shadows.
@@ -667,6 +685,7 @@ fn copy_buffer(c: &mut Ctx, a: &A) {
     b.data[wo..wo + n].copy_from_slice(&src);
     let (s, e) = b.dirty.unwrap_or((wo, wo + n));
     b.dirty = Some((s.min(wo), e.max(wo + n)));
+    b.rev += 1;
 }
 
 /// vertexAttribPointer(index, size, type, normalized, stride, offset, integer)
@@ -685,7 +704,7 @@ fn attrib_pointer(c: &mut Ctx, a: &A) {
     if !types_ok {
         return c.error(INVALID_ENUM);
     }
-    let bytes = super::draw::attr_bytes(ty);
+    let bytes = super::attrs::attr_bytes(ty);
     if (off as u64) % bytes as u64 != 0 || stride as u32 % bytes != 0 {
         return c.error(INVALID_OPERATION);
     }

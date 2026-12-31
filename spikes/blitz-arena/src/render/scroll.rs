@@ -140,7 +140,18 @@ pub(crate) fn signatures(cmds: &[RenderCommand], top: i64) -> Option<Vec<Sig>> {
                     return None;
                 }
                 clips.push(span);
-                encoded(c)?
+                // A rectangle is compared cut to the tile, like a clip: opacity groups clip in
+                // viewport coordinates, so their encoding moves with every scroll step.
+                let (r, is_rect) = bbox(down * l.transform, &l.clip);
+                if is_rect {
+                    let mut h = state.build_hasher();
+                    h.write_u8(l.blend.mix as u8);
+                    h.write_u8(l.blend.compose as u8);
+                    h.write_u32(l.alpha.to_bits());
+                    Key::Rect { kind: h.finish() | 1, x: (r.x0, r.x1), y: (r.y0, r.y1) }
+                } else {
+                    encoded(c)?
+                }
             }
             RenderCommand::PushMaskLayer(_) => {
                 clips.push(span);
@@ -297,6 +308,21 @@ mod tests {
         assert_eq!(d(0, 40), Some(vec![(600, 640)]));
         assert_eq!(d(40, 0), Some(vec![(0, 40)]));
         assert_eq!(d(0, 1000), None);
+    }
+
+    /// An opacity group whose clip is given in viewport coordinates, not by its transform.
+    #[test]
+    fn a_group_clipped_in_viewport_coordinates_is_not_redrawn_by_a_scroll() {
+        let page = |top: i64, alpha: f32| {
+            let mut r = Recording::new();
+            let y = (100 - top) as f64;
+            r.push_layer(Fill::NonZero, vello::peniko::Mix::Normal, alpha, Affine::IDENTITY, &Rect::new(0.0, y, 100.0, y + 100.0), None, None);
+            r.fill(Fill::NonZero, Affine::translate((0.0, y)), Color::BLACK, None, &Rect::new(10.0, 0.0, 50.0, 20.0), AntiAliasing::Enabled);
+            r.pop_layer();
+            signatures(&r.commands, top).expect("comparable")
+        };
+        assert_eq!(dirty(&page(0, 0.5), 0, &page(40, 0.5), 40, 640), Some(vec![(600, 640)]));
+        assert_eq!(dirty(&page(0, 0.5), 0, &page(0, 0.6), 0, 640), Some(vec![(64, 256)]));
     }
 
     #[test]

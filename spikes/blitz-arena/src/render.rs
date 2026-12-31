@@ -795,7 +795,8 @@ pub fn color_bytes(adapter: &wgpu::Adapter) -> u32 {
 }
 
 pub fn device_limits() -> wgpu::Limits {
-    wgpu::Limits { max_non_sampler_bindings: 1 << 16, ..wgpu::Limits::default() }
+    // Sixteen vertex buffers: WebGL has an array per attribute (Metal's older families have 8).
+    wgpu::Limits { max_non_sampler_bindings: 1 << 16, max_vertex_buffers: if cfg!(target_os = "macos") { 8 } else { 16 }, ..wgpu::Limits::default() }
 }
 
 /// Suballocation blocks of the renderer's device (and WebGPU devices): `MemoryUsage`, but

@@ -18,7 +18,9 @@
 
 pub mod api;
 mod api_tex;
+mod attrs;
 mod bind;
+mod blit;
 mod draw;
 pub mod format;
 mod glsl;
@@ -27,6 +29,7 @@ pub(super) mod out;
 mod params;
 mod pass;
 mod program;
+pub(crate) mod remote;
 
 use crate::arena;
 use crate::engine::Root;
@@ -42,7 +45,7 @@ pub struct Contexts {
     pub(crate) all: HashMap<u32, Ctx>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Attrs {
     pub alpha: bool,
     pub depth: bool,
@@ -52,8 +55,9 @@ pub struct Attrs {
     pub preserve: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Buf {
+    #[serde(skip)] // sent beside the state (remote.rs)
     pub data: Vec<u8>,
     pub usage: u32,
     /// First binding: ELEMENT_ARRAY_BUFFER (1) or another target (2); WebGL forbids mixing.
@@ -61,9 +65,11 @@ pub struct Buf {
     /// Bytes changed since the GPU copy was written; `ver` changes when it must be recreated.
     pub dirty: Option<(usize, usize)>,
     pub ver: u64,
+    /// Changes with every write (attrs.rs keeps converted copies by it).
+    pub rev: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Image {
     pub w: u32,
     pub h: u32,
@@ -71,7 +77,7 @@ pub struct Image {
     pub internal: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Sampling {
     pub min: u32,
     pub mag: u32,
@@ -80,19 +86,22 @@ pub struct Sampling {
     pub max_lod: f32,
     pub compare_mode: u32,
     pub compare_func: u32,
+    /// TEXTURE_MAX_ANISOTROPY_EXT.
+    pub aniso: f32,
 }
 
 impl Default for Sampling {
     fn default() -> Self {
-        Sampling { min: k::NEAREST_MIPMAP_LINEAR, mag: k::LINEAR, wrap: [k::REPEAT; 3], min_lod: -1000.0, max_lod: 1000.0, compare_mode: k::NONE, compare_func: k::LEQUAL }
+        Sampling { min: k::NEAREST_MIPMAP_LINEAR, mag: k::LINEAR, wrap: [k::REPEAT; 3], min_lod: -1000.0, max_lod: 1000.0, compare_mode: k::NONE, compare_func: k::LEQUAL, aniso: 1.0 }
     }
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Tex {
     /// TEXTURE_2D, TEXTURE_CUBE_MAP, TEXTURE_3D, TEXTURE_2D_ARRAY; 0 until first bound.
     pub target: u32,
     /// (face, level) -> image specification.
+    #[serde(with = "remote::pairs")]
     pub images: HashMap<(u32, u32), Image>,
     pub sampling: Sampling,
     pub base_level: u32,
@@ -103,12 +112,13 @@ pub struct Tex {
     /// Bumped when the GPU texture must be reallocated (shape or format changed).
     pub generation: u64,
     /// Freeze readback (readback.rs layout) of the GPU texture `generation`, uploaded on next use.
+    #[serde(skip)]
     pub saved: Vec<u8>,
 }
 
 /// A GPU texture's shape: base size, sized internal format, mip levels, layers (6 for cubes,
 /// the depth for 3D and array textures).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Alloc {
     pub w: u32,
     pub h: u32,
@@ -117,7 +127,7 @@ pub struct Alloc {
     pub levels: u32,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Rb {
     pub internal: u32,
     pub w: u32,
@@ -128,7 +138,7 @@ pub struct Rb {
     pub bound: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Att {
     /// TEXTURE or RENDERBUFFER.
     pub kind: u32,
@@ -138,7 +148,7 @@ pub struct Att {
     pub layer: u32,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Fb {
     pub att: HashMap<u32, Att>,
     pub draw_bufs: Vec<u32>,
@@ -147,7 +157,7 @@ pub struct Fb {
     pub bound: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Attr {
     pub enabled: bool,
     pub buf: u32,
@@ -169,7 +179,7 @@ impl Default for Attr {
 pub const MAX_ATTRIBS: usize = 16;
 pub const MAX_UNITS: usize = 32;
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Vao {
     /// Bound at least once (isVertexArray).
     pub bound: bool,
@@ -177,6 +187,7 @@ pub struct Vao {
     pub element: u32,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Shader {
     pub kind: u32,
     pub src: String,
@@ -187,7 +198,7 @@ pub struct Shader {
     pub attached: u32,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Prog {
     pub shaders: Vec<u32>,
     pub binds: HashMap<String, u32>,
@@ -198,7 +209,7 @@ pub struct Prog {
     pub validated: bool,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stencil {
     pub func: u32,
     pub reference: i32,
@@ -210,7 +221,7 @@ pub struct Stencil {
 }
 
 /// Raster and fixed-function state that pipelines and passes read.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Raster {
     pub caps: u32,
     pub clear_color: [f32; 4],
@@ -243,11 +254,13 @@ pub fn cap_bit(cap: u32) -> Option<u32> {
     CAPS.iter().position(|&c| c == cap).map(|i| 1 << i)
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Ctx {
     pub v2: bool,
     pub node: u64,
     pub attrs: Attrs,
-    /// The GlOut generation this state is live in; 0 after a freeze.
+    /// The GlOut generation this state is live in; 0 after a freeze. In a content process: 1
+    /// while the broker has this state (remote.rs).
     pub epoch: u64,
     pub err: u32,
     pub lost: bool,
@@ -258,7 +271,10 @@ pub struct Ctx {
     pub size: (u32, u32),
     /// The default framebuffer was presented without preserveDrawingBuffer: clear before use.
     pub needs_clear: bool,
+    /// Buffers, textures or programs were deleted: out.rs drops their GPU objects at the next present.
+    pub dropped: bool,
     /// Default framebuffer contents read back at freeze (RGBA8, w*h*4).
+    #[serde(skip)]
     pub saved_default: Vec<u8>,
     pub bufs: HashMap<u32, Buf>,
     pub texs: HashMap<u32, Tex>,
@@ -336,6 +352,7 @@ impl Ctx {
             next_link: 0,
             size,
             needs_clear: false,
+            dropped: false,
             saved_default: Vec::new(),
             bufs: HashMap::new(),
             texs: HashMap::new(),
@@ -416,8 +433,11 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
         }
         1002 => {
             // getContext: (canvas node, version, alpha, depth, stencil, antialias, premultiplied, preserve, w, h).
+            if super::device::adapter_desc().is_none() {
+                return Ret::Num(0.0);
+            }
             let b = |i: usize| arg(i).num() != 0.0;
-            let attrs = Attrs { alpha: b(2), depth: b(3), stencil: b(4), antialias: false, premultiplied: b(6), preserve: b(7) };
+            let attrs = Attrs { alpha: b(2), depth: b(3), stencil: b(4), antialias: b(5), premultiplied: b(6), preserve: b(7) };
             let cs = contexts(p, slot);
             cs.next += 1;
             let id = cs.next;
@@ -429,14 +449,19 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
             let cs = contexts(p, slot);
             let Some(c) = cs.all.get_mut(&(arg(0).num() as u32)) else { return Ret::Undef };
             let f = arg(1).num() as usize;
-            api::call(p, slot, arg(0).num() as u32, c, f, &a[2.min(a.len())..])
+            let (id, args) = (arg(0).num() as u32, &a[2.min(a.len())..]);
+            if remote::on() { remote::call(p, slot, id, c, f, args) } else { api::call(p, slot, id, c, f, args) }
         }
         1004 => {
             // Present the default framebuffer (webgl.js, once after a task that drew to it).
             let id = arg(0).num() as u32;
             let st = super::state(p, slot);
             let Some(c) = st.gl.all.get_mut(&id) else { return Ret::Undef };
-            out::present(p, slot, id, c, &mut st.canvas_px);
+            if remote::on() {
+                remote::present(p, slot, id, c, &mut st.canvas_px);
+            } else {
+                out::present(p, slot, id, c, &mut st.canvas_px);
+            }
             Ret::Undef
         }
         _ => Ret::Undef,
@@ -445,7 +470,7 @@ pub fn native(p: *mut Root, slot: usize, op: i32, a: &[Arg]) -> Ret {
 
 /// gpu::canvas_pixels for a context with a live GPU side.
 pub(super) fn snapshot(slot: usize, id: u32, c: &mut Ctx) -> Option<(u32, u32, Vec<u8>)> {
-    out::snapshot(slot, id, c)
+    if remote::on() { remote::snapshot(id, c) } else { out::snapshot(slot, id, c) }
 }
 
 /// gpu::on_freeze: read textures and default framebuffers back into the arena; drop GPU state.
@@ -453,10 +478,13 @@ pub fn on_freeze(p: *mut Root, slot: usize, cs: &mut Contexts) {
     for (id, c) in cs.all.iter_mut() {
         out::freeze(p, slot, *id, c);
     }
-    arena::outside(|| out::drop_slot(slot));
+    arena::outside(|| on_close(slot));
 }
 
 /// gpu::on_close.
 pub fn on_close(slot: usize) {
+    if remote::on() {
+        return remote::close();
+    }
     out::drop_slot(slot);
 }

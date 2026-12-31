@@ -11,10 +11,11 @@
 //! Snapshots are keyed by slot, and slots are reused: after a crash, session.txt is the one of
 //! the last clean exit while slot-N.snap may since hold another tab (the owner saw one tab's
 //! page inside another). So every hibernation writes a fresh random stamp into the arena
-//! header (user word SNAP_STAMP) and the session records it; restore revives a snapshot only
-//! if its stamp matches, else the tab loads from its URL. session.txt is written after the
-//! snapshots, to a temp file that is flushed and renamed, and restore deletes snapshot files
-//! no restored tab uses.
+//! header (user word SNAP_STAMP) and the session records it. Restore opens no snapshot file
+//! (only the slot is claimed, `Hibernated::deferred`); the wake revives it only if its stamp
+//! matches, else the tab loads from its URL. session.txt is written after the snapshots, to a
+//! temp file that is flushed and renamed, and restore deletes snapshot files no restored tab
+//! uses (one that turns out stale at wake goes at the next restore).
 
 use crate::arena::{self, Arena, Hibernated};
 use crate::engine::{App, State, Tab};
@@ -193,7 +194,6 @@ impl App {
         app.host_lines.clear();
         let mut lines = text.lines();
         let active: usize = lines.next().and_then(|l| l.strip_prefix("active\t")).and_then(|v| v.parse().ok()).unwrap_or(0);
-        let mut snaps = Vec::new(); // (tab, slot, stamp), opened once the window has the tabs
         for line in lines {
             if line.starts_with("window ") {
                 // Written after the tabs.
@@ -209,9 +209,10 @@ impl App {
             let history: Vec<String> = urls.split('\u{1f}').map(String::from).collect();
             let hist = hist.parse::<usize>().unwrap_or(0).min(history.len().saturating_sub(1));
             let held = strikes >= FLIP_AT || (strikes >= HOLD_ACTIVE_AT && app.tabs.len() == active);
-            if let Some((slot, stamp)) = parse_snap(snap).filter(|_| !held) {
-                snaps.push((app.tabs.len(), slot, stamp));
-            }
+            // No snapshot file is opened here (opening costs ~40 ms each on a cold hard disk,
+            // seconds with a virus scanner): the slot is claimed, so no new tab takes it, and
+            // the wake reads the file and checks the stamp.
+            let asleep = parse_snap(snap).filter(|&(slot, _)| !held && app.snap_path(slot).exists()).and_then(|(slot, stamp)| Hibernated::deferred(slot, SNAP_STAMP, stamp).ok());
             let remote = snap.strip_prefix('@').filter(|_| !held).and_then(|s| {
                 let (id, base) = s.split_once('.')?;
                 let (id, base) = (id.parse().ok()?, base.parse().ok()?);
@@ -223,7 +224,7 @@ impl App {
                     t.win = app.next_tab; // the id popups know it by
                 }
             }
-            let state = remote.unwrap_or(State::Blank);
+            let state = remote.or(asleep.map(State::Asleep)).unwrap_or(State::Blank);
             app.tabs.push(Tab {
                 id: app.next_tab,
                 state,
@@ -253,26 +254,12 @@ impl App {
             return false;
         }
         app.active = active.min(app.tabs.len() - 1);
-        // The tabs are known: the window shows them now, before any snapshot file is opened
-        // (~40 ms each on a cold hard disk). Not counted in the restore time. `listed` must not
-        // create an arena: the snapshots' slots are not claimed yet.
-        // "restore open" split: on one laptop it took 8 s and nothing said where.
+        // The tabs are known: the window shows them now. Not counted in the restore time.
         crate::stats::stage("restore list", t0.elapsed());
         let shown = Instant::now();
         listed(host);
         let app: &mut App = host.borrow_mut();
         t0 += shown.elapsed();
-        let opening = Instant::now();
-        for (i, slot, want) in snaps {
-            let Ok(h) = Hibernated::open(&app.snap_path(slot)) else { continue };
-            let got = h.user_word(SNAP_STAMP).ok();
-            if got != Some(want) {
-                log::info!(target: "session", "slot-{slot}.snap is not this tab's snapshot (stamp {got:x?}, want {want:x}); loading {}", app.tabs[i].url());
-                continue;
-            }
-            app.tabs[i].state = State::Asleep(h);
-        }
-        crate::stats::stage("restore snapshots", opening.elapsed());
         let opening = Instant::now();
         app.remove_orphan_snapshots();
         crate::stats::stage("restore orphans", opening.elapsed());
@@ -289,12 +276,18 @@ impl App {
         // after the active tab is up: on a hard disk their reads would hold up its own.
         for (i, t) in app.tabs.iter().enumerate() {
             if let (true, true, State::Asleep(h)) = (strikes == 0, i != app.active, &t.state) {
-                h.rebase_later();
+                h.rebase_later(&app.snap_path(h.slot()));
             }
         }
         if was_asleep {
-            let n = &mut app.tabs[app.active].note;
-            *n = format!("restored from disk: {n}");
+            if app.tabs[app.active].arena().is_some() {
+                let n = &mut app.tabs[app.active].note;
+                *n = format!("restored from disk: {n}");
+            } else if strikes < HOLD_ACTIVE_AT {
+                // Stale (an update, a crash): it reloads, which at start-up needs no message.
+                log::info!(target: "session", "{}: {}", app.status, app.tabs[app.active].url());
+                app.status.clear();
+            }
         }
         let asleep = app.tabs.iter().filter(|t| matches!(t.state, State::Asleep(_))).count();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;

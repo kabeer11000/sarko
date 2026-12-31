@@ -219,6 +219,12 @@ impl Gpu {
     fn build(dev: GpuDevice, surf: Option<wgpu::Surface<'static>>, hwnd: Option<isize>, w: u32, h: u32, readback: bool, inline: bool) -> Result<Box<Gpu>, String> {
         let t0 = std::time::Instant::now();
         let GpuDevice { instance, adapter, device, queue } = dev;
+        // A driver reset otherwise shows only as a window that flashes or stops painting.
+        device.set_device_lost_callback(|reason, message| {
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                log::error!(target: "render", "GPU device lost: {message}");
+            }
+        });
         let tree = hwnd.and_then(|hwnd| match super::dcomp::Tree::new(&instance, &adapter, hwnd) {
             Ok(t) => {
                 log::info!(target: "startup", "presenting through DirectComposition");

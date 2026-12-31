@@ -10,10 +10,10 @@ use super::Ctx;
 use crate::js::Ret;
 
 const EXT1: &[&str] = &[
-    "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_frag_depth", "EXT_shader_texture_lod", "OES_element_index_uint", "OES_standard_derivatives",
+    "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_frag_depth", "EXT_shader_texture_lod", "EXT_texture_filter_anisotropic", "OES_element_index_uint", "OES_standard_derivatives",
     "OES_texture_float", "OES_texture_half_float", "OES_vertex_array_object", "WEBGL_debug_renderer_info", "WEBGL_depth_texture", "WEBGL_lose_context",
 ];
-const EXT2: &[&str] = &["EXT_color_buffer_float", "EXT_color_buffer_half_float", "WEBGL_debug_renderer_info", "WEBGL_lose_context"];
+const EXT2: &[&str] = &["EXT_color_buffer_float", "EXT_color_buffer_half_float", "EXT_texture_filter_anisotropic", "WEBGL_debug_renderer_info", "WEBGL_lose_context"];
 
 fn num(v: impl Into<f64>) -> Ret {
     Ret::Num(v.into())
@@ -57,7 +57,7 @@ fn get_parameter(c: &mut Ctx, pname: u32) -> Ret {
         SHADING_LANGUAGE_VERSION => Ret::Str(if v2 { "WebGL GLSL ES 3.00 (sarko)" } else { "WebGL GLSL ES 1.0 (sarko)" }.into()),
         // The real adapter (WEBGL_debug_renderer_info): its vendor and name, and the wgpu backend.
         UNMASKED_VENDOR_WEBGL | UNMASKED_RENDERER_WEBGL if c.extensions.iter().any(|e| e == "WEBGL_debug_renderer_info") => {
-            let (vendor, renderer) = super::super::device::adapter_desc();
+            let (vendor, renderer) = super::super::device::adapter_desc().unwrap_or_default();
             Ret::Str(if pname == UNMASKED_VENDOR_WEBGL { vendor } else { renderer })
         }
         MAX_TEXTURE_SIZE | MAX_CUBE_MAP_TEXTURE_SIZE | MAX_RENDERBUFFER_SIZE => num(8192),
@@ -69,7 +69,11 @@ fn get_parameter(c: &mut Ctx, pname: u32) -> Ret {
         MAX_COMBINED_TEXTURE_IMAGE_UNITS => num(super::MAX_UNITS as u32),
         ALIASED_LINE_WIDTH_RANGE | ALIASED_POINT_SIZE_RANGE => list(&[1.0, 1.0]),
         SUBPIXEL_BITS => num(4),
-        SAMPLE_BUFFERS | SAMPLES => num(0),
+        SAMPLE_BUFFERS | SAMPLES => {
+            let samples = if c.draw_fb == 0 { if c.attrs.antialias { 4 } else { 0 } } else { c.fbs.get(&c.draw_fb).and_then(|f| f.att.values().next()).and_then(|a| att_image(c, a)).map_or(0, |i| i.3) };
+            num(if pname == SAMPLES { samples } else { (samples > 0) as u32 })
+        }
+        MAX_TEXTURE_MAX_ANISOTROPY_EXT if c.extensions.iter().any(|e| e == "EXT_texture_filter_anisotropic") => num(16),
         RED_BITS | GREEN_BITS | BLUE_BITS | ALPHA_BITS | DEPTH_BITS | STENCIL_BITS => {
             let i = match pname {
                 RED_BITS => 0,
@@ -175,7 +179,7 @@ fn get_parameter(c: &mut Ctx, pname: u32) -> Ret {
         STENCIL_BACK_PASS_DEPTH_PASS => num(st(1).zpass),
         MAX_CLIENT_WAIT_TIMEOUT_WEBGL if v2 => num(0),
         MAX_3D_TEXTURE_SIZE if v2 => num(2048),
-        MAX_ARRAY_TEXTURE_LAYERS if v2 => num(256),
+        MAX_ARRAY_TEXTURE_LAYERS if v2 => num(super::api_tex::MAX_LAYERS),
         MAX_COLOR_ATTACHMENTS | MAX_DRAW_BUFFERS if v2 => num(8),
         MAX_SAMPLES if v2 => num(4),
         MAX_UNIFORM_BUFFER_BINDINGS if v2 => num(24),

@@ -8,6 +8,7 @@ use crate::arena;
 use std::collections::HashMap;
 
 /// A linked program (arena): emitted sources, reflection and uniform values.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Linked {
     /// Per context link counter: names this link in caches (out.rs) and uniform locations.
     pub generation: u32,
@@ -28,6 +29,7 @@ pub struct Linked {
     pub vp: u32,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Uni {
     pub name: String,
     pub ty: u32,
@@ -242,7 +244,14 @@ fn link_outside(vs_src: &str, fs_src: &str, binds: &HashMap<String, u32>) -> Res
     }
     let mut fplan = Plan::default();
     for v in &fs.ins {
-        let Some(&l) = vplan.out_locs.get(&v.name) else { return Err(format!("varying '{}' is not declared in the vertex shader", v.name)) };
+        let Some(&l) = vplan.out_locs.get(&v.name) else {
+            // GLSL ES 3.00.6 section 4.3.10: an error only if the shader uses it.
+            if fs.uses(&v.name) {
+                return Err(format!("varying '{}' is not declared in the vertex shader", v.name));
+            }
+            fplan.unlinked.push(v.name.clone());
+            continue;
+        };
         let o = vs.outs.iter().find(|o| o.name == v.name).map(|o| &o.ty);
         if o != Some(&v.ty) {
             return Err(format!("varying '{}' has different types", v.name));
@@ -503,4 +512,24 @@ pub fn get_uniform(l: &Linked, idx: u32, elem: u32) -> Option<(u32, Vec<f64>)> {
         }
     }
     Some((u.ty, out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VS: &str = "attribute vec3 position; varying vec2 uv; void main() { uv = position.xy; gl_Position = vec4(position, 1.0); }";
+
+    /// three.js declares varyings in fragment shaders whose vertex half never writes them; that
+    /// only fails to link when the fragment shader reads one.
+    #[test]
+    fn unlinked_varyings() {
+        let binds = HashMap::new();
+        let unused = "precision highp float; varying vec2 uv; varying vec3 vNormal; void main() { gl_FragColor = vec4(uv, 0.0, 1.0); }";
+        if let Err(e) = link_outside(VS, unused, &binds) {
+            panic!("{e}");
+        }
+        let used = "precision highp float; varying vec2 uv; varying vec3 vNormal; void main() { gl_FragColor = vec4(uv, vNormal.x, 1.0); }";
+        assert!(link_outside(VS, used, &binds).is_err_and(|e| e.contains("vNormal")));
+    }
 }

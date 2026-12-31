@@ -38,6 +38,8 @@ use std::time::{Duration, Instant};
 mod proc_selftest;
 #[path = "browser_parts/proc_parity.rs"]
 mod proc_parity;
+#[path = "browser_parts/proc_gl.rs"]
+mod proc_gl;
 #[path = "browser_parts/proc_media.rs"]
 mod proc_media;
 #[path = "browser_parts/proc_compare.rs"]
@@ -654,15 +656,22 @@ fn selftest_run(app: &mut Browser, child: bool) {
     if child && std::env::var_os("SWAPPED").is_some() {
         // Session identity (src/session.rs): tabs 0 and 1 have each other's snapshot files.
         assert!(app.restore_browser_session(0, |_| {}), "no session");
-        let asleep: Vec<bool> = app.app.tabs.iter().map(|t| matches!(t.state, State::Asleep(_))).collect();
-        let revived = app.app.tabs[app.app.active].note.contains("revived");
-        let gone = std::env::var("SWAPPED").unwrap().split(',').all(|s| !app.app.dir.join(format!("slot-{s}.snap")).exists());
+        // Restore opens no file: the wake finds the wrong stamp and loads from the URL.
+        let revived: Vec<bool> = [0, 1]
+            .map(|i| {
+                app.app.set_active(i);
+                app.app.ensure_live();
+                app.app.tabs[i].note.contains("revived")
+            })
+            .to_vec();
+        let asleep2 = matches!(app.app.tabs[2].state, State::Asleep(_));
         let h2 = std::env::var("EXPECT").unwrap().parse::<u64>().unwrap();
         app.app.set_active(2);
         app.app.ensure_live();
-        let tab2 = asleep[2] && app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
-        let ok = !asleep[0] && !asleep[1] && !revived && gone && tab2;
-        println!("  {} swapped snapshots load from their URLs (asleep {asleep:?}, active revived {revived}, swapped files removed {gone}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
+        let tab2 = asleep2 && app.app.tabs[2].note.contains("revived") && render_hash(app, 2) == h2;
+        let ok = revived == [false, false] && tab2;
+        println!("  {} swapped snapshots load from their URLs (revived {revived:?}), untouched tab 2 revives identical {tab2}", if ok { "PASS" } else { "FAIL" });
+        wait_loaded(app, 40);
         // Crash checkpoint (session.rs): without hibernating anything, a hibernated tab is
         // listed by its snapshot, live tabs by URL.
         let _ = app.app.sleep(2);
@@ -1365,6 +1374,8 @@ fn run() {
     let mut auth: Option<(u64, net::Challenge, String)> = None;
     // Process per tab: web pages run in content processes, the rest of this loop is the same.
     if let Some(exe) = blitz_arena::remote::content_exe() {
+        // Reports from this run are about process mode (tasks/process2.md).
+        blitz_arena::telemetry::event("session", None, None, Some("process per tab"));
         blitz_arena::remote::install(&mut app.app, exe, None);
     }
     let mut gpu_guard = GpuGuard::start(&app.app.dir);
@@ -1760,7 +1771,8 @@ fn run() {
             let before = app.app.scroll_pos(app.app.active);
             let (vw, vh) = app.app.view();
             api::send(&mut app.app, dpr, &Input::Wheel { x: vw as f32 / 2.0 * dpr, y: (vh / 2) as f32 * dpr, delta: wheel(autoscroll) });
-            if app.app.scroll_pos(app.app.active) == before {
+            // A content process's scroll is not known here: its page goes one way only.
+            if app.app.tabs[app.app.active].root().is_some() && app.app.scroll_pos(app.app.active) == before {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }

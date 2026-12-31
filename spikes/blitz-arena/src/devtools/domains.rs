@@ -46,11 +46,6 @@ impl Devtools {
             }
             return;
         }
-        // Not forwarded to content processes: an error, never a silent success.
-        let injects = matches!(method.as_str(), "Page.addScriptToEvaluateOnNewDocument" | "Runtime.addBinding");
-        if injects && tab.and_then(|t| index(app, t)).is_some_and(|i| matches!(app.tabs[i].state, State::Remote(_))) {
-            return self.reply(conn, &session, &id, Err(format!("'{method}' is not supported for tabs in content processes (SARKO_PROCESS=1)")));
-        }
         // What needs the document of a tab in a content process is run there (remote.rs).
         if let Some(i) = tab.and_then(|t| index(app, t)).filter(|&i| matches!(app.tabs[i].state, State::Remote(_))) {
             let there = matches!(method.as_str(), "Page.captureScreenshot" | "Page.getLayoutMetrics" | "Emulation.setDeviceMetricsOverride" | "Emulation.clearDeviceMetricsOverride" | "Network.getResponseBody");
@@ -361,7 +356,7 @@ impl Devtools {
                 if p["runImmediately"].as_bool() == Some(true) {
                     self.inject_now(app, tab, None, Some(&source));
                 }
-                mut_lock(&inject::REGS).push(inject::Reg { conn, session: session.to_string(), tab, what: What::Script(id, source) });
+                inject::add(inject::Reg { conn, session: session.to_string(), tab, what: What::Script(id, source) });
                 json!({ "identifier": id.to_string() })
             }
             "Page.removeScriptToEvaluateOnNewDocument" => {
@@ -376,7 +371,7 @@ impl Devtools {
             "Runtime.addBinding" => {
                 let tab = app.tabs[need()?].id;
                 let name = p["name"].as_str().ok_or("name required")?.to_string();
-                mut_lock(&inject::REGS).push(inject::Reg { conn, session: session.to_string(), tab, what: What::Binding(name.clone()) });
+                inject::add(inject::Reg { conn, session: session.to_string(), tab, what: What::Binding(name.clone()) });
                 self.inject_now(app, tab, Some(&name), None);
                 json!({})
             }

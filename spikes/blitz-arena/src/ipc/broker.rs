@@ -42,6 +42,8 @@ pub struct Content {
     pub zoom: f32,
     /// Device scale last told to the process: Tabs::set_dpr.
     pub dpr: f32,
+    /// Generation of the DevTools registrations last told to the process: devtools::inject::sync.
+    pub injected: std::sync::atomic::AtomicU64,
     /// Dialect from the process's `Hello` (0: none, a build from before `Hello`).
     pub proto: u32,
     /// The browser's id of the tab this process shows (0: none yet): popups::serve.
@@ -53,6 +55,7 @@ struct MediaOwner(u32);
 impl Drop for MediaOwner {
     fn drop(&mut self) {
         crate::media::gone(self.0);
+        crate::gpu::gl::remote::gone(self.0);
     }
 }
 
@@ -103,6 +106,12 @@ impl Content {
                         std::thread::spawn(serve);
                     } else {
                         serve();
+                    }
+                }
+                Ok(Some(Msg::Gl { id, op, ctx, data })) => {
+                    let res = crate::gpu::gl::remote::serve(pid, op, ctx, data);
+                    if id != 0 {
+                        let _ = send(&mut *net_tx.lock().unwrap(), &Msg::CallDone { id, res: Ok(res) });
                     }
                 }
                 Ok(Some(Msg::Fetch { id, url, method, kind, headers, body })) => {
@@ -159,10 +168,16 @@ impl Content {
             }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, proto: 0, tab })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, tab })
     }
 
+    /// DevTools registrations that changed go first, so they are there before the page `m` loads.
     pub fn send(&self, m: &Msg) -> io::Result<()> {
+        crate::devtools::inject::sync(self);
+        self.write_msg(m)
+    }
+
+    pub(crate) fn write_msg(&self, m: &Msg) -> io::Result<()> {
         send(&mut *self.tx.lock().unwrap(), m)
     }
 

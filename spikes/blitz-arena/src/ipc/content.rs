@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The content process's tab id. Arena data stores it (TabNet), so a revived tab must keep it.
-const TAB: u64 = 1;
+pub(crate) const TAB: u64 = 1;
 
 type Waiting = Arc<Mutex<HashMap<u32, Sender<Result<Response, String>>>>>;
 /// Routes the Fetcher's requests to the broker (runs on Fetcher worker threads, outside arenas).
@@ -36,6 +36,10 @@ struct BrokerNet {
 
 impl Interceptor for BrokerNet {
     fn before(&self, req: &mut RequestInfo) -> Verdict {
+        // The broker drops a process that sends more (MAX_FRAME): fail the request instead.
+        if req.body.as_ref().is_some_and(|b| b.len() > super::MAX_FRAME - (1 << 20)) {
+            return Verdict::Block("request body too large for a content process".into());
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (s, r) = channel();
         self.waiting.lock().unwrap().insert(id, s);
@@ -208,7 +212,7 @@ pub fn main(a: &[String], top: usize) {
     app.fetcher.set_waker(Some(Arc::new(move || drop(wake.send(None))))); // sockets, workers (web::post)
     let reader_calls = calls.clone();
     std::thread::spawn(move || loop {
-        match super::recv(&mut from) {
+        match super::recv_broker(&mut from) {
             Ok(Some(Msg::FetchDone { id, res })) => {
                 if let Some(s) = waiting.lock().unwrap().remove(&id) {
                     let _ = s.send(res);
@@ -331,7 +335,9 @@ impl Proc {
         Seen {
             url: t.url().to_string(),
             title: t.title.clone(),
-            loading: self.busy(),
+            // What the shell shows as loading, as for a local tab. Not the page's own fetch()es
+            // (`busy`): a polling page never ends those, and would never load or hibernate.
+            loading: t.doc_req.is_some() || t.pending > 0 || self.app.script_reqs.values().any(|s| s.0 == t.id),
             history: t.history.clone(),
             hist: t.hist,
             hover: self.app.hover_link().unwrap_or_default(),
@@ -367,6 +373,15 @@ impl Proc {
         let r = self.other.take().unwrap_or_else(|| if scene { Renderer::recorder(w, h) } else { Renderer::offscreen(Want::Cpu, w, h) });
         self.other = self.app.renderer.replace(r);
         self.rescale(if scene { self.dpr } else { 1.0 });
+    }
+
+    /// Pixel frames need the WebGL canvases' pixels, which the broker has.
+    fn pull_canvases(&mut self) {
+        let t = &self.app.tabs[0];
+        if let (Some(a), Some(r)) = (t.arena(), t.root()) {
+            let r: *mut Root = r;
+            a.enter(|| crate::gpu::pull_canvases(r));
+        }
     }
 
     /// Give the renderer in use `scale`, at the view's size in device pixels.
@@ -535,6 +550,9 @@ impl Proc {
                 let t0 = Instant::now();
                 let scene = scene && !self.scene_too_big;
                 self.use_scene(scene);
+                if !scene {
+                    self.pull_canvases();
+                }
                 let app = &mut self.app;
                 app.render_content(&mut self.scratch);
                 app.content_dirty = false;
@@ -575,6 +593,7 @@ impl Proc {
                     log::warn!(target: "process", "a frame's scene does not fit the {} MB section; CPU raster from now on", self.section.len >> 20);
                     self.scene_too_big = true;
                     self.use_scene(false);
+                    self.pull_canvases();
                     self.app.render_content(&mut self.scratch);
                 }
                 let app = &mut self.app;
@@ -601,6 +620,10 @@ impl Proc {
                     Err(e) => return err(format!("hibernate: {e}")),
                 };
                 app.exiting = durable;
+                // A hidden tab gives up its open fetches to sleep, as `App::auto_sleep` does.
+                if !app.visible && app.tabs[0].pending == 0 {
+                    app.drop_requests(0);
+                }
                 match app.sleep_to(0, Some(f)) {
                     Ok((_, bytes, in_place)) => {
                         let t = &app.tabs[0];

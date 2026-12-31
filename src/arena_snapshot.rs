@@ -425,7 +425,7 @@ impl Arena {
             wait_released(claim.0, true); // a file with an open mapping cannot be replaced
         }
         std::fs::rename(&tmp, path)?;
-        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
+        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }), want: None })
     }
 
     /// Rewrite only what changed into the snapshot this arena was revived from: `path`, or for
@@ -484,7 +484,7 @@ impl Arena {
                 this.release_later()
             }
         };
-        Ok(Ok(Hibernated { claim, kept }))
+        Ok(Ok(Hibernated { claim, kept, want: None }))
     }
 
     /// `hibernate_to` for an arena revived with `Hibernated::revive_from_rw`: rewrites only
@@ -516,7 +516,7 @@ impl Arena {
     /// `hibernate` into an open, empty, writable file: a sandboxed content process gets the
     /// handle from its broker and needs no file system access of its own.
     pub fn hibernate_to(self, f: File, durable: bool) -> io::Result<Hibernated> {
-        Ok(Hibernated { claim: self.write_full(&f, durable)?.0, kept: None })
+        Ok(Hibernated { claim: self.write_full(&f, durable)?.0, kept: None, want: None })
     }
 
     /// `hibernate` of a full snapshot into `tmp`, renamed to `path`, with the writing on the
@@ -531,7 +531,7 @@ impl Arena {
         let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
         let job_file = file.try_clone()?;
         let claim = self.write_behind(base, p, job_file, Some((tmp, path.to_path_buf())));
-        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }) })
+        Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }), want: None })
     }
 
     /// Hand the planned writing to the `arena-write` thread: the arena stays mapped, untouched,
@@ -590,6 +590,14 @@ fn open_snapshot(path: &Path) -> io::Result<(File, bool)> {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((os::open_rx(path)?, false)),
         Err(e) => Err(e),
     }
+}
+
+/// Embedder word `i` as the snapshot file stores it.
+fn file_word(f: &File, i: usize) -> io::Result<usize> {
+    let mut b = [0u8; 8];
+    // File chunk 0 is address chunk 0, so the header sits at offset 0.
+    read_at(f, &mut b, (std::mem::offset_of!(Header, user) + i * 8) as u64)?;
+    Ok(usize::from_le_bytes(b))
 }
 
 /// Validate an open snapshot and read its table (`name` is for error messages).
@@ -725,22 +733,35 @@ impl Hibernated {
     pub fn open(path: &Path) -> io::Result<Hibernated> {
         let (f, writable) = open_snapshot(path)?;
         let (file, info) = read_info_from(f, &path.display().to_string())?;
-        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: Some(Kept { path: path.to_path_buf(), file, writable, info }) })
+        Ok(Hibernated { claim: Claim::exact(info.slot)?, kept: Some(Kept { path: path.to_path_buf(), file, writable, info }), want: None })
+    }
+
+    /// `open` without touching the file (session restore: opening costs tens of ms per tab on
+    /// a hard disk, more with a virus scanner): claim `slot` now; `revive` reads the file and
+    /// refuses it unless its user word `word` is `value`.
+    pub fn deferred(slot: usize, word: usize, value: usize) -> io::Result<Hibernated> {
+        if slot >= MAX_SLOTS {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "no such slot"));
+        }
+        Ok(Hibernated { claim: Claim::exact(slot)?, kept: None, want: Some((word, value)) })
     }
 
     pub fn slot(&self) -> usize {
         self.claim.0
     }
 
-    /// If the exe or system DLLs moved since this snapshot was written (a reboot), rebase its
-    /// file on a helper thread now, so that waking it later costs what a normal revive costs.
-    /// A revive meanwhile waits for it. Only for a file no other process maps.
-    pub fn rebase_later(&self) {
-        if let Some(k) = &self.kept {
-            if let Ok(f) = k.file.try_clone() {
-                rebase::start_file_rebase(f, k.info.clone(), k.writable);
-            }
-        }
+    /// If the exe or system DLLs moved since a `deferred` snapshot at `path` was written (a
+    /// reboot), rebase its file on a helper thread now, so that waking it later costs what a
+    /// normal revive costs. A revive meanwhile waits for it, or cancels it if it has not
+    /// started. Only for a file no other process maps.
+    pub fn rebase_later(&self, path: &Path) {
+        let Some((word, value)) = self.want.filter(|_| self.kept.is_none()) else { return };
+        let (slot, path) = (self.claim.0, outside(|| path.to_path_buf()));
+        rebase::start_file_rebase(slot, move || {
+            let (f, writable) = open_snapshot(&path).ok()?;
+            let (f, info) = read_info_from(f, &path.display().to_string()).ok()?;
+            (info.slot == slot && writable && file_word(&f, word).ok() == Some(value)).then_some((f, info))
+        });
     }
 
     /// Close the kept file and read the snapshot again from `path`, keeping this slot's claim:
@@ -776,12 +797,12 @@ impl Hibernated {
     /// Embedder word `i` (`user_word`) as the snapshot stored it, read from the kept file
     /// without mapping anything: a caller can check whose snapshot this is before reviving it.
     pub fn user_word(&self, i: usize) -> io::Result<usize> {
-        let k = self.kept.as_ref().ok_or_else(|| io::Error::other("snapshot file not open"))?;
+        let Some(k) = self.kept.as_ref() else {
+            // `deferred`: what the file must hold, without opening it.
+            return self.want.filter(|w| w.0 == i).map(|w| w.1).ok_or_else(|| io::Error::other("snapshot file not open"));
+        };
         written(self.claim.0)?;
-        let mut b = [0u8; 8];
-        // File chunk 0 is address chunk 0, so the header sits at offset 0.
-        read_at(&k.file, &mut b, (std::mem::offset_of!(Header, user) + i * 8) as u64)?;
-        Ok(usize::from_le_bytes(b))
+        file_word(&k.file, i)
     }
 
     /// Close the snapshot kept open since the hibernate and wait until the slot is unmapped
@@ -799,8 +820,15 @@ impl Hibernated {
         if let Some(k) = self.kept.take().filter(|k| k.path == path) {
             return self.map(k.file, k.info, Some(k.path), k.writable);
         }
+        rebase::settle(self.claim.0); // a background rebase writes the file (rebase_later)
+        written(self.claim.0)?;
         let (f, writable) = open_snapshot(path)?;
         let (file, info) = read_info_from(f, &path.display().to_string())?;
+        if let Some((word, value)) = self.want {
+            if file_word(&file, word)? != value {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: not this tab's snapshot", path.display())));
+            }
+        }
         self.map(file, info, Some(path.to_path_buf()), writable)
     }
 
@@ -809,14 +837,14 @@ impl Hibernated {
     /// that get the handle from their broker.
     pub fn revive_from(f: File) -> io::Result<Arena> {
         let (file, info) = read_info_from(f, "snapshot")?;
-        Hibernated { claim: Claim::exact(info.slot)?, kept: None }.map(file, info, None, false)
+        Hibernated { claim: Claim::exact(info.slot)?, kept: None, want: None }.map(file, info, None, false)
     }
 
     /// `revive_from` a file opened read-write (and execute on Windows), so that
     /// `Arena::hibernate_kept` can later rewrite only what changed into it.
     pub fn revive_from_rw(f: File) -> io::Result<Arena> {
         let (file, info) = read_info_from(f, "snapshot")?;
-        Hibernated { claim: Claim::exact(info.slot)?, kept: None }.map(file, info, None, true)
+        Hibernated { claim: Claim::exact(info.slot)?, kept: None, want: None }.map(file, info, None, true)
     }
 
     /// `revive` from an open file, for a caller that already holds the slot.
@@ -825,11 +853,10 @@ impl Hibernated {
         self.map(file, info, None, false)
     }
 
-    fn map(self, file: File, mut info: SnapInfo, path: Option<PathBuf>, writable: bool) -> io::Result<Arena> {
+    fn map(self, file: File, info: SnapInfo, path: Option<PathBuf>, writable: bool) -> io::Result<Arena> {
         if info.slot != self.claim.0 {
             return Err(io::Error::other("snapshot belongs to another slot"));
         }
-        rebase::finish_file_rebase(&mut info); // a background rebase of this file (rebase_later)
         written(info.slot)?;
         let base = slot_base(info.slot);
         // Safety: the claim makes the slot ours and `wait_released` made its address range free.
