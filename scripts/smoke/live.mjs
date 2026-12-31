@@ -30,7 +30,7 @@ if (disk.bavail * disk.bsize < 2e9) { console.error(`live: under 2 GB free for $
 
 // ready: must be visible; input: clicked, then `text` typed into it and read back (never submitted).
 const SITES = {
-  gemini: { url: 'https://gemini.google.com/app', ready: 'rich-textarea [contenteditable="true"], textarea', input: 'rich-textarea [contenteditable="true"], textarea' },
+  gemini: { url: 'https://gemini.google.com/app', ready: '[role="textbox"][contenteditable="true"], rich-textarea [contenteditable="true"], textarea', input: '[role="textbox"][contenteditable="true"], rich-textarea [contenteditable="true"], textarea' },
   instagram: { url: 'https://www.instagram.com/accounts/login/', ready: 'input[name="username"], input[name="email"]', input: 'input[name="username"], input[name="email"]' },
   youtube: { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', ready: 'ytd-watch-metadata #title h1', input: 'input[name="search_query"]', dwell: 30000, video: true },
   maps: { url: 'https://maps.google.com/', ready: '#searchboxinput, input[name="q"]', input: '#searchboxinput, input[name="q"]' },
