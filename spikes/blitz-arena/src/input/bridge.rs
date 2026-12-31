@@ -220,6 +220,9 @@ pub(super) struct Bridge(pub(super) *mut Root);
 impl EventHandler for Bridge {
     fn handle_event(&mut self, _chain: &[NodeId], event: &mut DomEvent, doc: &mut dyn Document, state: &mut EventState) {
         let r = rt(self.0);
+        if matches!(event.data, D::Focus(_)) {
+            r.js.autofocus_done = true; // the user or a script chose: no autofocus after that
+        }
         if matches!(event.data, D::ContextMenu(_)) {
             CONTEXT_MENU.set(true);
         }

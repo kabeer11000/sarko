@@ -117,9 +117,10 @@ pub struct JsState {
     pub early_resources: Vec<String>,
     /// requestAnimationFrame callbacks are waiting for the next frame (op 51).
     pub want_frame: bool,
-    /// HTML "autofocus processed flag", and the DOM generation last searched (input/focus.rs).
+    /// HTML "autofocus processed flag", and whether no new candidate can have appeared since
+    /// the last search (input/focus.rs).
     pub(crate) autofocus_done: bool,
-    pub(crate) autofocus_seen: u64,
+    pub(crate) autofocus_idle: bool,
     /// The viewport changed size: `resize` is due at the next rendering opportunity (run_frame).
     pub resized: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
@@ -1339,6 +1340,9 @@ pub(crate) fn set_attr(r: &mut Root, n: NodeId, name: &str, value: &str) {
     let (doc, sh): (&mut BaseDocument, _) = (&mut r.doc, &mut r.js.shadow);
     doc.mutate().set_attribute(n, qn, value);
     r.js.dirty = true;
+    if name.eq_ignore_ascii_case("autofocus") {
+        r.js.autofocus_idle = false;
+    }
     if sh.active() && (name.eq_ignore_ascii_case("slot") || name.eq_ignore_ascii_case("name")) {
         // The host whose light child `n` is (slot=), and the host of the tree `n` is in
         // (name= of a slot, which may itself be another host's light child).
@@ -1584,6 +1588,9 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let run_scripts = std::mem::take(&mut r.js.html.run_scripts);
                 let mark_started = !is_template(doc, n) && !r.js.html.writing && !run_scripts;
                 let n = if is_template(doc, n) { doc.mutate().template_contents(n) } else { n };
+                if !r.js.autofocus_done && arg(1).str().contains("autofocus") {
+                    r.js.autofocus_idle = false;
+                }
                 crate::editing::hooks::replacing_all(r, n); // editing: live ranges
                 let ctx = r.js.has_ctx().then_some(r.js.ctx as *mut js::Context);
                 let (doc, sh) = (&mut r.doc, &mut r.js.shadow);

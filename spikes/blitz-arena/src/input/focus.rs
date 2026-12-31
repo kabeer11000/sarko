@@ -130,21 +130,23 @@ fn reveal(doc: &mut BaseDocument, id: NodeId) {
     doc.scroll_into_view(id, ScrollBehavior::Auto, block, P::Nearest);
 }
 
-/// HTML "flush autofocus candidates", a rendering step of the top document: once the page has
-/// loaded, the first rendered, focusable `[autofocus]` element takes the focus, unless something
-/// has it already or the URL points at an element. Looks again only after the DOM changed.
-/// ponytail: tree order, not insertion order; frames do not autofocus; a page without the
-/// attribute is walked after each DOM change until something is focused.
+/// HTML "flush autofocus candidates", a rendering step of the top document: the first rendered,
+/// focusable `[autofocus]` element takes the focus, unless the URL points at an element. The
+/// tree is searched only when there is a reason: once after load, then after script sets the
+/// attribute or parses markup naming it (`autofocus_idle`, jsdom.rs). Any focus ends it for
+/// good (bridge.rs).
+/// ponytail: tree order, not insertion order; frames do not autofocus; an element that got the
+/// attribute while detached and is inserted a frame later, or comes from a cloned template, is
+/// missed (needs an insertion hook in blitz-dom's mutator).
 pub(crate) fn autofocus(p: *mut Root) {
     if crate::frames::top_of(p) != p {
         return;
     }
     let r = rt(p);
-    let gen_now = r.doc.change_gen().wrapping_add(1); // 0: never searched
-    if r.js.autofocus_done || !r.js.loaded() || r.js.autofocus_seen == gen_now {
+    if r.js.autofocus_done || r.js.autofocus_idle || !r.js.loaded() {
         return;
     }
-    r.js.autofocus_seen = gen_now;
+    r.js.autofocus_idle = true;
     let doc = &mut r.doc;
     let root = doc.try_root_element().map(|n| n.id);
     if doc.get_focussed_node_id().is_some_and(|id| Some(id) != root) {

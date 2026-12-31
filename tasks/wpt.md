@@ -29,8 +29,10 @@ Gates: `--selftest` default, `--jstest` (1 FAIL "navigator device APIs", as befo
 `--interaction` 47, `--forms` 53, `--jsrevive` pass. Not run: `bench`, `cargo test`, `--anim`,
 `--media`, `--process`, sarko-host, reftests, Windows build.
 
-Cost, not measured: `focus()` flushes layout; a page without `[autofocus]` is walked once per
-frame with DOM changes until something is focused.
+Cost: the autofocus search is one tree walk after load, and one after script sets the attribute
+or parses markup naming it; none after the first focus. `focus()` flushes layout (not measured).
+Missed by that: the attribute on a detached element inserted a frame or more later, and cloned
+templates; closing it needs an insertion flag in blitz-dom's mutator.
 
 Skipped:
 - focusgroup (about 250) and focusreset (about 45): tentative proposals.
