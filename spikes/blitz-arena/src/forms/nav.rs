@@ -468,6 +468,7 @@ fn downloads(app: &mut App) {
             app.doc_reqs.remove(&req);
             let t = &mut app.tabs[i];
             t.doc_req = None;
+            t.load.prepared = None;
             // navigate()/load() pushed the download URL as an entry; drop it again.
             if t.arena().is_some() && t.hist > 0 {
                 t.history.remove(t.hist);

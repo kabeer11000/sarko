@@ -357,6 +357,12 @@ pub fn has_reflector(ctx: *mut Context, id: f64) -> bool {
     Engine.has_reflector(ctx, id)
 }
 
+/// Drop the reflectors of every node but the document (another document takes its place;
+/// preboot.rs). Call inside the tab's arena.
+pub fn forget_nodes(ctx: *mut Context) {
+    Engine.forget_nodes(ctx)
+}
+
 /// A full GC of the context's runtime now.
 pub fn collect_garbage(ctx: *mut Context) {
     Engine.collect_garbage(ctx)

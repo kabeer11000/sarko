@@ -64,6 +64,11 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     arena::outside(|| STATE.lock().unwrap().as_mut().map(f))
 }
 
+/// An embedder is attached (sarko-host).
+pub fn active() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
 pub fn enable(nonce: String) {
     *STATE.lock().unwrap() = Some(State { roots: HashMap::new(), docs: HashMap::new(), cfg: HashMap::new(), schemes: Vec::new(), profile_ua: None, profile_languages: None, confirm: false, prompt: None, nonce, out: Vec::new() });
     ENABLED.store(true, Ordering::Relaxed);

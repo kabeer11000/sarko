@@ -194,7 +194,10 @@ impl Tabs {
 
     fn take_started(&mut self, res: Option<std::io::Result<Content>>) {
         match res {
-            Some(Ok(c)) => self.spare = Some(c),
+            Some(Ok(mut c)) => {
+                tell_dpr(&mut c, self.dpr);
+                self.spare = Some(c);
+            }
             Some(Err(e)) => log::error!(target: "process", "cannot start a content process: {e}"),
             None => {}
         }
@@ -212,7 +215,10 @@ impl Tabs {
     fn refill_spare(&mut self) {
         if self.spare.is_none() {
             match self.spawn() {
-                Ok(c) => self.spare = Some(c),
+                Ok(mut c) => {
+                    tell_dpr(&mut c, self.dpr);
+                    self.spare = Some(c);
+                }
                 Err(e) => log::error!(target: "process", "cannot start a content process: {e}"),
             }
         }
@@ -371,7 +377,8 @@ impl Tabs {
 
     pub fn set_dpr(&mut self, dpr: f32) {
         self.dpr = dpr;
-        self.tabs.iter_mut().filter_map(|t| t.proc.as_mut()).for_each(|c| tell_dpr(c, dpr));
+        // The spare too: it prepares for a page of this scale.
+        self.tabs.iter_mut().filter_map(|t| t.proc.as_mut()).chain(self.spare.as_mut()).for_each(|c| tell_dpr(c, dpr));
     }
 
     pub fn navigate(&mut self, i: usize, url: &str) {

@@ -899,7 +899,7 @@ pub fn tick(app: &mut App) {
         // Hidden tabs' frames run timers on the throttled clock too (step uses `now` for
         // timers, and for animation frames only when active, i.e. never throttled).
         let now = jsdom::timer_clock(now, app.throttled(i));
-        let focused = app.foreground(i);
+        let focused = app.renders(i);
         let hidden = !app.shown(i);
         let work = a.enter(|| {
             reap(top);

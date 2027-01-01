@@ -272,6 +272,7 @@ impl Browser {
                 _ => win::system_dark(),
             };
             win::title_bar(super::frame::window(), self.shell.dark);
+            super::pages::DARK.store(self.shell.dark, std::sync::atomic::Ordering::Relaxed);
         }
         if s.zoom != self.shell.settings.zoom {
             self.app.invalidate_content(); // tabs without their own zoom follow the default

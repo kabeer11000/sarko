@@ -1047,6 +1047,10 @@ impl SpiderMonkey {
         // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
         unsafe { (*(ctx as *const SmCtx)).dom.has(id) }
     }
+    pub fn forget_nodes(&self, ctx: *mut Context) {
+        // Safety: `ctx` is an SmCtx made by `new_context` (never freed).
+        with_cx(ctx, |_, c| unsafe { (*(c as *const SmCtx as *mut SmCtx)).dom.forget_nodes() })
+    }
     /// A full GC that also frees detached DOM trees script holds no reflector of
     /// (RealmDom::group); their nodes are in `take_dead_nodes` afterwards.
     pub fn collect_garbage(&self, ctx: *mut Context) {

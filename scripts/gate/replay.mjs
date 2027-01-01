@@ -35,6 +35,9 @@ export const ARCHIVES = process.env.SARKO_SITE_ARCHIVES || 'E:/Software/sarko/si
 const MAX_BODY = 16 << 20;
 const DEBUG = !!process.env.SARKO_REPLAY_DEBUG;
 const MAX_MEDIA = 2 << 20;
+// Milliseconds before every replayed response (default 0). Without it a document answers in
+// ~15 ms, which hides or inverts anything a browser does while it waits for the network.
+const LATENCY = +(process.env.SARKO_REPLAY_LATENCY || 0);
 // Per-site cap on newly stored body bytes while recording (HDD: archives must stay small).
 const MAX_SITE = 150 << 20;
 const DROP_HEADERS = new Set(['content-encoding', 'transfer-encoding', 'content-length', 'connection', 'keep-alive', 'strict-transport-security',
@@ -294,6 +297,7 @@ export async function startProxy(site, { mode = 'replay', port = 0, log = () => 
       return res.end();
     }
     archive.served++;
+    if (LATENCY && mode === 'replay') await new Promise(r => setTimeout(r, LATENCY));
     if (DEBUG) log(`serve ${Date.now() % 100000} ${url.slice(0, 80)}`);
     const body = req.method === 'HEAD' ? Buffer.alloc(0) : archive.body(entry);
     const flat = [];

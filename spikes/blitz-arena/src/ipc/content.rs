@@ -111,6 +111,10 @@ impl Interceptor for BrokerNet {
     fn after(&self, _: &RequestInfo, _: &Result<Response, String>) {}
 }
 
+/// How long the broker leaves a spare alone before it sets scripts up: not while the tab that took
+/// the last spare starts to load, nor at every step of a window resize.
+const WARM_AFTER: Duration = Duration::from_millis(500);
+
 pub const PROBE_SIBLING: &str = "sarko-probe-sibling.txt";
 
 /// What a sandboxed process can still do (SARKO_PROBE=1): user files, registry (Windows),
@@ -187,6 +191,8 @@ struct Proc {
     /// A navigation or stop was taken: the old page's scripts stay short (js::LEAVING) until
     /// the next document arrives.
     leaving: bool,
+    /// A navigation was taken and no State has gone out since.
+    unanswered: bool,
     /// The broker's device scale (page_op::SCALE); frames sent as pixels stay at 1.
     dpr: f64,
     /// Index of the current find-in-page match (doc_query.rs `find`).
@@ -305,17 +311,20 @@ pub fn main(a: &[String], top: usize) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * app.insets.top];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, unanswered: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
     p.app.split_animation_frames(); // paced below, as browser.rs does
     let mut next_anim = 0.0;
     let mut seen = Seen::default();
+    // A spare: when the broker last wrote, until scripts are set up for its tab (preboot.rs).
+    let mut heard = Some(Instant::now());
     loop {
         let app = &p.app;
         let busy = p.busy() || !p.posts.is_empty();
         // Sleep until the next timer / animation frame (or a message); idle pages cost nothing.
         let anim = (app.anim_frames.due && !app.content_dirty && app.visible).then_some(next_anim);
         let due = app.next_js_due().into_iter().chain(anim).reduce(f64::min).map(|d| Duration::from_secs_f64((d - crate::jsdom::now_ms()).max(0.0) / 1000.0));
-        let due = p.input_due().into_iter().chain(due).min();
+        let warm = heard.filter(|_| p.app.tabs.is_empty()).map(|t| WARM_AFTER.saturating_sub(t.elapsed()));
+        let due = p.input_due().into_iter().chain(due).chain(warm).min();
         let mut next = mrx.try_recv().ok();
         if next.is_none() {
             match (busy, due) {
@@ -329,6 +338,7 @@ pub fn main(a: &[String], top: usize) {
         // input event per turn: a key needs the caret, layout and focus the click before it left.
         loop {
             if let Some(m) = next.take() {
+                heard = Some(Instant::now());
                 let input = matches!(m, Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. });
                 p.take(m, &reply);
                 if input {
@@ -344,6 +354,10 @@ pub fn main(a: &[String], top: usize) {
             p.flush_input(&reply);
         }
         if p.app.tabs.is_empty() {
+            if heard.is_some_and(|t| t.elapsed() >= WARM_AFTER) {
+                heard = None;
+                crate::preboot::warm(&mut p.app);
+            }
             continue;
         }
         p.app.pump_network();
@@ -366,7 +380,9 @@ pub fn main(a: &[String], top: usize) {
         // Fresh, not the `busy` from before the pump: when the last load just finished, this
         // State is the only `loading: false` the broker gets before the loop sleeps.
         let s = p.seen();
-        if s != seen {
+        // A navigation is always answered: one that is over already (a quick download, a
+        // blocked URL) leaves the state as it was, but the broker shows the tab as loading.
+        if std::mem::take(&mut p.unanswered) || s != seen {
             // Before the State that ends the load: the broker picks the tab's icon then.
             if !s.loading && (s.url != seen.url || seen.loading) {
                 let t = &p.app.tabs[0];
@@ -529,11 +545,12 @@ impl Proc {
                 app.new_tab(&url);
             }
             Msg::Navigate { url } if live => {
-                self.leaving = true;
+                (self.leaving, self.unanswered) = (true, true);
                 app.load(0, normalize_url(&url), true)
             }
             Msg::Revive { file, history, hist } if !live && (hist as usize) < history.len() => {
                 let t0 = Instant::now();
+                app.warm = None; // it may hold the snapshot's slot
                 let a = match os::take_file(file).and_then(Hibernated::revive_from_rw) {
                     Ok(a) => a,
                     Err(e) => return err(format!("revive: {e}")),
@@ -661,6 +678,9 @@ impl Proc {
             Msg::Cdp { conn, session, text } => {
                 if self.devtools.is_none() {
                     self.devtools = crate::devtools::remote::Page::new(app);
+                }
+                if conn != crate::devtools::remote::EVENTS {
+                    app.warm = None; // may change what the boot scripts read (user agent)
                 }
                 if let Some(d) = self.devtools.as_mut() {
                     d.command(app, conn, &session, &text);

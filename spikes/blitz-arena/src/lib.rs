@@ -51,6 +51,7 @@ pub mod devtools;
 pub mod engine;
 pub mod forms;
 pub mod popups;
+pub mod preboot;
 pub mod frames;
 pub mod framelog;
 pub mod gpu;

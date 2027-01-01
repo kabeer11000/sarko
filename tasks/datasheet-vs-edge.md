@@ -82,3 +82,4 @@ The brand checks of 609e5b5f put a second frame with Reflect.apply around every 
 member. conform-last.js now calls through (`f.call`, `f.apply(this, arguments)`), which the JIT
 inlines. `bench --quick --only dom`, best of 4, ms: before 609e5b5f / with it / now:
 class_list 13 / 23 / 15, rect 9.9 / 13 / 11.7, style_write 46 / - / 38. The rest is level.
+- 2027-01-01: boot scripts of a page now run during its document request (tasks/boot-fast.md): with 100 ms of network latency wikipedia loads in 554 instead of 719 ms, github 1145 instead of 1280. Frames still pay the full boot. Sarko first-paint numbers above were partly reported too early (same file) and need measuring again.

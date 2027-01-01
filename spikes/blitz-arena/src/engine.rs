@@ -298,6 +298,8 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub next_tab: u64,
+    /// Scripts set up for the first document of a spare content process (preboot.rs).
+    pub warm: Option<crate::preboot::Prepared>,
     pub next_req: u32,
     pub fetcher: net::Fetcher,
     /// Request id -> Blitz's handler for a sub-resource request.
@@ -513,6 +515,7 @@ impl App {
         self.next_req += 1;
         tab.doc_req = Some(id);
         self.doc_reqs.insert(id, tab.id);
+        let fetched = page.is_none().then(|| url.clone());
         if let Some(body) = page {
             let res = Ok(net::Response { url: url.clone(), status: 200, content_type: "text/html".into(), body: body.into_bytes(), headers: Vec::new() });
             self.document_arrived(i, &res);
@@ -526,6 +529,9 @@ impl App {
             } else {
                 self.fetcher.start_streaming(self.tabs[i].id, id, url, "GET".into(), None, headers, "document");
             }
+        }
+        if let Some(url) = fetched {
+            crate::preboot::prepare(self, i, &url); // while the request is on its way
         }
         self.chrome_dirty = true;
     }
@@ -596,25 +602,38 @@ impl App {
         // Navigation Timing (observers stream): navigation start, response, body size, status.
         let now = crate::jsdom::now_ms();
         let nav_timing = [now - self.tabs[i].load.t.response_ms, now, now, res.as_ref().map_or(0, |r| r.body.len()) as f64, res.as_ref().map_or(0.0, |r| r.status as f64)];
+        // The arena made while the request was on its way (preboot.rs).
+        let vp = self.page_viewport(i);
+        let booted = match res {
+            _ if preview => None, // the whole document takes it
+            Ok(r) => crate::preboot::take(&mut self.tabs[i], r, &vp),
+            Err(_) => {
+                self.tabs[i].load.prepared = None;
+                None
+            }
+        };
+        let prepared = booted.is_some();
         let state = std::mem::replace(&mut self.tabs[i].state, State::Blank);
         // A painted page stays on screen (in its own arena) until the new one may paint.
         let mut prev = None;
         let arena = match state {
             // With no slot to be had the new page takes the old one's (`reset` below) instead.
-            State::Live(a) if a.root() != 0 && self.tabs[i].load.gate.is_none() && !crate::loading::legacy() && self.free_slot(i) => {
+            State::Live(a) if a.root() != 0 && self.tabs[i].load.gate.is_none() && !crate::loading::legacy() && (prepared || self.free_slot(i)) => {
                 prev = Some(a);
-                Arena::create()
+                booted.map_or_else(Arena::create, Ok)
             }
-            State::Live(a) => a.reset(),
+            State::Live(a) if !prepared => a.reset(),
             State::Asleep(h) => {
                 let p = self.snap_path(h.slot());
                 drop(h);
                 let _ = std::fs::remove_file(p);
-                Arena::create()
+                booted.map_or_else(Arena::create, Ok)
             }
-            State::Blank | State::Remote(_) => {
-                self.free_slot(i);
-                Arena::create()
+            State::Live(_) | State::Blank | State::Remote(_) => {
+                if !prepared {
+                    self.free_slot(i);
+                }
+                booted.map_or_else(Arena::create, Ok)
             }
         };
         let arena = match arena {
@@ -639,7 +658,6 @@ impl App {
                 self.preload(i, &html, &url);
             }
         }
-        let vp = self.page_viewport(i);
         // <noscript> is raw text while page JS runs (vendor/blitz-html SARKO_SCRIPTING); also
         // covers iframe documents and innerHTML parsed later in this process.
         let js = self.js_enabled && crate::api::policy::javascript(tab_id); // embedder content setting (src/api)
@@ -661,6 +679,9 @@ impl App {
                 ..Default::default()
             };
             let doc = HtmlDocument::from_html(&html, config);
+            if prepared {
+                return crate::preboot::attach(arena.root() as *mut Root, doc, scroll, hidden, &nav_timing);
+            }
             let mut js = crate::jsdom::JsState::default();
             js.hidden = hidden;
             let root = Box::new(Root { doc, scroll, statics_fp: fp, js, anim: Default::default(), frame: Default::default() });
@@ -1390,6 +1411,13 @@ impl App {
         i == self.active && self.visible
     }
 
+    /// Rendering steps (animation frames, observers, paint timing) run in tab `i`: not while its
+    /// first paint waits for stylesheets. HTML `update the rendering`: a render-blocked document
+    /// is left out; its steps would also force layouts of the unstyled page.
+    pub fn renders(&self, i: usize) -> bool {
+        self.foreground(i) && self.tabs[i].load.gate.is_none()
+    }
+
     /// Tab `i` is on screen: the focused tab or a view an embedder shows (`shown_views`).
     /// Drives Page Visibility (document.visibilityState) at once and, after HIDDEN_AFTER off
     /// screen, throttling.
@@ -1449,7 +1477,7 @@ impl App {
                 continue; // stream.rs: nothing of a preview runs
             }
             let p = r as *mut Root;
-            let active = self.foreground(i);
+            let active = self.renders(i);
             let shown = self.shown(i);
             let clock = crate::jsdom::timer_clock(now, self.throttled(i));
             crate::media::set_visibility(a.slot(), &r.doc, self.hidden(i));
@@ -1555,7 +1583,7 @@ impl App {
             }
             let p = r as *mut Root;
             let throttled = self.throttled(i);
-            let focused = self.foreground(i);
+            let focused = self.renders(i);
             // The tab's document and every frame in it (frames run timers and animation frames
             // too), their messages, and the tab's workers and sockets (their threads wake the loop).
             let d = a.enter(|| {

@@ -134,6 +134,14 @@ fn digest_ok(r: &Req) -> bool {
     get("nonce") == "n0nce" && get("response") == want
 }
 
+/// What a page's first script sees.
+const BOOT: &str = "<!doctype html><html class=real><head><title>b</title><script>
+const nav = performance.getEntriesByType('navigation');
+var seen = [location.href, origin, document.baseURI, isSecureContext,
+  document.documentElement.className === 'real' && document.documentElement.ownerDocument === document, document.visibilityState,
+  nav.length, nav[0].name, nav[0].responseStatus].join('|');
+</script></head><body>x</body></html>";
+
 fn route(r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
     let html = |s: String| (200u16, vec![("Content-Type".to_string(), "text/html; charset=utf-8".to_string())], s.into_bytes());
     let redirect = |code: u16, to: &str| (code, vec![("Location".to_string(), to.to_string())], Vec::new());
@@ -169,6 +177,8 @@ fn route(r: &Req) -> (u16, Vec<(String, String)>, Vec<u8>) {
             let items: Vec<String> = (0..20000).map(|i| format!("{{\"i\":{i}}}")).collect();
             (200, vec![("Content-Type".into(), "application/json".into())], format!("{{\"items\":[{}]}}", items.join(",")).into_bytes())
         }
+        ("GET", "/boot") => html(BOOT.to_string()),
+        ("GET", "/boot-away") => redirect(302, &format!("http://{}/boot?away", r.h("host").replace("127.0.0.1", "localhost"))),
         ("GET", "/refresh") => html("<title>refresh</title><meta http-equiv=refresh content=\"0; url=/echo?from=refresh\">".into()),
         _ => (404, Vec::new(), b"not found".to_vec()),
     }
@@ -529,6 +539,18 @@ pub fn run(app: &mut App, child: bool) -> bool {
     let second = downloads.join("report (1).txt");
     until(app, 10, |_| second.exists());
     c.check("<a download> saves without navigating", second.exists() && url(app).ends_with("/form"), second.display().to_string());
+
+    // Scripts set up during the wait for the document (preboot.rs) see that document only, also
+    // when a redirect led to another origin.
+    for (path, at) in [("/boot", format!("{base}/boot")), ("/boot-away", format!("{}/boot?away", base.replace("127.0.0.1", "localhost")))] {
+        app.load(i, format!("{base}{path}"), true);
+        let early = app.tabs[i].load.prepared.is_some();
+        until(app, 10, |a| url(a) == at);
+        let got = eval(app, "seen");
+        let origin = at.split("/boot").next().unwrap_or_default();
+        let want = format!("{at}|{origin}|{at}|true|true|visible|1|{at}|200");
+        c.check(&format!("{path}: scripts set up early see only their document"), early && got == want, format!("early {early}; {got} (want {want})"));
+    }
 
     // 13. Meta refresh.
     open(app, &format!("{base}/refresh"));

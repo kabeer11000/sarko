@@ -298,6 +298,15 @@ impl RealmDom {
         self.cell(id).is_some()
     }
 
+    /// Empty every cell but the document's (id 0).
+    pub fn forget_nodes(&mut self) {
+        for (i, h) in self.chunks.iter().flatten().flat_map(|c| c.iter()).enumerate() {
+            if i != 0 {
+                h.set(null_mut());
+            }
+        }
+    }
+
     /// Nodes whose reflector died since the last call (unreachable from script for good).
     pub fn take_dead(&self) -> Vec<Id> {
         std::mem::take(&mut *self.dead.borrow_mut())

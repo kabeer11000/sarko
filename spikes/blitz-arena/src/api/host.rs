@@ -18,6 +18,7 @@ impl App {
             tabs: Vec::new(),
             active: 0,
             next_tab: 1,
+            warm: None,
             next_req: 1,
             fetcher: crate::net::Fetcher::new(),
             handlers: HashMap::new(),

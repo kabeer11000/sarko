@@ -97,6 +97,36 @@ Hibernation suite (`--only hib --quick --no-c --no-net`, before -> after): arena
 Reports: .verify/bench/20261214-212648Z / 212915Z (boot before / after), 214128Z / 215137Z
 (reload), 221316Z / 221322Z (hib).
 
+## Set-up during the document request (2027-01-01, src/preboot.rs)
+`open_document` sends the request, then makes the next document's arena and runs the boot
+scripts there on an empty document of the requested URL. `document_arrived` takes that arena and
+puts the parsed document in (`attach`: reflectors forgotten, visibility, navigation timing).
+Dropped when the response comes from another origin, the viewport changed, the request failed or
+became a download, or the page has no `<script` (it stays free of a script heap). Not with an
+embedder, service workers, or scripts off; form posts set up as before. `SARKO_PREBOOT=0` = off.
+
+Replayed sites with `SARKO_REPLAY_LATENCY=100` (new: ms before every replayed response), median
+of 4 alternating runs, ms, off -> on:
+
+| site | first paint | load |
+|---|---|---|
+| wikipedia | 384 -> 273 | 719 -> 554 |
+| github | 625 -> 383 | 1280 -> 1145 |
+| guardian | 581 -> 640 (noise) | 1375 -> 1415 (noise) |
+
+ponytail: the set-up (~110 ms with the arena in a new process) blocks the tab's thread, so a
+document that answers in under that waits for it. Without latency (~15 ms responses) load was
+13-139 ms later. Upgrade: run it in slices, or keep one set-up arena per idle process.
+
+Found on the way: rendering steps (animation frames, observers, paint timing) ran while first
+paint was still held for stylesheets, so first-contentful-paint was reported too early and the
+unstyled page was laid out (`App::renders`). First-paint numbers of pages with scripts measured
+before this may be too low. A navigation that ended between two `State` messages (quick download)
+left the tab loading forever in process mode (`Proc::unanswered`).
+
+Checks: `--forms` (/boot, /boot-away: what the first script sees, also after a redirect to
+another origin), `--process` (download), `--chrome` (error page).
+
 ## Hazards (CLAUDE.md invariant 5)
 Recorded in tasks/blitz-statics.md: `SELF_HOSTED` and the stencil `CACHE` are process-global
 caches on the system heap; arenas only ever receive copies; nothing in an arena points into

@@ -44,7 +44,7 @@
   // bytes, status], wall ms; jsdom.rs ensure_ctx): the time origin is the navigation start.
   const navInit = W.__sarko_nav;
   delete W.__sarko_nav;
-  const origin = navInit ? navInit[0] : wall();
+  let origin = navInit ? navInit[0] : wall();
   const coarse = (t) => Math.floor(t * 10) / 10;
   let last = 0;
   const now = () => { const t = coarse(wall() - origin); if (t > last) last = t; return last; };
@@ -193,7 +193,13 @@
     nav.responseStatus = navInit[4];
   }
   // Engine hook: the document request's real timings (ms relative to timeOrigin, names as above).
-  if (win) W.__sarko_nav_timing = (_, json) => { try { Object.assign(nav, JSON.parse(json)); } catch (e) {} };
+  if (win) W.__sarko_nav_timing = (_, json) => {
+    try {
+      const { origin: o, ...rest } = JSON.parse(json);
+      if (o) { origin = o; last = 0; } // set up before this navigation began (preboot.rs)
+      Object.assign(nav, rest);
+    } catch (e) {}
+  };
   // DOMContentLoaded and load bracket the engine's lifecycle calls (prelude.js).
   const lifecycle = W.__sarko_lifecycle;
   if (win) W.__sarko_lifecycle = (x, type) => {

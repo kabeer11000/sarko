@@ -227,6 +227,8 @@ pub struct Load {
     /// The load that is not over yet (slowload.rs).
     pub unfinished: Option<crate::slowload::Unfinished>,
     pub gate: Option<Gate>,
+    /// The next document's arena with its scripts set up (preboot.rs), while it is requested.
+    pub prepared: Option<crate::preboot::Prepared>,
     /// The previous page, painted while the gate is closed.
     pub prev: Option<Arena>,
     /// Sub-resource requests in flight: kind and start.
@@ -280,6 +282,11 @@ impl Load {
         self.nav.map_or(0.0, |n| at.saturating_duration_since(n).as_secs_f64() * 1000.0)
     }
 
+    /// When the navigation started, wall-clock ms.
+    pub fn started_ms(&self) -> f64 {
+        crate::jsdom::now_ms() - self.ms(Instant::now())
+    }
+
     /// A navigation starts (the document request is sent).
     pub fn navigate(&mut self) {
         self.nav = Some(Instant::now());
@@ -292,6 +299,7 @@ impl Load {
         // Not `ready`: it holds responses of the document still shown, which may stay (204,
         // download) and counts them as outstanding until they are handled.
         self.stream = None;
+        self.prepared = None;
     }
 
     /// First request for this URL in this navigation (the scanner runs more than once).
