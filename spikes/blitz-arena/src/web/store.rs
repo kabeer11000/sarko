@@ -261,7 +261,7 @@ fn cookie_get(url: &str) -> String {
     let mut list = net::cookies(Some(url));
     list.retain(|c| !c.http_only && (!c.secure || u.scheme() == "https") && c.expires.is_none_or(|e| e > now));
     list.sort_by_key(|c| std::cmp::Reverse(c.path.len()));
-    list.iter().map(|c| if c.name.is_empty() { c.value.clone() } else { format!("{}={}", c.name, c.value) }).collect::<Vec<_>>().join("; ")
+    list.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; ")
 }
 
 fn cookie_set(url: &str, line: &str) {

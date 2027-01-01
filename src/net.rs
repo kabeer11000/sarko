@@ -517,7 +517,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         };
         let mut resp = send(&req, body.clone(), cached.as_deref())?;
         let status = resp.status().as_u16();
-        let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+        let set = cookies::set_cookie_lines(resp.headers());
         if kind != "suggest" && credentials {
             cookies::store(&parsed, &set, req.cookie_context());
         }
@@ -545,7 +545,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
                     let again = Request { headers: &retry, ..req };
                     resp = send(&again, body.clone(), None)?;
                     let st = resp.status().as_u16();
-                    let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+                    let set = cookies::set_cookie_lines(resp.headers());
                     cookies::store(&parsed, &set, again.cookie_context());
                     auth::result(&url, &c, st != 401);
                     if st == 401 {
@@ -816,8 +816,9 @@ fn send(req: &Request, body: Option<Vec<u8>>, validators: Option<&cache::Entry>)
     let mut map = reqwest::header::HeaderMap::new();
     for (k, v) in req.header_list(validators) {
         let name = reqwest::header::HeaderName::from_bytes(k.as_bytes()).map_err(|e| format!("header {k}: {e}"))?;
-        let value = reqwest::header::HeaderValue::from_str(&v).map_err(|e| format!("header {k}: {e}"))?;
-        map.insert(name, value);
+        // A cookie goes back as the bytes it came in, UTF-8 included (from_str takes ASCII only).
+        let value = if k == "cookie" { reqwest::header::HeaderValue::from_bytes(v.as_bytes()) } else { reqwest::header::HeaderValue::from_str(&v) };
+        map.insert(name, value.map_err(|e| format!("header {k}: {e}"))?);
     }
     cache::NETWORK.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // bench counters
     let mut rb = client()?.request(method, req.url.as_str()).headers(map);
