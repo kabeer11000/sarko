@@ -178,6 +178,11 @@ body { font-family: sans-serif; margin: 20px }
   document.documentElement.style.overflow = document.body.style.overflow = 'hidden';
   check('same, under html and body with overflow: hidden', document.elementFromPoint(10, 10) === app.lastChild.firstChild);
   document.documentElement.style.overflow = document.body.style.overflow = '';
+  // The same for a positioned box in a plain one that holds the fixed layer and other positioned
+  // content, all in a clipping box: its background is under that content (Google's sign-in card).
+  app.style.overflow = 'hidden';
+  app.innerHTML = '<div><div style="position:relative;height:60px;background:#fff"><div><div style="position:relative;height:60px;background:#0a0"></div></div><div style="position:fixed;left:0;top:300px;width:9px;height:9px"></div></div></div>';
+  check('a positioned box with a fixed box inside paints under its own content', document.elementFromPoint(10, 10) === app.querySelector(':scope > div > div > div > div'));
   app.remove();
   // Hit testing respects overflow clipping: the second tile's image reaches back over the first
   // tile but is clipped to its own tile (reCAPTCHA's image grid).

@@ -409,7 +409,10 @@ impl BaseDocument {
                         // Positioned boxes paint above all in-flow content of
                         // the nearest positioned (or clipping) ancestor, not just
                         // of their parent: lift them out of this static box.
-                        entries.push(HoistedPaintChild::new(child_id, 0))
+                        // sarko patch: before what its subtree lifted (a box in `hoisted_through`
+                        // keeps none of it), or its background covers its own contents (Google's
+                        // sign-in card).
+                        entries.insert(first_entry, HoistedPaintChild::new(child_id, 0))
                     } else {
                         self.scratch.keyed_children.push((paint_order, child_id));
                     }
