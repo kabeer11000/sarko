@@ -63,3 +63,23 @@ Not measured: experiments 5 and 6; native createElement/ownerDocument/childNodes
 a real window; Edge memory; the 09:44 build.
 
 Scripts and raw lines: C:/sarko-build/speedo-exp (run.ps1, split.ps1, *.jsonl).
+
+## Next (second-model review of code and results, 2027-01-01; no builds run)
+
+Matching Edge's sync time alone would give about 11.9; matching its async time (style, layout,
+paint) alone about 6.9. So script/DOM comes first. The three below add up to roughly +8-14%
+(estimates), not the whole gap. Lit's largest loss is async (84 vs 25 ms), cause unknown.
+
+1. Measure first, no build: return `[]` for `getElementsByTagName('*')` in the jQuery suite only
+   (SARKO_BOOT_JS_DIR). Upper bound for filling its indices and names lazily (platform.js:525-550;
+   jQuery calls it before every list re-render). Guess: +1-2% overall.
+2. Fresh iframe, 100 clicks on an empty listener, both browsers, events made in the parent and in
+   the frame. Preact's 100 checkbox clicks cost 12.5 ms sync, Edge 1.1. Lead: dispatch/invoke
+   (prelude.js), events.js and D.make are JS and run cold per frame; parent-made events are read
+   through cross-compartment wrappers. +5-12% if confirmed; large effort.
+3. Inline SVG: parse only when painted (vendor/blitz-dom/src/layout/construct.rs:532); forced
+   layouts reparse it. Count them with SARKO_FORCED_LOG=1. About +1%.
+
+The large-block change (tasks/alloc-large-blocks.md) is safe if the VirtualQuery loop stays as
+fallback and a test covers a range spanning a view and private memory. Its gain at the default
+setting is unproven: take a profile on defaults before building it.
