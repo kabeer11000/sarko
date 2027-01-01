@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 15:30: after alpha-20270101-1 (pushed, NOT released)
+- 80081a00..eff2432d (sarko-54): spare-process scale fix, Web Audio in tab processes,
+  stylesheet parallel/invalidation, scroll-while-busy. No full WPT over these yet.
+- 73a92123: collection names read only from elements with id/name. jQuery suite 6-7% faster
+  (old 819/716 ms, new 766/665, two runs). jstest 161/161 on Windows. WPT dom/collections not run.
+- Next for jQuery: index setup costs about as much again (speedo-exp jq2 "plain").
+- Needs `aws login`: VM stop unconfirmed, full WPT before the next release.
+
 ## 2027-01-01 13:10: released alpha-20270101-1 (commit 9bcc8020)
 - Release script gates passed (selftest, jstest, jsrevive, live smoke on 7 real-site runs).
   jstest's "fetch network errors / deviceMemory" check failed once, then passed 4 runs: flaky.
