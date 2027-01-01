@@ -31,7 +31,7 @@ mod proxy;
 pub mod selftest;
 mod vp;
 
-pub use proxy::{gone, owner, remote_out, serve, set_remote, Remote, Req, OP_FETCH};
+pub use proxy::{audio, gone, has_broker, owner, remote_out, serve, set_remote, Remote, Req, OP_FETCH};
 
 /// Probe the installed decoders off the page thread: the first canPlayType otherwise blocks it
 /// while Media Foundation starts (~90 ms measured on Wikipedia's load).

@@ -30,6 +30,17 @@ Ceilings: a page task longer than the queue underruns; decodeAudioData blocks th
 resamples linearly; WaveShaper oversampling is linear. **Not heard on any device, and Windows
 output is only compile-checked.** `bench` not run.
 
+### Sound from tab processes (2027-01-01)
+The sandbox has no audio device. `output.rs` keeps its streams in both processes; in a content
+process a stream's device is `Broker`: blocks go as media op 233 (media/proxy.rs `audio`), the
+broker plays them (`play_for`, keyed by process, at most 32 streams each, checked input). What is
+queued is counted in the page process and asked 4 times a second. Check: `--process` "/tone".
+highpass.alexmichael.net (GTX 1070): audio clock at real time, 60 fps driving, about 30 in its
+menu; while it loads (shader compiles, 10 fps) the clock lags, so sound can stutter: the graph is
+rendered on the page thread. Next: render it on its own thread.
+`createMediaElementSource` exists, but the element plays straight to the speakers and the node is
+silent (`ponytail:` in webaudio.js): gain and effects do not reach it. Needs a PCM tap per player.
+
 ## Editing: typing beside links, inline paragraphs, inline hosts (2027-01-01, branch wpt-editing-3)
 
 Linux VM, `--profile fast`, 8 jobs; before = 12c37c53. No passing subtest lost.

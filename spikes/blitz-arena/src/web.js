@@ -98,7 +98,7 @@ for (const n of ['CanvasRenderingContext2D', 'ImageData', 'CanvasGradient', 'Can
 // ---------------------------------------------------------------------------- Web Audio
 {
   const names = ('BaseAudioContext AudioContext OfflineAudioContext OfflineAudioCompletionEvent AudioBuffer AudioNode AudioParam AudioDestinationNode AudioListener ' +
-    'AudioScheduledSourceNode OscillatorNode PeriodicWave AudioBufferSourceNode ConstantSourceNode GainNode DelayNode BiquadFilterNode IIRFilterNode ' +
+    'AudioScheduledSourceNode OscillatorNode PeriodicWave AudioBufferSourceNode ConstantSourceNode MediaElementAudioSourceNode GainNode DelayNode BiquadFilterNode IIRFilterNode ' +
     'WaveShaperNode StereoPannerNode PannerNode ConvolverNode ChannelSplitterNode ChannelMergerNode DynamicsCompressorNode AnalyserNode').split(' ');
   let audio = null;
   const api = () => audio || (audio = tagged(new Function('N', N(OP.module, 'webaudio'))(N), names));

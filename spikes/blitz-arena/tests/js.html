@@ -747,6 +747,11 @@ body { font-family: sans-serif; margin: 20px }
     host.remove();
     return on && moved && off;
   })());
+  check('createMediaElementSource: one node per element', (() => {
+    const c = new AudioContext(), a = new Audio(), n = c.createMediaElementSource(a); let again = '';
+    try { c.createMediaElementSource(a); } catch (e) { again = e.name; }
+    c.close(); return n instanceof MediaElementAudioSourceNode && n.mediaElement === a && n.numberOfInputs === 0 && n.connect(c.destination) === c.destination && again === 'InvalidStateError';
+  })());
   check('style sheets keyed by attribute apply to existing elements', (() => {
     const host = document.createElement('div'); host.setAttribute('dir', 'LTR'); host.innerHTML = '<p>x</p><span data-k>y</span><a href=#q>l</a><a>n</a>';
     const other = document.createElement('div'); other.innerHTML = '<p>z</p><input>';

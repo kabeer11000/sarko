@@ -18,6 +18,9 @@ pub const OP_FETCH: u16 = 230;
 /// A player of the bytes sent (data: and blob: URLs): all but the last piece go ahead of it.
 const OP_PART: u16 = 231;
 const OP_OPEN_BYTES: u16 = 232;
+/// A block of a Web Audio stream (webstd/webaudio/output.rs): stream `a`, rate `b` (0 closes),
+/// `sb` channels, interleaved f32 samples.
+const OP_AUDIO: u16 = 233;
 /// Pieces a content process may have waiting in the broker.
 const MAX_PARTS: usize = 1 << 30;
 /// Broker side: the pieces that arrived, by owner.
@@ -105,6 +108,35 @@ pub(super) fn run(req: Req) -> Reply {
     }
 }
 
+/// This is a content process: the broker holds its devices.
+pub fn has_broker() -> bool {
+    remote().is_some()
+}
+
+/// Content side: a Web Audio block for the broker's device; with `ask`, the frames queued there.
+pub fn audio(stream: u64, rate: u32, channels: u16, block: &[f32], ask: bool) -> Option<f64> {
+    let data: Vec<u8> = block.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let answer = remote()?(Req { op: OP_AUDIO, h: 0.0, sb: channels as u32, a: stream as f64, b: rate as f64, data: &data }, ask)?;
+    nums(&answer).first().copied()
+}
+
+/// Broker side of `audio`. ponytail: opening a device (tens of ms, once per stream) holds up
+/// this process's other messages, as it holds up the page without processes.
+fn serve_audio(slot: usize, req: &Req) -> Option<Vec<u8>> {
+    use crate::webstd::webaudio::output::play_for;
+    let stream = req.a as u64;
+    if req.b == 0.0 {
+        play_for(slot, stream, 0, 0, &[]);
+        return None;
+    }
+    if !(1..=32).contains(&req.sb) || !(3000.0..=768_000.0).contains(&req.b) || req.data.len() % (4 * req.sb as usize) != 0 {
+        return None;
+    }
+    let block: Vec<f32> = req.data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).map(|v| if v.is_finite() { v } else { 0.0 }).collect();
+    let queued = arena::outside(|| play_for(slot, stream, req.b as u32, req.sb as u16, &block))?;
+    Reply::Nums(vec![queued as f64]).encode()
+}
+
 /// Content side: a player in the broker for media this process holds.
 pub(super) fn open_bytes(node: u64, bytes: &[u8]) -> Reply {
     let mut parts = bytes.chunks(CHUNK);
@@ -142,6 +174,9 @@ pub fn owner(pid: u32) -> usize {
 /// only name its own players, and only open web URLs and local files.
 pub fn serve(pid: u32, req: Req) -> Option<Vec<u8>> {
     let slot = owner(pid);
+    if req.op == OP_AUDIO {
+        return serve_audio(slot, &req);
+    }
     let (mine, count) = arena::outside(|| {
         let mut all = PLAYERS.lock().unwrap();
         if matches!(req.op, 200 | 220 | OP_OPEN_BYTES) {
@@ -233,5 +268,22 @@ pub(super) fn fetch_poster(url: &str) -> Option<Vec<u8>> {
     match run(Req { op: OP_FETCH, h: 0.0, sb: 0, a: 0.0, b: 0.0, data: url.as_bytes() }) {
         Reply::Bytes(b) => Some(b),
         _ => set_poster_bytes(url),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A content process may send anything as audio; only whole frames of a sane format reach
+    /// a device.
+    #[test]
+    fn bad_audio_blocks_are_refused() {
+        let bytes = [0u8; 16];
+        let send = |sb, b, data| serve(u32::MAX, Req { op: OP_AUDIO, h: 0.0, sb, a: 1.0, b, data });
+        for (channels, rate, data) in [(0, 48000.0, &bytes[..]), (33, 48000.0, &bytes[..]), (2, 1.0, &bytes[..]), (2, f64::NAN, &bytes[..]), (2, 1e12, &bytes[..]), (2, 48000.0, &bytes[..6])] {
+            assert!(send(channels, rate, data).is_none(), "{channels} channels at {rate}");
+        }
+        assert!(send(0, 0.0, &[]).is_none()); // closing what is not open
     }
 }

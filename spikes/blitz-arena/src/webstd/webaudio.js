@@ -372,6 +372,23 @@ class ConstantSourceNode extends AudioScheduledSourceNode {
 }
 params(ConstantSourceNode, CONSTANT);
 
+// ponytail: the element keeps playing straight to the speakers and this node is silent, so the
+// graph's gain and effects do not reach it (and an analyser sees nothing). Its samples are
+// decoded in the broker (media/player.rs); routing them means a PCM tap per player, sent here.
+const tapped = new WeakSet();
+class MediaElementAudioSourceNode extends AudioNode {
+  constructor(context, options) {
+    super(TOKEN);
+    const el = dict(options).mediaElement;
+    if (!(context instanceof AudioContext)) throw new TypeError('An AudioContext is required.');
+    if (!(el instanceof HTMLMediaElement)) throw new TypeError('mediaElement must be an HTMLMediaElement.');
+    if (tapped.has(el)) fail('InvalidStateError', 'The element already has a source node.');
+    init(this, context, {}, { kind: 'constant', inputs: 0, params: CONSTANT }).mediaElement = el; // never started: silence
+    tapped.add(el);
+  }
+  get mediaElement() { return slot(this, MediaElementAudioSourceNode).mediaElement; }
+}
+
 const GAIN = [['gain', 1, -FMAX, FMAX]];
 class GainNode extends AudioNode {
   constructor(context, options = {}) { super(TOKEN); init(this, context, options, { kind: 'gain', params: GAIN }); }
@@ -752,6 +769,7 @@ class AudioContext extends BaseAudioContext {
       if (c.state === 'running' || allowed()) run(this, c);
     });
   }
+  createMediaElementSource(mediaElement) { return new MediaElementAudioSourceNode(this, { mediaElement }); }
   suspend() {
     const c = slot(this, AudioContext);
     if (c.closed) return Promise.reject(new DOMException('The context is closed.', 'InvalidStateError'));
@@ -863,6 +881,6 @@ handler(OfflineAudioContext, 'complete');
 
 return {
   BaseAudioContext, AudioContext, OfflineAudioContext, OfflineAudioCompletionEvent, AudioBuffer, AudioNode, AudioParam, AudioDestinationNode, AudioListener,
-  AudioScheduledSourceNode, OscillatorNode, PeriodicWave, AudioBufferSourceNode, ConstantSourceNode, GainNode, DelayNode, BiquadFilterNode,
+  AudioScheduledSourceNode, OscillatorNode, PeriodicWave, AudioBufferSourceNode, ConstantSourceNode, MediaElementAudioSourceNode, GainNode, DelayNode, BiquadFilterNode,
   IIRFilterNode, WaveShaperNode, StereoPannerNode, PannerNode, ConvolverNode, ChannelSplitterNode, ChannelMergerNode, DynamicsCompressorNode, AnalyserNode,
 };

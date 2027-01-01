@@ -33,6 +33,8 @@ pub fn selftest(exe: PathBuf, dir: &Path, files: &blitz_arena::engine::Files) ->
     blitz_arena::forms::set_test_files(Some(vec![pick]));
     // SAFETY: no other thread of this process reads the environment yet (no tabs started).
     unsafe { std::env::set_var("SARKO_DOWNLOADS", scratch.join("downloads")) };
+    // SAFETY: as above. Content processes inherit it: the audio page needs no gesture.
+    unsafe { std::env::set_var("SARKO_AUTOPLAY", "1") };
     blitz_arena::web::store::frame(&scratch);
     let mut tabs = new_tabs(exe.clone(), dir, Some(&scratch), 1100, 800 - CHROME_H);
     let sites = ["https://example.com/", "https://en.wikipedia.org/wiki/Hibernation_(computing)"];
@@ -388,6 +390,16 @@ fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(
     tabs.set_dpr(1.0);
     tabs.close(d);
 
+    // The sandbox has no audio device: the broker plays the page's blocks (too quiet to hear).
+    let s = tabs.open(&format!("{base}/tone"));
+    let t = wait_title(tabs, s, "s|");
+    let owner = tabs.tabs[s].proc.as_ref().map_or(0, |c| blitz_arena::media::owner(c.child.pid));
+    match blitz_arena::webstd::webaudio::output::play_for(usize::MAX - 1, 1, 48000, 2, &[]) {
+        Some(_) => check(&format!("Web Audio of a content process plays in the broker ({t})"), t == "s|running|true" && blitz_arena::media::audible(owner)),
+        None => println!("  [SKIP] Web Audio of a content process: no audio device here"),
+    }
+    tabs.close(s);
+
     let a = tabs.open(&format!("{base}/auth"));
     let t0 = Instant::now();
     let mut asked = None;
@@ -535,6 +547,9 @@ pub fn serve(mut s: TcpStream) {
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
         "/ratio" => ("200 OK", "text/html", "", "<!doctype html><title>x</title><script>document.title = 'r|' + devicePixelRatio; setInterval(() => document.title = 'r|' + devicePixelRatio, 50);</script>".to_string()),
+        "/tone" => ("200 OK", "text/html", "", "<!doctype html><title>x</title><script>const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
+g.gain.value = 1e-5; o.connect(g).connect(c.destination); o.start();
+setTimeout(() => document.title = ['s', c.state, c.currentTime > 0.3 && c.currentTime < 2].join('|'), 1000);</script>".to_string()),
         "/clock" => ("200 OK", "text/html", "", "<title>x</title><script>const n = performance.getEntriesByType('navigation');
 document.title = ['k', Date.now() - performance.timeOrigin < 2000, document.timeline.currentTime < 2000, n[0].responseStart < 2000, n.length].join('|');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),

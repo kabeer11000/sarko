@@ -36,6 +36,12 @@ pub fn serve(_: u32, _: Req) -> Option<Vec<u8>> {
     None
 }
 pub fn gone(_: u32) {}
+pub fn has_broker() -> bool {
+    false
+}
+pub fn audio(_: u64, _: u32, _: u16, _: &[f32], _: bool) -> Option<f64> {
+    None
+}
 pub fn owner(pid: u32) -> usize {
     1 << 40 | pid as usize
 }
