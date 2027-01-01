@@ -405,10 +405,12 @@ impl Tabs {
         let path = self.snap(self.tabs[i].id);
         let t = &mut self.tabs[i];
         let Some(c) = t.proc.as_ref().filter(|_| t.hibernating.is_none()) else { return };
+        let mut step = Instant::now();
         match c.ask_hibernate(&path, durable) {
             Ok(()) => t.hibernating = Some(revive),
             Err(e) => t.note = e,
         }
+        crate::framelog::lap(crate::framelog::Cause::SleepFile, &mut step);
     }
 
     /// Write tab i's snapshot and end its process, waiting for it (tests, bench). Err while the
@@ -661,7 +663,10 @@ impl Tabs {
             let path = self.snap(self.tabs[i].id);
             let revive = self.tabs[i].hibernating == Some(true) || i == self.active;
             let Some(c) = self.tabs[i].proc.as_ref() else { continue };
-            match c.commit_snapshot(&path, in_place) {
+            let mut step = Instant::now();
+            let committed = c.commit_snapshot(&path, in_place);
+            crate::framelog::lap(crate::framelog::Cause::SleepCommit, &mut step);
+            match committed {
                 Ok(()) => {
                     self.asleep(i, path, history, hist, bytes, us);
                     // Also a tab the user came back to while it was being written.

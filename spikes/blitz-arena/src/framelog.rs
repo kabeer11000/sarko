@@ -165,9 +165,13 @@ pub enum Cause {
     SleepFreeze,
     SleepWrite,
     IdleGc,
+    /// The part of a sleep's write step spent opening or creating the snapshot file.
+    SleepFile,
+    /// A process tab's snapshot moved into place once its process has ended.
+    SleepCommit,
 }
 
-const CAUSES: [&str; 12] = ["setup", "keys", "pointer", "buttons", "wheel", "input_tick", "hover", "wake", "sleep_shot", "sleep_freeze", "sleep_write", "idle_gc"];
+const CAUSES: [&str; 14] = ["setup", "keys", "pointer", "buttons", "wheel", "input_tick", "hover", "wake", "sleep_shot", "sleep_freeze", "sleep_write", "idle_gc", "sleep_file", "sleep_commit"];
 static CAUSE_US: [AtomicU64; CAUSES.len()] = [const { AtomicU64::new(0) }; CAUSES.len()];
 
 /// Count the time since `since` to `c`, and start the next step now.
@@ -175,6 +179,24 @@ pub fn lap(c: Cause, since: &mut std::time::Instant) {
     let now = std::time::Instant::now();
     CAUSE_US[c as usize].fetch_add(now.duration_since(*since).as_micros() as u64, Relaxed);
     *since = now;
+}
+
+/// Move `us` of the time counted to `from` over to `to`: a step timed inside another.
+pub fn split(from: Cause, to: Cause, us: u64) {
+    let us = us.min(CAUSE_US[from as usize].load(Relaxed));
+    CAUSE_US[from as usize].fetch_sub(us, Relaxed);
+    CAUSE_US[to as usize].fetch_add(us, Relaxed);
+}
+
+/// The steps of putting tabs to sleep in a turn, as (name, ms), for the telemetry of a slow
+/// one: nothing unless together they took 100 ms.
+pub fn slow_sleep_steps(causes: &[u64; CAUSES.len()]) -> Vec<(&'static str, f64)> {
+    use Cause::*;
+    let steps = [SleepShot, SleepFreeze, SleepWrite, SleepFile, SleepCommit, IdleGc].map(|c| (CAUSES[c as usize], causes[c as usize]));
+    if steps.iter().map(|s| s.1).sum::<u64>() < 100_000 {
+        return Vec::new();
+    }
+    steps.iter().filter(|s| s.1 >= 1000).map(|&(n, us)| (n, us as f64 / 1000.0)).collect()
 }
 
 /// The causes since the last call (us). Call once per loop turn.
@@ -198,6 +220,15 @@ mod tests {
         assert_eq!(describe(&c), "");
         (c[Cause::Keys as usize], c[Cause::Hover as usize], c[Cause::SleepWrite as usize]) = (612_000, 999, 240_500);
         assert_eq!(describe(&c), " | why: keys=612.0 sleep_write=240.5");
+    }
+
+    #[test]
+    fn only_a_slow_sleep_is_split() {
+        let mut c = [0; CAUSES.len()];
+        (c[Cause::SleepFile as usize], c[Cause::SleepShot as usize], c[Cause::Keys as usize]) = (99_000, 999, 500_000);
+        assert!(slow_sleep_steps(&c).is_empty());
+        c[Cause::SleepFreeze as usize] = 2_000;
+        assert_eq!(slow_sleep_steps(&c), [("sleep_freeze", 2.0), ("sleep_file", 99.0)]);
     }
 
     #[test]

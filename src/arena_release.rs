@@ -73,6 +73,19 @@ pub(super) fn wait_released(slot: usize, closed: bool) {
     }
 }
 
+/// Microseconds hibernates spent opening and marking snapshot files on their own thread since
+/// the embedder last reset it: the step a busy disk stalls (slow-sleep telemetry). Only a
+/// number for reporting: nothing in an arena depends on it.
+pub static FILE_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Run a hibernate's file operation, counting its time into `FILE_US`.
+pub(super) fn file_op<R>(f: impl FnOnce() -> R) -> R {
+    let t = std::time::Instant::now();
+    let r = f();
+    FILE_US.fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
+    r
+}
+
 /// A backing being released by another thread; unmaps when dropped.
 struct Release(usize, Backing);
 

@@ -42,7 +42,7 @@ mod sums;
 pub use sums::verify_all;
 pub(super) use os::query_pages;
 use os::PLATFORM;
-use super::release::{background, Worker};
+use super::release::{background, file_op, Worker};
 use std::path::PathBuf;
 
 const FOOTER_MAGIC: u64 = u64::from_le_bytes(*b"SARKOv6T");
@@ -416,7 +416,7 @@ impl Arena {
             Err(a) => a,
         };
         let tmp = path.with_extension("tmp");
-        let file = os::open_rwx(&tmp, true)?;
+        let file = file_op(|| os::open_rwx(&tmp, true))?;
         if later && !durable {
             return this.write_later(file, tmp, path);
         }
@@ -448,14 +448,14 @@ impl Arena {
         let f = match (file, path) {
             (Some(f), _) if old.writable => f,
             (_, Some(path)) => {
-                opened = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+                opened = file_op(|| std::fs::OpenOptions::new().read(true).write(true).open(path))?;
                 &opened
             }
             (_, None) => unreachable!("checked above"),
         };
         let job_file = if later && !durable && path.is_some() { Some(f.try_clone()?) } else { None };
         // Invalidate first: a crash part-way must not leave a valid mix of two states.
-        write_at(f, &[0; 16], old.file_len - 16)?;
+        file_op(|| write_at(f, &[0; 16], old.file_len - 16))?;
         if durable {
             f.sync_data()?;
         }

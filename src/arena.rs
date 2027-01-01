@@ -890,6 +890,8 @@ pub use snapshot::verify_all;
 // Releasing hibernated memory on a background thread (arena_release.rs).
 #[path = "arena_release.rs"]
 mod release;
+#[allow(unused_imports)] // used by the engine crates, not by every crate including this file
+pub use release::FILE_US as SNAPSHOT_FILE_US;
 use release::{closed, releasing, unmap_backing, unmapped, wait_released};
 
 #[cfg(test)]

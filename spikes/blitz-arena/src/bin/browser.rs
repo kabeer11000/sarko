@@ -121,8 +121,12 @@ fn slow_turn(ms: f64, last: &mut Option<Instant>) -> bool {
 }
 
 /// Telemetry for a slow turn, as its slowest phase and its work time: `phases`, and the engine's
-/// part of the turn (`engine` ms) split by `parts` (framelog::take_parts).
-fn report_slow(total: f64, parts: [f64; 6], engine: f64, phases: &[(&str, f64)]) {
+/// part of the turn (`engine` ms) split by `parts` (framelog::take_parts). A slow sleep in it
+/// is also sent step by step (framelog::slow_sleep_steps).
+fn report_slow(total: f64, parts: [f64; 6], engine: f64, phases: &[(&str, f64)], sleep: Vec<(&str, f64)>) {
+    for (step, ms) in sleep {
+        blitz_arena::telemetry::event("session", Some(ms), None, Some(&format!("stage {step}")));
+    }
     let [net, script, frames, sleep, devtools, checkpoint] = parts;
     // The rest of the engine turn (timers, rAF, chrome tick).
     let tick = engine - parts.iter().sum::<f64>();
@@ -1362,7 +1366,7 @@ fn run() {
                                 ("acquire", rt.acquire),
                                 ("present", rt.present),
                             ];
-                            report_slow(ms(t_frame, now), parts, ms(t_input, t_tick), &phases);
+                            report_slow(ms(t_frame, now), parts, ms(t_input, t_tick), &phases, blitz_arena::framelog::slow_sleep_steps(&causes));
                         }
                         log::log!(target: "render", level,
                             "frame {interval:.1} ms: input={:.1} js={:.1} [net={:.1} script={:.1} frames={:.1} sleep={:.1} devtools={:.1} checkpoint={:.1}] build={:.1} (resolve={:.1} paint={:.1} sfx={:.1}) chrome={:.1} handoff={:.1} | r_fx={:.1} r_compose={:.1} r_vello={:.1} r_acquire={:.1} r_present={:.1} | gpu={:.1} g_items={:.1} g_compute={:.1} g_frame={:.1} g_filters={:.1}{}",
@@ -1414,7 +1418,7 @@ fn run() {
                 if slow_turn(took, &mut slow_logged) {
                     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
                     if !ready {
-                        report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))]);
+                        report_slow(took, parts, ms(t_input, t_tick), &[("input", ms(t_frame, t_input))], blitz_arena::framelog::slow_sleep_steps(&causes));
                     }
                     let [net, script, frames, sleep, dt, checkpoint] = parts;
                     log::warn!(target: "render", "turn {took:.1} ms, nothing painted: input={:.1} js={:.1} [net={net:.1} script={script:.1} frames={frames:.1} sleep={sleep:.1} devtools={dt:.1} checkpoint={checkpoint:.1}]{}", ms(t_frame, t_input), ms(t_input, t_tick), blitz_arena::framelog::describe(&causes));

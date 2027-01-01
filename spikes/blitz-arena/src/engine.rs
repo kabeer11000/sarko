@@ -847,6 +847,7 @@ impl App {
         let bytes = a.used();
         let path = self.snap_path(a.slot());
         lap(Cause::SleepFreeze, &mut step);
+        arena::SNAPSHOT_FILE_US.store(0, std::sync::atomic::Ordering::Relaxed);
         let t0 = Instant::now();
         let res = match file {
             Some(f) => a.hibernate_kept(f, self.exiting),
@@ -856,6 +857,7 @@ impl App {
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         lap(Cause::SleepWrite, &mut step);
+        crate::framelog::split(Cause::SleepWrite, Cause::SleepFile, arena::SNAPSHOT_FILE_US.load(std::sync::atomic::Ordering::Relaxed));
         match res {
             Ok((h, in_place)) => {
                 self.tabs[i].state = State::Asleep(h);

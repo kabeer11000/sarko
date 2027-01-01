@@ -126,11 +126,16 @@ words kept at hibernate (no read); session.txt and session-proc.txt are written 
 `session::Writer` threads, which exit waits for. Read + write on the UI thread vs spawning the
 writer under the same load: E: 1054 (max 1990) -> 0.09 ms, C: 3.8 (max 34) -> 0.11 ms.
 
-"slow sleep" (627-930 ms) is not fixed: telemetry does not split it (last-frame capture,
-freeze hooks, snapshot plan and file create / footer invalidation, idle GC). The snapshot file
-create or invalidation on the UI thread is a suspect on a busy disk; get the split first
-(framelog Cause SleepShot/SleepFreeze/SleepWrite) before changing the write order.
-
+"slow sleep" (627-930 ms) is not fixed. A slow turn whose sleep steps total 100 ms or more now
+also sends them as "session: stage <step>": sleep_shot, sleep_freeze, sleep_write (plan and
+thread hand-off), sleep_file (open / create / mark the snapshot file; in process mode create
+and hand to the tab process), sleep_commit (process mode: wait for the process, rename),
+idle_gc. Under the same load on E:, whichever file operation came first took the stall
+(median 200-600, max 1450 ms), a plain open of an existing file too, so pre-creating the
+.tmp does not help. A fix has to move all of sleep's file work off the UI thread: in-process,
+`hibernate_inner` opens the file before planning and `Kept` holds the handle; process mode
+needs `ask_hibernate` and `commit_snapshot` (child wait, rename) off the UI thread. Wait for
+the laptop's split first.
 ## Open
 - No last frame across processes (restore after restart pays the full first paint); could
   persist a compressed frame next to the snapshot.
