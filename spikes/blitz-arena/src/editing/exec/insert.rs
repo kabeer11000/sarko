@@ -335,6 +335,10 @@ fn insert_paragraph(r: &mut Root) -> bool {
     } else {
         cname.clone()
     };
+    // A paragraph styled inline does not look split by a second one beside it: each half gets
+    // its own <div> (WPT editing/other/insertparagraph-with-white-space-style).
+    let styled_inline = matches!(cname.as_str(), "p" | "div") && matches!(display(r, container).as_str(), "inline" | "inline-block");
+    let old_paragraph = container;
     let mut nc = dom::create_element(r, &new_name);
     for a in dom::attr_names(r, container) {
         let v = dom::attr(r, container, &a).unwrap_or("").to_string();
@@ -352,6 +356,9 @@ fn insert_paragraph(r: &mut Root) -> bool {
         }
     }
     dom::append(r, nc, frag);
+    if styled_inline {
+        wrap_halves(r, old_paragraph, nc);
+    }
     // The split may cut a white-space sequence: a space now ending the first paragraph would
     // be invisible. Browsers normalize both new edges.
     let end = dom::length(r, container);
@@ -385,6 +392,29 @@ fn insert_paragraph(r: &mut Root) -> bool {
     true
 }
 
+/// Put `first` and the paragraph `second` split off it into separate <div>s. A bare <div>
+/// already wrapping `first` alone is reused.
+fn wrap_halves(r: &mut Root, first: N, second: N) {
+    let Some(p) = dom::parent(r, first) else { return };
+    let wrapped = is_tag(r, Some(p), "div") && dom::attr_names(r, p).is_empty() && dom::child_count(r, p) == 2 && is_editable(r, Some(p));
+    if !wrapped && !is_allowed_child(r, C::Name("div"), C::Node(p)) {
+        return;
+    }
+    let outer = if wrapped {
+        p
+    } else {
+        let d = dom::create_element(r, "div");
+        dom::insert_before(r, p, d, Some(first));
+        move_preserving_ranges(r, first, d, None);
+        d
+    };
+    let Some(parent) = dom::parent(r, outer) else { return };
+    let d = dom::create_element(r, "div");
+    let next = dom::next_sibling(r, outer);
+    dom::insert_before(r, parent, d, next);
+    move_preserving_ranges(r, second, d, None);
+}
+
 /// Before a typed character, and before the overrides are recorded around the command.
 pub(super) fn before_typing(r: &mut Root) {
     if let Some((s, e)) = active(r) {
@@ -408,8 +438,7 @@ fn leave_link(r: &mut Root, node: N, off: usize) {
                 break;
             }
             if is_tag(r, Some(n), "a") && dom::attr(r, n, "href").is_some() {
-                let i = dom::index(r, n) + usize::from(at_end);
-                set_both(r, bp(p, i), bp(p, i));
+                outside_link(r, n, at_end);
                 // Nor is the link re-made around what is typed next.
                 r.js.editing.exec.drop_value_override("createlink");
                 return;
@@ -421,6 +450,42 @@ fn leave_link(r: &mut Root, node: N, off: usize) {
             n = p;
         }
     }
+}
+
+/// Put the caret beside `link`, keeping the formatting that wraps its whole content: a link
+/// alone in its parent moves inside that formatting (`<a><b>x</b></a>` -> `<b><a>x</a></b>`,
+/// as WPT typing-around-link-element expects); beside other content the typed text gets copies of it.
+fn outside_link(r: &mut Root, link: N, at_end: bool) {
+    let Some(mut p) = dom::parent(r, link) else { return };
+    let mut wraps = Vec::new();
+    let mut x = link;
+    while dom::child_count(r, x) == 1 && is_html_in(r, dom::first_child(r, x), &["b", "i", "u", "s", "strike", "strong", "em", "font", "sub", "sup", "code", "tt", "big", "small"]) {
+        x = dom::first_child(r, x).unwrap();
+        wraps.push(x);
+    }
+    let alone = dom::kids(r, p).into_iter().all(|c| c == link || is_tag(r, Some(c), "br") || !is_visible(r, Some(c)));
+    if alone {
+        for &w in &wraps {
+            let i = dom::index(r, link);
+            move_preserving_ranges(r, w, p, Some(i));
+            while let Some(c) = dom::first_child(r, w) {
+                move_preserving_ranges(r, c, link, None);
+            }
+            move_preserving_ranges(r, link, w, None);
+            p = w;
+        }
+    }
+    let mut at = bp(p, dom::index(r, link) + usize::from(at_end));
+    if !alone {
+        for &w in &wraps {
+            let c = dom::clone_shallow(r, w);
+            dom::remove_attr(r, c, "id");
+            let next = dom::child_at(r, at.node, at.off);
+            dom::insert_before(r, at.node, c, next);
+            at = bp(c, 0);
+        }
+    }
+    set_both(r, at, at);
 }
 
 fn insert_text(r: &mut Root, value: &str) -> bool {

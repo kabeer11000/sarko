@@ -30,6 +30,30 @@ Ceilings: a page task longer than the queue underruns; decodeAudioData blocks th
 resamples linearly; WaveShaper oversampling is linear. **Not heard on any device, and Windows
 output is only compile-checked.** `bench` not run.
 
+## Editing: typing beside links, inline paragraphs, inline hosts (2027-01-01, branch wpt-editing-3)
+
+Linux VM, `--profile fast`, 8 jobs; before = 12c37c53. No passing subtest lost.
+
+| folder | before | after |
+|---|---|---|
+| editing/other | 15633 / 16760 | 15970 / 16760 |
+| editing/run, whitespaces, plaintext-only | unchanged | unchanged |
+| input-events | 2768 / 3366 | unchanged |
+| selection | 34209 / 34577 | unchanged |
+
+- Typing at the edge of a link keeps the formatting wrapping its content (a link alone in its
+  parent moves inside it, as the tentative tests expect; otherwise the typed text gets copies).
+- insertParagraph in a `<p>`/`<div>` styled inline puts each half in its own `<div>`.
+- delete / forwarddelete that empties an inline editing host on its own line leaves a `<br>`.
+
+Gates: `--jstest` (1 FAIL "navigator device APIs", as before), `--interaction` 47/0, `--forms`
+(2 FAIL `/boot`, `/boot-away`, same on the base build), sarko-selftest editing.html 4/4.
+Not run: plain `--selftest`, `--jsrevive`, `bench`, `cargo test`, Windows build.
+
+Left: typing after replacing a selection inside a link (about 60), after deleting the character
+following a formatted link (32), after joining paragraphs (32); inline-host `<br>` insert and
+paste padding (about 48; some trailing-linebreak subtests contradict themselves);
+plaintext-only insertHTML / insertText (about 130); whitespaces/chrome-compat (about 210).
 ## Editing: designMode, frames, undo/redo (2026-12-31, branch wpt-editing-2)
 
 Linux VM, `--profile fast`, 8 jobs; before = ab056e2c. No passing subtest lost.
