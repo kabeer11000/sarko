@@ -1,0 +1,36 @@
+<!doctype html>
+<title>statusText is the reason phrase; button and pressure of pointer events</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-actions.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<div id="box" style="width:100px;height:100px"></div>
+<script>
+// The runner's server answers any status but 200 with the phrase "X".
+promise_test(async () => {
+  assert_equals((await fetch('pass.html')).statusText, 'OK');
+  const r = await fetch('pass.html?pipe=status(201)');
+  assert_equals(r.statusText, 'X');
+  assert_false(r.headers.has('sarko-status-text'));
+  assert_equals((await fetch('data:,x')).statusText, 'OK');
+}, 'fetch statusText');
+test(() => {
+  const x = new XMLHttpRequest();
+  x.open('GET', 'pass.html?pipe=status(201)', false);
+  x.send();
+  assert_equals(x.statusText, 'X');
+  assert_false(/sarko-/.test(x.getAllResponseHeaders()));
+}, 'XHR statusText');
+promise_test(async () => {
+  const seen = {};
+  for (const t of ['pointerover', 'pointerenter', 'pointermove', 'pointerdown', 'mousemove'])
+    box.addEventListener(t, (e) => { seen[t] ??= [e.button, e.pressure]; });
+  await new test_driver.Actions().pointerMove(0, 0, { origin: box }).pointerDown().pointerUp().send();
+  assert_array_equals(seen.pointerover, [-1, 0]);
+  assert_array_equals(seen.pointerenter, [-1, 0]);
+  assert_array_equals(seen.pointermove, [-1, 0]);
+  assert_array_equals(seen.pointerdown, [0, 0.5]);
+  assert_equals(seen.mousemove[0], 0);
+}, 'pointer button and pressure');
+</script>

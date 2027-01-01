@@ -359,11 +359,15 @@ fn event_json(e: &DomEvent) -> String {
                 blitz_traits::events::PointerKind::Pen => "pen",
                 _ => "touch",
             };
+            // Pointer Events: button is -1 where no button changed state (moves and the boundary
+            // events); hardware without pressure reports 0.5 while a button is down, else 0.
+            let unchanged = matches!(e.data, D::PointerMove(_) | D::PointerOver(_) | D::PointerEnter(_) | D::PointerOut(_) | D::PointerLeave(_));
             let _ = write!(
                 p,
-                r#""button":{},"buttons":{},"pointerId":{},"pointerType":"{kind}","isPrimary":{},"detail":{detail},"#,
-                ev.button as i32,
+                r#""button":{},"buttons":{},"pressure":{},"pointerId":{},"pointerType":"{kind}","isPrimary":{},"detail":{detail},"#,
+                if unchanged { -1 } else { ev.button as i32 },
                 ev.buttons.bits(),
+                if ev.buttons.bits() == 0 { 0.0 } else { 0.5 },
                 ev.id.as_i32() + 1,
                 ev.is_primary
             );
