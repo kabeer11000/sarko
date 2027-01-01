@@ -107,11 +107,11 @@ pub fn run(t: &mut T, parent: isize, dir: &Path) {
     t.check(ok, "embedder navigate/back are never asked");
 
     // New windows from page forms go to the embedder (no tab the embedder does not know).
-    let tabs = t.host.eng.app.tabs.len();
+    let tabs = t.host.eng.app().tab_count();
     let from = t.events.len();
     t.js(&v, "const f = document.createElement('form'); f.action = 'about:blitz'; f.target = '_blank'; document.body.append(f); f.submit()");
     let nr = t.wait_event("navigation_requested", Some(&v), from);
-    let ok = nr.is_some() && t.host.eng.app.tabs.len() == tabs;
+    let ok = nr.is_some() && t.host.eng.app().tab_count() == tabs;
     t.check(ok, "form target=_blank: navigation_requested, the engine opens no tab");
 
     // Permissions: declarative rule (no event), unsubscribed default (deny, no event).

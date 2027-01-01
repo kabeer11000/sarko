@@ -41,6 +41,10 @@ allow 18 "browser.rs app.renderer" '\bapp\.(app\.)?renderer\b' "$src/bin/browser
 allow 5 "chrome app.renderer" '\bapp\.(app\.)?renderer\b' $(echo "$host" | grep '/chrome/')
 # Content processes, clipboard and downloads are reached through src/api.
 allow 0 "chrome engine internals" 'crate::ipc\b|\.remote_(live|audible|input|tab)\b|input::clip_|crate::downloads\b|crate::forms::(save_download|downloads_dir)' $(echo "$host" | grep '/chrome/')
+# The embedding hosts reach tabs through api::Engine (its App is private): verbs and TabInfo.
+bad=$(grep -rnE '\.tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/embed" "$src/bin/sarko_host.rs" "$src/bin/host_parts" --include='*.rs')
+[ -z "$bad" ] || fail "embedding host code reaches into tab state:
+$bad"
 ok "engine / chrome boundary"
 
 node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"

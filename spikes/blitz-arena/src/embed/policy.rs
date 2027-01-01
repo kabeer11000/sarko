@@ -212,7 +212,7 @@ impl Host {
         let Some(i) = self.eng.tab_index(tab).filter(|_| allow) else { return Ok(()) };
         let url = url.unwrap_or(asked);
         self.policy.lock().unwrap().approved = Some((tab, url.clone()));
-        self.eng.app.load(i, url, true);
+        self.eng.load(i, url, true);
         Ok(())
     }
 
@@ -234,7 +234,7 @@ impl Host {
         match self.asks.remove(&id) {
             Some(Pending::Auth { tab, ch, .. }) => {
                 if let Some(user) = user {
-                    crate::forms::answer_auth(&mut self.eng.app, tab, &ch, &user, password.as_deref().unwrap_or(""));
+                    self.eng.answer_auth(tab, &ch, &user, password.as_deref().unwrap_or(""));
                 }
                 Ok(())
             }
@@ -270,9 +270,9 @@ impl Host {
     /// Dialog answers and languages reach pages through the bootstrap (hooks.rs); live
     /// pages get the new values at once.
     pub(super) fn push_page_settings(&mut self) {
-        for i in 0..self.eng.app.tabs.len() {
-            if self.eng.app.life(i) == crate::api::Life::Live {
-                let p = hooks::page_settings(self.eng.app.tabs[i].id);
+        for i in 0..self.eng.app().tab_count() {
+            if self.eng.app().life(i) == crate::api::Life::Live {
+                let p = hooks::page_settings(self.eng.tab_id(i));
                 self.deliver(i, "settings", p);
             }
         }

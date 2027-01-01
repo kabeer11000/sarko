@@ -5,6 +5,7 @@
 //! Hibernation invariant: nothing read here points into a tab arena except `scroll_info` and
 //! `js_stats`, which return numbers.
 
+use crate::arena::Hibernated;
 use crate::engine::{App, State, Tab};
 use crate::ipc::{page_op, Msg};
 use crate::net::CacheMode;
@@ -267,6 +268,61 @@ impl App {
             || !self.js_fetch_reqs.is_empty()
             || !crate::engine::QUEUE.lock().is_ok_and(|q| q.is_empty())
             || self.remote.as_ref().is_some_and(|r| r.tabs.iter().any(|t| t.rendering || t.hibernating.is_some()))
+    }
+
+    /// Fetch `url` as a download for tab `tab` (0: no tab). `url` is already normalised.
+    pub fn download_url(&mut self, tab: u64, url: String) {
+        let req = self.next_req;
+        self.next_req += 1;
+        self.fetcher.start_kind(tab, req, url, "download");
+    }
+
+    /// Request `req` of tab `i` turned out to be a download: the tab keeps its current page.
+    pub fn became_download(&mut self, i: usize, req: u32) {
+        if self.tabs[i].doc_req != Some(req) {
+            return;
+        }
+        self.tabs[i].doc_req = None;
+        self.doc_reqs.remove(&req);
+        let live = self.life(i) == Life::Live;
+        let t = &mut self.tabs[i];
+        // load() pushed the download URL as a history entry; drop it again.
+        if live && t.hist > 0 {
+            t.history.remove(t.hist);
+            t.hist -= 1;
+        }
+        self.refresh_title(i);
+    }
+
+    /// No new tab gets an id up to `id` (a saved tab keeps its own).
+    pub(crate) fn reserve_tab_id(&mut self, id: u64) {
+        self.next_tab = self.next_tab.max(id + 1);
+    }
+
+    /// Push a tab saved by an earlier process (`id` reserved): asleep on `snapshot`, whose
+    /// file is in its slot's place, else blank. Not activated or loaded.
+    pub(crate) fn push_saved_tab(&mut self, id: u64, history: Vec<String>, hist: usize, title: String, snapshot: Option<Hibernated>) {
+        self.tabs.push(Tab {
+            id,
+            state: snapshot.map_or(State::Blank, State::Asleep),
+            title,
+            history,
+            hist,
+            doc_req: None,
+            pending: 0,
+            note: String::new(),
+            last_active: Instant::now(),
+            load: Default::default(),
+        });
+    }
+
+    /// Take tab `i`'s state and leave it blank; the snapshot if it was asleep. The caller owns
+    /// the file: dropping the tab later deletes nothing.
+    pub(crate) fn take_snapshot(&mut self, i: usize) -> Option<Hibernated> {
+        match std::mem::replace(&mut self.tabs[i].state, State::Blank) {
+            State::Asleep(h) => Some(h),
+            _ => None,
+        }
     }
 
     /// Move the tab at `from` to `to`; the active tab stays the same one.

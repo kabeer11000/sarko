@@ -431,7 +431,7 @@ impl App {
         // page stays (href="javascript:void(0)" links, bookmarklets typed in the address bar).
         // ponytail: a string result does not replace the document (rare; HTML says it should).
         if let Some(code) = javascript_url(&url) {
-            let _ = crate::embed::page::eval(&self.tabs[i], &code);
+            let _ = self.eval_page(i, &code);
             self.content_dirty = true;
             return;
         }

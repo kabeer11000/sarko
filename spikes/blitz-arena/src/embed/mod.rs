@@ -8,7 +8,7 @@
 //! embedder's callbacks, questions to the client), `session` (views saved by restore key
 //! across host restarts), `win` (child windows, OS input), `frames` (shared-memory frames),
 //! `hooks` (the engine calls these: preload, console capture, page -> host channel), `page`
-//! (page control: JS, CSS, find, DOM queries), `netctl` (request interception, custom
+//! `netctl` (request interception, custom
 //! protocols, downloads).
 
 mod calls;
@@ -17,7 +17,6 @@ mod events;
 pub mod frames;
 pub mod hooks;
 pub mod netctl;
-pub mod page;
 pub mod policy;
 pub mod protocol;
 pub(crate) mod session;
@@ -30,7 +29,6 @@ pub mod win;
 pub mod win;
 
 use crate::api::{Engine, Geometry, Life};
-use crate::engine::*;
 use crate::net;
 use protocol::*;
 use serde_json::Value;
@@ -212,10 +210,10 @@ impl Host {
             net::load_cookies(&text);
         }
         let net_ctl = Arc::new(netctl::Net::new(win::thread_id()));
-        eng.app.fetcher.set_interceptor(Some(net_ctl.clone()));
+        eng.set_interceptor(Some(net_ctl.clone()));
         let shared = Arc::new(Mutex::new(policy::Shared::default()));
         crate::api::policy::install(Some(Box::new(policy::HostPolicy(shared.clone()))));
-        let saved = session::claim_saved(&dir, &mut eng.app);
+        let saved = eng.claim_saved(&dir);
         Ok(Host {
             eng,
             views: Vec::new(),
@@ -259,7 +257,7 @@ impl Host {
 
     /// Something is in flight: poll the network often.
     pub fn busy(&self) -> bool {
-        (0..self.eng.app.tabs.len()).any(|i| self.eng.loading(i)) || self.views.iter().any(|v| v.dirty && v.visible && (v.hwnd != 0 || v.frames.is_some())) || !self.execs.is_empty() || !self.asks.is_empty()
+        (0..self.eng.app().tab_count()).any(|i| self.eng.loading(i)) || self.views.iter().any(|v| v.dirty && v.visible && (v.hwnd != 0 || v.frames.is_some())) || !self.execs.is_empty() || !self.asks.is_empty()
     }
 
     /// Handle one request frame. Every request gets exactly one response: returned here, or
@@ -298,7 +296,7 @@ impl Host {
     /// `find` for calls that need the document: revives a hibernated view.
     fn find_doc(&mut self, view: &str) -> Result<(usize, usize), String> {
         let (v, i) = self.find(view)?;
-        if self.eng.app.life(i) == Life::Asleep {
+        if self.eng.app().life(i) == Life::Asleep {
             self.revive(v)?;
         }
         Ok((v, i))
@@ -311,7 +309,7 @@ impl Host {
     /// Load `url` in tab `i` because the embedder asked (not asked back through will_navigate).
     fn load(&mut self, i: usize, url: String, push: bool) {
         self.policy.lock().unwrap().host_nav = true;
-        self.eng.app.load(i, url, push);
+        self.eng.load(i, url, push);
         self.policy.lock().unwrap().host_nav = false;
     }
 
@@ -323,7 +321,7 @@ impl Host {
         let code = code.replacen("{id}", &eid.to_string(), 1);
         self.current_exec = Some(eid);
         let t0 = Instant::now();
-        let r = page::eval(&self.eng.app.tabs[i], &code);
+        let r = self.eng.app().eval_page(i, &code);
         self.note_busy(v, t0);
         self.views[v].dirty = true;
         self.drain_page();
@@ -343,12 +341,12 @@ impl Host {
     /// page gets it when it revives.
     fn deliver(&mut self, i: usize, kind: &str, payload: Value) {
         let code = format!("__sarko_embed({}, {payload})", serde_json::json!(kind));
-        let tab = &self.eng.app.tabs[i];
-        match self.eng.app.life(i) {
-            Life::Asleep => self.queued.entry(tab.id).or_default().push(code),
+        let tab = self.eng.tab_id(i);
+        match self.eng.app().life(i) {
+            Life::Asleep => self.queued.entry(tab).or_default().push(code),
             Life::Live => {
-                let _ = page::eval(tab, &code);
-                if let Some(v) = self.views.iter_mut().find(|v| v.tab == tab.id) {
+                let _ = self.eng.app().eval_page(i, &code);
+                if let Some(v) = self.views.iter_mut().find(|v| v.tab == tab) {
                     v.dirty = true;
                 }
             }
@@ -359,7 +357,7 @@ impl Host {
     /// Scroll so that document span (y, h) (CSS px) is visible, a third down the view.
     fn scroll_into_view(&mut self, v: usize, i: usize, y: f64, h: f64) {
         let vh = self.views[v].rect.height as f64 / self.views[v].eff_scale() as f64;
-        let cur = self.eng.app.scroll_pos(i);
+        let cur = self.eng.app().scroll_pos(i);
         if y < cur || y + h > cur + vh {
             self.scroll_by(i, y - vh / 3.0 - cur);
         }
@@ -367,8 +365,7 @@ impl Host {
 
     /// Scroll tab `i`'s viewport by `dy` CSS px (Blitz clamps it and fires scroll events).
     fn scroll_by(&mut self, i: usize, dy: f64) {
-        self.eng.app.active = i;
-        self.eng.app.scroll_by(dy);
+        self.eng.scroll_by(i, dy);
     }
 
     /// History step: -1 back, 1 forward, 0 reload.
@@ -385,31 +382,31 @@ impl Host {
 
     fn hibernate(&mut self, v: usize, reason: &str) -> Result<(f64, usize), String> {
         let i = self.eng.tab_index(self.views[v].tab).ok_or("no tab")?;
-        let (ms, bytes) = self.eng.app.sleep(i)?;
+        let (ms, bytes) = self.eng.sleep(i)?;
         self.events.push(Event::Hibernated { view: self.views[v].id.clone(), ms, bytes, reason: reason.into() });
         Ok((ms, bytes))
     }
 
     fn revive(&mut self, v: usize) -> Result<f64, String> {
         let i = self.eng.tab_index(self.views[v].tab).ok_or("no tab")?;
-        if self.eng.app.life(i) != Life::Asleep {
+        if self.eng.app().life(i) != Life::Asleep {
             return Err("view is not hibernated".into());
         }
         self.views[v].dirty = true;
-        match self.eng.app.wake(i) {
+        match self.eng.wake(i) {
             Ok(ms) => {
                 // A page saved by an earlier host: register its document with the page channel.
-                if let Some(r) = self.eng.app.tabs[i].root() {
-                    hooks::adopt(self.views[v].tab, r as *mut Root);
+                if let Some(r) = self.eng.page_root(i) {
+                    hooks::adopt(self.views[v].tab, r);
                 }
                 self.events.push(Event::Revived { view: self.views[v].id.clone(), ms });
                 for code in self.queued.remove(&self.views[v].tab).unwrap_or_default() {
-                    let _ = page::eval(&self.eng.app.tabs[i], &code);
+                    let _ = self.eng.app().eval_page(i, &code);
                 }
                 Ok(ms)
             }
             Err(e) => {
-                let url = self.eng.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
+                let url = self.eng.app().tab_info(i).map_or_else(String::new, |t| t.url.to_string());
                 self.load(i, url, false);
                 Err(format!("revive failed ({e}); reloading"))
             }
@@ -451,8 +448,7 @@ impl Host {
         for v in 0..self.views.len() {
             let Some(i) = self.eng.tab_index(self.views[v].tab) else { continue };
             let view = &self.views[v];
-            let idle = !view.pinned && !view.visible && view.hidden_since.elapsed() >= view.idle_after.unwrap_or(self.idle_after);
-            if idle && self.eng.app.life(i) == Life::Live && !self.eng.loading(i) {
+            if !view.pinned && !view.visible && self.eng.idle_due(i, view.hidden_since, view.idle_after.unwrap_or(self.idle_after)) {
                 let _ = self.hibernate(v, "idle");
             }
         }
@@ -478,7 +474,7 @@ impl Host {
         }
         let view = &self.views[v];
         let throttled = self.eng.loading(i) && view.last_render.is_some_and(|t| t.elapsed() < LOADING_FRAME);
-        let live = self.eng.app.life(i) == Life::Live;
+        let live = self.eng.app().life(i) == Life::Live;
         let target = view.hwnd != 0 || view.frames.is_some();
         if !(view.dirty && view.visible && target && live && !throttled && view.rect.width > 0 && view.rect.height > 0) {
             return;
@@ -514,12 +510,10 @@ impl Host {
 
     fn pump(&mut self) {
         // Visible views are on screen (Page Visibility, no throttling: App::shown).
-        self.eng.app.shown_views.clear();
-        self.eng.app.shown_views.extend(self.views.iter().filter(|v| v.visible).map(|v| v.tab));
+        self.eng.set_shown(self.views.iter().filter(|v| v.visible).map(|v| v.tab));
         // tick_js runs page timers and follows script navigations (all tabs).
         if let Err(p) = catch_unwind(AssertUnwindSafe(|| {
-            self.eng.app.pump_network();
-            self.eng.app.tick_js();
+            self.eng.pump_pages();
         })) {
             // ponytail: the failing tab is unknown here; attribute it when pump_network
             // reports per-tab progress.

@@ -2,7 +2,7 @@
 
 use super::netctl::{self, Answer};
 use super::protocol::*;
-use super::{frames, hooks, page, session, win, Exec, Find, Host, View};
+use super::{frames, hooks, session, win, Exec, Find, Host, View};
 use crate::api::Life;
 use crate::engine::*;
 use crate::net;
@@ -81,7 +81,7 @@ impl Host {
                     return Ok(json!({ "view": id, "restored": true, "frames_path": frames_path }));
                 }
                 // Configure the tab before its first document can arrive.
-                let tab = self.eng.app.next_tab;
+                let tab = self.eng.next_tab_id();
                 let ua = user_agent.filter(|u| !u.is_empty());
                 hooks::set_cfg(tab, |c| {
                     c.preload = preload;
@@ -97,7 +97,7 @@ impl Host {
                 self.eng.set_geometry(tab, &view.geometry());
                 self.views.push(view);
                 self.policy.lock().unwrap().host_nav = true;
-                self.eng.app.new_tab(&normalize_url(&url));
+                self.eng.new_tab(&normalize_url(&url));
                 self.policy.lock().unwrap().host_nav = false;
                 Ok(json!({ "view": id, "restored": false, "frames_path": frames_path }))
             }
@@ -137,7 +137,7 @@ impl Host {
                 }
                 if visible {
                     w.dirty = true;
-                    if self.eng.app.life(i) == Life::Asleep {
+                    if self.eng.app().life(i) == Life::Asleep {
                         let _ = self.revive(v);
                     }
                 } else {
@@ -149,7 +149,7 @@ impl Host {
             Call::Focus { view } => {
                 let (v, i) = self.find(&view)?;
                 win::focus(self.views[v].hwnd);
-                self.eng.app.active = i; // animation frames and focus requests follow focus
+                self.eng.set_active(i); // animation frames and focus requests follow focus
                 Ok(json!({}))
             }
             Call::CloseView { view } => {
@@ -230,7 +230,7 @@ impl Host {
                 match self.run_js(v, i, &code)? {
                     (_, Some(res)) => res.map(|value| json!({ "value": value })),
                     (eid, None) => {
-                        let tab = self.eng.app.tabs[i].id;
+                        let tab = self.eng.tab_id(i);
                         self.execs.insert(eid, Exec { req: req_id, tab, doc: hooks::doc_gen(tab) });
                         self.deferred = true;
                         Ok(Value::Null)
@@ -248,13 +248,13 @@ impl Host {
                 let (v, i) = self.find_doc(&view)?;
                 let key = format!("css{}", self.views[v].next_css);
                 self.views[v].next_css += 1;
-                page::insert_css(&self.eng.app.tabs[i], &key, &css)?;
+                self.eng.app().insert_css(i, &key, &css)?;
                 self.views[v].dirty = true;
                 Ok(json!({ "key": key }))
             }
             Call::RemoveCss { view, key } => {
                 let (v, i) = self.find_doc(&view)?;
-                let removed = page::remove_css(&self.eng.app.tabs[i], &key)?;
+                let removed = self.eng.app().remove_css(i, &key)?;
                 self.views[v].dirty = true;
                 Ok(json!({ "removed": removed }))
             }
@@ -280,13 +280,13 @@ impl Host {
                         f.active = if forward { (f.active + 1) % f.count } else { (f.active + f.count - 1) % f.count };
                     }
                 } else {
-                    let count = page::find(&self.eng.app.tabs[i], &text, match_case)?;
+                    let count = self.eng.app().mark_matches(i, &text, match_case)?;
                     let active = if forward || count == 0 { 0 } else { count - 1 };
                     self.views[v].find = Some(Find { text, match_case, count, active });
                 }
                 let (count, active) = self.views[v].find.as_ref().map_or((0, 0), |f| (f.count, f.active));
                 if count > 0 {
-                    if let Some((y, h)) = page::find_select(&self.eng.app.tabs[i], active)? {
+                    if let Some((y, h)) = self.eng.app().select_mark(i, active)? {
                         self.scroll_into_view(v, i, y, h);
                     }
                 }
@@ -295,34 +295,34 @@ impl Host {
             }
             Call::StopFindInPage { view } => {
                 let (v, i) = self.find_doc(&view)?;
-                page::stop_find(&self.eng.app.tabs[i])?;
+                self.eng.app().clear_marks(i)?;
                 self.views[v].find = None;
                 self.views[v].dirty = true;
                 Ok(json!({}))
             }
             Call::GetHtml { view } => {
                 let (_, i) = self.find_doc(&view)?;
-                Ok(json!({ "html": page::html(&self.eng.app.tabs[i])? }))
+                Ok(json!({ "html": self.eng.app().outer_html(i)? }))
             }
             Call::GetText { view } => {
                 let (_, i) = self.find_doc(&view)?;
-                Ok(json!({ "text": page::text(&self.eng.app.tabs[i])? }))
+                Ok(json!({ "text": self.eng.app().page_text(i)? }))
             }
             Call::QuerySelector { view, selector, all } => {
                 let (_, i) = self.find_doc(&view)?;
-                page::query(&self.eng.app.tabs[i], &selector, all)
+                self.eng.app().query_page(i, &selector, all)
             }
             Call::ScrollTo { view, y, selector } => {
                 let (v, i) = self.find_doc(&view)?;
                 let target = match (y, selector) {
                     (Some(y), _) => y,
-                    (None, Some(sel)) => page::element_y(&self.eng.app.tabs[i], &sel)?.ok_or_else(|| format!("no element matches '{sel}'"))?,
+                    (None, Some(sel)) => self.eng.app().element_y(i, &sel)?.ok_or_else(|| format!("no element matches '{sel}'"))?,
                     (None, None) => return Err("scroll_to needs y or selector".into()),
                 };
-                let cur = self.eng.app.scroll_pos(i);
+                let cur = self.eng.app().scroll_pos(i);
                 self.scroll_by(i, target - cur);
                 self.views[v].dirty = true;
-                Ok(json!({ "scroll_y": self.eng.app.scroll_pos(i) }))
+                Ok(json!({ "scroll_y": self.eng.app().scroll_pos(i) }))
             }
             Call::SetPreload { view, preload, trusted } => {
                 let (v, _) = self.find(&view)?;
@@ -474,10 +474,7 @@ impl Host {
                 if self.protocol < 2 {
                     return Err("downloads need protocol 2".into());
                 }
-                let app = &mut self.eng.app;
-                let req = app.next_req;
-                app.next_req += 1;
-                app.fetcher.start_kind(tab, req, normalize_url(&url), "download");
+                self.eng.download_url(tab, normalize_url(&url));
                 Ok(json!({}))
             }
             Call::CancelDownload { id } => Ok(json!({ "cancelled": self.net.cancel_download(id) })),
@@ -488,8 +485,7 @@ impl Host {
                         continue;
                     }
                     let Some(i) = self.eng.tab_index(v.tab) else { continue };
-                    let t = &self.eng.app.tabs[i];
-                    out.push(json!({ "view": v.id, "arena_bytes": t.arena().map_or(0, |a| a.used()), "js_heap_bytes": page::js_heap(t), "hibernated": self.eng.app.life(i) == Life::Asleep }));
+                    out.push(json!({ "view": v.id, "arena_bytes": self.eng.app().arena_bytes(i), "js_heap_bytes": self.eng.app().page_js_heap(i), "hibernated": self.eng.app().life(i) == Life::Asleep }));
                 }
                 if view.is_some() && out.is_empty() {
                     return Err(format!("no view {}", view.unwrap()));

@@ -366,7 +366,7 @@ fn loading(app: &mut Browser, c: &mut Checks) {
     watch(app, "");
     frame(app);
     app.app.tabs[i].load.navigate();
-    let added = crate::embed::page::eval(&app.app.tabs[i], "const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; document.head.appendChild(l)").is_ok();
+    let added = app.app.eval_page(i, "const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; document.head.appendChild(l)").is_ok();
     app.app.content_dirty = true;
     frame(app);
     let held = app.app.tabs[i].root().is_none_or(|r| r.doc.has_pending_critical_resources());

@@ -145,12 +145,12 @@ fn serve(dir: PathBuf, profile: String, idle: Duration, gpu: bool) {
     // CDP for the views (src/devtools): its server threads wake this thread's message wait.
     MAIN.store(win::thread_id(), std::sync::atomic::Ordering::Relaxed);
     let mut devtools = blitz_arena::devtools::port_arg().and_then(|port| {
-        blitz_arena::devtools::Devtools::start(&mut host.eng.app, port, false, true, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| log::error!(target: "host", "{e}")).ok()
+        host.eng.start_devtools(port, || win::wake(MAIN.load(std::sync::atomic::Ordering::Relaxed))).map_err(|e| log::error!(target: "host", "{e}")).ok()
     });
     loop {
         win::pump();
         if let Some(d) = devtools.as_mut() {
-            d.pump(&mut host.eng.app);
+            host.eng.pump_devtools(d);
         }
         while let Ok(frame) = rx.try_recv() {
             let Some(frame) = frame else {

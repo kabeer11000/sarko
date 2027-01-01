@@ -4,7 +4,7 @@
 use super::hooks::{self, PageMsg};
 use super::netctl::NetEvent;
 use super::protocol::*;
-use super::{page, win, Host};
+use super::{win, Host};
 use crate::api::{InputEvent, Life};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -35,13 +35,13 @@ impl Host {
     /// view revives on a press, wheel or key.
     pub(super) fn input(&mut self, v: usize, i: usize, ev: &InputEvent, vk: u32) -> Result<(), String> {
         let input = ev.to_input()?;
-        if self.eng.app.life(i) == Life::Asleep {
+        if self.eng.app().life(i) == Life::Asleep {
             if !input.wakes() {
                 return Ok(());
             }
             self.revive(v)?;
         }
-        if self.eng.app.life(i) != Life::Live {
+        if self.eng.app().life(i) != Life::Live {
             return Ok(()); // no document yet
         }
         let id = self.views[v].id.clone();
@@ -106,7 +106,7 @@ impl Host {
         let Some(i) = self.eng.tab_index(tab) else { return };
         let s = |k: usize| a.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let n = |k: usize| a.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
-        let url = self.eng.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
+        let url = self.eng.app().tab_info(i).map_or_else(String::new, |t| t.url.to_string());
         match kind {
             'c' => self.events.push(Event::ConsoleMessage { view, level: ["log", "warn", "error"][n(0).min(2) as usize].into(), message: s(1) }),
             'r' => {
@@ -172,7 +172,10 @@ impl Host {
                     None => continue,
                 },
                 NetEvent::DownloadStarted { id, tab, req, url, filename, mime, total } => {
-                    self.download_navigation(tab, req);
+                    // A navigation turned out to be a download.
+                    if let Some(i) = self.eng.tab_index(tab) {
+                        self.eng.became_download(i, req);
+                    }
                     Event::DownloadStarted { id, view: self.view_of(tab), url, filename, mime, total }
                 }
                 NetEvent::DownloadProgress { id, received, total } => Event::DownloadProgress { id, received, total },
@@ -180,25 +183,6 @@ impl Host {
             };
             self.events.push(ev);
         }
-    }
-
-    /// A navigation turned out to be a download: the view keeps its current page.
-    fn download_navigation(&mut self, tab: u64, req: u32) {
-        let Some(i) = self.eng.tab_index(tab) else { return };
-        let app = &mut self.eng.app;
-        if app.tabs[i].doc_req != Some(req) {
-            return;
-        }
-        app.tabs[i].doc_req = None;
-        app.doc_reqs.remove(&req);
-        let live = app.life(i) == Life::Live;
-        let t = &mut app.tabs[i];
-        // load() pushed the download URL as a history entry; drop it again.
-        if live && t.hist > 0 {
-            t.history.remove(t.hist);
-            t.hist -= 1;
-        }
-        app.refresh_title(i);
     }
 
     /// Fail awaited execute_javascript requests whose page went away.
@@ -218,7 +202,7 @@ impl Host {
     pub fn state(&self, v: usize) -> Option<ViewState> {
         let view = &self.views[v];
         let i = self.eng.tab_index(view.tab)?;
-        let t = self.eng.app.tab_info(i)?;
+        let t = self.eng.app().tab_info(i)?;
         let loading = self.eng.loading(i);
         let progress = if t.req.is_some() {
             0.1
@@ -240,12 +224,12 @@ impl Host {
             hibernated: t.life == Life::Asleep,
             crashed: view.crashed,
             visible: view.visible,
-            arena_bytes: self.eng.app.arena_bytes(i),
+            arena_bytes: self.eng.app().arena_bytes(i),
             progress,
             zoom: view.zoom,
             favicon: view.favicon.clone(),
             theme_color: view.theme_color.clone(),
-            audible: self.eng.app.audible(i),
+            audible: self.eng.app().audible(i),
             muted: view.muted,
             hibernation: if view.pinned { "never" } else { "auto" }.into(),
         })
@@ -255,16 +239,16 @@ impl Host {
     pub(super) fn emit_states(&mut self) {
         for v in 0..self.views.len() {
             if let Some(i) = self.eng.tab_index(self.views[v].tab) {
-                let t = &self.eng.app.tabs[i];
+                let Some(t) = self.eng.app().tab_info(i) else { continue };
                 let view = &mut self.views[v];
-                view.max_pending = if t.doc_req.is_some() { 0 } else { view.max_pending.max(t.pending) };
+                view.max_pending = if t.req.is_some() { 0 } else { view.max_pending.max(t.pending) };
                 let sig = self.sig(i);
                 if self.views[v].meta_sig != Some(sig) && !self.eng.loading(i) {
-                    self.eng.app.refresh_title(i); // script title changes in views that are not painted
-                    let (favicon, theme) = page::meta(&self.eng.app.tabs[i]);
+                    self.eng.refresh_title(i); // script title changes in views that are not painted
+                    let (favicon, theme) = self.eng.app().page_meta(i);
                     let view = &mut self.views[v];
                     view.meta_sig = Some(sig);
-                    if self.eng.app.life(i) != Life::Asleep {
+                    if self.eng.app().life(i) != Life::Asleep {
                         view.favicon = favicon;
                         view.theme_color = theme;
                     }

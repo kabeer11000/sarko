@@ -11,13 +11,12 @@ use super::protocol::Rect;
 use super::{hooks, Host, View};
 use crate::api::Life;
 use crate::arena::Hibernated;
-use crate::engine::{App, State, Tab};
+use crate::engine::App;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 /// Host-side state of a saved view (everything that lives outside its arena).
 #[derive(Serialize, Deserialize, Default)]
@@ -74,7 +73,7 @@ pub fn claim_saved(dir: &Path, app: &mut App) -> HashMap<String, Saved> {
         let Some(key) = name.strip_prefix("view-").and_then(|n| n.strip_suffix(".json")).filter(|k| valid_key(k)) else { continue };
         let Some(meta) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<Meta>(&b).ok()).filter(|m| !m.history.is_empty()) else { continue };
         let snap = Hibernated::open(&files(dir, key).1).ok();
-        app.next_tab = app.next_tab.max(meta.tab + 1);
+        app.reserve_tab_id(meta.tab);
         out.insert(key.to_string(), Saved { meta, snap });
     }
     out
@@ -85,31 +84,12 @@ pub fn claim_saved(dir: &Path, app: &mut App) -> HashMap<String, Saved> {
 pub(crate) fn adopt_tab(app: &mut App, dir: &Path, key: &str, saved: Saved) -> (Meta, bool) {
     let Saved { meta, snap } = saved;
     let (json_path, snap_path) = files(dir, key);
-    let state = match snap {
-        Some(h) => {
-            let slot_path = app.snap_path(h.slot());
-            match std::fs::rename(&snap_path, &slot_path) {
-                Ok(()) => State::Asleep(h),
-                Err(_) => State::Blank,
-            }
-        }
-        None => State::Blank,
-    };
+    // A snapshot that cannot be moved back is dropped: the tab loads its URL.
+    let snap = snap.filter(|h| std::fs::rename(&snap_path, app.snap_path(h.slot())).is_ok());
     let _ = std::fs::remove_file(&json_path);
     let hist = meta.hist.min(meta.history.len() - 1);
-    let asleep = matches!(state, State::Asleep(_));
-    app.tabs.push(Tab {
-        id: meta.tab,
-        state,
-        title: meta.title.clone(),
-        history: meta.history.clone(),
-        hist,
-        doc_req: None,
-        pending: 0,
-        note: String::new(),
-        last_active: Instant::now(),
-        load: Default::default(),
-    });
+    let asleep = snap.is_some();
+    app.push_saved_tab(meta.tab, meta.history.clone(), hist, meta.title.clone(), snap);
     (meta, asleep)
 }
 
@@ -125,7 +105,7 @@ pub(crate) fn save_tab(app: &mut App, dir: &Path, key: &str, i: usize) -> Meta {
     let _ = std::fs::remove_file(&snap_path);
     // Close the snapshot (its file handle) before renaming; the tab keeps no state, so
     // dropping it later deletes nothing.
-    if let State::Asleep(h) = std::mem::replace(&mut app.tabs[i].state, State::Blank) {
+    if let Some(h) = app.take_snapshot(i) {
         let src = app.snap_path(h.slot());
         // The next process reads it: a background write must finish before this one exits.
         let written = h.wait_written();
@@ -140,8 +120,9 @@ pub(crate) fn save_tab(app: &mut App, dir: &Path, key: &str, i: usize) -> Meta {
             }
         };
     }
-    let tab = &app.tabs[i];
-    Meta { tab: tab.id, history: tab.history.clone(), hist: tab.hist, title: tab.title.clone(), ..Default::default() }
+    let (history, hist) = app.history(i).map_or_else(Default::default, |(h, at)| (h.to_vec(), at));
+    let (tab, title) = app.tab_info(i).map_or_else(Default::default, |t| (t.id, t.title.to_string()));
+    Meta { tab, history, hist, title, ..Default::default() }
 }
 
 pub(crate) fn write_meta(dir: &Path, key: &str, meta: &Meta) {
@@ -179,7 +160,7 @@ impl Host {
     /// hidden one stays on disk until shown.
     pub(super) fn restore_view(&mut self, key: &str, id: &str, hwnd: super::win::Hwnd, rect: Rect, scale: Option<f32>, visible: bool) -> Option<usize> {
         let saved = self.saved.remove(key)?;
-        let (meta, asleep) = adopt_tab(&mut self.eng.app, &self.dir, key, saved);
+        let (meta, asleep) = self.eng.adopt_saved(&self.dir, key, saved);
         let blank = !asleep;
         let tab = meta.tab;
         hooks::set_cfg(tab, |c| {
@@ -215,9 +196,9 @@ impl Host {
         self.eng.set_geometry(tab, &g);
         self.views.push(view);
         let v = self.views.len() - 1;
-        let i = self.eng.app.tabs.len() - 1;
+        let i = self.eng.app().tab_count() - 1;
         if blank {
-            let url = self.eng.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
+            let url = self.eng.app().tab_info(i).map_or_else(String::new, |t| t.url.to_string());
             self.load(i, url, false);
         } else if visible {
             let _ = self.revive(v);
@@ -231,7 +212,7 @@ impl Host {
         for v in 0..self.views.len() {
             let Some(key) = self.views[v].restore_key.clone() else { continue };
             let Some(i) = self.eng.tab_index(self.views[v].tab) else { continue };
-            let base = save_tab(&mut self.eng.app, &self.dir, &key, i);
+            let base = self.eng.save_tab(&self.dir, &key, i);
             let cfg = hooks::cfg(base.tab);
             let (images, js, popups) = {
                 let p = self.policy.lock().unwrap();

@@ -60,8 +60,8 @@ impl Engine {
             let Some(i) = self.core.tab_index(id.0) else { continue };
             let loading = self.core.loading(i);
             let view = &self.views[v];
-            let idle = !view.visible && view.hidden_since.elapsed() >= self.core.app.idle_after;
-            if idle && self.core.app.life(i) == Life::Live && !loading && self.hibernate(id).is_ok() {
+            let idle = !view.visible && self.core.idle_due(i, view.hidden_since, self.core.app.idle_after);
+            if idle && self.hibernate(id).is_ok() {
                 continue;
             }
             let sig = self.core.sig(i);

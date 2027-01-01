@@ -361,7 +361,7 @@ pub fn selftest_run(app: &mut Browser, child: bool) {
         if let (Some(a), Some(root)) = (app.app.tabs[0].arena(), app.app.tabs[0].root()) {
             a.enter(|| root.doc.set_viewport(blitz_traits::shell::Viewport::new(1008, 637, 1.25, blitz_traits::shell::ColorScheme::Light)));
         }
-        let _ = blitz_arena::embed::page::eval(&app.app.tabs[0], "{ const d = document.documentElement; document.title = [innerWidth, outerWidth, d.clientWidth, screen.width, innerHeight, outerHeight, d.clientHeight, screen.height].join() }");
+        let _ = app.app.eval_page(0, "{ const d = document.documentElement; document.title = [innerWidth, outerWidth, d.clientWidth, screen.width, innerHeight, outerHeight, d.clientHeight, screen.height].join() }");
         app.app.refresh_title(0);
         let sizes = &app.app.tabs[0].title;
         println!("  {} whole viewport sizes at 125%: {sizes}", if sizes == "806,806,806,806,510,510,510,510" { "PASS" } else { "FAIL" });

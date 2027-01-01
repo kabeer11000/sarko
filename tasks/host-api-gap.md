@@ -61,6 +61,19 @@ request_context, has_renderer, draws_scenes, renderer_backend, frame_stats, open
 `api::{clip_get, clip_set, downloads}`; check.sh gates chrome/ against the old paths. No auth verb
 (the chrome reads none). Left: chrome still draws through `app.renderer` (5 uses, step 12), and
 devtools, console, log summary and view-source/save-page still call their modules directly.
+Done 2027-01-02: 8 to 11, with the parts below left out.
+- 8: embed/page.rs is now api/page.rs, `App` verbs by tab index. Not merged, each would change
+  what a host sees: find (`<mark>` wrapping vs `App::find`), HTML (`page_html` adds a doctype),
+  icon (`page_meta` and `page_icon` pick different links and fallbacks).
+- 9: `App::{download_url, became_download, reserve_tab_id, push_saved_tab, take_snapshot}`,
+  `api::Engine::idle_due` for both hosts.
+- 10: devtools only (`Engine::{start_devtools, pump_devtools}`). Not done: draining `TabEvent`.
+  `App::listen` changes behaviour (`request_close` and host pages wait for the host instead of
+  acting, engine.rs), and `Slept`/`Title` would replace protocol events with other timing and no
+  hibernation reason.
+- 11: `api::Engine::app` is private; hosts read through `app()` and change tabs through verbs.
+  check.sh gates embed/, sarko_host.rs and host_parts/. `App`'s own fields are still `pub`
+  (the browser uses `App` directly); only the grep stops reads until step 13.
 1. **FIRST (fewest files outside api/: one, no api/ change).** browser.rs:1803: replace
    `tabs[..].root().is_some()` with `tab_info(..)` life == `Life::Live`. Test `--interaction`.
 2. sarko-host scroll reads/writes use `scroll_pos`/`set_active` (embed/mod.rs:362,370;

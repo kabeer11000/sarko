@@ -22,6 +22,7 @@ pub mod canvas;
 pub mod events;
 pub mod host;
 pub mod input;
+mod page;
 pub mod policy;
 pub mod tabs;
 pub use tabs::{JsStats, Life, LoadStage, Scroll, TabInfo};
@@ -42,14 +43,17 @@ pub mod downloads {
 }
 
 use crate::arena::{self, Arena};
+use crate::devtools::Devtools;
+use crate::embed::session;
 use crate::engine::*;
 use crate::render::{Renderer, Want};
 use crate::common;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct Engine {
-    pub app: App,
+    /// Private: hosts outside `api` read through `app()` and change tabs through the verbs.
+    app: App,
     gpu: bool,
     /// The last mouse_down's button, modifiers and target=_blank: where its navigation goes.
     press: (u8, crate::input::Mods, bool),
@@ -71,6 +75,109 @@ impl Engine {
         let mut app = App::new(files, crate::common::statics_fp(&statics), dir, 1024, 768);
         app.set_idle_after(idle_after);
         Ok(Engine { app, gpu, press: (0, Default::default(), false), _statics: statics })
+    }
+
+    /// The engine's tabs, read-only.
+    pub fn app(&self) -> &App {
+        &self.app
+    }
+
+    /// The id the next `new_tab` gets (to configure it before its first document arrives).
+    pub fn next_tab_id(&self) -> u64 {
+        self.app.next_tab
+    }
+
+    pub fn tab_id(&self, i: usize) -> u64 {
+        self.app.tabs[i].id
+    }
+
+    /// Open `url` (already normalised) in a new tab and make it the active one.
+    pub fn new_tab(&mut self, url: &str) {
+        self.app.new_tab(url);
+    }
+
+    pub fn load(&mut self, i: usize, url: String, push: bool) {
+        self.app.load(i, url, push);
+    }
+
+    /// Animation frames and focus requests follow the active tab.
+    pub fn set_active(&mut self, i: usize) {
+        self.app.set_active(i);
+    }
+
+    /// Scroll tab `i` (made active) by `dy` CSS px.
+    pub fn scroll_by(&mut self, i: usize, dy: f64) {
+        self.app.set_active(i);
+        self.app.scroll_by(dy);
+    }
+
+    /// Hibernate tab `i`: (ms, snapshot bytes).
+    pub fn sleep(&mut self, i: usize) -> Result<(f64, usize), String> {
+        self.app.sleep(i)
+    }
+
+    /// Revive tab `i`: ms.
+    pub fn wake(&mut self, i: usize) -> Result<f64, String> {
+        self.app.wake(i)
+    }
+
+    pub fn refresh_title(&mut self, i: usize) {
+        self.app.refresh_title(i);
+    }
+
+    pub fn download_url(&mut self, tab: u64, url: String) {
+        self.app.download_url(tab, url);
+    }
+
+    pub fn became_download(&mut self, i: usize, req: u32) {
+        self.app.became_download(i, req);
+    }
+
+    /// The tabs on screen (Page Visibility, no throttling: App::shown).
+    pub fn set_shown(&mut self, tabs: impl Iterator<Item = u64>) {
+        self.app.shown_views.clear();
+        self.app.shown_views.extend(tabs);
+    }
+
+    /// Deliver network results, then run due page timers (all tabs).
+    pub fn pump_pages(&mut self) {
+        self.app.pump_network();
+        self.app.tick_js();
+    }
+
+    pub fn set_interceptor(&mut self, interceptor: Option<std::sync::Arc<dyn crate::net::Interceptor>>) {
+        self.app.fetcher.set_interceptor(interceptor);
+    }
+
+    pub fn answer_auth(&mut self, tab: u64, ch: &crate::net::Challenge, user: &str, pass: &str) {
+        crate::forms::answer_auth(&mut self.app, tab, ch, user, pass);
+    }
+
+    /// The root of tab `i`'s live document (the page channel adopts revived ones).
+    pub(crate) fn page_root(&self, i: usize) -> Option<*mut Root> {
+        self.app.tabs[i].root().map(|r| r as *mut Root)
+    }
+
+    pub(crate) fn claim_saved(&mut self, dir: &std::path::Path) -> std::collections::HashMap<String, session::Saved> {
+        session::claim_saved(dir, &mut self.app)
+    }
+
+    pub(crate) fn adopt_saved(&mut self, dir: &std::path::Path, key: &str, saved: session::Saved) -> (session::Meta, bool) {
+        session::adopt_tab(&mut self.app, dir, key, saved)
+    }
+
+    pub(crate) fn save_tab(&mut self, dir: &std::path::Path, key: &str, i: usize) -> session::Meta {
+        session::save_tab(&mut self.app, dir, key, i)
+    }
+
+    /// Serve DevTools for this engine's tabs on `port` (src/devtools); `wake` is called from
+    /// its server threads when `pump_devtools` has work.
+    pub fn start_devtools(&mut self, port: u16, wake: fn()) -> Result<Devtools, String> {
+        Devtools::start(&mut self.app, port, false, true, wake)
+    }
+
+    pub fn pump_devtools(&mut self, devtools: &mut Devtools) {
+        devtools.pump(&mut self.app);
     }
 
     pub fn tab_index(&self, id: u64) -> Option<usize> {
@@ -96,6 +203,12 @@ impl Engine {
     pub fn loading(&self, i: usize) -> bool {
         let t = &self.app.tabs[i];
         t.doc_req.is_some() || t.pending > 0 || self.app.script_reqs.values().any(|(tab, ..)| *tab == t.id) || self.app.js_fetch_reqs.values().any(|(tab, _)| *tab == t.id)
+    }
+
+    /// The idle policy of both hosts: tab `i`, hidden since `hidden_since` for `after` or more,
+    /// is due to hibernate.
+    pub fn idle_due(&self, i: usize, hidden_since: Instant, after: Duration) -> bool {
+        hidden_since.elapsed() >= after && self.app.life(i) == Life::Live && !self.loading(i)
     }
 
     /// Lay tab `id` out at `g` from now on (its next document too; may be set before the
