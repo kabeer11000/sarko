@@ -1326,10 +1326,14 @@ impl App {
             let preview_doc = self.tabs[i].load.previewing;
             let t_handler = Instant::now();
             a.enter(|| {
-                // HTML "obtain a style sheet": outside quirks mode a sheet must be text/css.
+                // HTML "obtain a style sheet": outside quirks mode a sheet must be text/css (a broken
+                // type counts as none); with X-Content-Type-Options: nosniff it must be, in any mode.
                 let wrong_type = initiator == "link"
-                    && !root.doc.sarko_quirks_mode()
-                    && matches!(&res, Ok(r) if matches!(crate::jsdom::mime_essence(&r.content_type).as_str(), m if m.contains('/') && m != "text/css"));
+                    && matches!(&res, Ok(r) if {
+                        let m = crate::jsdom::mime_essence(&r.content_type);
+                        let nosniff = r.headers.iter().any(|(k, v)| k == "x-content-type-options" && v.split(',').next().is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff")));
+                        m != "text/css" && (nosniff || (m.contains('/') && !root.doc.sarko_quirks_mode()))
+                    });
                 match &res {
                     Ok(_) if wrong_type => handler.error(req_url.clone(), "style sheet is not text/css".into()),
                     Ok(_) if !keep => handler.error(req_url.clone(), "font arrived after its font-display swap period".into()),
