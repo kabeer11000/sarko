@@ -132,6 +132,12 @@ body { font-family: sans-serif; margin: 20px }
   realm.contentWindow.history.pushState.call(history, null, '', '#otherRealm');
   check('history.pushState borrowed from an iframe changes this window (' + location.hash + ')', location.hash === '#otherRealm');
   history.replaceState(null, '', beforePush);
+  check('a click event made here ticks a checkbox in a frame (a plain Event does not)', (() => {
+    const cb = realm.contentDocument.createElement('input'); cb.type = 'checkbox'; realm.contentDocument.body.appendChild(cb);
+    cb.dispatchEvent(new Event('click')); const plain = cb.checked;
+    cb.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const ok = !plain && cb.checked; cb.remove(); return ok;
+  })());
   realm.remove();
   // WebIDL layout: where members live and how they are defined.
   const prop = (o, k) => Object.getOwnPropertyDescriptor(o, k) || {};

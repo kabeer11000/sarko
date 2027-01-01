@@ -359,7 +359,8 @@ Input.prototype.click = function click() {
 };
 const plainDispatch = Input.prototype.dispatchEvent;
 Input.prototype.dispatchEvent = function dispatchEvent(ev) {
-  const t = ev && ev.type === 'click' && !ev.isTrusted && ev instanceof globalThis.MouseEvent && !isDisabled(this) ? typeOf(this) : '';
+  // A MouseEvent by shape, not instanceof: the event may come from another frame's realm.
+  const t = ev && ev.type === 'click' && !ev.isTrusted && 'clientX' in ev && 'getModifierState' in ev && !isDisabled(this) ? typeOf(this) : '';
   if (t !== 'checkbox' && t !== 'radio') return plainDispatch.apply(this, arguments);
   const was = checkedOf(this);
   const prev = t === 'radio' ? radioGroup(this).find(checkedOf) || null : null;
