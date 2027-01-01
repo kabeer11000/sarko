@@ -81,4 +81,24 @@ promise_test(async () => {
   document.execCommand("redo");
   assert_equals(host.innerHTML, "", "a step whose nodes script replaced changes nothing");
 }, "undo with a MutationObserver, and after script replaced the content");
+
+promise_test(async () => {
+  host.innerHTML = '<p><a href="about:blank"><b>abc</b></a></p>';
+  host.focus();
+  getSelection().collapse(host.querySelector("b").firstChild, 3);
+  await test_driver.send_keys(host, "XY");
+  assert_equals(host.innerHTML, '<p><b><a href="about:blank">abc</a>XY</b></p>', "typing leaves the link, not its bold");
+  host.innerHTML = '<p style="display:inline">abc</p>';
+  getSelection().collapse(host.firstChild.firstChild, 1);
+  document.execCommand("insertParagraph");
+  assert_equals(host.innerHTML, '<div><p style="display:inline">a</p></div><div><p style="display:inline">bc</p></div>');
+  const inline = document.body.appendChild(document.createElement("div")).appendChild(document.createElement("span"));
+  inline.contentEditable = "true";
+  inline.textContent = "a";
+  inline.focus();
+  getSelection().collapse(inline.firstChild, 1);
+  document.execCommand("delete");
+  assert_equals(inline.innerHTML, "<br>", "an emptied inline host keeps its line");
+  inline.parentNode.remove();
+}, "typing beside a link, inline paragraphs, emptied inline host");
 </script>

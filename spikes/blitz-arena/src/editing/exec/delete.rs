@@ -454,7 +454,36 @@ pub(super) fn delete_cmd(r: &mut Root) -> bool {
     if caret {
         caret_into_text(r);
     }
+    pad_empty_inline_host(r);
     done
+}
+
+/// An inline editing host emptied on a line of its own keeps that line with a <br>
+/// (WPT editing/other/trailing-linebreak-of-inline-editing-host).
+fn pad_empty_inline_host(r: &mut Root) {
+    let Some((s, _)) = active(r) else { return };
+    let Some(h) = editing_host_of(r, Some(s.node)) else { return };
+    if !dom::is_element(r, h) || display(r, h) != "inline" {
+        return;
+    }
+    if dom::kids(r, h).into_iter().any(|c| is_tag(r, Some(c), "br") || is_visible(r, Some(c))) {
+        return;
+    }
+    let blank = |r: &mut Root, n: N| dom::is_chardata(r, n) && !is_visible(r, Some(n));
+    let mut before = dom::prev_sibling(r, h);
+    while let Some(x) = before.filter(|&x| blank(r, x)) {
+        before = dom::prev_sibling(r, x);
+    }
+    let mut after = dom::next_sibling(r, h);
+    while let Some(x) = after.filter(|&x| blank(r, x)) {
+        after = dom::next_sibling(r, x);
+    }
+    let line_start = before.is_none_or(|x| is_tag(r, Some(x), "br") || is_block(r, Some(x)));
+    if line_start && after.is_none_or(|x| is_block(r, Some(x))) {
+        let br = dom::create_element(r, "br");
+        dom::append(r, h, br);
+        set_both(r, bp(h, 0), bp(h, 0));
+    }
 }
 
 /// Chrome and Firefox leave the caret a deletion collapsed inside the adjacent text node, not
@@ -660,6 +689,7 @@ pub(super) fn forward_delete(r: &mut Root) -> bool {
     if caret {
         caret_into_text(r);
     }
+    pad_empty_inline_host(r);
     done
 }
 
