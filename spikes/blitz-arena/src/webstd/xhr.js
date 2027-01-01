@@ -252,7 +252,7 @@
     }
   }
   function head(x, s, r) {
-    s.status = r.status; s.statusText = r.status === 200 ? 'OK' : ''; s.ct = r.ct; s.url = r.url;
+    s.status = r.status; s.statusText = r.statusText || (r.status === 200 && !/^https?:/i.test(r.url) ? 'OK' : ''); s.ct = r.ct; s.url = r.url;
     s.headers = r.headers.length ? r.headers : r.ct ? [['content-type', r.ct]] : [];
     s.total = Number(x.getResponseHeader('content-length')) || 0;
   }

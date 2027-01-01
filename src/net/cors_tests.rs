@@ -88,7 +88,8 @@ fn cross_origin_reads() {
     // What the page may not read of the headers.
     let r = ask(&a, "", "GET", &format!("{b}/h?{ok}&h=x-a:1&h=x-b:2&h=set-cookie:q=1&h=sarko-response:basic&h=access-control-expose-headers:X-A,~set-cookie"), &[]).unwrap();
     let seen: Vec<&str> = r.headers.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(seen, [TYPE_HEADER, "x-a", "content-length"]);
+    // (The status message is the page's to read: statusText.)
+    assert_eq!(seen, [TYPE_HEADER, "x-a", "content-length", super::super::STATUS_TEXT]);
     // No way to speak for another origin, and none to go without a client.
     let r = ask(&a, "", "GET", &format!("{b}/x?{ok}"), &[("Origin", "http://evil"), ("sarko-client", "http://evil|0|cors|"), ("Cookie", "x=y"), ("Sec-Fetch-Site", "none")]);
     assert_eq!(text(r), format!("cors GET|{a}|"));

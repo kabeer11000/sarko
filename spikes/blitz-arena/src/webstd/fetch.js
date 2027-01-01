@@ -278,8 +278,9 @@
     // "sarko-response: <type>[ redirected]" comes from src/net/cors.rs, not from the server.
     let type = 'basic', redirected = false;
     const a = payload.indexOf('\n'), b = payload.indexOf('\n', a + 1), c = payload.indexOf('\n', b + 1), headers = [];
-    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i <= 0) continue; const n = line.slice(0, i), v = line.slice(i + 2); if (n === 'sarko-response') [type, redirected] = [v.split(' ')[0], v.endsWith(' redirected')]; else headers.push([n, v]); }
-    return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || (type === 'opaque' ? '' : url), headers, type, redirected };
+    let statusText = '';
+    if (c >= 0) for (const line of payload.slice(c + 1).split('\n')) { const i = line.indexOf(': '); if (i <= 0) continue; const n = line.slice(0, i), v = line.slice(i + 2); if (n === 'sarko-response') [type, redirected] = [v.split(' ')[0], v.endsWith(' redirected')]; else if (n === 'sarko-status-text') statusText = v; else headers.push([n, v]); }
+    return { status: Number(payload.slice(0, a)), ct: payload.slice(a + 1, b), url: payload.slice(b + 1, c < 0 ? undefined : c) || (type === 'opaque' ? '' : url), headers, type, redirected, statusText };
   };
   // Models and images inlined as megabytes of base64: decoded here by the JS engine instead of
   // the address going to the network thread and back (20 MB: 1.9 s before). null: not that simple
@@ -373,7 +374,7 @@
     const send = (body) => q.signal && q.signal.aborted ? Promise.reject(q.signal.reason) : startFetch(q.url, q.method, body, q.headers, q.cache, undefined, q.signal, `${q.mode} ${q.credentials} ${q.redirect} ${q.stream && q.body == null ? 1 : 0}`).then(
       (res) => {
         // Filtered responses with status 0 (opaque, opaque-redirect) have a null body.
-        const r = new Response(res.status ? res.src : null, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : '', url: res.url, type: res.type }, INTERNAL);
+        const r = new Response(res.status ? res.src : null, { status: res.status, statusText: /^data:/i.test(res.url) ? 'OK' : res.statusText || '', url: res.url, type: res.type }, INTERNAL);
         rslot(r).redirected = res.redirected;
         const list = res.headers.length ? res.headers : res.ct ? [['content-type', res.ct]] : [];
         for (const [n, v] of list) if (!/^set-cookie2?$/i.test(n)) HI.appendRaw(r.headers, n, v);

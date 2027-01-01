@@ -88,7 +88,9 @@
   t.in_automation = true;
   // What the page itself can delete (no HttpOnly cookie, the default paths).
   t.delete_all_cookies = async function () {
-    var paths = ['/', location.pathname.replace(/[^/]*$/, ''), location.pathname.replace(/\/[^/]*$/, '') || '/'];
+    // Every path that can have shown a cookie here: each prefix of ours, with and without "/".
+    var paths = ['/'], at = '';
+    location.pathname.split('/').slice(1).forEach(function (part) { at += '/' + part; paths.push(at, at + '/'); });
     document.cookie.split('; ').forEach(function (c) {
       var eq = c.indexOf('='), name = eq < 0 ? '' : c.slice(0, eq);
       paths.forEach(function (p) { document.cookie = name + '=; Max-Age=0; path=' + p; });

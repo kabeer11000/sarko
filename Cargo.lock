@@ -366,6 +366,7 @@ dependencies = [
  "flate2",
  "foldhash",
  "fontique",
+ "hyper",
  "image",
  "jxl-oxide",
  "keyboard-types",
@@ -3925,6 +3926,7 @@ dependencies = [
 name = "sarko"
 version = "0.1.0"
 dependencies = [
+ "hyper",
  "libc",
  "log",
  "reqwest",

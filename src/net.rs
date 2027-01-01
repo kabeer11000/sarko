@@ -160,6 +160,8 @@ pub trait Interceptor: Send + Sync {
 
 /// Error text of a request whose body became a download (never delivered to the engine).
 pub const DOWNLOADED: &str = "\u{1}downloaded";
+/// The pseudo response header carrying the status message (Fetch statusText).
+pub const STATUS_TEXT: &str = "sarko-status-text";
 
 const HOME: &str = include_str!("home.html");
 
@@ -515,7 +517,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         };
         let mut resp = send(&req, body.clone(), cached.as_deref())?;
         let status = resp.status().as_u16();
-        let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+        let set = cookies::set_cookie_lines(resp.headers());
         if kind != "suggest" && credentials {
             cookies::store(&parsed, &set, req.cookie_context());
         }
@@ -543,7 +545,7 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
                     let again = Request { headers: &retry, ..req };
                     resp = send(&again, body.clone(), None)?;
                     let st = resp.status().as_u16();
-                    let set: Vec<String> = resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(String::from)).collect();
+                    let set = cookies::set_cookie_lines(resp.headers());
                     cookies::store(&parsed, &set, again.cookie_context());
                     auth::result(&url, &c, st != 401);
                     if st == 401 {
@@ -588,7 +590,15 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         }
         let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
         // Fetch exposes the header list as received (latin-1 bytes; names lowercase in reqwest).
-        let resp_headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.as_bytes().iter().map(|&b| b as char).collect())).collect();
+        let mut resp_headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.as_bytes().iter().map(|&b| b as char).collect())).collect();
+        // Fetch "status message": HTTP/1's reason phrase, as the pages' statusText (HTTP/2 has
+        // none). It travels (and is cached) with the headers under a name only sarko sees.
+        resp_headers.retain(|(k, _)| k != STATUS_TEXT);
+        if resp.version() < reqwest::Version::HTTP_2 {
+            let phrase = resp.extensions().get::<hyper::ext::ReasonPhrase>().map(|r| r.as_bytes().iter().map(|&b| b as char).collect());
+            let text = phrase.or_else(|| resp.status().canonical_reason().map(String::from));
+            resp_headers.extend(text.map(|t| (STATUS_TEXT.to_string(), t)));
+        }
         let content_type = header("content-type").unwrap_or_else(|| "text/html".into());
         if let Some((ic, info)) = hook.filter(|(_, r)| r.kind == "document" || r.kind == "download") {
             let head = Head { url: url.clone(), status, content_type: content_type.clone(), disposition: header("content-disposition"), length: header("content-length").and_then(|l| l.parse().ok()) };
@@ -806,8 +816,9 @@ fn send(req: &Request, body: Option<Vec<u8>>, validators: Option<&cache::Entry>)
     let mut map = reqwest::header::HeaderMap::new();
     for (k, v) in req.header_list(validators) {
         let name = reqwest::header::HeaderName::from_bytes(k.as_bytes()).map_err(|e| format!("header {k}: {e}"))?;
-        let value = reqwest::header::HeaderValue::from_str(&v).map_err(|e| format!("header {k}: {e}"))?;
-        map.insert(name, value);
+        // A cookie goes back as the bytes it came in, UTF-8 included (from_str takes ASCII only).
+        let value = if k == "cookie" { reqwest::header::HeaderValue::from_bytes(v.as_bytes()) } else { reqwest::header::HeaderValue::from_str(&v) };
+        map.insert(name, value.map_err(|e| format!("header {k}: {e}"))?);
     }
     cache::NETWORK.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // bench counters
     let mut rb = client()?.request(method, req.url.as_str()).headers(map);

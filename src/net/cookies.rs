@@ -86,27 +86,41 @@ fn path_match(path: &str, c: &Cookie) -> bool {
     path == c.path || (path.starts_with(&c.path) && (c.path.ends_with('/') || path[c.path.len()..].starts_with('/')))
 }
 
-/// Parse a Set-Cookie header value (None if malformed or for another domain).
+/// The Set-Cookie values of a response, read as UTF-8 (`HeaderValue::to_str` drops non-ASCII).
+pub(super) fn set_cookie_lines(headers: &reqwest::header::HeaderMap) -> Vec<String> {
+    headers.get_all("set-cookie").iter().map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned()).collect()
+}
+
+/// Parse a Set-Cookie header value (RFC 6265bis 5.6, 5.7). None if the cookie is to be ignored.
 fn parse_cookie(url: &url::Url, line: &str) -> Option<Cookie> {
-    // RFC 6265bis 5.6: a control character other than tab rejects the whole cookie.
+    // A control character other than tab rejects the whole cookie.
     if line.bytes().any(|b| b.is_ascii_control() && b != b'\t') {
         return None;
     }
+    let trim = |s: &str| s.trim_matches([' ', '\t']).to_string();
     let host = url.host_str()?.to_ascii_lowercase();
     let mut parts = line.split(';');
-    let (name, value) = parts.next()?.split_once('=')?;
+    let first = parts.next()?;
+    let (name, value) = first.split_once('=')?;
+    let (name, value) = (trim(name), trim(value));
+    // ponytail: nameless cookies ("=v", "v") are ignored. Storing them needs a WPT runner that can
+    // delete every cookie (test_driver.delete_all_cookies): they outlive its document.cookie one.
+    if name.is_empty() || name.len() + value.len() > 4096 {
+        return None;
+    }
     let default_path = match url.path().rfind('/') {
         Some(0) | None => "/".to_string(),
         Some(i) => url.path()[..i].to_string(),
     };
-    let mut c = Cookie { name: name.trim().into(), value: value.trim().into(), domain: host.clone(), host_only: true, path: default_path, secure: false, http_only: false, expires: None, same_site: SameSite::Lax };
-    if c.name.is_empty() {
-        return None;
-    }
-    let mut max_age = None;
+    let mut c = Cookie { name, value, domain: host.clone(), host_only: true, path: default_path.clone(), secure: false, http_only: false, expires: None, same_site: SameSite::Lax };
+    let (mut max_age, mut root_path) = (None, false);
     for attr in parts {
-        let (k, v) = attr.split_once('=').map_or((attr.trim(), ""), |(k, v)| (k.trim(), v.trim()));
-        match k.to_ascii_lowercase().as_str() {
+        let (k, v) = attr.split_once('=').unwrap_or((attr, ""));
+        let (k, v) = (trim(k).to_ascii_lowercase(), trim(v));
+        if v.len() > 1024 {
+            continue;
+        }
+        match k.as_str() {
             "domain" if !v.is_empty() => {
                 let d = v.trim_start_matches('.').to_ascii_lowercase();
                 if !(host == d || host.ends_with(&format!(".{d}"))) {
@@ -115,11 +129,20 @@ fn parse_cookie(url: &url::Url, line: &str) -> Option<Cookie> {
                 c.domain = d;
                 c.host_only = false;
             }
-            "path" if v.starts_with('/') => c.path = v.to_string(),
+            "path" => {
+                root_path = v == "/";
+                c.path = if v.starts_with('/') { v } else { default_path.clone() };
+            }
             "secure" => c.secure = true,
             "httponly" => c.http_only = true,
-            "max-age" => max_age = v.parse::<i64>().ok(),
-            "expires" => c.expires = parse_http_date(v),
+            // Digits with an optional leading "-"; anything else is no Max-Age at all.
+            "max-age" => {
+                let digits = v.strip_prefix('-').unwrap_or(&v);
+                if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    max_age = Some(if v.starts_with('-') { 0 } else { v.parse().unwrap_or(u64::MAX) });
+                }
+            }
+            "expires" => c.expires = parse_http_date(&v).or(c.expires),
             "samesite" => {
                 c.same_site = match v.to_ascii_lowercase().as_str() {
                     "strict" => SameSite::Strict,
@@ -134,26 +157,66 @@ fn parse_cookie(url: &url::Url, line: &str) -> Option<Cookie> {
     if (c.same_site == SameSite::None && !c.secure) || (c.secure && url.scheme() != "https") {
         return None;
     }
+    // Name prefixes, in any case.
+    let prefix = |p: &str| c.name.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p));
+    if (prefix("__secure-") && !c.secure) || (prefix("__host-") && !(c.secure && c.host_only && root_path)) {
+        return None;
+    }
     if let Some(s) = max_age {
-        c.expires = Some(if s <= 0 { 0 } else { unix_now() + s as u64 });
+        c.expires = Some(if s == 0 { 0 } else { unix_now().saturating_add(s) });
     }
     Some(c)
 }
 
-/// "Wed, 21 Oct 2015 07:28:00 GMT" (or the dashed variant) to unix seconds.
+/// A cookie date (RFC 6265bis 5.1.1) in unix seconds: the time, day, month and year are whichever
+/// tokens look like them, so HTTP's three formats and `Date.toString()` all read.
 pub fn parse_http_date(s: &str) -> Option<u64> {
-    let t: Vec<&str> = s.split([' ', '-', ',']).filter(|p| !p.is_empty()).collect();
-    let (d, mon, y, hms) = (t.get(1)?.parse::<u64>().ok()?, t.get(2)?, t.get(3)?.parse::<u64>().ok()?, t.get(4)?);
-    let y = if y < 100 { y + if y < 70 { 2000 } else { 1900 } } else { y };
-    let m = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].iter().position(|n| mon.to_ascii_lowercase().starts_with(n))? as u64 + 1;
-    let mut hms = hms.split(':').map(|p| p.parse::<u64>().unwrap_or(0));
-    let (hh, mm, ss) = (hms.next()?, hms.next().unwrap_or(0), hms.next().unwrap_or(0));
+    // The number a token starts with, if it has `min..=max` digits.
+    fn num(t: &str, min: usize, max: usize) -> Option<u64> {
+        let n = t.bytes().take_while(u8::is_ascii_digit).count();
+        if (min..=max).contains(&n) { t[..n].parse().ok() } else { None }
+    }
+    let whole = |t: &str| num(t, 1, 2).filter(|_| t.len() <= 2);
+    let (mut time, mut day, mut month, mut year) = (None, None, None, None);
+    for t in s.split(|c| matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')).filter(|t| !t.is_empty()) {
+        if time.is_none() {
+            let mut p = t.split(':');
+            if let (Some(h), Some(m), Some(sec)) = (p.next().and_then(whole), p.next().and_then(whole), p.next().and_then(|t| num(t, 1, 2))) {
+                time = Some((h, m, sec));
+                continue;
+            }
+        }
+        if day.is_none() && num(t, 1, 2).is_some() {
+            day = num(t, 1, 2);
+            continue;
+        }
+        if month.is_none() {
+            let name = t.get(..3).map(str::to_ascii_lowercase);
+            month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].iter().position(|n| name.as_deref() == Some(*n)).map(|i| i as u64 + 1);
+            if month.is_some() {
+                continue;
+            }
+        }
+        if year.is_none() {
+            year = num(t, 2, 4);
+        }
+    }
+    let ((hh, mm, ss), d, m, y) = (time?, day?, month?, year?);
+    let y = match y {
+        70..=99 => y + 1900,
+        0..=69 => y + 2000,
+        _ => y,
+    };
+    if !(1..=31).contains(&d) || y < 1601 || hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
     // days_from_civil (Howard Hinnant).
     let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
     let (era, yoe) = (y2 / 400, y2 % 400);
     let doy = (153 * m2 + 2) / 5 + d - 1;
     let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(days.checked_sub(719468)? * 86400 + hh * 3600 + mm * 60 + ss)
+    // A date before 1970 is a past one: 0.
+    Some(days.checked_sub(719468).map_or(0, |d| d * 86400 + hh * 3600 + mm * 60 + ss))
 }
 
 /// Store Set-Cookie values from a response to `url` requested in context `cx`. Cross-site
@@ -165,6 +228,11 @@ pub(super) fn store(url: &url::Url, lines: &[String], cx: Context) {
     let now = unix_now();
     let mut jar = jar();
     for c in lines.iter().filter_map(|l| parse_cookie(url, l)).filter(|c| cx.allows(c)) {
+        // "Leave Secure cookies alone": an insecure origin may not replace or shadow one.
+        let within = |a: &str, b: &str| a == b || a.ends_with(&format!(".{b}"));
+        if url.scheme() != "https" && jar.iter().any(|o| o.secure && o.name == c.name && (within(&o.domain, &c.domain) || within(&c.domain, &o.domain)) && path_match(&c.path, o)) {
+            continue;
+        }
         jar.retain(|o| !(o.name == c.name && o.domain == c.domain && o.path == c.path));
         if c.expires.is_none_or(|e| e > now) {
             jar.push(c);
@@ -312,5 +380,46 @@ fn same_site() {
     assert_eq!(site_of("www.bbc.co.uk"), "bbc.co.uk");
     assert_eq!(site_of("a.b.example.com"), "example.com");
     assert_eq!(site_of("127.0.0.1"), "127.0.0.1");
+    jar().clear();
+}
+
+#[test]
+fn cookie_rejection() {
+    let u = url::Url::parse("https://www.example.com/a/b").unwrap();
+    let insecure = url::Url::parse("http://www.example.com/").unwrap();
+    let ok = |l: &str| parse_cookie(&u, l);
+    // Control characters (tab is allowed), empty pairs, sizes.
+    for c in (0u8..32).chain([127]).filter(|&c| c != 9) {
+        assert!(ok(&format!("a={}b", c as char)).is_none() && ok(&format!("a{}b=1", c as char)).is_none(), "{c}");
+    }
+    assert!(ok("=").is_none() && ok("; bar").is_none() && ok("bare").is_none() && ok("=v").is_none());
+    let long = "x".repeat(4095);
+    assert!(ok(&format!("a={long}")).is_some() && ok(&format!("ab={long}")).is_none() && ok(&format!("{long}xx")).is_none());
+    assert_eq!(ok(&format!("a=1; path=/{}", "p".repeat(1024))).unwrap().path, "/a");
+    assert_eq!(ok("a=1; path=/x; path=").unwrap().path, "/a");
+    // Prefixes.
+    assert!(ok("__Secure-a=1").is_none() && ok("__sEcUrE-a=1; Secure").is_some());
+    assert!(ok("__Host-a=1; Secure").is_none() && ok("__Host-a=1; Secure; Path=/; Domain=example.com").is_none() && ok("__host-a=1; Secure; Path=/").is_some());
+    assert!(parse_cookie(&insecure, "__Secure-a=1; Secure").is_none());
+    // Max-Age: digits only; it wins over Expires and never overflows.
+    assert_eq!(ok("a=1; Max-Age=+0").unwrap().expires, None);
+    assert_eq!(ok("a=1; Max-Age=10s").unwrap().expires, None);
+    assert_eq!(ok("a=1; Max-Age=-5").unwrap().expires, Some(0));
+    assert_eq!(ok("a=1; Max-Age=99999999999999999999").unwrap().expires, Some(u64::MAX));
+    // Dates, in any token order.
+    for d in ["Thu, 10 Apr 1980 16:33:12 GMT", "Thursday, 10-Apr-80 16:33:12 GMT", "Thu Apr 10 16:33:12 1980", "Thu Apr 10 1980 16:33:12 GMT-0700 (Pacific Daylight Time)"] {
+        assert_eq!(parse_http_date(d), Some(324232392), "{d}");
+    }
+    assert_eq!(parse_http_date("1 Jan 1601 00:00:00"), Some(0));
+    for d in ["", "0", "32 Jan 2038 00:00:00", "1 Jan 2038 24:00:00", "1 Jan 2038", "1 Jan 1600 00:00:00"] {
+        assert_eq!(parse_http_date(d), None, "{d:?}");
+    }
+    assert_eq!(ok("a=1; Expires=Thu, 10 Apr 1980 16:33:12 GMT; Expires=junk").unwrap().expires, Some(324232392));
+    // An insecure origin leaves a Secure cookie alone.
+    let _serial = super::TEST_LOCK.lock();
+    jar().clear();
+    store(&u, &["s=1; Secure; Path=/".into()], Context::default());
+    store(&insecure, &["s=2; Path=/".into(), "s=; Max-Age=0; Path=/".into()], Context::default());
+    assert_eq!(header(&u, Context::default()).as_deref(), Some("s=1"));
     jar().clear();
 }

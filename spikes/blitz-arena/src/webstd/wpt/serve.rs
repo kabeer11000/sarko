@@ -95,6 +95,7 @@ fn content_type(path: &str) -> &'static str {
 /// Windows), and parallel WPT runs used up the ephemeral ports; requests then failed with
 /// WSAEADDRINUSE (os error 10048) and reftests compared error pages (tasks/reftest.md).
 fn serve(root: &Path, port: u16, mut s: TcpStream) {
+    let python = std::env::var("SARKO_WPT_PY").ok().and_then(|p| p.parse::<u16>().ok());
     let Ok(clone) = s.try_clone() else { return };
     let mut r = BufReader::new(clone);
     loop {
@@ -104,10 +105,14 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
         }
         // Headers: only the body length and whether the client wants the connection closed.
         let (mut len, mut close) = (0u64, false);
+        let mut kept = line.clone(); // the request head as sent on to a .py handler
         loop {
             let mut h = String::new();
             if r.read_line(&mut h).map_or(true, |n| n == 0) || h == "\r\n" {
                 break;
+            }
+            if !h.get(..11).is_some_and(|k| k.eq_ignore_ascii_case("connection:")) {
+                kept.push_str(&h);
             }
             let Some((k, v)) = h.split_once(':') else { continue };
             let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_ascii_lowercase());
@@ -124,6 +129,13 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
         if (&mut r).take(len).read_to_end(&mut body).is_err() {
             return;
         }
+        // Python handlers run in upstream wptserve (scripts/wpt/pyserve.py) when there is one;
+        // the page keeps our origin. Its answer streams through until it closes.
+        let target = line.split_whitespace().nth(1).unwrap_or("");
+        if let Some(py) = python.filter(|_| target.split(['?', '#']).next().is_some_and(|p| p.ends_with(".py"))) {
+            let _ = forward(py, &kept, &body, &mut s);
+            break;
+        }
         let head = line.split_whitespace().next() == Some("HEAD");
         let resp = response(root, port, &line, head, &body);
         if s.write_all(&resp).is_err() {
@@ -137,6 +149,14 @@ fn serve(root: &Path, port: u16, mut s: TcpStream) {
     // read yet).
     let _ = s.shutdown(std::net::Shutdown::Write);
     let _ = r.read(&mut [0u8; 1]);
+}
+
+/// One request to the handler server on `port`, its answer copied to `client`.
+fn forward(port: u16, head: &str, body: &[u8], client: &mut TcpStream) -> std::io::Result<u64> {
+    let mut up = TcpStream::connect(("127.0.0.1", port))?;
+    up.write_all(format!("{head}connection: close\r\n\r\n").as_bytes())?;
+    up.write_all(body)?;
+    std::io::copy(&mut up, client)
 }
 
 /// wptserve's `?pipe=` (status, header, trickle delays) and `<file>.headers`: the status and

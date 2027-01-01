@@ -8,3 +8,5 @@
 /sarko-selftest/editing.html
 # DOM and forms check (all 5 must pass).
 /sarko-selftest/dom-forms.html
+# statusText and pointer button/pressure (all 3 must pass).
+/sarko-selftest/status-pointer.html

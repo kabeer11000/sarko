@@ -377,6 +377,7 @@ impl Cors {
         let list: Vec<String> = list.iter().map(|n| n.to_ascii_lowercase()).collect();
         let all = self.client.credentials != Credentials::Include && list.iter().any(|n| n == "*");
         let shown = |k: &str| match self.tainting {
+            _ if k == super::STATUS_TEXT => self.tainting != Tainting::Opaque,
             _ if matches!(k, "set-cookie" | "set-cookie2") || k.starts_with("sarko-") => false,
             Tainting::Basic => true,
             Tainting::Cors => all || matches!(k, "cache-control" | "content-language" | "content-length" | "content-type" | "expires" | "last-modified" | "pragma") || list.iter().any(|n| n == k),
