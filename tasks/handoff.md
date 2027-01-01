@@ -1,5 +1,14 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 21:35: released alpha-20270101-2 (commit cbdec883)
+- Release script gates passed (selftest, jstest, jsrevive, live smoke).
+- Local full WPT, alpha-1 against the evening build, Windows, no test server: 312811 -> 312822
+  passing; the losses were fixed or did not reproduce alone, except
+  dom/events/Event-dispatch-single-activation-behavior, which times out on alpha-1 too.
+  Scripts: C:/sarko-build/wpt-agent/{ab,abcmp,lost,one}.ps1 (copy exes into before/ after/).
+- NOT run: site gate, bench, sarko-host, cargo test -p sarko.
+- Open, sarko-54's: container queries and more, uncommitted in the tree.
+
 ## 2027-01-01 15:30: after alpha-20270101-1 (pushed, NOT released)
 - 80081a00..eff2432d (sarko-54): spare-process scale fix, Web Audio in tab processes,
   stylesheet parallel/invalidation, scroll-while-busy. No full WPT over these yet.
