@@ -1811,6 +1811,7 @@ impl<'doc> DocumentMutator<'doc> {
         self.doc.stylist.remove_stylesheet(stylesheet, &guard);
 
         self.doc.nodes_to_stylesheet.remove(&node_id);
+        self.doc.sarko_sheet_order.retain(|id| *id != node_id);
         self.doc.stylesheet_generation += 1;
     }
 

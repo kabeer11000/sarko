@@ -452,3 +452,14 @@ Google's sign-in card hid its buttons and the field outline. With a fixed box fu
 `vendor/blitz-dom/src/layout/paint_tree.rs`); inside a plain box it was listed after them, so its
 background was painted over them. Check: `tests/js.html` "a positioned box with a fixed box inside
 paints under its own content".
+
+### Absolute boxes, and boxes that clip the whole page (2027-01-01)
+
+Discord's login form was covered by its own background. Two rules in `paint_tree.rs`:
+- an absolute or fixed child is listed with its siblings in document order whenever it has a
+  containing block, also when that block is the box being listed;
+- a box that clips, but covers the viewport and everything scrollable (`clips_whole_page`), clips
+  nothing that could show, so it hands positioned descendants upward like a plain box.
+
+Checks: `tests/js.html` "an absolute box paints over the fixed box before it" and "the same in an
+overflow: hidden box over the whole page".

@@ -229,6 +229,9 @@ pub struct Stylesheet {
     pub media: Arc<Locked<MediaList>>,
     /// Whether this stylesheet should be disabled.
     pub disabled: AtomicBool,
+    /// sarko patch: the parent of the owner element, the root of an `@scope` without one:
+    /// its `OpaqueElement` as a number, 0 for none.
+    pub sarko_scope_root: std::sync::atomic::AtomicUsize,
 }
 
 /// A trait to represent a given stylesheet in a document.
@@ -279,7 +282,8 @@ impl StylesheetInDocument for Stylesheet {
     }
 
     fn implicit_scope_root(&self) -> Option<ImplicitScopeRoot> {
-        None
+        let parent = std::ptr::NonNull::new(self.sarko_scope_root.load(Ordering::Relaxed) as *mut ())?;
+        Some(ImplicitScopeRoot::InLightTree(selectors::OpaqueElement::from_ptr(parent)))
     }
 }
 
@@ -309,7 +313,7 @@ impl StylesheetInDocument for DocumentStyleSheet {
     }
 
     fn implicit_scope_root(&self) -> Option<ImplicitScopeRoot> {
-        None
+        self.0.implicit_scope_root()
     }
 }
 
@@ -523,6 +527,7 @@ impl Stylesheet {
             shared_lock,
             media,
             disabled: AtomicBool::new(false),
+            sarko_scope_root: Default::default(),
         }
     }
 
@@ -565,6 +570,7 @@ impl Clone for Stylesheet {
             media,
             shared_lock: lock,
             disabled: AtomicBool::new(self.disabled.load(Ordering::SeqCst)),
+            sarko_scope_root: Default::default(),
         }
     }
 }

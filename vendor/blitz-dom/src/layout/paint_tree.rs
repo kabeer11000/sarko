@@ -376,7 +376,9 @@ impl BaseDocument {
                 let node = &self.nodes[node_id];
                 node.is_paint_layer_root()
                     && (!self.scratch.hoisted_through.contains(&node_id)
-                        || (node.clips_or_keeps_descendants() && !node.is_unscrolled_body()))
+                        || (node.clips_or_keeps_descendants()
+                            && !node.is_unscrolled_body()
+                            && !self.clips_whole_page(node_id)))
             };
             let keyed_base = self.scratch.keyed_children.len();
 
@@ -404,7 +406,10 @@ impl BaseDocument {
                     } else if !is_layer_root
                         && (child.is_in_flow_positioned()
                             || child.in_positioned_row() // sarko patch
-                            || child.oof_containing_block().is_some_and(|cb| cb != node_id))
+                            // sarko patch: also one contained here: a containing block that is no
+                            // layer root is in `hoisted_through` (Discord's login box stayed below
+                            // the fixed background before it).
+                            || child.oof_containing_block().is_some())
                     {
                         // Positioned boxes paint above all in-flow content of
                         // the nearest positioned (or clipping) ancestor, not just
@@ -491,6 +496,39 @@ impl BaseDocument {
         }
     }
 
+    /// sarko patch: an `overflow: hidden` box over the whole viewport and page: its clip hides
+    /// nothing, so its positioned descendants can take their place among the boxes hoisted past it
+    /// (Discord's app root: the login box stayed below the fixed background before it).
+    fn clips_whole_page(&self, node_id: NodeId) -> bool {
+        use style::values::computed::{Contain, Overflow};
+
+        let node = &self.nodes[node_id];
+        let root = self.root_element();
+        let Some(style) = node.primary_styles() else {
+            return false;
+        };
+        let style_box = style.get_box();
+        let hidden = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
+        if !hidden(style_box.overflow_x)
+            || !hidden(style_box.overflow_y)
+            || style.get_column().is_multicol()
+            || style_box.slow_clone_contain().contains(Contain::PAINT)
+        {
+            return false;
+        }
+        let at = hoisted_child_position(&self.nodes, root.id, node_id, true);
+        let (layout, page) = (node.final_layout(), root.final_layout());
+        let (left, top) = (at.x + layout.location.x, at.y + layout.location.y);
+        let view = self.stylist.device().au_viewport_size();
+        let width = view.width.to_f32_px().max(page.scrollable_overflow_rect.right());
+        let height = view.height.to_f32_px().max(page.scrollable_overflow_rect.bottom());
+        // One pixel for rounding.
+        left < 1.0
+            && top < 1.0
+            && left + layout.size.width > width - 1.0
+            && top + layout.size.height > height - 1.0
+    }
+
     /// The layout child of `node_id` whose subtree contains `id`, following
     /// `layout_parent`.
     fn layout_child_containing(&self, node_id: NodeId, id: NodeId) -> Option<NodeId> {
@@ -548,8 +586,8 @@ impl Node {
     /// sarko patch: a `body` whose overflow is the viewport's (propagated) or cannot be scrolled
     /// by the user: keeping its positioned descendants only for that clip would break their
     /// order with the boxes hoisted past it (Gmail: `html, body { overflow: hidden }`).
-    // ponytail: any other static clipping box on the way still keeps them; the upgrade is clip
-    // chains, so that lifted boxes carry their clip with them.
+    // ponytail: any other clipping box smaller than the page (`clips_whole_page`) still keeps them;
+    // the upgrade is clip chains, so that lifted boxes carry their clip with them.
     fn is_unscrolled_body(&self) -> bool {
         use style::values::computed::Overflow;
 

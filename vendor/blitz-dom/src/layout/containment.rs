@@ -8,7 +8,7 @@ use style::values::specified::box_::{DisplayInside, DisplayOutside};
 use crate::Node;
 
 /// Whether `display` is a box that size containment applies to
-fn takes_containment(display: Display) -> bool {
+pub(crate) fn takes_containment(display: Display) -> bool {
     !(display.outside() == DisplayOutside::Inline && display.inside() == DisplayInside::Flow)
         && display.outside() != DisplayOutside::InternalTable
         && display.inside() != DisplayInside::Table

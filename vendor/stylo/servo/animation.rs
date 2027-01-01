@@ -302,6 +302,11 @@ struct ComputedKeyframe {
     /// The animation values to transition to and from when processing this
     /// keyframe animation step.
     values: Box<[AnimationValueOrReference]>,
+
+    /// sarko patch: how each of `values` meets a lower animation's value (`stacked_value`);
+    /// None: all replace it.
+    stacked: Option<Box<[Stacked]>>,
+    composition: AnimationComposition,
 }
 
 /// Composite a keyframe value with the underlying value according to the
@@ -354,7 +359,7 @@ struct KeyframeDataForProperty<'a> {
     /// at what point in an animation iteration this step is.
     start_percentage: f64,
 
-    value: &'a AnimationValue,
+    value: AnimationValue,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -383,13 +388,14 @@ impl Animation {
         property_index: usize,
         keyframe_index: usize,
         direction: Direction,
+        map: &AnimationValueMap,
     ) -> Option<KeyframeDataForProperty<'_>> {
         let relevant_keyframe = &self.computed_steps[keyframe_index];
         let parameters = match &relevant_keyframe.values[property_index] {
             AnimationValueOrReference::AnimationValue(animation_value) => KeyframeDataForProperty {
                 timing_function: &relevant_keyframe.timing_function,
                 start_percentage: relevant_keyframe.start_percentage,
-                value: animation_value,
+                value: relevant_keyframe.stacked_value(property_index, animation_value, map),
             },
             AnimationValueOrReference::NotDefinedHere(offsets) => {
                 let next_relevant_keyframe_index = match direction {
@@ -406,7 +412,7 @@ impl Animation {
                 KeyframeDataForProperty {
                     timing_function: &next_relevant_keyframe.timing_function,
                     start_percentage: next_relevant_keyframe.start_percentage,
-                    value: &animation_value,
+                    value: next_relevant_keyframe.stacked_value(property_index, animation_value, map),
                 }
             },
         };
@@ -414,7 +420,32 @@ impl Animation {
         Some(parameters)
     }
 }
+/// sarko patch: what a keyframe value makes of a lower animation's value of the same property.
+#[derive(Clone, Debug, MallocSizeOf)]
+enum Stacked {
+    /// It replaces it.
+    Replace,
+    /// A missing first or last keyframe: it is that value.
+    Underlying,
+    /// `animation-composition: add` or `accumulate`: the keyframe's own value.
+    Composite(AnimationValue),
+}
+
 impl ComputedKeyframe {
+    /// sarko patch: `value`, the keyframe's value over the base style, or over the value a lower
+    /// animation of the element put in `map` (animations with `add` did not build on each other).
+    fn stacked_value(&self, property_index: usize, value: &AnimationValue, map: &AnimationValueMap) -> AnimationValue {
+        let stacked = self.stacked.as_ref().map_or(&Stacked::Replace, |s| &s[property_index]);
+        if matches!(stacked, Stacked::Replace) {
+            return value.clone();
+        }
+        match (map.get(&value.id().to_owned()), stacked) {
+            (Some(lower), Stacked::Underlying) => lower.clone(),
+            (Some(lower), Stacked::Composite(own)) => composite_animation_value(lower, own.clone(), self.composition),
+            _ => value.clone(),
+        }
+    }
+
     fn generate_for_keyframes<E>(
         element: E,
         animation: &KeyframesAnimation,
@@ -459,6 +490,7 @@ impl ComputedKeyframe {
             let composition = step.composition.unwrap_or(default_composition);
             let step_style = step.resolve_style(element, context, base_style, resolver);
 
+            let mut stacked = vec![Stacked::Replace; number_of_animating_properties];
             let values: Box<[_]> = {
                 // For each property that is animating, pull the value from the resolved
                 // style for this step if it's in one of the declarations.
@@ -474,6 +506,9 @@ impl ComputedKeyframe {
                                 &step_style,
                             )
                             .unwrap();
+                            if !matches!(composition, AnimationComposition::Replace) {
+                                stacked[property_index] = Stacked::Composite(animation_value.clone());
+                            }
                             let animation_value = composite_animation_value(
                                 &animation_values_from_style[property_index],
                                 animation_value,
@@ -488,6 +523,7 @@ impl ComputedKeyframe {
                         // > not specified, then the user agent constructs a 100% keyframe using the computed values
                         // > of the properties being animated.
                         if step_index == 0 || remaining_steps.as_slice().is_empty() {
+                            stacked[property_index] = Stacked::Underlying;
                             return AnimationValueOrReference::AnimationValue(
                                 animation_values_from_style[property_index].clone(),
                             );
@@ -532,6 +568,8 @@ impl ComputedKeyframe {
                 timing_function,
                 start_percentage,
                 values,
+                composition,
+                stacked: stacked.iter().any(|s| !matches!(s, Stacked::Replace)).then(|| stacked.into()),
             });
 
             step_index += 1;
@@ -878,11 +916,12 @@ impl Animation {
         // If we only need to take into account one keyframe, then exit early
         // in order to avoid doing more work.
         let mut add_declarations_to_map = |keyframe: &ComputedKeyframe| {
-            for value_or_reference in keyframe.values.iter() {
+            for (i, value_or_reference) in keyframe.values.iter().enumerate() {
                 let AnimationValueOrReference::AnimationValue(value) = value_or_reference else {
                     unreachable!("First or last keyframes define all properties");
                 };
-                map.insert(value.id().to_owned(), value.clone());
+                let value = keyframe.stacked_value(i, value, map);
+                map.insert(value.id().to_owned(), value);
             }
         };
 
@@ -977,6 +1016,7 @@ impl Animation {
                 property_index,
                 prev_keyframe_index,
                 Direction::Backward.relative_to_animation_direction(reversed),
+                map,
             ) else {
                 // Animation of this property has not started yet
                 continue;
@@ -986,11 +1026,12 @@ impl Animation {
                 property_index,
                 next_keyframe_index,
                 Direction::Forward.relative_to_animation_direction(reversed),
+                map,
             ) else {
                 // This property has finished animating, just use the previous data
                 map.insert(
                     previous_keyframe.value.id().to_owned(),
-                    previous_keyframe.value.clone(),
+                    previous_keyframe.value,
                 );
                 continue;
             };
@@ -1007,8 +1048,8 @@ impl Animation {
                 - direction_aware_prev_keyframe_start_percentage)
                 / percentage_between_keyframes;
             let animation = PropertyAnimation {
-                from: previous_keyframe.value.clone(),
-                to: next_keyframe.value.clone(),
+                from: previous_keyframe.value,
+                to: next_keyframe.value,
                 timing_function: previous_keyframe.timing_function.clone(),
                 duration: duration_between_keyframes,
             };
@@ -1871,7 +1912,7 @@ pub fn maybe_start_animations<E>(
     E: TElement,
 {
     let style = new_style.get_ui();
-    for (i, name) in style.animation_name_iter().enumerate() {
+    'names: for (i, name) in style.animation_name_iter().enumerate() {
         let name = match name.as_atom() {
             Some(atom) => atom,
             None => continue,
@@ -1976,7 +2017,7 @@ pub fn maybe_start_animations<E>(
             if new_animation.name == existing_animation.name {
                 existing_animation
                     .update_from_other(&new_animation, context.current_time_for_animations);
-                return;
+                continue 'names; // sarko patch: was `return`, which skipped the names after it
             }
         }
 

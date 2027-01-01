@@ -351,6 +351,14 @@ impl RuleTree {
         )
     }
 
+    /// sarko patch: the path without what running CSS animations and transitions put there. The
+    /// SMIL level stays: it holds the `animation-*` declarations of Web Animations.
+    pub fn remove_animated_values(&self, path: &StrongRuleNode) -> StrongRuleNode {
+        let animations = CascadeLevel::new(CascadeOrigin::Animations);
+        let transitions = CascadeLevel::new(CascadeOrigin::Transitions);
+        self.remove_rules_at_levels(path, animations, |l| l == animations || l == transitions)
+    }
+
     /// Returns new rule node without rules from declarative animations.
     pub fn remove_animation_rules(&self, path: &StrongRuleNode) -> StrongRuleNode {
         self.remove_rules_at_levels(

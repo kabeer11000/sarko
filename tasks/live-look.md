@@ -1,0 +1,44 @@
+# live look: real sites beside Edge
+
+`node scripts/gate/look.mjs <browser.exe> <out-dir> <url>...` opens each site in sarko and in Edge,
+writes `<n>.png` (sarko left), and lists controls that are covered only in sarko and script errors.
+A listed control is a lead, not a proven bug: sites serve different pages to each browser.
+
+## Fixed (2027-01-01)
+
+| Site | Cause | Where |
+|---|---|---|
+| many (CSS-in-JS) | a `<style>` inserted before older ones won the cascade | `sarko_sheet_order`, blitz-dom `document.rs` |
+| Microsoft sign-in | a rule added during a fade from `opacity: 0` left it at 0: the missing keyframe read the animated value | stylo `matching.rs`, `rule_tree/mod.rs` `remove_animated_values` |
+| Instagram | contents had no boxes after `content-visibility: hidden` was dropped | blitz-dom `damage.rs`, `resolve.rs` |
+| Discord login | paint order | compositor.md |
+
+| Airbnb, any AVIF site | AVIF/HEIF/JPEG XL never decoded in tab processes: COM does not load in the sandbox. The broker decodes (`media/proxy.rs` ops 234, 235) | `imagecodec.rs` |
+| AVIF with transparency | WIC drops the alpha image; it is decoded as a second primary image | `imagecodec.rs` `alpha_as_primary` |
+| Notion | `@scope` was switched off | blitz-dom `stylo/prefs.rs` |
+
+WPT then found four regressions in these fixes, all fixed: a `<link>` removed while loading styled the
+page (and crashed the new order), `new CSSStyleSheet({disabled})` was ignored, `contain: layout`
+made no stacking context, `composite: add` animations did not build on each other.
+
+`remove_animated_values` must keep the SMIL level: Web Animations live there (`--anim` catches it).
+Each has a check in `tests/js.html`. Panes, old and new build alternated 3 times, medians: idle
+310 and 262 ms/s, load 309 and 294 ms; within the noise.
+
+## Open
+
+- CSS features Edge has and sarko lacks (CSS.supports on both): container queries and cq units
+  (likely why Notion's hero is a thin strip), `text-wrap: balance`, `@starting-style`,
+  `filter: url()`, `::first-line`, `text-emphasis`, scroll-driven animations, `field-sizing`,
+  `scrollbar-gutter`, `-webkit-text-stroke`, and media features such as `(display-mode)`.
+- Notion: `Function.prototype.call
+  called on incompatible undefined`.
+- Airbnb: hearts drawn solid black.
+- Pinterest: "Continue with Google" frame is cut off and its text is off centre.
+- Twitch: the live player stays black, controls show play. importScripts NetworkError (Dropbox too).
+- Discord: no QR code ("Could not complete Remote Auth login"), slow to first form.
+- Instagram: gradient text (`background-clip: text` on an inline span) not drawn.
+- Booking: button and heading weight lighter than Edge.
+- Bing: a blob module fails to load; the temperature chart is black.
+- Netflix: font of the language menu, `gtag is not defined`.
+- Spotify: cards wider than in Edge.

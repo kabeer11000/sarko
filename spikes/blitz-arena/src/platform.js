@@ -1701,9 +1701,9 @@
   class StyleSheet { constructor() { if (new.target === StyleSheet) throw new TypeError('Illegal constructor'); } }
   class CSSStyleSheet extends StyleSheet {
     // Rule objects are parsed from the text on first cssRules access (most sheets never ask).
-    constructor() { super(); this._text = ''; this._rules = null; this._owners = new Set(); }
+    constructor(o = {}) { super(); this._text = ''; this._rules = null; this._owners = new Set(); this.__dis = !!(o && o.disabled); }
     get cssRules() { return this._rules || (this._rules = splitRules(this._text).map((r) => rule(this, r))); }
-    get _css() { return this._rules ? this._rules.map((r) => r.cssText).join('\n') : this._text; }
+    get _css() { return this.__dis ? '' : this._rules ? this._rules.map((r) => r.cssText).join('\n') : this._text; }
     _sync() { if (this._owners.size) { const css = this._css; for (const el of this._owners) el.textContent = css; } }
     replaceSync(t) { this._text = String(t); this._rules = null; this._sync(); }
     replace(t) { this.replaceSync(t); return Promise.resolve(this); }

@@ -1643,9 +1643,10 @@ impl Node {
         if style.get_effects().mix_blend_mode != style::computed_values::mix_blend_mode::T::Normal {
             return true;
         }
-        // TODO: contain
-
-        false
+        // sarko patch: layout and paint containment
+        use style::values::computed::Contain;
+        box_style.slow_clone_contain().intersects(Contain::LAYOUT | Contain::PAINT)
+            && crate::layout::containment::takes_containment(box_style.display)
     }
 
     /// Whether this node's styles apply an atomic paint effect (opacity, filter,

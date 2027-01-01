@@ -555,6 +555,7 @@ trait PrivateMatchMethods: TElement {
             &mut old_styles.primary,
             new_resolved_styles.primary_style_mut(),
             /* pseudo_element = */ None,
+            /* primary = */ None,
         );
 
         // If we have modified animation or transitions, we recascade style for this node.
@@ -644,6 +645,7 @@ trait PrivateMatchMethods: TElement {
             &old_style,
             &style,
             Some(pseudo_element.clone()),
+            Some(&new_resolved_styles.primary),
         );
 
         if !self.may_have_animations() {
@@ -708,6 +710,8 @@ trait PrivateMatchMethods: TElement {
         old_values: &Option<Arc<ComputedValues>>,
         new_values: &Arc<ComputedValues>,
         pseudo_element: Option<PseudoElement>,
+        // sarko patch: the style of the element `pseudo_element` is on
+        primary: Option<&crate::style_resolver::PrimaryStyle>,
     ) -> bool {
         use crate::animation::{AnimationSetKey, AnimationState};
         use crate::properties::longhands::animation_fill_mode::computed_value::single_value::T as AnimationFillMode;
@@ -758,10 +762,34 @@ trait PrivateMatchMethods: TElement {
                 PseudoElementResolution::IfApplicable,
             );
 
+            // sarko patch: a keyframe that is not given takes the value below the animations. The
+            // style of an element that is already animating holds the animated values: a rule added
+            // during a fade in from `opacity: 0` left the element there (Microsoft's sign-in).
+            let rules = shared_context
+                .stylist
+                .rule_tree()
+                .remove_animated_values(new_values.rules());
+            let base_style = (rules != *new_values.rules()).then(|| {
+                let inputs = CascadeInputs {
+                    rules: Some(rules),
+                    visited_rules: new_values.visited_rules().cloned(),
+                    flags: new_values.flags.for_cascade_inputs(),
+                    included_cascade_flags: RuleCascadeFlags::empty(),
+                };
+                match pseudo_element.as_ref().zip(primary) {
+                    Some((pseudo, primary)) => resolver
+                        .cascade_style_and_visited_for_pseudo_with_default_parents(
+                            inputs, pseudo, primary,
+                        ),
+                    None => resolver.cascade_style_and_visited_with_default_parents(inputs),
+                }
+                .0
+            });
+
             animation_set.update_animations_for_new_style::<Self>(
                 *self,
                 &shared_context,
-                &new_values,
+                base_style.as_ref().unwrap_or(new_values),
                 &mut resolver,
             );
         }

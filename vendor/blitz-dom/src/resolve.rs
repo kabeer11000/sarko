@@ -353,6 +353,19 @@ impl BaseDocument {
                 let layout_children = collected.children;
                 doc.nodes[node_id].anonymous_blocks = collected.anonymous_blocks;
 
+                // sarko patch: contents that had no boxes until now (`content-visibility: hidden`
+                // taken away) lost their damage while they were skipped, and the walk below
+                // passes undamaged subtrees: Instagram's page stayed mostly empty.
+                let had_none = doc.nodes[node_id].layout_children.borrow().as_ref().is_some_and(|c| c.is_empty());
+                if had_none && !layout_children.is_empty() {
+                    doc.iter_subtree_mut(node_id, |id, doc| {
+                        if id != node_id {
+                            doc.nodes[id].insert_damage(ALL_DAMAGE);
+                            doc.nodes[id].invalidate_layout_cache();
+                        }
+                    });
+                }
+
                 // Recurse into newly collected layout children
                 for child_id in layout_children.iter().copied() {
                     resolve_layout_children_recursive(doc, child_id);

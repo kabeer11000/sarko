@@ -42,7 +42,7 @@ use selectors::matching::QuirksMode;
 use smallvec::SmallVec;
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, Bound, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::str::FromStr;
@@ -443,6 +443,9 @@ pub struct BaseDocument {
     pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
     /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
+    /// sarko patch: the owners in `nodes_to_stylesheet` in document order, the order of the cascade
+    /// and of `document.styleSheets`.
+    pub(crate) sarko_sheet_order: Vec<NodeId>,
     /// sarko patch: sheets of `<style>`s in inert documents (cssom.rs `sarko_parse_inert_style`).
     pub(crate) sarko_inert_sheets: HashMap<NodeId, DocumentStyleSheet>,
     /// sarko patch: modal dialogs in the order they were shown (`sarko_set_state`).
@@ -712,6 +715,7 @@ impl BaseDocument {
             url: base_url,
             sarko_about: 0,
             nodes_to_stylesheet: BTreeMap::new(),
+            sarko_sheet_order: Vec::new(),
             sarko_inert_sheets: HashMap::new(),
             sarko_modals: Vec::new(),
             stylesheet_generation: 0,
@@ -1871,7 +1875,7 @@ impl BaseDocument {
     /// Iterate over the author stylesheets (from `<style>` and `<link>` nodes)
     /// currently associated with this document
     pub fn author_stylesheets(&self) -> impl Iterator<Item = &DocumentStyleSheet> {
-        self.nodes_to_stylesheet.values()
+        self.sarko_sheet_order.iter().filter_map(|id| self.nodes_to_stylesheet.get(id))
     }
 
     /// Iterate over the user-agent stylesheets currently associated with this document
@@ -1960,6 +1964,10 @@ impl BaseDocument {
         }) {
             self.set_stylesheet_media(&stylesheet, &media.value);
         }
+        // sarko patch: the root of an `@scope` without one is the parent (BlitzNode::opaque's number).
+        if let Some(parent) = self.nodes[node_id].parent.filter(|&p| self.nodes[p].is_element()) {
+            stylesheet.0.sarko_scope_root.store((parent.as_u64() as usize).wrapping_add(1), std::sync::atomic::Ordering::Relaxed);
+        }
         let old = self.nodes_to_stylesheet.insert(node_id, stylesheet.clone());
         self.stylesheet_generation += 1;
 
@@ -1983,12 +1991,19 @@ impl BaseDocument {
         let element = &mut self.nodes[node_id].element_data_mut().unwrap();
         element.special_data = SpecialElementData::Stylesheet(stylesheet.clone());
 
-        // TODO: Nodes could potentially get reused so ordering by node_id might be wrong.
+        // sarko patch: in document order. Ordered by node id, a `<style>` inserted before older
+        // ones won over them: style libraries do that (Microsoft's sign-in button lost its fill).
+        self.sarko_sheet_order.retain(|id| *id != node_id);
+        let at = self
+            .sarko_sheet_order
+            .iter()
+            .rposition(|&id| self.compare_document_order(id, node_id).is_lt())
+            .map_or(0, |i| i + 1);
+        self.sarko_sheet_order.insert(at, node_id);
         let insertion_point = self
-            .nodes_to_stylesheet
-            .range((Bound::Excluded(node_id), Bound::Unbounded))
-            .next()
-            .map(|(_, sheet)| sheet);
+            .sarko_sheet_order
+            .get(at + 1)
+            .and_then(|id| self.nodes_to_stylesheet.get(id));
 
         if let Some(insertion_point) = insertion_point {
             self.stylist.insert_stylesheet_before(
@@ -2184,7 +2199,8 @@ impl BaseDocument {
                 let node_id = res.node_id.unwrap();
                 // sarko patch: the <link> may have been removed and freed while its sheet
                 // loaded (indexing a freed node panicked: WPT render-blocking-status-link).
-                if self.nodes.get(node_id).is_some() {
+                // Out of the document but not freed, it must not style the page either.
+                if self.nodes.get(node_id).is_some_and(|n| n.flags.is_in_document()) {
                     self.add_stylesheet_for_node(css, node_id);
                 }
             }

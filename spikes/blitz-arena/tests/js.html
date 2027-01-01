@@ -189,6 +189,43 @@ body { font-family: sans-serif; margin: 20px }
   app.style.overflow = 'hidden';
   app.innerHTML = '<div><div style="position:relative;height:60px;background:#fff"><div><div style="position:relative;height:60px;background:#0a0"></div></div><div style="position:fixed;left:0;top:300px;width:9px;height:9px"></div></div></div>';
   check('a positioned box with a fixed box inside paints under its own content', document.elementFromPoint(10, 10) === app.querySelector(':scope > div > div > div > div'));
+  app.style.overflow = ''; // ponytail: a clipping box smaller than the page still keeps its boxes (paint_tree.rs)
+  // An absolute box after a fixed one in a relative box is above it (Discord's login box).
+  app.innerHTML = '<div><div style="position:relative;height:60px"><div style="position:fixed;left:0;top:0;width:100%;height:100%;background:#ddd"></div><div style="position:absolute;left:0;top:0;width:100%;height:60px;background:#0a0"></div></div></div>';
+  check('an absolute box paints over the fixed box before it', document.elementFromPoint(10, 10) === app.querySelector(':scope > div > div > div:last-child'));
+  // The same in a clipping box over the whole page.
+  app.firstChild.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden;background:#fff';
+  const spa = document.createElement('div'), rest = [...document.body.children].map((e) => [e, e.style.display]);
+  spa.style.cssText = 'overflow:hidden;height:100vh;margin:-50px'; spa.style.padding = '50px';
+  spa.innerHTML = '<div style="position:relative;height:60px"><div style="position:fixed;left:0;top:0;width:100%;height:100%;background:#ddd"></div><div style="position:absolute;left:0;top:0;width:100%;height:200px;background:#0a0"></div></div>';
+  for (const [e] of rest) e.style.display = 'none';
+  document.body.appendChild(spa);
+  check('the same in an overflow: hidden box over the whole page', document.elementFromPoint(100, 100) === spa.firstChild.lastChild);
+  spa.remove(); for (const [e, d] of rest) e.style.display = d;
+  // Sheets cascade in document order, not in the order their elements were made (style libraries
+  // insert a <style> before older ones).
+  app.innerHTML = '<p class="sarkoOrder">x</p>';
+  const addSheet = (color, before) => { const s = document.createElement('style'); document.head.insertBefore(s, before); s.sheet.insertRule('.sarkoOrder { color: ' + color + ' }', 0); return s; };
+  const last = addSheet('rgb(0, 0, 255)', null), colorNow = () => getComputedStyle(app.firstChild).color; colorNow();
+  const first = addSheet('rgb(255, 0, 0)', last), owners = () => [...document.styleSheets].map((s) => s.ownerNode).filter((s) => s === first || s === last), one = colorNow() + owners().indexOf(first);
+  document.head.insertBefore(last, first); last.sheet.insertRule('.sarkoOrder { color: rgb(0, 0, 255) }', 0);
+  first.sheet.cssRules.length || first.sheet.insertRule('.sarkoOrder { color: rgb(255, 0, 0) }', 0);
+  check('a <style> inserted before others cascades before them', one === 'rgb(0, 0, 255)0' && colorNow() === 'rgb(255, 0, 0)' && owners().indexOf(last) === 0);
+  first.remove(); last.remove();
+  // Contents of a content-visibility: hidden box that is shown later (Instagram).
+  app.innerHTML = '<div style="content-visibility:hidden"><div><div><p style="height:20px;margin:0">shown</p></div></div></div>';
+  void app.offsetHeight; app.firstChild.style.contentVisibility = '';
+  check('contents shown by dropping content-visibility: hidden get boxes', app.querySelector('p').offsetHeight === 20 && app.firstChild.offsetHeight === 20);
+  app.innerHTML = '<style>@scope (.scA) to (.scB) { b { width: 7px; display: block } :scope { height: 9px } }</style><b></b><div class=scA><b></b><div class=scB><b></b></div></div><div><style>@scope { i { display: block; width: 5px } }</style><i></i></div><i></i>';
+  const scW = [...app.querySelectorAll('b, i')].map((e) => getComputedStyle(e).width).join();
+  check('@scope: root, limit, :scope and the style elements parent', scW === 'auto,7px,auto,5px,auto' && app.querySelector('.scA').offsetHeight === 9, scW);
+  const offSheet = new CSSStyleSheet({ disabled: true }); offSheet.replaceSync('p { color: rgb(1, 2, 3) }');
+  const offRoot = app.appendChild(document.createElement('div')).attachShadow({ mode: 'open' }); offRoot.innerHTML = '<p>a</p>'; offRoot.adoptedStyleSheets = [offSheet];
+  const offColor = () => getComputedStyle(offRoot.firstChild).color === 'rgb(1, 2, 3)', wasOff = !offColor(); offSheet.disabled = false;
+  check('a disabled constructed sheet applies once enabled', wasOff && offColor() && CSSStyleSheet.length === 0);
+  app.innerHTML = '<div style="opacity:0.1"></div>';
+  const adds = [0.2, 0.3].map((o) => { const a = app.firstChild.animate({ opacity: [o, o], composite: 'add' }, 1000); a.pause(); return a; }), added = +getComputedStyle(app.firstChild).opacity;
+  check('animations with composite: add build on each other', Math.abs(added - 0.6) < 0.001, added); adds.forEach((a) => a.cancel());
   app.remove();
   // Hit testing respects overflow clipping: the second tile's image reaches back over the first
   // tile but is clipped to its own tile (reCAPTCHA's image grid).
@@ -1331,6 +1368,17 @@ body { font-family: sans-serif; margin: 20px }
           exOk && before > 30 && Math.abs(after - 24) < 0.5 && Math.abs(cw - 24) < 0.5 && list.length === 1 && list[0] === face &&
           document.fonts.check("24px 'Sarko Sym'") && document.fonts.status === 'loaded');
       });
+    })()),
+    // A keyframe left out is the style below the animation, also after a rule is added while it
+    // runs (Microsoft's sign-in page stayed blank), and every animation of the list goes on.
+    later('a fade from opacity: 0 ends visible when rules change during it', (async () => {
+      const st = document.createElement('style'); st.textContent = '@keyframes sarkoFrom { 0% { opacity: 0 } } @keyframes sarkoTwo { from { outline-width: 1px } to { outline-width: 5px } } .sarkoFade { animation: sarkoFrom 0.2s 0.6s both, sarkoTwo 0.2s both; outline: 2px solid }';
+      const el = document.createElement('div'); el.className = 'sarkoFade'; document.head.append(st); document.body.append(el);
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      await wait(40); const during = getComputedStyle(el).opacity;
+      st.sheet.insertRule('.sarkoFade { color: red }', 0); void el.offsetWidth; // the page's rules change during the fade
+      await wait(1500); const c = getComputedStyle(el), got = during === '0' && c.opacity === '1' && parseFloat(c.outlineWidth) > 4;
+      el.remove(); st.remove();      return got;
     })()),
     // Object URLs load from the page's own bytes (Google Maps' tiles are <img src=blob:>).
     later('blob: URL loads through img, fetch and XHR', (async () => {

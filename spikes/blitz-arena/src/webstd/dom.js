@@ -560,7 +560,7 @@
   def(P, 'ownerRule', { get() { return null; } });
   def(SP, 'parentStyleSheet', { get() { return null; } });
   def(SP, 'ownerNode', { get() { return this.__el || null; } });
-  def(SP, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else this.__dis = !!v; } });
+  def(SP, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else if (this.__dis !== !!v) { this.__dis = !!v; this._sync(); } } });
   const origInsert = P.insertRule, origDelete = P.deleteRule, origAdd = P.addRule;
   const need = (n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
   P.insertRule = function (rule, index) {
