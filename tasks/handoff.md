@@ -1,5 +1,13 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 22:25: full WPT on 4333da67 (alpha-20270101-2 code): 368279/387379 = 95.07%
+- Linux VM, 9854 files, with wptserve. Against d1c0fee2: 1473 gained, 18 lost; every lost one
+  passes alone except two webgl texture-switch perf subtests, two port-named webgl subtests and
+  one tentative interestfor test. Saved: C:/sarko-build/wpt-agent/full-linux-4333da67.json.gz.
+- Same run: jstest 168/1 and chrome 91/1 (both known Linux fails), jsrevive, forms,
+  interaction, plain selftest, cargo test -p sarko (51) pass.
+- VM stopped and confirmed with AWS.
+
 ## 2027-01-01 21:35: released alpha-20270101-2 (commit cbdec883)
 - Release script gates passed (selftest, jstest, jsrevive, live smoke).
 - Local full WPT, alpha-1 against the evening build, Windows, no test server: 312811 -> 312822
