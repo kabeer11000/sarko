@@ -244,7 +244,8 @@ body { font-family: sans-serif; margin: 20px }
     scrollTo(0, 120); const w1 = scrollY;
     scrollBy({ top: 30 }); const w2 = scrollY;
     document.documentElement.scrollTop = 0; const w3 = scrollY;
-    let threw = false; try { scrollTo(5); } catch (e) { threw = e instanceof TypeError; }
+    // A bad argument rejects the scroll promise (geometry-registry.html checks the TypeError).
+    const bad = scrollTo(5), threw = bad instanceof Promise; bad.catch(() => {});
     const sh = document.documentElement.scrollHeight;
     box.remove(); tall.remove();
     check('scrollTo / scrollBy / scrollTop (element + viewport, abspos in scrolling area)', a === 30 && b === 40 && c === 5 && w1 === 120 && w2 === 150 && w3 === 0 && threw && sh >= 5000);
