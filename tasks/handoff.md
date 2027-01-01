@@ -1,5 +1,12 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 10:15: WPT 95.02% raw, 95.09% corrected on d1c0fee2; pushed (NOT released)
+- Full run on the Linux VM: 366832/386047; with the timed-out files rerun alone 368031/387048.
+  Scope: the runner's 9854 files, with upstream wptserve for `.py` handlers
+  (scripts/wpt/pyserve.py, SARKO_WPT_PY). Saved at C:/sarko-build/wpt-agent/full-linux-d1c0fee2.json.gz.
+- Early script set-up regression (about 2000 subtests) fixed in b204951d.
+- VM powered off. Release not done: ask the other session about the site gate first.
+
 ## 2027-01-01 06:20: WPT 94.81% on 92252e71; ae5d1950 committed, not pushed (NOT released)
 - Merged since alpha-5: Web Audio (silent in process mode until the broker side of
   `webaudio::output::play`), editing undo/redo, focus/input, template for, DOM/forms fixes.
