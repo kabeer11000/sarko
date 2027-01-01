@@ -1664,6 +1664,25 @@ impl ElementCx<'_, '_> {
         }
     }
 
+    /// sarko patch: the offset of a hoisted or lifted child in device pixels. A box fixed to the
+    /// viewport has the unrounded viewport scroll in `position`, while the root is painted at the
+    /// rounded one (`paint_root`): round it alike, or the box sits at another fraction of a
+    /// pixel (and is redrawn) in every frame of a scroll.
+    fn lifted_offset(&self, child: NodeId, position: taffy::Point<f32>) -> kurbo::Vec2 {
+        let pos = kurbo::Vec2::new(position.x as f64, position.y as f64) * self.scale;
+        let dom = self.context.dom.as_ref();
+        let to_viewport = dom.tree().get(child).is_some_and(|c| {
+            c.is_fixed() && c.containing_block().is_some() && c.containing_block() == self.context.root_element_id
+        });
+        if !to_viewport {
+            return pos;
+        }
+        let scroll = dom.viewport_scroll();
+        let scroll = kurbo::Vec2::new(scroll.x, scroll.y) * self.scale;
+        // Layout is on whole device pixels; rounding the rest drops the f32 error of the sum.
+        (pos - scroll).round() + scroll.round()
+    }
+
     fn draw_children(
         &self,
         scene: &mut impl PaintScene,
@@ -1691,10 +1710,7 @@ impl ElementCx<'_, '_> {
                     continue;
                 }
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
-                let pos = kurbo::Vec2 {
-                    x: position.x as f64 * self.scale,
-                    y: position.y as f64 * self.scale,
-                };
+                let pos = self.lifted_offset(hoisted_child.node_id, position);
                 self.render_node(
                     scene,
                     hoisted_child.node_id,
@@ -1733,10 +1749,8 @@ impl ElementCx<'_, '_> {
                         y: (scroll.y * self.scale).round(),
                     })
                 } else if let Some(offset) = child.lifted_paint_offset(self.node.id) {
-                    parent_style_transform.pre_translate(kurbo::Vec2 {
-                        x: offset.x as f64 * self.scale,
-                        y: offset.y as f64 * self.scale,
-                    })
+                    parent_style_transform.pre_translate(self.lifted_offset(*child_id, offset))
+
                 } else {
                     parent_style_transform
                 };
@@ -1754,10 +1768,7 @@ impl ElementCx<'_, '_> {
                     continue;
                 }
                 let position = hoisted_child.position(self.node.tree(), self.node.id);
-                let pos = kurbo::Vec2 {
-                    x: position.x as f64 * self.scale,
-                    y: position.y as f64 * self.scale,
-                };
+                let pos = self.lifted_offset(hoisted_child.node_id, position);
                 self.render_node(
                     scene,
                     hoisted_child.node_id,

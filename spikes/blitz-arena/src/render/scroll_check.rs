@@ -167,3 +167,97 @@ fn a_scroll_without_the_engine_matches_an_engine_frame() {
         assert!(diff < 60 * 40, "at {}: layers differ from one scene in {diff} pixels", from + moved);
     }
 }
+
+/// A page for the browser process (`remote`), scrolled by fractions of a pixel while one row
+/// changes: the band keeps its margin, only the changed rows are to be drawn, and a fixed box with
+/// a z-index stays where it is. The browser process shows the same pixels drawing those rows as
+/// drawing everything.
+#[test]
+fn a_remote_page_scrolls_without_drawing_what_stays() {
+    use crate::ipc::scene::layers::{Page, Patch, Strip, What};
+    use crate::render_layers::{hides, Draw};
+    let (mut part, mut full) = (Renderer::offscreen(Want::Gpu, W, H), Renderer::offscreen(Want::Gpu, W, H));
+    let gpu = matches!(part.backend, Backend::Gpu(_));
+    let arena = Arena::create().expect("arena");
+    let rows: String = (0..60).map(|i| format!("<div class=c id=r{i}>Row {i}: the quick brown fox</div>")).collect();
+    let html = format!(
+        "<html><head><style>body{{margin:0;font:15px/1.4 sans-serif}}.c{{height:40px;background:#cde}}\
+         header{{position:fixed;top:0;left:0;right:0;height:50px;z-index:5;background:#246;color:#fff}}</style></head>\
+         <body><header>Fixed header</header>{rows}</body></html>"
+    );
+    let mut version = 0;
+    for scale in [1.0, 1.25] {
+        let config = DocumentConfig { viewport: Some(Viewport::new(W, H, scale as f32, ColorScheme::Light)), ..Default::default() };
+        let mut doc = HtmlDocument::from_html(&html, config);
+        doc.resolve_at_time_origin();
+        let busy = doc.query_selector("#r12").expect("selector").expect("row 12");
+        let mut r = Renderer::recorder(W, H);
+        r.set_scale(scale);
+        let region = (0, 0, (W as f64 / scale) as u32, (H as f64 / scale) as u32);
+        // The items as the browser process keeps them (`Rx::decode_page`).
+        let mut kept = Page::default();
+        for (i, y) in [300.0, 300.0, 310.3, 320.7, 331.1, 341.9].into_iter().enumerate() {
+            let color = if i % 2 == 0 { "background:#fff" } else { "background:#000" };
+            doc.mutate().set_attribute(busy, blitz_dom::qual_name!("style"), color);
+            doc.resolve_at_time_origin();
+            doc.set_viewport_scroll(Point { x: 0.0, y });
+            r.paint_document(&arena, &mut doc, region);
+            let page = r.take_page().expect("layers");
+            let mut old = std::mem::take(&mut kept.strips).into_iter();
+            for item in &page.items {
+                let before = old.next();
+                let (scene, v, patches) = match &item.draw {
+                    Draw::Keep => before.map(|s| (s.scene, s.version, s.patches)).expect("kept"),
+                    Draw::Full(s) => {
+                        version += 1;
+                        (s.clone().into(), version, Vec::new())
+                    }
+                    Draw::Rows(rows) => {
+                        let mut s = before.expect("patched");
+                        for (at, n, scene) in rows {
+                            version += 1;
+                            s.patches.retain(|p| !hides((*at, *n), p.rows));
+                            s.patches.push(Patch { rows: (*at, *n), scene: scene.clone().into(), filters: Vec::new(), version });
+                        }
+                        (s.scene, s.version, s.patches)
+                    }
+                };
+                kept.strips.push(Strip { band: item.band, cols: item.cols, rows: item.rows, origin: item.origin, bounds: item.bounds, offset: item.offset, what: What::Run, scene, filters: Vec::new(), version: v, patches });
+            }
+            (kept.shift, kept.band, kept.size) = (page.shift, page.band, page.size);
+            if gpu {
+                let mut shot = |r: &mut Renderer, forget: bool| {
+                    // Twice at most: a frame that overflows vello's first buffers is held back.
+                    for _ in 0..3 {
+                        if let Backend::Gpu(g) = &mut r.backend
+                            && forget
+                        {
+                            g.layer_state = Default::default();
+                        }
+                        r.paint_page((0, 0, W, H), &kept, 0);
+                        let out = r.present().map(<[u32]>::to_vec);
+                        if !r.take_repaint() && out.is_some() {
+                            return out.expect("pixels");
+                        }
+                    }
+                    panic!("no frame");
+                };
+                let (a, b) = (shot(&mut part, false), shot(&mut full, true));
+                let diff = a.iter().zip(&b).filter(|(a, b)| (0..3).any(|k| ((*a >> (8 * k)) & 255).abs_diff((*b >> (8 * k)) & 255) > 1)).count();
+                assert_eq!(diff, 0, "scale {scale}, scroll {y}: pixels differ");
+                assert!(a.iter().any(|p| *p != a[0]), "a blank page");
+            }
+            if i == 0 {
+                continue;
+            }
+            assert!(page.shift > 0 && page.band > page.size.1, "scale {scale}, scroll {y}: no margin");
+            for item in &page.items {
+                match &item.draw {
+                    Draw::Rows(rows) => assert!(item.band && rows.iter().map(|r| r.1).sum::<u32>() <= 192, "scale {scale}, scroll {y}: too many rows"),
+                    Draw::Keep => assert!(!item.band),
+                    Draw::Full(_) => panic!("scale {scale}, scroll {y}: an item drawn whole (scrolled content: {})", item.band),
+                }
+            }
+        }
+    }
+}

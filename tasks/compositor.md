@@ -345,3 +345,35 @@ Probe screenshots base vs new with chrome, scrolled (fixed fixture, glass, artic
 identical or 2-7 px off by 1, the same as two runs of the base build. Not run: --jstest,
 --media, --process, --chrome, sarko-host, bench hib/mem.
 
+
+## Scrolling in tab processes: redraw what changed, keep the margin (2027-01-01)
+
+Panes in process mode rendered 12-16 items every scroll frame in the browser process. Causes, from
+`SARKO_RENDER_TRACE=1` ("rows drawn per item"):
+
+1. Items to another process always went whole, and every whole item counted as churn, so one small
+   change (a clock, a caret) removed the band's margin for 60 frames. Churn now needs at least half
+   of the scrolled items changed all over (`render_layers.rs`); one busy item no longer costs all.
+2. Fixed boxes with a z-index follow the unrounded viewport scroll while the page moves by whole
+   device pixels, so they sat at another fraction of a pixel each frame: a shimmer, and a redraw.
+   `lifted_offset` (vendor/blitz-paint/src/render.rs) rounds them like the page.
+3. A changed item that did not move is sent as patches: only the commands of the changed rows
+   (`Draw::Rows`). The browser process keeps the whole scene with at most 4 patches over it
+   (`Strip::patches`) and renders the new ones only; the fifth sends the item whole. Before, a 128-row
+   change re-encoded the whole page in both processes: wikipedia's pulsing dot, idle, cost
+   86-104 + 64-69 ms/s (window + page process), now 29-39 + 35.
+
+| Panes, process mode | before | after |
+|---|---|---|
+| fps | 54 | 59.9 |
+| frame interval p95, ms | 28 | 17.0-18.6 |
+| browser process CPU, ms/s | 1129 | 405 |
+| gate: late frames | 26% | 3.3% |
+| gate: idle CPU, ms/s (Edge 183) | 293 | 225 |
+
+Check: `render::scroll_check::a_remote_page_scrolls_without_drawing_what_stays` (items sent, margin,
+and the same pixels as drawing everything).
+
+Remaining: a band move still draws scrolled items whole between processes (the ring would have to be
+rebuilt from the kept scene), and items are matched by index, so one appearing or leaving redraws those
+after it (a third of all rows drawn on Panes, 24 of 730 frames).

@@ -25,8 +25,8 @@ fn paint_flat(f: &mut Frame, (x, y, w, h): (u32, u32, u32, u32), page: &Page) {
     into.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64));
     for s in page.strips.iter().filter(|s| matches!(s.what, What::Run)) {
         let up = if s.band { page.shift } else { 0 };
-        into.append(&s.scene, Some(Affine::translate(((x + s.origin[0]) as f64, (y + s.origin[1]) as f64 - up as f64))));
-        f.filters.extend_from_slice(&s.filters);
+        into.append(&s.whole(), Some(Affine::translate(((x + s.origin[0]) as f64, (y + s.origin[1]) as f64 - up as f64))));
+        f.filters.extend(s.draw(None).1);
     }
     into.pop_layer();
 }
@@ -164,13 +164,9 @@ impl Renderer {
                         Body::Video { out, rect: *rect }
                     }
                 };
-                let draw = if old.get(items.len()) == Some(&s.version) {
-                    Draw::Keep
-                } else {
-                    g.frame.filters.extend_from_slice(&s.filters);
-                    Draw::Full((*s.scene).clone())
-                };
-                state.strips.push(s.version);
+                let (draw, filters) = s.draw(old.get(items.len()).copied());
+                g.frame.filters.extend(filters);
+                state.strips.push(s.held());
                 items.push(Item { band: s.band, cols: s.cols, rows: s.rows, origin: s.origin, bounds: s.bounds, offset: s.offset, draw, body });
             }
             let image = render_layers::page_image(state, page.size);

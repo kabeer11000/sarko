@@ -59,6 +59,15 @@ pub(crate) enum Draw {
     Rows(Vec<(u32, u32, vello::Scene)>),
 }
 
+/// A browser process keeps an item's whole scene and at most this many patches of rows over it
+/// (ipc/scene/layers.rs); then the item is sent whole again.
+pub(crate) const MAX_PATCHES: usize = 4;
+
+/// Whether a new patch of `new` rows (first, count) hides all of an earlier one of `old`.
+pub(crate) fn hides(new: (u32, u32), old: (u32, u32)) -> bool {
+    new.0 <= old.0 && new.0 + new.1 >= old.0 + old.1
+}
+
 pub(crate) enum Body {
     /// Commands drawn over the composite so far.
     Run,
@@ -109,6 +118,8 @@ struct Kept {
     rows: u32,
     /// None: cannot be compared, render it whole next time.
     sigs: Option<Vec<scroll::Sig>>,
+    /// The rows patched since the whole item was sent to another process.
+    patches: Vec<(u32, u32)>,
 }
 
 /// Layer state across frames (main thread).
@@ -133,7 +144,7 @@ pub(crate) struct State {
     /// The content process frame the render side holds the items of (`remote_frame`), and the
     /// scenes it holds of a page sent as layers (ipc/scene/layers.rs `Strip::version`).
     pub(crate) remote: Option<u64>,
-    pub(crate) strips: Vec<u64>,
+    pub(crate) strips: Vec<(u64, u64)>,
     /// Rows rendered for the last frame, all items (trace, tests).
     pub(crate) drawn: u32,
 }
@@ -607,7 +618,7 @@ pub(crate) fn with_filter_jobs<R>(mirror: &RefCell<Mirror>, jobs: &mut Vec<FxJob
 
 /// Paint `doc` as layers for a content region of `size` (device px). None: the frame could
 /// not be layered (see module doc); paint it as one scene instead. `remote`: for another process,
-/// which gets changed items whole and has the videos' pixels.
+/// which keeps the scenes and has the videos' pixels.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint(
     state: &mut State,
@@ -697,14 +708,15 @@ pub(crate) fn paint(
 
     // SARKO_LAYERS_PARTIAL=0: render changed items whole (A/B, pixel comparisons).
     static PARTIAL: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SARKO_LAYERS_PARTIAL").is_none_or(|v| v != "0"));
-    let partial = *PARTIAL && !remote;
+    let partial = *PARTIAL;
     let t_diff = std::time::Instant::now();
     state.remote = None; // the render side's items are replaced
     state.strips.clear();
     let mut old = std::mem::take(&mut state.held).into_iter();
     let mut items = Vec::with_capacity(recs.len());
     let mut drawn = Vec::new();
-    let mut churn = false;
+    // Scrolled items, and those of them that changed all over.
+    let (mut bands, mut churned) = (0, 0);
     for r in recs {
         let (space, cmds, body) = match r {
             Rec::Run(space, cmds) => (space, cmds, Body::Run),
@@ -722,7 +734,7 @@ pub(crate) fn paint(
             let cut = |v: f64, max: u32| v.clamp(0.0, max as f64) as u32;
             [cut(r.x0.floor(), w), cut(r.y0.floor(), tall), cut(r.x1.ceil(), w), cut(r.y1.ceil(), tall)]
         });
-        let prev = old.next();
+        let mut prev = old.next();
         // The texture's rectangle: the whole band, or a viewport item's bounds on a coarse grid,
         // kept while they stay inside it and it is not over twice their size (a box that moves or
         // pulses would otherwise make a new texture, and a new composite plan, every few frames).
@@ -746,8 +758,23 @@ pub(crate) fn paint(
         let spans = match (&prev, &sigs) {
             (Some(Kept { top: t, rows: r, x: px, cols: c, sigs: Some(s), .. }), Some(new)) if (*r, *px, *c) == (rows, x, cols) && (band || *t == top) => scroll::dirty(s, *t, new, top, rows),
             _ => None,
+        };
+        bands += u32::from(band);
+        // Nothing held (first paint, a reset after an overflow) is not churn.
+        churned += u32::from(band && !moved && prev.is_some() && spans.is_none());
+        // Another process patches rows of the scene it has: not once the band moved.
+        let still = prev.as_ref().is_some_and(|p| p.top == top && p.base == top);
+        let mut patches = prev.as_mut().map(|p| std::mem::take(&mut p.patches)).unwrap_or_default();
+        if remote {
+            for &(a, b) in spans.iter().flatten() {
+                patches.retain(|p| !hides((a, b - a), *p));
+                patches.push((a, b - a));
+            }
         }
-        .filter(|s| partial || s.is_empty());
+        let spans = spans.filter(|s| s.is_empty() || (partial && (!remote || (still && patches.len() <= MAX_PATCHES))));
+        if spans.is_none() {
+            patches.clear();
+        }
         let render = |cmds: Vec<RenderCommand>, row: u32| {
             let mut scene = vello::Scene::new();
             let to = Affine::translate((-(x as f64), (at - y as i64 - row as i64) as f64));
@@ -760,8 +787,6 @@ pub(crate) fn paint(
         };
         let draw = match spans {
             None => {
-                // Nothing held (first paint, a reset after an overflow) is not churn.
-                churn |= band && !moved && prev.is_some();
                 drawn.push(rows);
                 Draw::Full(render(cmds, 0))
             }
@@ -776,11 +801,13 @@ pub(crate) fn paint(
                 Draw::Rows(spans.into_iter().map(|span| (ring(span.0), span.1 - span.0, render(scroll::cull(&cmds, new, top, span), span.0))).collect())
             }
         };
-        state.held.push(Kept { top, base, x, cols, rows, sigs });
+        state.held.push(Kept { top, base, x, cols, rows, sigs, patches });
         // Scrolled items are read from the viewport's row on.
         let view_at = if band { shift } else { 0 };
         items.push(Item { band, cols, rows, origin: [x, y], bounds, offset: (top - base + view_at).rem_euclid(rows as i64) as u32, draw, body });
     }
+    // One busy item among still ones is cheaper drawn taller than all the others drawn per scroll.
+    let churn = churned > 0 && churned * 2 >= bands;
     state.unstable = if churn && state.churned { 60 } else { state.unstable.saturating_sub(1) };
     state.churned = churn;
     state.drawn = drawn.iter().sum();
