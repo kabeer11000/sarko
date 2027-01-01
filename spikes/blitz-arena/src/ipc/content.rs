@@ -195,6 +195,10 @@ struct Proc {
     unanswered: bool,
     /// The broker's device scale (page_op::SCALE).
     dpr: f64,
+    /// Wheel turns and key presses received (`Msg::Took`).
+    turns: u32,
+    /// CSS px of scroll applied that the broker's render thread showed first (`Msg::Alone`).
+    got: f64,
     /// Index of the current find-in-page match (doc_query.rs `find`).
     found: usize,
     /// Started by the first DevTools command (devtools/remote.rs).
@@ -311,10 +315,11 @@ pub fn main(a: &[String], top: usize) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * app.insets.top];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, unanswered: false, dpr: 1.0, found: 0, devtools: None, posts: Vec::new() };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, unanswered: false, dpr: 1.0, turns: 0, got: 0.0, found: 0, devtools: None, posts: Vec::new() };
     p.app.split_animation_frames(); // paced below, as browser.rs does
     let mut next_anim = 0.0;
     let mut seen = Seen::default();
+    let mut took = 0;
     // A spare: when the broker last wrote, until scripts are set up for its tab (preboot.rs).
     let mut heard = Some(Instant::now());
     loop {
@@ -352,6 +357,10 @@ pub fn main(a: &[String], top: usize) {
         }
         if p.input_due() == Some(Duration::ZERO) {
             p.flush_input(&reply);
+        }
+        if p.turned.is_none() && took != p.turns {
+            took = p.turns;
+            reply(Msg::Took { n: took });
         }
         if p.app.tabs.is_empty() {
             if heard.is_some_and(|t| t.elapsed() >= WARM_AFTER) {
@@ -415,6 +424,7 @@ pub fn main(a: &[String], top: usize) {
 impl Proc {
     /// `handle`, but for the input that is merged.
     fn take(&mut self, m: Msg, reply: &impl Fn(Msg)) {
+        self.turns = self.turns.wrapping_add(matches!(m, Msg::Wheel { .. } | Msg::KeyDown { .. }) as u32);
         match (m, &mut self.turned) {
             (m @ Msg::PointerMove { .. }, _) => self.moved = Some(m),
             (Msg::Wheel { x, y, dy }, Some(Msg::Wheel { x: x0, y: y0, dy: sum })) if (x, y) == (*x0, *y0) => *sum += dy,
@@ -591,13 +601,28 @@ impl Proc {
                 app.pointer_leave();
             }
             Msg::Wheel { x, y, dy } if live => app.wheel(x, y, 0.0, dy as f64),
+            // As browser.rs does for a page of its own.
+            Msg::Alone { x, y, wheel, view, forced } if live => {
+                if view != 0.0 {
+                    app.scroll_by(view);
+                }
+                if wheel != 0.0 {
+                    let before = app.scroll_pos(0);
+                    app.wheel(x, y, 0.0, wheel);
+                    if forced && app.scroll_pos(0) == before {
+                        app.scroll_by(wheel);
+                    }
+                }
+                self.got += wheel + view;
+                app.content_dirty = true; // a frame must say it is applied, whether or not it moved
+            }
             Msg::OsDrag { kind, x, y, mods, files, text } if live => {
                 crate::dnd::os_push(crate::dnd::os_event(kind, x, y, mods_from_bits(mods), files, text));
                 crate::dnd::os_tick(app);
                 reply(Msg::DragOp { op: crate::dnd::OS_OP.load(std::sync::atomic::Ordering::Relaxed) });
             }
             Msg::KeyDown { key, code, mods } if live => {
-                if !app.key_down(&key, &code, mods_from_bits(mods)) {
+                if !app.key_down(&key, &code, mods_from_bits(mods)) && mods & super::KEY_SHOWN == 0 {
                     // The shell's scrolling keys, when the page did not take the key.
                     match key.as_str() {
                         "ArrowDown" => app.scroll_by(40.0),
@@ -721,9 +746,11 @@ impl Proc {
                         css
                     };
                     let (jobs, keeps) = r.take_filters();
+                    let page = r.take_page();
+                    let layers = page.is_some();
                     let n = self.scene_tx.encode_filters(&jobs, &keeps, out).and_then(|at| {
                         let out = &mut out[at..];
-                        if let Some(page) = r.take_page() {
+                        if let Some(page) = page {
                             return Some(at + self.scene_tx.encode_page(&page, w as u32, h as u32, out)?);
                         }
                         let n = match r.take_video_parts() {
@@ -745,6 +772,8 @@ impl Proc {
                     });
                     r.present();
                     if let Some(n) = n {
+                        let moves = if layers { crate::offthread::page(app, None, 0.0) } else { Err("no-layers") };
+                        reply(crate::offthread::Page::tell(&moves, self.got, app));
                         return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });
                     }
                     log::warn!(target: "process", "a frame's scene does not fit the {} MB section; CPU raster from now on", self.section.len >> 20);
@@ -773,6 +802,7 @@ impl Proc {
                 // Safety: w * h pixels fit in the section (checked above), mapped while self lives.
                 let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr as *mut u32, w * h) };
                 out.copy_from_slice(&frame[top * w..(top + h) * w]);
+                reply(crate::offthread::Page::tell(&Err("no-layers"), self.got, app));
                 reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: 0 });
             }
             Msg::Hibernate { durable, file } if live => {
@@ -799,6 +829,8 @@ impl Proc {
             Msg::Visible { visible } => app.visible = visible,
             // Safety: deliberate fault for the crash isolation test.
             Msg::Crash => unsafe { std::ptr::null_mut::<u8>().write_volatile(1) },
+            // No page to scroll, but counted: the broker would wait for it forever.
+            Msg::Alone { wheel, view, .. } => self.got += wheel + view,
             // Input for a tab that is not there yet (or no longer): nothing to do.
             Msg::PointerMove { .. } | Msg::PointerDown { .. } | Msg::PointerUp { .. } | Msg::PointerLeave | Msg::Wheel { .. } | Msg::KeyDown { .. } | Msg::KeyUp { .. } | Msg::Text { .. } | Msg::Go { .. } | Msg::Page { .. } | Msg::Popup { .. } => {}
             Msg::Unknown { .. } => {} // from a newer broker: it checks FEATURES before relying on one

@@ -133,7 +133,7 @@ impl Browser {
             return false;
         }
         if y >= ty && y < ty + th {
-            self.shell.sb_drag = Some((y, self.app.scroll_pos(self.app.active)));
+            self.shell.sb_drag = Some((y, self.app.scroll_info(self.app.active).map_or(0.0, |s| s.pos)));
         } else {
             let page = self.app.view().1 as f64 / self.app.zoom() as f64 * 0.9;
             self.app.scroll_by(if y < ty { -page } else { page });

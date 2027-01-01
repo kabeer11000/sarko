@@ -266,7 +266,7 @@ Still on the main thread:
 2. Nested vertical scrollers (MDN sidebar, app shells like icon.kitchen) and iframes: not
    moved. Needs each scroller as its own layer (items with their own offset), the same work as
    moving sticky boxes alone. Not started; wait for the `nested-scroller` counts.
-3. Horizontal scrolling, fixed backgrounds, backdrops over scrolled content, process per tab,
+3. Horizontal scrolling, fixed backgrounds, backdrops over scrolled content, process per tab (done, last section),
    the CPU renderer, other OSes: as before.
 4. Not measured on the owner's iGPU.
 
@@ -389,3 +389,37 @@ Gate numbers of process mode from before may be at scale 1. Panes (row patches, 
 really: idle 301-332 ms/s (Edge 183), late 6.6-8.7%, p95 22-27 ms, 1.33-1.37 GB private after scroll.
 Two `bash` processes of an editor plugin at 100% of a core each gave 7-18% late frames on every
 site in one run; look for them before believing a gate run.
+
+## Async scroll for pages in tab processes (2027-01-01)
+
+With a process per tab (the default) nothing scrolled without the page: a script that ran for a
+second froze scrolling for a second. Now the page's process says with each frame what
+`offthread::page` says of a local one (`Msg::Moves`), the browser scrolls the kept layers and tells
+the process (`Msg::Alone`), and the next frame says how much of that it holds (`got`), so both end at
+the same place. The numbers from the process are checked (`Page::told`).
+
+- Wheel listeners that can cancel, and keys: the process answers each turn and key (`Msg::Took`).
+  One unanswered for `WAIT` (100 ms) makes the browser scroll the next ones itself
+  (`App::remote_busy`); a key shown that way is still sent, marked `KEY_SHOWN`.
+- The page scrollbar: tab-process pages had none, drawn or draggable. `Moves` carries position,
+  end and view height (`App::scroll_info`, `scroll_by`, `scroll_to` work for them).
+
+`scripts/perf/async-scroll.sh` (the page blocks 1 s of every 1.5 s), longest time between frames, ms:
+
+| | before | after |
+|---|---|---|
+| sticky header | 957 | 18 |
+| listener that can cancel | 959 | 84 |
+| fixed animation | 967 | 18 |
+| keys (one each 126 ms) | 1090 | 263 |
+| scrollbar drag | no scrollbar | 27 |
+| links / carousel under the pointer | 958 / 963 | 17 / 17 |
+
+Site gate after it (one run): panes late 2.6% (was 6.6-8.7), p95 17.7 ms (22-27), idle 265 ms/s
+(301-332); wikipedia, github, guardian, mdn late 0-0.7%; revive identical on all five.
+Checks: `--process` "a page scrolled ahead of its process catches up", `offthread::tests`, the script.
+
+Remaining: Space waits for a busy process (its text is sent before the key); a single key or turn
+sent within the first 100 ms of a stall shows only when the page answers; Shift+Space in a tab
+process scrolls down (`text_input` sends no modifiers); boxes that scroll themselves, horizontal
+scrolling and fixed backgrounds, as for local pages.

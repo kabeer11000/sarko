@@ -1640,6 +1640,9 @@ impl App {
     /// boxes positioned against the initial containing block), `overflow: hidden` on the
     /// viewport blocks it, and scroll events fire.
     pub fn scroll_by(&mut self, dy: f64) {
+        if self.remote_alone((0.0, 0.0), 1.0, 0.0, dy, false) {
+            return;
+        }
         // SAFETY: with_page passes a live Root of the active tab, inside its arena.
         self.with_page(|p| unsafe { &mut *p }.doc.scroll_viewport_by(0.0, -dy));
     }

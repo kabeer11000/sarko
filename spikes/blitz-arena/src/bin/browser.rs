@@ -836,6 +836,20 @@ fn take_input(input: &KeyInput, held: impl Fn(Key) -> bool) -> Vec<(Mods, Seg)> 
     out
 }
 
+/// How far a key scrolls a page that does not take it (Space: see its users).
+fn scroll_step(key: Key) -> Option<blitz_arena::offthread::Step> {
+    use blitz_arena::offthread::Step;
+    Some(match key {
+        Key::Up => Step::Line(-1.0),
+        Key::Down => Step::Line(1.0),
+        Key::PageUp => Step::Page(-1.0),
+        Key::PageDown => Step::Page(1.0),
+        Key::Home => Step::End(-1.0),
+        Key::End => Step::End(1.0),
+        _ => return None,
+    })
+}
+
 fn dom_key(k: Key) -> Option<(&'static str, &'static str)> {
     Some(match k {
         Key::Enter => ("Enter", "Enter"),
@@ -1596,6 +1610,14 @@ fn run() {
             }
             // The page first (focused input, JS listeners, Tab focus), then the shell's
             // scrolling keys if the page did not take the key.
+            // ponytail: Space waits for a busy page process (its text was sent already).
+            let ahead = (!ctrl && !alt).then(|| scroll_step(key)).flatten();
+            if let (Some(step), Some((key, code))) = (ahead, dom_key(key)) {
+                if app.app.remote_busy_keys() && blitz_arena::offthread::press(step) {
+                    app.app.remote_key_shown(key, code, mods);
+                    continue;
+                }
+            }
             let took = match dom_key(key) {
                 Some((key, code)) => api::send(&mut app.app, scale as f32, &Input::KeyDown { key, code, mods }),
                 None => match letter(key) {
@@ -1707,7 +1729,10 @@ fn run() {
             // Smooth-ish scrolling: a third of the remaining distance per frame.
             let step = if wheel_left.abs() < 4.0 { wheel_left } else { (wheel_left / 3.0).round() };
             wheel_left -= step;
-            api::send(&mut app.app, dpr, &Input::Wheel { x: at.0, y: at.1, delta: wheel(step) });
+            // A page process that does not answer: shown scrolled without it.
+            if !(app.app.remote_busy() && blitz_arena::offthread::wheel(mouse.0 * dpr, mouse.1 * dpr, step, true)) {
+                api::send(&mut app.app, dpr, &Input::Wheel { x: at.0, y: at.1, delta: wheel(step) });
+            }
         } else if !in_page {
             wheel_left = 0.0;
         }
@@ -1715,13 +1740,18 @@ fn run() {
         let (alone, view) = blitz_arena::offthread::totals();
         if alone != scrolled_alone {
             let (dview, dwheel) = (view - viewed_alone, (alone - scrolled_alone) - (view - viewed_alone));
-            if dview != 0.0 {
+            let (x, y) = blitz_arena::offthread::point();
+            let y = y as f32 - chrome_h() as f32 * dpr;
+            let remote = app.app.remote_tab(app.app.active).is_some();
+            if remote {
+                let forced = dwheel != 0.0 && blitz_arena::offthread::take_forced();
+                app.app.remote_alone((x as f32, y), dpr, dwheel, dview, forced);
+            }
+            if dview != 0.0 && !remote {
                 app.app.scroll_by(dview);
             }
-            if dwheel != 0.0 {
-                let (x, y) = blitz_arena::offthread::point();
+            if dwheel != 0.0 && !remote {
                 let before = app.app.scroll_pos(app.app.active);
-                let y = y as f32 - chrome_h() as f32 * dpr;
                 api::send(&mut app.app, dpr, &Input::Wheel { x: x as f32, y, delta: wheel(dwheel) });
                 // Shown before the page could cancel it (it was busy): it scrolls all the same.
                 if blitz_arena::offthread::take_forced() && app.app.scroll_pos(app.app.active) == before {
@@ -1736,7 +1766,9 @@ fn run() {
         blitz_arena::framelog::lap(Cause::InputTick, &mut step);
         // Scrolling keys may bypass a busy page only while nothing else wants them.
         let field = app.edit.is_some() || auth.is_some() || app.shell.find.as_ref().is_some_and(|f| f.focused);
-        let focus = app.app.page_has_focus();
+        // A page in another process: this loop does not wait for it, and scrolls for its keys
+        // above (`remote_busy_keys`).
+        let focus = app.app.page_has_focus() || app.app.remote_tab(app.app.active).is_some();
         blitz_arena::offthread::set_keys(!field && !focus);
         // Keep hover and the status-bar link current when the page scrolled under the pointer.
         let scroll = app.app.scroll_pos(app.app.active);

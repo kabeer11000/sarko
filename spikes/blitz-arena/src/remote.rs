@@ -122,14 +122,58 @@ impl App {
     }
 
     /// Forward an input message to the active tab's process. False: the tab is local.
-    pub(crate) fn remote_input(&self, m: impl FnOnce() -> Msg) -> bool {
-        match self.remote_at(self.active) {
-            Some((tabs, j)) => {
-                tabs.send(j, &m());
-                true
+    pub(crate) fn remote_input(&mut self, m: impl FnOnce() -> Msg) -> bool {
+        self.remote_with(self.active, |tabs, j| {
+            let m = m();
+            if let Some(c) = tabs.tabs[j].proc.as_mut().filter(|_| matches!(m, Msg::Wheel { .. } | Msg::KeyDown { .. })) {
+                c.turns = c.turns.wrapping_add(1);
+                c.waiting.get_or_insert_with(std::time::Instant::now);
             }
-            None => false,
-        }
+            tabs.send(j, &m);
+        }).is_some()
+    }
+
+    /// The active tab's process has let a wheel turn or key wait too long (src/offthread.rs): the
+    /// window scrolls for the next ones, and the page cannot cancel them.
+    pub fn remote_busy(&self) -> bool {
+        // `at`: an older engine's process does not say `Took`.
+        let waiting = |c: &crate::ipc::broker::Content| c.at.and(c.waiting).is_some_and(|t| t.elapsed() >= crate::offthread::WAIT);
+        self.remote_tab(self.active).and_then(|t| t.proc.as_ref()).is_some_and(waiting)
+    }
+
+    /// The same, and nothing in its page has the keyboard: scrolling keys scroll.
+    pub fn remote_busy_keys(&self) -> bool {
+        self.remote_busy() && self.remote_tab(self.active).and_then(|t| t.proc.as_ref()).is_some_and(|c| !c.focus)
+    }
+
+    /// A key that the window scrolled for already.
+    pub fn remote_key_shown(&mut self, key: &str, code: &str, mods: crate::input::Mods) {
+        self.remote_input(|| Msg::KeyDown { key: key.into(), code: code.into(), mods: crate::ipc::mods_to_bits(mods) | crate::ipc::KEY_SHOWN });
+    }
+
+    /// The active tab, in a content process, as far as scrolling it alone goes (src/offthread.rs),
+    /// and how much already shown its last frame does not hold. None: the tab is local.
+    pub(crate) fn remote_moves(&self) -> Option<(Result<crate::offthread::Page, &'static str>, f64)> {
+        let t = self.remote_tab(self.active)?;
+        Some(t.proc.as_ref().map_or((Err("no-document"), 0.0), |c| (c.moves.0.clone(), c.sent - c.moves.1)))
+    }
+
+    /// The scroll of tab `i` in a content process, as far as it is on its way there.
+    pub(crate) fn remote_scroll(&self, i: usize) -> Option<crate::api::tabs::Scroll> {
+        let c = self.remote_tab(i)?.proc.as_ref()?;
+        let s = c.at?;
+        Some(crate::api::tabs::Scroll { pos: (s.pos + c.sent - c.moves.1).clamp(0.0, s.max), ..s })
+    }
+
+    /// The active tab was scrolled ahead of its process: `wheel` under device point (x, y) of its view at
+    /// `scale`, `view` of the viewport. False: the tab is local.
+    pub fn remote_alone(&mut self, (x, y): (f32, f32), scale: f32, wheel: f64, view: f64, forced: bool) -> bool {
+        self.remote_with(self.active, |tabs, j| {
+            if let Some(c) = tabs.tabs[j].proc.as_mut() {
+                c.sent += wheel + view;
+            }
+            tabs.send(j, &Msg::Alone { x: x / scale, y: y / scale, wheel, view, forced });
+        }).is_some()
     }
 
     /// A navigation of tab `i`: true if a content process takes it. Moves the tab between

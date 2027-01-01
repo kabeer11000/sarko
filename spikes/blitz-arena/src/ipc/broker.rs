@@ -51,6 +51,20 @@ pub struct Content {
     pub flight: Arc<Flight>,
     /// Its last frame is taken but not painted yet (`Tabs::painted`): the next one waits.
     pub unpainted: bool,
+    /// What its last frame says about scrolling it without the process (src/offthread.rs), and how
+    /// much of `sent` that frame holds.
+    pub moves: (Result<crate::offthread::Page, &'static str>, f64),
+    /// The same of a frame still to come.
+    pub next_moves: Option<(Result<crate::offthread::Page, &'static str>, f64)>,
+    /// Wheel turns and key presses sent, and since when one waits to be handled (`Msg::Took`).
+    pub turns: u32,
+    pub waiting: Option<std::time::Instant>,
+    /// Something in its page has the keyboard, as of the last frame.
+    pub focus: bool,
+    /// Its page's scroll in the last frame (the scrollbar).
+    pub at: Option<crate::api::tabs::Scroll>,
+    /// CSS px of scroll shown before the process knew, told to it with `Msg::Alone`.
+    pub sent: f64,
     /// The browser's id of the tab this process shows (0: none yet): popups::serve.
     pub tab: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -227,7 +241,7 @@ impl Content {
             }
             }
         });
-        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, flight, unpainted: false, tab })
+        Ok(Content { child, tx, rx, section, spawned, scene_rx: None, shown: true, zoom: 1.0, dpr: 1.0, injected: Default::default(), proto: 0, flight, unpainted: false, tab, moves: (Err("no-frame"), 0.0), next_moves: None, turns: 0, waiting: None, focus: true, at: None, sent: 0.0 })
     }
 
     /// DevTools registrations that changed go first, so they are there before the page `m` loads.

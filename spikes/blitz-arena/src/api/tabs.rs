@@ -151,6 +151,9 @@ impl App {
 
     /// The page scroll of live tab `i`.
     pub fn scroll_info(&self, i: usize) -> Option<Scroll> {
+        if let Some(s) = self.remote_scroll(i) {
+            return Some(s);
+        }
         let root = self.tabs.get(i)?.root()?;
         let height = root.doc.try_root_element().map_or(0.0, |r| r.final_layout().size.height as f64);
         let view = root.doc.viewport().logical_size().1 as f64;
@@ -164,7 +167,7 @@ impl App {
 
     /// Scroll the active page to `y` as the user (`scroll_by`: clamped, scroll events fire).
     pub fn scroll_to(&mut self, y: f64) {
-        self.scroll_by(y - self.scroll_pos(self.active));
+        self.scroll_by(y - self.scroll_info(self.active).map_or(0.0, |s| s.pos));
     }
 
     /// Put back a position read with `scroll_pos` after the engine moved it (find in page):

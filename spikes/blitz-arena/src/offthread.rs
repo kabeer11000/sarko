@@ -21,6 +21,12 @@
 //! - A wheel turn or key the engine let wait that could not be scrolled is reported once per
 //!   reason to the log and telemetry (`refused`).
 //!
+//! - A page in a content process (remote.rs) is moved the same way: its process says `Page` with
+//!   each frame (`Msg::Moves`) and is told what was scrolled ahead of it (`Msg::Alone`). The
+//!   browser's own thread is never the busy one then, so that thread does the waiting: a turn or
+//!   key the process has not answered (`Msg::Took`) within `WAIT` makes it scroll the next ones
+//!   here (`App::remote_busy`).
+//!
 //! Window thread, render thread and engine thread only exchange numbers here: nothing points
 //! into an arena, and nothing in an arena depends on it (invariant 5).
 
@@ -30,7 +36,7 @@ use std::time::{Duration, Instant};
 
 /// Boxes a page may have that scroll (or take the wheel) on their own; more: the engine
 /// handles every wheel turn.
-const MAX_BLOCKERS: usize = 128;
+pub(crate) const MAX_BLOCKERS: usize = 128;
 
 /// How long a wheel turn waits for a page that may cancel it.
 pub const WAIT: Duration = Duration::from_millis(100);
@@ -127,16 +133,16 @@ pub fn wheel(x: f32, y: f32, dy: f64, waited: bool) -> bool {
     let inside = |r: &[f32; 4]| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
     let blocking = {
         let hint = lock(&HINT);
-        match hint.as_ref() {
+        let blocking = match hint.as_ref() {
             Ok(h) if inside(&h.rect) && !h.blockers.iter().any(inside) && (waited || !h.blocking) => h.blocking,
             _ => return false,
-        }
+        };
+        TARGET.store((target() + dy).to_bits(), Relaxed); // under `HINT`, as `view_by`
+        blocking
     };
     if blocking {
         FORCED.store(true, Relaxed);
     }
-    // The window thread is the only writer.
-    TARGET.store((target() + dy).to_bits(), Relaxed);
     POINT.store((x.to_bits() as u64) << 32 | y.to_bits() as u64, Relaxed);
     TAKEN.fetch_add(1, Relaxed);
     wake();
@@ -216,18 +222,23 @@ pub enum Step {
 }
 
 pub fn key(code: u32, step: Step) -> bool {
-    let hint = lock(&HINT);
-    let Ok(h) = hint.as_ref() else { return false };
-    if !KEYS.load(Relaxed) {
+    if !KEYS.load(Relaxed) || !press(step) {
         return false;
     }
+    lock(&SKIP).push(code);
+    true
+}
+
+/// Scroll the viewport by a key's step, if the page may be moved.
+pub fn press(step: Step) -> bool {
+    let hint = lock(&HINT);
+    let Ok(h) = hint.as_ref() else { return false };
     let from = heading(h);
     view_by(h, match step {
         Step::Line(sign) => from + sign * 40.0,
         Step::Page(sign) => from + sign * h.step,
         Step::End(sign) => if sign < 0.0 { 0.0 } else { h.max },
     });
-    lock(&SKIP).push(code);
     true
 }
 
@@ -308,6 +319,44 @@ pub fn counts() -> (u64, u64) {
     (TAKEN.load(Relaxed), REDRAWS.load(Relaxed))
 }
 
+/// Why a page of a content process may not move alone: its words (untrusted) as ours.
+fn known(why: &str) -> &'static str {
+    ["no-document", "fixed-background", "too-many-scrollers", "wheel-listener-nothing-to-scroll", "nothing-to-scroll", "no-layers"].into_iter().find(|w| *w == why).unwrap_or("page-process")
+}
+
+impl Page {
+    /// A content process's side (ipc/content.rs): the page it just painted, for its broker. `got`:
+    /// how much of what was scrolled without it (`Msg::Alone`) it has applied.
+    pub(crate) fn tell(page: &Result<Page, &'static str>, got: f64, app: &crate::engine::App) -> crate::ipc::Msg {
+        let at = app.scroll_info(0).map_or([0.0; 3], |s| [s.pos, s.max, s.view]);
+        Self::message(page, got, at, app.page_has_focus())
+    }
+
+    fn message(page: &Result<Page, &'static str>, got: f64, at: [f64; 3], focus: bool) -> crate::ipc::Msg {
+        let (why, p) = match page {
+            Ok(p) => (String::new(), p.clone()),
+            Err(why) => (why.to_string(), Page::default()),
+        };
+        crate::ipc::Msg::Moves { why, got, at, n: [p.scroll, p.max, p.k, p.range.0, p.range.1, p.step], flags: p.blocking as u8 | (focus as u8) << 1, blockers: p.blockers }
+    }
+
+    /// The broker's side of `tell`. The numbers are untrusted: they only ever move this page's
+    /// own layers, and must not be able to panic a clamp.
+    pub(crate) fn told(why: &str, n: [f64; 6], flags: u8, blockers: Vec<[f32; 4]>) -> Result<Page, &'static str> {
+        if !why.is_empty() {
+            return Err(known(why));
+        }
+        let [scroll, max, k, lo, hi, step] = n;
+        // Without sticky boxes the range has no end.
+        let (lo, hi) = (lo.max(-1e9), hi.min(1e9));
+        let sane = [scroll, max, k, step].iter().all(|v| v.is_finite() && v.abs() < 1e9) && blockers.iter().flatten().all(|v| v.is_finite()) && max >= 0.0 && (0.05..=50.0).contains(&k) && lo <= scroll && scroll <= hi;
+        if !sane {
+            return Err("page-process");
+        }
+        Ok(Page { scroll, max, k, acked: 0.0, range: (lo, hi), blocking: flags & 1 != 0, blockers, step, bar: None })
+    }
+}
+
 /// The active tab's page as just painted; None if it may not be moved without the engine.
 /// `acked`: see `Page`.
 // ponytail: walks every node per painted frame (a few hundred us on large pages); keep a count
@@ -318,6 +367,11 @@ pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32
     use style::properties::longhands::background_attachment::single_value::computed_value::T as Attachment;
     use style::values::computed::Overflow;
     use style::properties::longhands::visibility::computed_value::T as Visibility;
+    let s = app.scale() as f32;
+    let bar = scrollbar.map(|(x, top, track, _, thumb, _)| Bar { x: x * s, top: top * s, thumb: thumb * s, travel: (track - thumb) * s });
+    if let Some((page, missing)) = app.remote_moves() {
+        return page.map(|p| Page { acked: acked - missing, bar, ..p });
+    }
     let Some((arena, root)) = app.tabs.get(app.active).and_then(|t| t.arena().zip(t.root())) else { return Err("no-document") };
     let doc = &root.doc;
     let k = doc.viewport().scale_f64();
@@ -364,7 +418,29 @@ pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32
     let range = (root.scroll - slack.0 as f64, root.scroll + slack.1 as f64);
     // As the engine's PageDown (browser.rs).
     let step = app.view().1 as f64 / app.zoom() as f64 * 0.9;
-    let s = app.scale() as f32;
-    let bar = scrollbar.map(|(x, top, track, _, thumb, _)| Bar { x: x * s, top: top * s, thumb: thumb * s, travel: (track - thumb) * s });
     Ok(Page { scroll: root.scroll, max, k, acked, range, blocking, blockers: boxes[..n].to_vec(), step, bar })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ipc::Msg;
+
+    #[test]
+    fn a_page_crosses_processes() {
+        let p = Page { scroll: 50.0, max: 900.0, k: 1.25, range: (0.0, 200.0), blocking: true, blockers: vec![[1.0, 2.0, 3.0, 4.0]], step: 600.0, ..Default::default() };
+        let Msg::Moves { why, got, n, flags, blockers, .. } = Page::message(&Ok(p), 7.0, [0.0; 3], true) else { panic!() };
+        assert_eq!((got, flags), (7.0, 3));
+        let q = Page::told(&why, n, flags, blockers).unwrap();
+        assert_eq!((q.scroll, q.max, q.k, q.range, q.blocking, q.blockers.len(), q.step), (50.0, 900.0, 1.25, (0.0, 200.0), true, 1, 600.0));
+        assert_eq!(Page::told("fixed-background", n, 0, Vec::new()).err(), Some("fixed-background"));
+        assert_eq!(Page::told("<made up>", n, 0, Vec::new()).err(), Some("page-process"));
+        // Numbers that would panic a clamp, or move nothing sensible.
+        for bad in [[f64::NAN, 900.0, 1.0, 0.0, 9.0, 1.0], [50.0, -1.0, 1.0, 0.0, 90.0, 1.0], [50.0, 900.0, 0.0, 0.0, 90.0, 1.0], [50.0, 900.0, 1.0, 90.0, 0.0, 1.0], [50.0, f64::INFINITY, 1.0, 0.0, 90.0, 1.0]] {
+            assert!(Page::told("", bad, 0, Vec::new()).is_err(), "{bad:?}");
+        }
+        assert!(Page::told("", [50.0, 900.0, 1.0, f64::NAN, f64::NAN, 1.0], 0, Vec::new()).is_ok_and(|p| p.range == (-1e9, 1e9)));
+        assert!(Page::told("", [50.0, 900.0, 1.0, f64::NEG_INFINITY, f64::INFINITY, 1.0], 0, Vec::new()).is_ok_and(|p| p.range == (-1e9, 1e9)));
+        assert!(Page::told("", n, 0, vec![[f32::NAN; 4]]).is_err());
+    }
 }

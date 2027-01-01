@@ -128,14 +128,8 @@ impl InputCallback for Sink {
         if down && !self.1 && !self.3 && s.steps.len() < 64 {
             use offthread::Step;
             let step = match key {
-                Key::Up => Some(Step::Line(-1.0)),
-                Key::Down => Some(Step::Line(1.0)),
-                Key::PageUp => Some(Step::Page(-1.0)),
-                Key::PageDown => Some(Step::Page(1.0)),
                 Key::Space => Some(Step::Page(if self.2 { -1.0 } else { 1.0 })),
-                Key::Home => Some(Step::End(-1.0)),
-                Key::End => Some(Step::End(1.0)),
-                _ => None,
+                key => super::scroll_step(key),
             };
             if let Some(step) = step {
                 s.steps.push((Instant::now(), key as u32, step));

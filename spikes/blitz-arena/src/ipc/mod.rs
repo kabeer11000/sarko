@@ -61,6 +61,10 @@ pub enum Msg {
     PointerUp { x: f32, y: f32, button: u8, mods: u8 },
     PointerLeave,
     Wheel { x: f32, y: f32, dy: f32 },
+    /// The render thread already shows the page scrolled this much further (src/offthread.rs):
+    /// `wheel` under (x, y), `view` of the viewport, CSS px. `forced`: the page was too busy to
+    /// cancel it. Only for a page that sent `Moves`.
+    Alone { x: f32, y: f32, wheel: f64, view: f64, forced: bool },
     /// A key with a DOM name (or a Ctrl+letter); unhandled scrolling keys scroll the page.
     KeyDown { key: String, code: String, mods: u8 },
     KeyUp { key: String, code: String, mods: u8 },
@@ -147,6 +151,11 @@ pub enum Msg {
     /// `url`, clipboard, file picks (`op::*`). `reply`: answer with `CallDone`, else fire and
     /// forget (calls of one process are handled in order, so a later read sees the write).
     Call { id: u32, op: u16, url: String, a: String, b: String, reply: bool },
+    /// Before a `Frame`: whether and how far that page may be scrolled without its process
+    /// (offthread.rs `Page::tell`). `at`: position, end and view height, for its scrollbar.
+    Moves { why: String, got: f64, at: [f64; 3], n: [f64; 6], flags: u8, blockers: Vec<[f32; 4]> },
+    /// The page is done with `n` wheel turns and key presses in all.
+    Took { n: u32 },
     /// The section holds the frame: w * h 0RGB pixels, or (`scene` > 0) that many bytes of an
     /// encoded scene.
     Frame { w: u32, h: u32, us: u64, scene: u32 },
@@ -204,6 +213,9 @@ pub mod op {
     /// create files itself.
     pub const SNAP_FILE: u16 = 1030;
 }
+
+/// In `KeyDown`'s mods: the window scrolled for this key already (the page was busy).
+pub const KEY_SHOWN: u8 = 8;
 
 pub fn mods_to_bits(m: crate::input::Mods) -> u8 {
     m.ctrl as u8 | (m.shift as u8) << 1 | (m.alt as u8) << 2
@@ -305,6 +317,15 @@ impl Msg {
             Msg::PointerUp { x, y, button, mods } => w.u8(12).f32(*x).f32(*y).u8(*button).u8(*mods),
             Msg::PointerLeave => w.u8(13),
             Msg::Wheel { x, y, dy } => w.u8(14).f32(*x).f32(*y).f32(*dy),
+            Msg::Alone { x, y, wheel, view, forced } => w.u8(29).f32(*x).f32(*y).u64(wheel.to_bits()).u64(view.to_bits()).u8(*forced as u8),
+            Msg::Moves { why, got, at, n, flags, blockers } => {
+                w.u8(84).str(why).u64(got.to_bits());
+                at.iter().chain(n).for_each(|v| drop(w.u64(v.to_bits())));
+                w.u8(*flags).u32(blockers.len() as u32);
+                blockers.iter().flatten().for_each(|v| drop(w.f32(*v)));
+                &mut w
+            }
+            Msg::Took { n } => w.u8(85).u32(*n),
             Msg::KeyDown { key, code, mods } => w.u8(15).str(key).str(code).u8(*mods),
             Msg::KeyUp { key, code, mods } => w.u8(16).str(key).str(code).u8(*mods),
             Msg::Text { text, mods } => w.u8(17).str(text).u8(*mods),
@@ -385,6 +406,22 @@ impl Msg {
             12 => Msg::PointerUp { x: r.f32()?, y: r.f32()?, button: r.u8()?, mods: r.u8()? },
             13 => Msg::PointerLeave,
             14 => Msg::Wheel { x: r.f32()?, y: r.f32()?, dy: r.f32()? },
+            29 => Msg::Alone { x: r.f32()?, y: r.f32()?, wheel: f64::from_bits(r.u64()?), view: f64::from_bits(r.u64()?), forced: r.u8()? != 0 },
+            84 => {
+                let (why, got) = (r.str()?, f64::from_bits(r.u64()?));
+                let (mut at, mut n) = ([0.0; 3], [0.0; 6]);
+                for v in at.iter_mut().chain(&mut n) {
+                    *v = f64::from_bits(r.u64()?);
+                }
+                let flags = r.u8()?;
+                let count = r.u32()?;
+                if count as usize > crate::offthread::MAX_BLOCKERS {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "too many scrollers"));
+                }
+                let blockers = (0..count).map(|_| Ok([r.f32()?, r.f32()?, r.f32()?, r.f32()?])).collect::<io::Result<_>>()?;
+                Msg::Moves { why, got, at, n, flags, blockers }
+            }
+            85 => Msg::Took { n: r.u32()? },
             15 => Msg::KeyDown { key: r.str()?, code: r.str()?, mods: r.u8()? },
             16 => Msg::KeyUp { key: r.str()?, code: r.str()?, mods: r.u8()? },
             17 => Msg::Text { text: r.str()?, mods: r.u8()? },
@@ -520,6 +557,9 @@ mod tests {
             Msg::FetchPart { id: 8, part: Response { url: "u".into(), status: 200, content_type: "t".into(), body: vec![9; 3], headers: vec![("x-a".into(), "1".into())] } },
             Msg::Stream { id: 8, on: true },
             Msg::Cache { id: 4, op: 377, key: "https://a".into(), args: vec!["1".into(), "[]".into()], data: vec![7] },
+            Msg::Took { n: 70000 },
+            Msg::Alone { x: 1.0, y: 2.0, wheel: 30.0, view: -4.5, forced: true },
+            Msg::Moves { why: String::new(), got: 30.0, at: [7.0, 8.0, 9.0], n: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], flags: 1, blockers: vec![[0.0, 1.0, 2.0, 3.0]] },
             Msg::PointerDown { x: 1.5, y: -2.0, button: 1, mods: 5 },
             Msg::Go { delta: -1 },
             Msg::Call { id: 3, op: 301, url: "https://a/".into(), a: "k".into(), b: "v".into(), reply: true },

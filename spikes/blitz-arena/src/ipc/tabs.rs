@@ -584,7 +584,16 @@ impl Tabs {
                         t.found = Some((count as usize, index as usize));
                         chrome = true;
                     }
+                    Msg::Moves { why, got, at, n, flags, blockers } => {
+                        let got = if got.is_finite() { got } else { 0.0 };
+                        c.focus = flags & 2 != 0;
+                        let [pos, max, view] = at;
+                        c.at = at.iter().all(|v| v.is_finite() && *v >= 0.0).then_some(crate::api::tabs::Scroll { pos, max, view });
+                        c.next_moves = Some((crate::offthread::Page::told(&why, n, flags, blockers), got));
+                    }
+                    Msg::Took { n } => c.waiting = (n != c.turns).then(Instant::now),
                     Msg::Frame { w, h, scene: 0, .. } => {
+                        c.moves = c.next_moves.take().unwrap_or((Err("no-layers"), c.sent));
                         let px = c.frame(w, h);
                         t.frame.clear();
                         t.frame.extend_from_slice(px);
@@ -598,6 +607,7 @@ impl Tabs {
                         frame |= i == self.active;
                     }
                     Msg::Frame { scene: bytes, .. } => {
+                        c.moves = c.next_moves.take().unwrap_or((Err("no-page-state"), c.sent));
                         let mut s = t.scene.take().unwrap_or_default();
                         static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                         t.frame_id = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

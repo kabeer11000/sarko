@@ -158,6 +158,18 @@ fn stuck(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, bo
     let asked = t0.elapsed().as_secs_f64() * 1e3;
     let ok = scroll(&mut tabs).is_some();
     check(&format!("stuck: hibernating the looping tab does not block the shell ({asked:.2} ms)"), asked < 200.0 && ok);
+    // Scrolled ahead of its process (src/offthread.rs): the page ends where the window showed it.
+    let at = |tabs: &Tabs| tabs.tabs[tall].proc.as_ref().and_then(|c| Some((c.at?.pos, c.moves.1)));
+    let was = at(&tabs);
+    tabs.send(tall, &Msg::Alone { x: 0.0, y: 0.0, wheel: 0.0, view: 70.0, forced: false });
+    let t0 = Instant::now();
+    while at(&tabs).is_none_or(|a| a.1 != 70.0) && t0.elapsed() < Duration::from_secs(5) {
+        tabs.pump();
+        tabs.request_frame(tall);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let now = at(&tabs);
+    check(&format!("a page scrolled ahead of its process catches up ({was:?} -> {now:?})"), was.zip(now).is_some_and(|(a, b)| (b.0 - a.0, b.1) == (70.0, 70.0)));
     // Idle hibernation of a responsive background tab finishes through `pump`.
     tabs.active = spin;
     tabs.begin_hibernate(tall, false, false);
