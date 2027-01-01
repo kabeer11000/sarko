@@ -418,6 +418,15 @@ body { font-family: sans-serif; margin: 20px }
     host.insertAdjacentHTML('beforeend', '<s></s><u></u>');
     return moved && inserted && replaced && host.childNodes === k && host.children === e && k.length === 3 && k instanceof NodeList && e instanceof HTMLCollection;
   })());
+  check('tag and class collections: named properties in tree order, and they follow changes', (() => {
+    const h = document.createElement('div');
+    h.innerHTML = '<p id=cn1 class=cnk></p><p name=cn2 class=cnk></p><span id=cn3 class=cnk></span><p></p><input name=cn4>';
+    const lists = [h.getElementsByTagName('*'), h.getElementsByTagName('p'), h.getElementsByClassName('cnk')];
+    const names = () => lists.map((c) => { c.length; return Object.getOwnPropertyNames(c).filter((n) => n.startsWith('cn')).join(); }).join(';');
+    const before = names() === 'cn1,cn2,cn3,cn4;cn1,cn2;cn1,cn2,cn3';
+    const e = document.createElement('p'); e.id = 'cn5'; e.className = 'cnk'; h.prepend(e); h.querySelector('#cn1').remove();
+    return before && names() === 'cn5,cn2,cn3,cn4;cn5,cn2;cn5,cn2,cn3';
+  })());
   // perf: one sheet adopted by several component types is kept once for all of them (Reddit:
   // one 248 KB sheet in 31 types); :host rules still follow each host's tag, rules stay inside
   // the trees that hold the sheet, and the copy in a second type takes over when the first leaves.

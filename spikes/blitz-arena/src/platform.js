@@ -533,7 +533,7 @@
     for (let i = was; i < n; i++) Object.defineProperty(c, i, { get: getter(i), enumerable: true, configurable: true });
     for (const k of s.names) delete c[k];
     s.names = [];
-    for (const e of s.items) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) {
+    for (const e of (s.named && s.items.length ? s.named() : s.items)) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) {
       // (an array index is never a name, even past the end)
       if (k && !(k in c) && !(String(k >>> 0) === k && k !== '4294967295')) { Object.defineProperty(c, k, { value: s.group ? s.group(k) : e, configurable: true }); s.names.push(k); }
     }
@@ -541,9 +541,9 @@
   };
   getter(15);
   Object.defineProperty(HTMLCollection.prototype, 'length', { get() { const s = LIVE.get(this); return s ? items(s).length : 0; }, configurable: true });
-  const collection = (query, proto = HTMLCollection.prototype, group) => {
+  const collection = (query, proto = HTMLCollection.prototype, group, named) => {
     const c = Object.create(proto);
-    const s = { c, query, gen: -1, items: [], names: [], group };
+    const s = { c, query, gen: -1, items: [], names: [], group, named };
     LIVE.set(c, s);
     items(s);
     return c;
@@ -641,15 +641,15 @@
     // (lowercase only: a type selector is case-insensitive for HTML elements, but other
     // namespaces match the qualified name exactly).
     // (a type selector also matches prefixed elements; the qualified name does not).
-    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(() => this.querySelectorAll(qn).filter((e) => e.prefix === null));
-    if (qn === '*') return collection(() => this.querySelectorAll('*'));
+    if (/^[a-z][a-z0-9-]*$/.test(qn)) return collection(() => this.querySelectorAll(qn).filter((e) => e.prefix === null), undefined, undefined, () => this.querySelectorAll(qn + '[id],' + qn + '[name]').filter((e) => e.prefix === null));
+    if (qn === '*') return collection(() => this.querySelectorAll('*'), undefined, undefined, () => this.querySelectorAll('[id],[name]'));
     const lower = asciiLower(qn);
     return collection(() => this.querySelectorAll('*').filter((e) => (e.namespaceURI === HTML_NS ? qualified(e) === lower : qualified(e) === qn)));
   };
   Element.prototype.getElementsByClassName = function (names) {
     const want = String(names).split(/[\t\n\f\r ]+/).filter(Boolean);
     if (!want.length) return collection(() => []);
-    if (want.every((w) => /^-?[A-Za-z_][A-Za-z0-9_-]*$/.test(w))) { const sel = want.map((w) => '.' + w).join(''); return collection(() => this.querySelectorAll(sel)); }
+    if (want.every((w) => /^-?[A-Za-z_][A-Za-z0-9_-]*$/.test(w))) { const sel = want.map((w) => '.' + w).join(''); return collection(() => this.querySelectorAll(sel), undefined, undefined, () => this.querySelectorAll(sel + '[id],' + sel + '[name]')); }
     return collection(() => this.querySelectorAll('*').filter((e) => { const c = e.classList; return want.every((w) => c.contains(w)); }));
   };
   for (const k of ['children', 'childElementCount', 'firstElementChild', 'lastElementChild', 'querySelector', 'querySelectorAll', 'append', 'prepend', 'replaceChildren', 'getElementsByTagName', 'getElementsByClassName', 'innerHTML']) {
