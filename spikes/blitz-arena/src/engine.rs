@@ -1271,6 +1271,7 @@ impl App {
         done.extend(self.fetcher.poll());
         // Stable sort, so script order is kept (loading.rs `rank`).
         done.sort_by_key(|(tab, req, _)| self.tabs.iter().find(|t| t.id == *tab).map_or(2, |t| t.load.rank(*req)));
+        self.parse_sheets(&done);
         // Like TIMER_SLICE: a burst of responses (scripts, a page of thumbnails) is handled in
         // slices with input and a frame between them.
         let started = Instant::now();
@@ -1407,6 +1408,37 @@ impl App {
         for i in 0..self.tabs.len() {
             self.check_gate(i);
             self.watch_load(i); // slowload.rs
+        }
+    }
+
+    /// Parse the style sheets among `done` side by side on the style pool (tasks/parallel.md).
+    /// Their handlers then wait in the document's queue as if they had run in turn: `pump_network`
+    /// finds nothing left to hand over, and goes on with each sheet's events and scripts.
+    fn parse_sheets(&mut self, done: &[(u64, u32, Result<net::Response, String>)]) {
+        struct Parsed;
+        impl NetHandler for Parsed {
+            fn bytes(self: Box<Self>, _: String, _: Bytes) {}
+        }
+        for i in 0..self.tabs.len() {
+            let (id, Some(a)) = (self.tabs[i].id, self.tabs[i].arena()) else { continue };
+            let sheets: Vec<_> = done
+                .iter()
+                .filter(|(tab, req, _)| *tab == id && self.handlers.get(req).is_some_and(|w| w.initiator == "link"))
+                .filter_map(|(_, req, res)| Some((*req, res.as_ref().ok().filter(|r| r.status < 400 && crate::jsdom::mime_essence(&r.content_type) == "text/css" && crate::sheets::parses_apart(&r.body))?)))
+                .collect();
+            if sheets.len() < 2 || sheets.iter().map(|(_, r)| r.body.len()).sum::<usize>() < 32 << 10 {
+                continue; // waking the pool costs more
+            }
+            let jobs = sheets
+                .into_iter()
+                .filter_map(|(req, r)| {
+                    let handler = std::mem::replace(&mut self.handlers.get_mut(&req)?.handler, Box::new(Parsed));
+                    let (url, body) = (r.url.clone(), r.body.clone());
+                    let job = move || handler.bytes(url.as_str().into(), Bytes::from(body));
+                    Some(Box::new(job) as Box<dyn FnOnce() + Send>)
+                })
+                .collect();
+            a.enter(|| blitz_dom::sarko_run_parallel(jobs));
         }
     }
 

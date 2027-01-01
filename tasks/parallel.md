@@ -54,4 +54,26 @@ Gates: browser --selftest (cross-process restore of Wikipedia), --jstest, --jsre
   visible one. Arenas are already per tab; the shared pieces are the renderer, the fetcher and
   the engine's `App`. Process-per-tab (`SARKO_PROCESS=1`) already isolates this at a memory
   cost: measure that cost before writing a threaded loop.
-- Off-thread: image decode at paint, stylesheet parsing, HTML preload scan.
+- Off-thread: image decode at paint, HTML preload scan.
+
+### Style sheets side by side (2027-01-01)
+Sheets that are waiting together (2 or more, 32 KB in all) are parsed on the style pool, each job
+inside the tab's arena, while the page thread waits: `App::parse_sheets` (engine.rs),
+`sarko_run_parallel` (vendor/blitz-dom stylo/traversal.rs). Sheets with `@import` or nested deeper
+than 32 stay on the page thread (`sheets.rs`: request starts, and 512 KB worker stacks).
+
+`SARKO_PARALLEL_STYLE=0` -> on, medians of 6 alternating loads, no latency, warm spare (the switch also
+turns parallel restyles off, so not all of it is the parsing):
+
+| site | first paint, ms | load, ms |
+|---|---|---|
+| github | 166 -> 126 | 721 -> 677 |
+| guardian | 361 -> 354 | 1007 -> 851 |
+| mdn | 111 -> 102 | 249 -> 221 |
+| wikipedia | 104 -> 101 | 212 -> 208 |
+
+The build before, same settings, github: first paint 155-158, load 699-722.
+
+What is left of github between first paint and load (sampled, ms): style 154 (one whole restyle of ~85
+when late sheets arrive; over half of style and layout is forced by scripts), scripts 90, layout 71,
+network handling 61, module compilation 44, css 34, paint 30.

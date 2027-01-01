@@ -49,6 +49,7 @@ pub mod editing;
 pub mod embed;
 pub mod devtools;
 pub mod engine;
+mod sheets;
 pub mod forms;
 pub mod popups;
 pub mod preboot;

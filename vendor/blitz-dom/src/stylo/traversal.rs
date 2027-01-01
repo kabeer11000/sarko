@@ -50,6 +50,38 @@ pub struct StyleArena {
 
 pub static SARKO_STYLE_ARENA: std::sync::OnceLock<StyleArena> = std::sync::OnceLock::new();
 
+/// sarko patch: run `jobs` (made outside every arena) on the style pool, each inside the calling
+/// thread's arena, and wait for all. In order on this thread where there is no pool.
+pub fn sarko_run_parallel(jobs: Vec<Box<dyn FnOnce() + Send>>) {
+    let guard = STYLE_THREAD_POOL.pool();
+    let (Some(pool), Some(a)) = (guard.as_ref(), SARKO_STYLE_ARENA.get()) else {
+        return jobs.into_iter().for_each(|job| job());
+    };
+    let _one = PARALLEL_TRAVERSAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let slot = (a.current)();
+    let mut jobs = Some(jobs);
+    (a.outside)(&mut || {
+        // A drop guard, so a panicking job flushes too.
+        struct Flush<'a>(&'a rayon::ThreadPool, fn());
+        impl Drop for Flush<'_> {
+            fn drop(&mut self) {
+                let flush = self.1;
+                self.0.broadcast(|_| flush());
+                flush();
+            }
+        }
+        let _flush = Flush(pool, a.flush);
+        pool.scope(|s| {
+            for job in jobs.take().into_iter().flatten() {
+                s.spawn(move |_| {
+                    let mut job = Some(job);
+                    (a.inside)(slot, &mut || job.take().into_iter().for_each(|job| job()));
+                });
+            }
+        });
+    });
+}
+
 impl crate::document::BaseDocument {
     pub fn resolve_stylist(&mut self, now: f64) {
         self.flush_pending_styles(); // sarko patch: lazily parsed <style> sheets

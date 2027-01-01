@@ -61,7 +61,7 @@ mod mutator;
 mod query_selector;
 pub use query_selector::SARKO_ALLOCATING_NEAR;
 // sarko patch: parallel style with per-tab arenas (tasks/parallel.md).
-pub use stylo::traversal::{SARKO_STYLE_ARENA, StyleArena};
+pub use stylo::traversal::{SARKO_STYLE_ARENA, StyleArena, sarko_run_parallel};
 mod resolve;
 /// Computation of resolved CSS property values (`getComputedStyle()`)
 mod resolved_style;
