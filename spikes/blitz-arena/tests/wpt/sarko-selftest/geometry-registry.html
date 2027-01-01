@@ -1,0 +1,31 @@
+<!doctype html>
+<title>GeometryUtils, customElementRegistry, script for/event, scroll rejections</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body style="margin:0">
+<div id="a" style="position:absolute;left:10px;top:20px;width:50px;height:40px;margin:1px;border:2px solid;padding:3px"></div>
+<div id="b" style="position:absolute;left:100px;top:100px;width:10px;height:10px"></div>
+<div id="none" style="display:none"></div>
+<script>window.ran = [];</script>
+<script for="window" event="onclick">ran.push('onclick');</script>
+<script for=" Window " event="onload()">ran.push('onload');</script>
+<script>
+test(() => {
+  const content = a.getBoxQuads({box: 'content'})[0].getBounds();
+  assert_array_equals([content.x, content.y, content.width, content.height], [16, 26, 50, 40]);
+  const p = b.convertPointFromNode({x: 0, y: 0}, a);
+  assert_array_equals([p.x, p.y], [-89, -79]);
+  assert_equals(document.convertRectFromNode(new DOMRect(0, 0, 5, 5), b).p3.x, 105);
+  assert_throws_dom('NotFoundError', () => b.convertPointFromNode({x: 0, y: 0}, none));
+}, 'box quads and conversion between elements');
+
+test(() => {
+  assert_equals(a.customElementRegistry, customElements);
+  assert_equals(document.implementation.createHTMLDocument('').body.customElementRegistry, null);
+  assert_equals(document.createElement('template').htmlFor, '');
+}, 'customElementRegistry of this and another document; template htmlFor');
+
+test(() => assert_array_equals(ran, ['onload']), 'script for/event runs only for window onload');
+
+promise_test(t => promise_rejects_js(t, TypeError, window.scrollTo({behavior: 'no'})), 'scrollTo rejects a bad behavior');
+</script>

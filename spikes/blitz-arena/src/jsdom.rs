@@ -504,6 +504,16 @@ fn script_for(p: *mut Root, id: NodeId) -> Option<Script> {
     if kind == Kind::Classic && node.attr(LocalName::from("nomodule")).is_some() {
         return None;
     }
+    // HTML "prepare the script element": the old for/event pair runs only for window onload.
+    if kind == Kind::Classic {
+        if let (Some(f), Some(event)) = (node.attr(LocalName::from("for")), node.attr(LocalName::from("event"))) {
+            let f = f.trim_matches(|c: char| c.is_ascii_whitespace());
+            let event = event.trim_matches(|c: char| c.is_ascii_whitespace());
+            if !f.eq_ignore_ascii_case("window") || !(event.eq_ignore_ascii_case("onload") || event.eq_ignore_ascii_case("onload()")) {
+                return None;
+            }
+        }
+    }
     let mut s = Script { kind, node: id.as_u64(), ..Default::default() };
     match node.attr(local_name!("src")) {
         Some(src) => s.url = Some(doc.sarko_base_url().join(src.trim()).map(|u| u.to_string()).unwrap_or_default()),
