@@ -1,5 +1,15 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 13:10: released alpha-20270101-1 (commit 9bcc8020)
+- Release script gates passed (selftest, jstest, jsrevive, live smoke on 7 real-site runs).
+  jstest's "fetch network errors / deviceMemory" check failed once, then passed 4 runs: flaky.
+- NOT run: site gate (gate.sh needs 20 GB free on E:, had under 5), bench.
+- Left out, uncommitted in the main tree (sarko-54's): Web Audio for tab processes,
+  stylesheet parallel work and invalidation.
+- Disk: E: filled to 0 during a release build with the target on E: (selftest failed on
+  "writing the snapshot failed"). Keep release targets on C:; the live smoke needs 2 GB there.
+- Speedometer like for like: Edge 14.6, sarko 6.0 (tasks/speedometer-gap.md, Results).
+
 ## 2027-01-01 10:15: WPT 95.02% raw, 95.09% corrected on d1c0fee2; pushed (NOT released)
 - Full run on the Linux VM: 366832/386047; with the timed-out files rerun alone 368031/387048.
   Scope: the runner's 9854 files, with upstream wptserve for `.py` handlers
