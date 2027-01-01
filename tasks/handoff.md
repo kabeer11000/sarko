@@ -1,5 +1,15 @@
 # Lead handoff (resume point)
 
+## 2027-01-01 06:20: WPT 94.81% on 92252e71; ae5d1950 committed, not pushed (NOT released)
+- Merged since alpha-5: Web Audio (silent in process mode until the broker side of
+  `webaudio::output::play`), editing undo/redo, focus/input, template for, DOM/forms fixes.
+- Full WPT on the Linux VM: 367023/387115. 95% needs about 740 more. Branch `wpt-next`
+  (C:/sarko-wt/next) is on the next groups.
+- ae5d1950 (early script set-up) still needs a full WPT run; watch rAF/observer/paint timing.
+- Linux only, also on the old base: `--process` 14 FAIL, `--chrome` 1 FAIL (DevTools tab).
+- Release blockers: site gate flags panes scroll-late and wikipedia revive; no bench on this set.
+- Speedometer plan: tasks/speedometer-gap.md (steps 1-4 need a Windows run).
+
 ## 2027-01-01: process per tab is the default on Windows; WebGL round (NOT released)
 - A process per tab by default (tasks/process2.md section 12), slots of 8 GiB, WebGL and 2D canvas
   close to Edge on large scenes (tasks/gpu-apis.md "Large scenes").
