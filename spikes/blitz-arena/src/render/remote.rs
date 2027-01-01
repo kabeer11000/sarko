@@ -115,6 +115,32 @@ impl Renderer {
         Some(page)
     }
 
+    /// The recorder: the animation frame `paint_document_partial` made, relative to the page.
+    pub(crate) fn take_anim(&mut self) -> Option<super::anim_layer::AnimFrame> {
+        self.anim.take()
+    }
+
+    /// The broker: of the page shown in `region` only the animated element moved; the rest of
+    /// the shown frame stays. False, with nothing painted, where that does not apply.
+    pub fn paint_page_anim(&mut self, region: (u32, u32, u32, u32), page: &Page) -> bool {
+        let (x, y, w, h) = self.device(region);
+        let Some(a) = page.anim.as_ref() else { return false };
+        if self.forget_failed() || page.size != (w, h) {
+            return false;
+        }
+        let Backend::Gpu(g) = &mut self.backend else { return false };
+        // As `paint_document_partial`; and the page shown must be this one, as layers.
+        if !g.anim_on || !g.fx || !g.layers_on || g.switched || !g.painted.is_empty() || g.layer_state.remote != Some(PAGE) || super::video::any_live() {
+            return false;
+        }
+        g.painted.push((x, y, w, h));
+        g.frame.anim = Some(arena::outside(|| a.clone().moved((0, 0), (x, y))));
+        self.partial_frame = true;
+        self.partial_frames += 1;
+        self.composited_frames += 1;
+        true
+    }
+
     /// The broker: draw the page of content process `pid` into `region`, as layers where there is
     /// a compositor for them.
     pub fn paint_page(&mut self, region: (u32, u32, u32, u32), page: &Page, pid: u32) {
@@ -172,6 +198,10 @@ impl Renderer {
             let image = render_layers::page_image(state, page.size);
             g.frame.list.page((x, y, pw, ph));
             g.frame.layers = Some(LayerFrame { shift: page.shift, band: page.band, items, size: page.size, image });
+            if let Some(a) = page.anim.as_ref().filter(|_| page.size == (w, h)) {
+                let a = a.clone().moved((0, 0), (x, y));
+                a.flat(g.frame.list.scene(a.rect));
+            }
         });
     }
 

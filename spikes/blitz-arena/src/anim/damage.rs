@@ -54,6 +54,10 @@ pub struct Frames {
     pub(crate) last: Option<(u64, Damage)>,
     /// The next paint may replace only this (old and new animated boxes; render_tab).
     pub(crate) partial: Option<Damage>,
+    /// The active tab's process sent a frame in which only its composited element moved
+    /// (App::take_remote_animation); and the next paint may replace only that.
+    pub(crate) remote_due: bool,
+    pub(crate) remote_only: bool,
 }
 
 /// Properties whose animation repaints only inside what `subtree_rect` measures (the subtree's

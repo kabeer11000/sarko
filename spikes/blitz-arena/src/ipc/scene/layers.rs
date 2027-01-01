@@ -8,6 +8,7 @@
 //! if band moves show on slow GPUs.
 
 use super::{bad, In, Out, Rx, Tx, MAX_SIDE};
+use crate::render::anim_layer::AnimFrame;
 use crate::render_fx::FxJob;
 use crate::render_layers::{hides, Body, Draw, Item, LayerFrame, MAX_PATCHES};
 use blitz_paint::FilterOp;
@@ -18,6 +19,8 @@ use vello::kurbo::{Affine, BezPath, Rect, Shape};
 use vello::peniko::Fill;
 
 pub(super) const PAGE: u32 = 0x5343_4c31; // "SCL1"
+/// The page held, with its one animated element composited (render/anim_layer.rs).
+pub(super) const ANIM: u32 = 0x5343_4131; // "SCA1"
 const MAX_ITEMS: usize = 1024;
 /// The largest texture (WebGPU's default limit, which the renderer's device has).
 const MAX_TEXTURE: u32 = 8192;
@@ -106,9 +109,16 @@ pub struct Page {
     pub band: u32,
     pub size: (u32, u32),
     pub strips: Vec<Strip>,
+    /// Drawn over the strips, which show the element where it was when they were painted.
+    pub(crate) anim: Option<AnimFrame>,
 }
 
 impl Page {
+    /// The last frame only moved its animated element.
+    pub fn animated(&self) -> bool {
+        self.anim.is_some()
+    }
+
     pub fn videos(&self) -> usize {
         self.strips.iter().filter(|s| matches!(s.what, What::Video { .. })).count()
     }
@@ -191,7 +201,74 @@ impl Tx {
     }
 }
 
+impl Tx {
+    /// Write `f` (relative to the page's region), without the parts the broker holds (`known`)
+    /// from the last frame. The number of bytes written, or None if it does not fit.
+    pub(crate) fn encode_anim(&mut self, f: &AnimFrame, known: [bool; 3], w: u32, h: u32, out: &mut [u8]) -> Option<usize> {
+        let mut o = Out { b: &mut *out, n: 0, ok: true };
+        [ANIM, w, h].into_iter().for_each(|v| o.u32(v));
+        for r in [f.rect, f.source] {
+            [r.0, r.1, r.2, r.3].into_iter().for_each(|v| o.u32(v));
+        }
+        o.u8(f.inverse.is_some() as u8);
+        f.inverse.unwrap_or_default().into_iter().for_each(|v| o.f64(v));
+        o.f32(f.alpha);
+        let mut at = o.ok.then_some(o.n)?;
+        for (i, scene) in f.scenes.iter().enumerate() {
+            *out.get_mut(at)? = !known[i] as u8;
+            at += 1;
+            if !known[i] {
+                let size = if i == 1 { f.source } else { f.rect };
+                let len = self.encode(scene, size.2, size.3, out.get_mut(at + 4..)?)?;
+                out[at..at + 4].copy_from_slice(&(len as u32).to_le_bytes());
+                at += 4 + len;
+            }
+        }
+        Some(at)
+    }
+}
+
 impl Rx {
+    /// Decode what `encode_anim` wrote, over the page `old`.
+    pub(super) fn decode_anim(&mut self, b: &[u8], mut old: Page) -> io::Result<(Page, (u32, u32))> {
+        let mut i = In(b);
+        i.u32()?;
+        let css = (i.u32()?, i.u32()?);
+        let mut rect = || -> io::Result<_> {
+            let r = (i.u32()?, i.u32()?, i.u32()?, i.u32()?);
+            let inside = r.0.checked_add(r.2).is_some_and(|x| x <= old.size.0) && r.1.checked_add(r.3).is_some_and(|y| y <= old.size.1);
+            if inside && r.2 > 0 && r.3 > 0 { Ok(r) } else { Err(bad()) }
+        };
+        let (rect, source) = (rect()?, rect()?);
+        let some = i.u8()? != 0;
+        let mut m = [0.0; 6];
+        for v in &mut m {
+            *v = i.f64()?;
+        }
+        let alpha = i.f32()?;
+        if !(0.0..=1.0).contains(&alpha) || m.iter().any(|v| !v.is_finite()) || some && Affine::new(m).determinant().abs() < 1e-9 {
+            return Err(bad());
+        }
+        let held = old.anim.take().map(|a| a.scenes);
+        let mut part = |n: usize| -> io::Result<_> {
+            if i.u8()? == 0 {
+                return held.as_ref().map(|h| h[n].clone()).ok_or_else(bad);
+            }
+            let mut scene = vello::Scene::new();
+            self.uses.clear();
+            self.decode(i.bytes()?, &mut scene)?;
+            // Filtered images are not sent with an animation frame.
+            if self.uses.is_empty() { Ok(Arc::new(scene)) } else { Err(bad()) }
+        };
+        let scenes = [part(0)?, part(1)?, part(2)?];
+        if !i.0.is_empty() {
+            return Err(bad());
+        }
+        let motion = crate::anim::throttle::Motion { quad: [0.0; 8], alpha };
+        old.anim = Some(AnimFrame { rect, source, scenes, inverse: some.then_some(m), alpha, motion });
+        Ok((old, css))
+    }
+
     /// Decode what `encode_page` wrote; items it did not send again are taken from `old`.
     pub(super) fn decode_page(&mut self, b: &[u8], old: Page) -> io::Result<(Page, (u32, u32))> {
         static VERSION: AtomicU64 = AtomicU64::new(1);
@@ -264,7 +341,7 @@ impl Rx {
         if !i.0.is_empty() {
             return Err(bad());
         }
-        Ok((Page { shift, band, size, strips }, css))
+        Ok((Page { shift, band, size, strips, anim: None }, css))
     }
 }
 
@@ -273,6 +350,33 @@ mod tests {
     use super::super::*;
     use super::*;
     use vello::peniko::Color;
+
+    #[test]
+    fn an_animated_element_comes_once_and_then_only_moves() {
+        let mut s = vello::Scene::new();
+        s.fill(Fill::NonZero, Affine::IDENTITY, Color::from_rgb8(1, 2, 3), None, &Rect::new(0.0, 0.0, 10.0, 10.0));
+        let scenes = [Arc::new(s.clone()), Arc::new(s.clone()), Arc::new(s)];
+        let frame = |alpha: f32| AnimFrame { rect: (10, 20, 30, 40), source: (12, 22, 8, 8), scenes: scenes.clone(), inverse: Some([1.0, 0.0, 0.0, 1.0, 3.0, 4.0]), alpha, motion: crate::anim::throttle::Motion { quad: [0.0; 8], alpha } };
+        let page = || Page { size: (100, 200), ..Default::default() };
+        let (mut tx, mut rx, mut buf) = (Tx::default(), Rx::new(Arc::new(Vec::new()), 0), vec![0u8; 1 << 16]);
+        let n = tx.encode_anim(&frame(0.5), [false; 3], 80, 160, &mut buf).unwrap();
+        for k in 4..n {
+            assert!(rx.decode_anim(&buf[..k], page()).is_err());
+        }
+        assert!(rx.decode_anim(&buf[..n], Page { size: (39, 200), ..Default::default() }).is_err(), "outside the page");
+        let (first, css) = rx.decode_anim(&buf[..n], page()).unwrap();
+        assert_eq!(css, (80, 160));
+        let n = tx.encode_anim(&frame(0.25), [true; 3], 80, 160, &mut buf).unwrap();
+        assert!(n < 128, "{n} bytes for a step");
+        assert!(rx.decode_anim(&buf[..n], page()).is_err(), "nothing to keep");
+        let kept = first.anim.as_ref().unwrap().scenes.clone();
+        let a = rx.decode_anim(&buf[..n], first).unwrap().0.anim.unwrap();
+        assert!(a.scenes.iter().zip(&kept).all(|(a, b)| Arc::ptr_eq(a, b)));
+        assert_eq!((a.rect, a.alpha), ((10, 20, 30, 40), 0.25));
+        // Moved to where the window shows the page, a point maps as before.
+        let m = a.moved((0, 0), (7, 9));
+        assert_eq!((m.rect, m.source, m.inverse), ((17, 29, 30, 40), (19, 31, 8, 8), Some([1.0, 0.0, 0.0, 1.0, 3.0, 4.0])));
+    }
 
     #[test]
     fn items_come_once_and_are_kept() {

@@ -21,22 +21,67 @@ use anyrender::Scene as Recording;
 use anyrender_vello::VelloScenePainter;
 use std::cell::RefCell;
 use std::hash::{BuildHasher, Hasher};
+use std::sync::Arc;
 use vello::kurbo::{Affine, Rect as KRect};
 use vello::peniko::{Color, Fill};
 use vello::wgpu;
 
 /// One composited animation frame.
+#[derive(Clone)]
 pub(crate) struct AnimFrame {
     /// The window rectangle it replaces; `below` and `above` are painted from its origin.
     pub rect: Rect,
     /// The element's own rectangle before its transform (window px); `element` starts there.
-    source: Rect,
-    scenes: [vello::Scene; 3],
+    pub source: Rect,
+    /// Below the element, the element, above it.
+    pub scenes: [Arc<vello::Scene>; 3],
     /// Window px to window px before the element's transform; None: the element has no area.
-    inverse: Option<[f64; 6]>,
-    alpha: f32,
+    pub inverse: Option<[f64; 6]>,
+    pub alpha: f32,
     /// Where the element is this frame (anim/throttle.rs).
     pub motion: crate::anim::throttle::Motion,
+}
+
+impl AnimFrame {
+    /// The same frame in coordinates of which (x, y) is (`to.0`, `to.1`) here: a page process's
+    /// frame (ipc/scene/layers.rs) is relative to the page's region.
+    pub fn moved(mut self, from: (u32, u32), to: (u32, u32)) -> AnimFrame {
+        let at = |r: Rect| (r.0 - from.0 + to.0, r.1 - from.1 + to.1, r.2, r.3);
+        (self.rect, self.source) = (at(self.rect), at(self.source));
+        let d = vello::kurbo::Vec2::new(to.0 as f64 - from.0 as f64, to.1 as f64 - from.1 as f64);
+        self.inverse = self.inverse.map(|m| (Affine::translate(d) * Affine::new(m) * Affine::translate(-d)).as_coeffs());
+        self.motion.quad.chunks_exact_mut(2).for_each(|p| (p[0], p[1]) = (p[0] + d.x, p[1] + d.y));
+        self
+    }
+
+    /// What each part draws, with its size.
+    pub fn hashes(&self) -> [u64; 3] {
+        std::array::from_fn(|i| {
+            let size = if i == 1 { self.source } else { self.rect };
+            let mut h = foldhash::fast::FixedState::default().build_hasher();
+            scene_hash(&mut h, &self.scenes[i]);
+            h.write_u32(size.2);
+            h.write_u32(size.3);
+            h.finish()
+        })
+    }
+
+    /// Draw it with vello, for a frame that is painted whole.
+    pub fn flat(&self, into: &mut vello::Scene) {
+        let r = |r: Rect| KRect::new(r.0 as f64, r.1 as f64, (r.0 + r.2) as f64, (r.1 + r.3) as f64);
+        let at = |r: Rect| Affine::translate((r.0 as f64, r.1 as f64));
+        into.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &r(self.rect));
+        into.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &r(self.rect));
+        into.append(&self.scenes[0], Some(at(self.rect)));
+        if let Some(m) = self.inverse {
+            let m = Affine::new(m).inverse();
+            into.push_layer(Fill::NonZero, vello::peniko::Mix::Normal, self.alpha, m, &r(self.source));
+            into.append(&self.scenes[1], Some(m * at(self.source)));
+            into.pop_layer();
+        }
+        into.append(&self.scenes[2], Some(at(self.rect)));
+        into.pop_layer();
+    }
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
@@ -99,7 +144,7 @@ pub(crate) fn paint(
         let scene = |cmds: Vec<RenderCommand>, at: Rect| {
             let mut s = vello::Scene::new();
             Recording { tolerance: 0.1, commands: cmds }.replay(&mut VelloScenePainter::new(&mut s), Affine::translate((-(at.0 as f64), -(at.1 as f64))));
-            s
+            Arc::new(s)
         };
         let k = d.matrix.as_coeffs();
         let at = |x: f64, y: f64| [k[0] * x + k[2] * y + k[4], k[1] * x + k[3] * y + k[5]];
@@ -199,13 +244,8 @@ impl AnimLayers {
             all.write_u64(v.to_bits());
         }
         all.write_u32(f.alpha.to_bits());
-        for (i, scene) in f.scenes.iter().enumerate() {
+        for (i, (scene, hash)) in f.scenes.iter().zip(f.hashes()).enumerate() {
             let size = if i == 1 { f.source } else { f.rect };
-            let mut h = hasher.build_hasher();
-            scene_hash(&mut h, scene);
-            h.write_u32(size.2);
-            h.write_u32(size.3);
-            let hash = h.finish();
             all.write_u64(hash);
             if self.parts[i].as_ref().is_some_and(|(old, _)| *old == hash) {
                 continue;

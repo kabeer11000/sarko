@@ -294,7 +294,13 @@ impl App {
         tabs.set_dpr(self.scale() as f32);
         tabs.active = active.unwrap_or(usize::MAX);
         let (chrome, frame) = tabs.pump();
-        self.content_dirty |= frame;
+        // Only its animated element moved: a host that paints those apart does it when ready.
+        let anim = active.and_then(|j| tabs.tabs[j].page.as_ref()).is_some_and(|p| p.animated());
+        if frame && anim && self.anim_frames.split && !self.content_dirty {
+            self.anim_frames.remote_due = true;
+        } else {
+            self.content_dirty |= frame;
+        }
         self.chrome_dirty |= chrome;
         if let Some(j) = active {
             tabs.request_frame(j);
@@ -392,6 +398,7 @@ impl App {
         }
         let id = self.tabs[i].id;
         self.remote_with(i, |tabs, j| tabs.painted(j));
+        let anim_only = std::mem::take(&mut self.anim_frames.remote_only);
         let Some(mut r) = self.renderer.take() else {
             // Legacy in-arena raster (no renderer): pixels only.
             if let Some(t) = self.remote_tab(i) {
@@ -413,7 +420,9 @@ impl App {
                 let scene = t.scene.as_ref().expect("scene");
                 let pid = t.proc.as_ref().map_or(0, |c| c.child.pid);
                 if let Some(page) = &t.page {
-                    r.paint_page(region, page, pid);
+                    if !(anim_only && r.paint_page_anim(region, page)) {
+                        r.paint_page(region, page, pid);
+                    }
                     self.renderer = Some(r);
                     return true;
                 }

@@ -607,7 +607,7 @@ impl Tabs {
                         frame |= i == self.active;
                     }
                     Msg::Frame { scene: bytes, .. } => {
-                        c.moves = c.next_moves.take().unwrap_or((Err("no-page-state"), c.sent));
+                        let moves = c.next_moves.take();
                         let mut s = t.scene.take().unwrap_or_default();
                         static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                         t.frame_id = FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -618,6 +618,10 @@ impl Tabs {
                                 (t.frame_w, t.frame_h) = (w, h);
                             }
                             Err(e) => t.note = format!("bad frame from the content process: {e}"),
+                        }
+                        // An animation frame leaves the page where it is, and says nothing.
+                        if moves.is_some() || t.page.as_ref().is_none_or(|p| !p.animated()) {
+                            c.moves = moves.unwrap_or((Err("no-page-state"), c.sent));
                         }
                         c.unpainted = self.defer && i == self.active;
                         c.flight.busy.store(c.unpainted, SeqCst);

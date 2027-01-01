@@ -423,3 +423,32 @@ Remaining: Space waits for a busy process (its text is sent before the key); a s
 sent within the first 100 ms of a stall shows only when the page answers; Shift+Space in a tab
 process scrolls down (`text_input` sends no modifiers); boxes that scroll themselves, horizontal
 scrolling and fixed backgrounds, as for local pages.
+
+## Composited animations for pages in tab processes (2027-01-01)
+
+An animated transform or opacity made the page's process record and send the page for every frame.
+Now it sends the three parts (below, the element, above) once and then only the matrix and alpha
+(`ipc/scene/layers.rs`, tag `SCA1`); the browser composites them (`render/anim_layer.rs`), and draws
+such frames only when one is due and the window is neither minimized nor covered
+(`api/host.rs` `take_remote_animation`).
+
+Site gate, the build before against this one, one run each, minutes apart:
+
+| idle CPU, ms/s | before | after | Edge |
+|---|---|---|---|
+| wikipedia | 85.7 | 18.6 | 16.8 |
+| panes | 315.8 | 189.4 | 182.9 |
+
+Panes late 2.6% and anim p95 32 ms did not move; revive identical on both. Check: `--process` "an
+animated element moves without the page" (0 pixels off), `ipc::scene` tests.
+
+Remaining: a page with filter jobs, or with live video in the same process as the renderer, still
+redraws whole.
+
+## Paint order: a positioned box could cover its own contents (2027-01-01)
+
+Google's sign-in card hid its buttons and the field outline. With a fixed box further down, a
+`z-index: auto` box hands its positioned descendants to an ancestor (`hoisted_through`,
+`vendor/blitz-dom/src/layout/paint_tree.rs`); inside a plain box it was listed after them, so its
+background was painted over them. Check: `tests/js.html` "a positioned box with a fixed box inside
+paints under its own content".

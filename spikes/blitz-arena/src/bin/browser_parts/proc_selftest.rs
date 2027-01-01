@@ -332,6 +332,38 @@ fn gpu(exe: &Path, dir: &Path, scratch: &Path, files: &blitz_arena::engine::File
         check(&format!("gpu: tab {i} scene rastered by the broker matches the content process's raster"), px.len() == cpu.len() && share < 0.03);
     }
     check("gpu: the page's filters came as operations", tabs.tabs[2].page.as_ref().is_some_and(|p| p.strips.iter().any(|s| matches!(s.what, blitz_arena::ipc::scene::layers::What::Backdrop { .. })) && p.strips.iter().any(|s| s.filters.len() >= 3)));
+    // An animation that only moves one element: its parts come once, then matrix and opacity, and
+    // the compositor shows what a whole paint does (edges are resampled, as in `--anim`).
+    let i = tabs.open(&format!("file:///{}", blitz_arena::tests_dir().join("anim-pulse.html").display().to_string().replace('\\', "/")));
+    tabs.active = i;
+    let (mut composited, mut worst, mut shown) = (0, 0, 0);
+    let t0 = Instant::now();
+    while composited < 10 && t0.elapsed() < Duration::from_secs(20) {
+        tabs.pump();
+        tabs.request_frame(i);
+        let t = &tabs.tabs[i];
+        if t.frame_id == shown {
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        shown = t.frame_id;
+        let Some(page) = &t.page else { continue };
+        let region = (0, CHROME_H as u32, w, h);
+        let alone = r.paint_page_anim(region, page);
+        let moved = alone.then(|| r.present().map(|p| p.to_vec())).flatten();
+        // Twice: a frame that overflows vello's first buffers is held back.
+        for _ in 0..2 {
+            r.paint_page(region, page, 0);
+            let whole = r.present().map(|p| p.to_vec()).unwrap_or_default();
+            r.take_repaint();
+            if let Some(m) = moved.as_ref().filter(|m| m.len() == whole.len()) {
+                let off = m.iter().zip(&whole).filter(|(a, b)| (0..3).any(|k| ((**a >> (8 * k)) & 255).abs_diff((**b >> (8 * k)) & 255) > 64)).count();
+                (composited, worst) = (composited + 1, worst.max(off));
+                break;
+            }
+        }
+    }
+    check(&format!("gpu: an animated element moves without the page ({composited} frames, at most {worst} pixels off; {})", tabs.tabs[i].note), composited >= 10 && worst <= 40);
     let i = tabs.open(&page("checks.html"));
     tabs.active = i;
     let t = wait_title(&mut tabs, i, "checks|");

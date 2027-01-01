@@ -78,6 +78,14 @@ impl App {
         self.anim_frames.split = true;
     }
 
+    /// As `take_animation_frame` for a page in another process: the frame it sent is due for a paint now.
+    pub fn take_remote_animation(&mut self) {
+        if std::mem::take(&mut self.anim_frames.remote_due) {
+            self.anim_frames.remote_only = !self.content_dirty && !self.chrome_dirty;
+            self.content_dirty = true;
+        }
+    }
+
     /// Start the frame a CSS animation is due: dirty only while the animation is in view.
     pub fn take_animation_frame(&mut self) {
         self.anim_frames.due = false;

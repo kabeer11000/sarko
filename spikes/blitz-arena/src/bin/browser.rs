@@ -1886,6 +1886,9 @@ fn run() {
             anim_only = true;
             app.app.take_animation_frame();
         }
+        if ready && !minimized && !covered {
+            app.app.take_remote_animation();
+        }
         if anim_only && !app.app.content_dirty {
             throttle.idle(); // outside the viewport: no frame, events at the usual rate
         }

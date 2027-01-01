@@ -606,10 +606,15 @@ impl Rx {
         let b = self.decode_filters(b)?;
         self.uses.clear();
         let old = page.take();
-        let size = if In(b).u32()? == layers::PAGE {
+        let tag = In(b).u32()?;
+        let size = if tag == layers::PAGE || tag == layers::ANIM {
             scene.reset();
             overs.clear();
-            let (new, size) = self.decode_page(b, old.unwrap_or_default())?;
+            let (new, size) = match old {
+                Some(old) if tag == layers::ANIM => self.decode_anim(b, old)?,
+                old if tag == layers::PAGE => self.decode_page(b, old.unwrap_or_default())?,
+                _ => return Err(bad()),
+            };
             *page = Some(new);
             size
         } else {

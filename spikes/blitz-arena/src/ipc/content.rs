@@ -195,6 +195,12 @@ struct Proc {
     unanswered: bool,
     /// The broker's device scale (page_op::SCALE).
     dpr: f64,
+    /// Where a frame due only to CSS animations paints, until the broker asks for it.
+    anim: Option<crate::anim::damage::Damage>,
+    /// The broker holds this page as layers, without videos; and the parts of the last animation
+    /// frame over it (render_layers.rs `scene_hash`).
+    layered: bool,
+    parts: Option<[u64; 3]>,
     /// Wheel turns and key presses received (`Msg::Took`).
     turns: u32,
     /// CSS px of scroll applied that the broker's render thread showed first (`Msg::Alone`).
@@ -315,7 +321,7 @@ pub fn main(a: &[String], top: usize) {
     reply(Msg::Ready { backend, fonts, init_us, probe: probe(&confined) });
 
     let scratch = vec![0u32; app.w * app.insets.top];
-    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, unanswered: false, dpr: 1.0, turns: 0, got: 0.0, found: 0, devtools: None, posts: Vec::new() };
+    let mut p = Proc { app, section, scratch, mods: Mods::default(), pointer: None, scroll: 0.0, moved: None, turned: None, merged: Instant::now(), dirty_sent: false, other: None, scene_tx: Default::default(), scene_too_big: false, leaving: false, unanswered: false, dpr: 1.0, anim: None, layered: false, parts: None, turns: 0, got: 0.0, found: 0, devtools: None, posts: Vec::new() };
     p.app.split_animation_frames(); // paced below, as browser.rs does
     let mut next_anim = 0.0;
     let mut seen = Seen::default();
@@ -407,8 +413,15 @@ pub fn main(a: &[String], top: usize) {
         // that move less than can be seen (anim/throttle.rs), which needs the compositor's motion.
         let now = crate::jsdom::now_ms();
         if p.app.anim_frames.due && !p.app.content_dirty && !p.dirty_sent && p.app.visible && now >= next_anim {
+            p.app.chrome_dirty = false; // there is none here, and it means a whole frame
             p.app.take_animation_frame();
-            p.app.anim_frames.partial = None; // a scene is always whole
+            // Sent like that unless the page changes before the broker asks (`Render`).
+            p.anim = p.app.anim_frames.partial.take().filter(|_| p.layered);
+            if p.anim.is_some() {
+                p.app.content_dirty = false;
+                p.dirty_sent = true;
+                reply(Msg::Dirty);
+            }
             let period = crate::vsync::period_ms();
             next_anim = now + if p.app.anim_frames.calm { period.max(1000.0 / crate::anim::damage::CALM_FPS) } else { period };
         }
@@ -726,7 +739,9 @@ impl Proc {
                 if !scene {
                     self.pull_canvases();
                 }
+                let anim = self.anim.take();
                 let app = &mut self.app;
+                app.anim_frames.partial = anim.filter(|_| scene && self.layered && !app.content_dirty);
                 app.content_dirty = false; // before: the paint may ask for another
                 app.render_content(&mut self.scratch);
                 self.dirty_sent = false;
@@ -745,8 +760,21 @@ impl Proc {
                         css.append(scene, Some(to_css));
                         css
                     };
+                    if let Some(a) = r.take_anim() {
+                        let parts = a.hashes();
+                        let held = self.parts.unwrap_or_default();
+                        let n = self.scene_tx.encode_anim(&a, std::array::from_fn(|i| self.parts.is_some() && held[i] == parts[i]), w as u32, h as u32, out);
+                        r.present();
+                        if let Some(n) = n {
+                            self.parts = Some(parts);
+                            return reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: n as u32 });
+                        }
+                        return err("an animated element does not fit the section".into());
+                    }
                     let (jobs, keeps) = r.take_filters();
                     let page = r.take_page();
+                    self.parts = None;
+                    self.layered = page.as_ref().is_some_and(|p| !p.items.iter().any(|i| matches!(i.body, crate::render_layers::Body::Video { .. })));
                     let layers = page.is_some();
                     let n = self.scene_tx.encode_filters(&jobs, &keeps, out).and_then(|at| {
                         let out = &mut out[at..];
@@ -782,6 +810,7 @@ impl Proc {
                     self.pull_canvases();
                     self.app.render_content(&mut self.scratch);
                 }
+                (self.parts, self.layered) = (None, false);
                 let s = self.pixel_scale();
                 if self.app.renderer.as_ref().is_some_and(|r| r.scale() != s) {
                     self.rescale(s);

@@ -68,6 +68,9 @@ pub enum Want {
 /// The recorder paints pages as layers (SARKO_LAYERS=0, SARKO_GPU_FX=0: as one scene, A/B).
 static PAGE_LAYERS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| crate::render_fx::on() && std::env::var("SARKO_LAYERS").as_deref() != Ok("0"));
 
+/// Compositor animation (render/anim_layer.rs); SARKO_ANIM_LAYER=0 turns it off (A/B).
+static ANIM_LAYER: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SARKO_ANIM_LAYER").as_deref() != Ok("0"));
+
 pub struct Renderer {
     /// The frame being built (`resolve` is added by the caller); moved to `last` by present().
     pub stats: FrameStats,
@@ -109,6 +112,10 @@ pub struct Renderer {
     /// The recorder's page as layers, with its place in the window (render/remote.rs `take_page`).
     page: Option<(render_layers::LayerFrame, (u32, u32))>,
     page_state: render_layers::State,
+    /// The recorder's composited animation frame (`take_anim`), and the page region and rectangle
+    /// of the last one.
+    anim: Option<anim_layer::AnimFrame>,
+    anim_last: Option<((u32, u32, u32, u32), (u32, u32, u32, u32))>,
 }
 
 enum Backend {
@@ -240,7 +247,7 @@ impl Renderer {
             Backend::Cpu(_) => "cpu (vello_cpu)",
             Backend::Scene(_) => "scene (rastered by the broker)",
         };
-        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None, filters: Default::default(), page: None, page_state: Default::default() };
+        let mut r = Renderer { stats: FrameStats::default(), last: FrameStats::default(), render_last: RenderTimes::default(), backend, mirror: Default::default(), fx: Default::default(), frame: Vec::new(), w, h, scale: 1.0, name, partial_frame: false, partial_frames: 0, composited_frames: 0, motion: None, kept: Vec::new(), video_cut: None, filters: Default::default(), page: None, page_state: Default::default(), anim: None, anim_last: None };
         r.frame = r.new_frame();
         r
     }
@@ -476,6 +483,7 @@ impl Renderer {
                 if self.page.take().is_some() {
                     self.page_state.reset(); // never sent
                 }
+                (self.anim, self.anim_last) = (None, None);
                 if *PAGE_LAYERS && h >= render_layers::MIN_HEIGHT {
                     let (jobs, keeps) = &mut self.filters;
                     self.page = render_layers::paint(&mut self.page_state, doc, scale, (w, h), &self.mirror, &self.fx, keeps, jobs, true).map(|p| (p, (x, y)));
@@ -626,10 +634,14 @@ impl Renderer {
         if self.forget_failed() {
             return false;
         }
-        let Backend::Gpu(g) = &mut self.backend else { return false };
+        let free = match &self.backend {
+            Backend::Gpu(g) => !g.switched && g.painted.is_empty(),
+            Backend::Scene(s) => s.encoding().is_empty() && self.page.is_none(),
+            Backend::Cpu(_) => false,
+        };
         // ponytail: a partial repaint drops the video from the render thread's composite until
         // the next whole frame, so pages playing video repaint whole.
-        if w == 0 || h == 0 || g.switched || !g.painted.is_empty() || video::any_live() {
+        if w == 0 || h == 0 || !free || video::any_live() {
             return false;
         }
         // Device px relative to the region, a pixel of margin, inside the region.
@@ -642,20 +654,39 @@ impl Renderer {
         }
         let t0 = std::time::Instant::now();
         let (cx, cy, cw, ch) = (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+        // The union with the last frame's rectangle: it settles after one cycle, and the parts
+        // are then painted the same every frame.
+        let grown = |last: Option<((u32, u32, u32, u32), (u32, u32, u32, u32))>| {
+            let dmg = (x + cx, y + cy, cw, ch);
+            let Some((_, (ax, ay, aw, ah))) = last.filter(|(r, _)| *r == (x, y, w, h)) else { return dmg };
+            let (l, t) = (dmg.0.min(ax), dmg.1.min(ay));
+            (l, t, (dmg.0 + dmg.2).max(ax + aw) - l, (dmg.1 + dmg.3).max(ay + ah) - t)
+        };
+        // A page process composites nothing itself: its broker does (ipc/scene/layers.rs).
+        if let Backend::Scene(_) = &self.backend {
+            let Some((node, grow)) = crate::anim::damage::composited(doc).filter(|_| *ANIM_LAYER && crate::render_fx::on()) else { return false };
+            let a = arena::outside(|| {
+                // Filter jobs stay for the whole frame painted instead, which draws their images.
+                let (jobs, keeps) = &mut self.filters;
+                let a = anim_layer::paint(doc, scale, (x, y, w, h), grown(self.anim_last), node, grow * scale, &self.mirror, &self.fx, jobs, keeps)?;
+                // ponytail: an element with filtered images near it goes as a whole frame.
+                (jobs.is_empty() && keeps.is_empty()).then_some(a)
+            });
+            let Some(a) = a else { return false };
+            self.anim_last = Some(((x, y, w, h), a.rect));
+            self.anim = Some(arena::outside(|| a.moved((x, y), (0, 0))));
+            self.partial_frame = true;
+            self.partial_frames += 1;
+            self.composited_frames += 1;
+            return true;
+        }
+        let Backend::Gpu(g) = &mut self.backend else { return false };
         if g.anim_on
             && g.fx
             && let Some((node, grow)) = crate::anim::damage::composited(doc)
         {
             let composited = arena::outside(|| {
-                // The union with the last frame's rectangle: it settles after one cycle, and
-                // the parts are then painted the same every frame.
-                let mut dmg = (x + cx, y + cy, cw, ch);
-                if let Some((r, (ax, ay, aw, ah))) = g.anim_rect
-                    && r == (x, y, w, h)
-                {
-                    let (l, t) = (dmg.0.min(ax), dmg.1.min(ay));
-                    dmg = (l, t, (dmg.0 + dmg.2).max(ax + aw) - l, (dmg.1 + dmg.3).max(ay + ah) - t);
-                }
+                let dmg = grown(g.anim_rect);
                 let Frame { jobs, keeps, .. } = &mut g.frame;
                 let a = anim_layer::paint(doc, scale, (x, y, w, h), dmg, node, grow * scale, &self.mirror, &self.fx, jobs, keeps)?;
                 g.anim_rect = Some(((x, y, w, h), a.rect));
@@ -793,6 +824,7 @@ impl Renderer {
                 s.reset();
                 self.video_cut = None;
                 self.filters = Default::default();
+                self.anim = None;
                 if self.page.take().is_some() {
                     self.page_state.reset();
                 }
