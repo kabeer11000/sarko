@@ -377,3 +377,15 @@ and the same pixels as drawing everything).
 Remaining: a band move still draws scrolled items whole between processes (the ring would have to be
 rebuilt from the kept scene), and items are matched by index, so one appearing or leaving redraws those
 after it (a third of all rows drawn on Panes, 24 of 730 frames).
+
+## 2027-01-01: pages in tab processes ran at scale 1
+A spare process ignored `page_op::SCALE` (it has no page yet), so at a window scale other than 1
+each page opened in one was laid out and drawn at scale 1: blurry, and cheaper than it should be.
+Frames sent as pixels (no GPU, or not up yet) were at scale 1 too, so a restored page was laid out
+twice. Now a spare takes the scale, and pixel frames are device px (ipc/content.rs `pixel_scale`).
+Check: `--process` "a page in a spare process has the window's scale", "pixel frames ...".
+Site gate at 1.25 after it: revive identical on panes, wikipedia, github, guardian, mdn.
+Gate numbers of process mode from before may be at scale 1. Panes (row patches, 225 idle above) is
+really: idle 301-332 ms/s (Edge 183), late 6.6-8.7%, p95 22-27 ms, 1.33-1.37 GB private after scroll.
+Two `bash` processes of an editor plugin at 100% of a core each gave 7-18% late frames on every
+site in one run; look for them before believing a gate run.

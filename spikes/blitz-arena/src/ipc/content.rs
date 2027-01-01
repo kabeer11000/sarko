@@ -193,7 +193,7 @@ struct Proc {
     leaving: bool,
     /// A navigation was taken and no State has gone out since.
     unanswered: bool,
-    /// The broker's device scale (page_op::SCALE); frames sent as pixels stay at 1.
+    /// The broker's device scale (page_op::SCALE).
     dpr: f64,
     /// Index of the current find-in-page match (doc_query.rs `find`).
     found: usize,
@@ -509,7 +509,13 @@ impl Proc {
         let (w, h) = (self.app.w as u32, self.app.h as u32);
         let r = self.other.take().unwrap_or_else(|| if scene { Renderer::recorder(w, h) } else { Renderer::offscreen(Want::Cpu, w, h) });
         self.other = self.app.renderer.replace(r);
-        self.rescale(if scene { self.dpr } else { 1.0 });
+        self.rescale(if scene { self.dpr } else { self.pixel_scale() });
+    }
+
+    /// The scale of frames sent as pixels: the window's, or 1 when the section cannot hold that.
+    fn pixel_scale(&self) -> f64 {
+        let px = self.app.w as f64 * self.dpr * self.app.h as f64 * self.dpr;
+        if px * 4.0 <= self.section.len as f64 { self.dpr } else { 1.0 }
     }
 
     /// Pixel frames need the WebGL canvases' pixels, which the broker has.
@@ -628,6 +634,11 @@ impl Proc {
                 self.leaving = true;
                 app.go(0, delta as isize)
             }
+            // Also to a spare, which has no page yet: the page it gets starts at this scale.
+            Msg::Page { op: page_op::SCALE, n, .. } => {
+                self.dpr = (n as f64).clamp(0.5, 5.0);
+                self.rescale(self.dpr);
+            }
             Msg::Page { op, n, text } if live => match op {
                 page_op::STOP => {
                     self.leaving = true;
@@ -667,10 +678,6 @@ impl Proc {
                 page_op::EVAL => {
                     let text = crate::forms::selftest::eval(app, &text);
                     reply(Msg::PageData { op, flag: false, text });
-                }
-                page_op::SCALE => {
-                    self.dpr = (n as f64).clamp(0.5, 5.0);
-                    self.rescale(self.dpr);
                 }
                 _ => {}
             },
@@ -746,11 +753,9 @@ impl Proc {
                     self.pull_canvases();
                     self.app.render_content(&mut self.scratch);
                 }
-                let app = &mut self.app;
-                if app.renderer.as_ref().is_some_and(|r| r.scale() != 1.0) {
-                    // Pixels (no GPU in the broker any more) are sent at CSS size.
-                    self.rescale(1.0);
-                    self.dpr = 1.0;
+                let s = self.pixel_scale();
+                if self.app.renderer.as_ref().is_some_and(|r| r.scale() != s) {
+                    self.rescale(s);
                 }
                 let app = &mut self.app;
                 if app.content_dirty {
@@ -758,9 +763,16 @@ impl Proc {
                     app.content_dirty = false;
                 }
                 let Some(frame) = app.renderer.as_mut().and_then(|r| r.present()) else { return err("no frame".into()) };
-                // Safety: Resize keeps w * h within the section, which holds section.len bytes.
+                // Device pixels; the broker knows the scale from the size (remote.rs).
+                let px = |v: usize| (v as f64 * s).round() as usize;
+                let (top, w) = (px(app.insets.top), px(app.w));
+                let h = px(app.h) - top;
+                if w * h * 4 > self.section.len || frame.len() < (top + h) * w {
+                    return err("the frame does not fit its section".into());
+                }
+                // Safety: w * h pixels fit in the section (checked above), mapped while self lives.
                 let out = unsafe { std::slice::from_raw_parts_mut(self.section.ptr as *mut u32, w * h) };
-                out.copy_from_slice(&frame[app.insets.top * w..app.insets.top * w + w * h]);
+                out.copy_from_slice(&frame[top * w..(top + h) * w]);
                 reply(Msg::Frame { w: w as u32, h: h as u32, us: t0.elapsed().as_micros() as u64, scene: 0 });
             }
             Msg::Hibernate { durable, file } if live => {

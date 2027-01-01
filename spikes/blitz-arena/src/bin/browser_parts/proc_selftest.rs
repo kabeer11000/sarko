@@ -370,6 +370,24 @@ fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(
     let t = wait_title(tabs, k, "k|");
     check(&format!("a page in a prepared spare: its clocks start at the navigation ({t})"), t == "k|true|true|true|1");
 
+    // The scale is told to the waiting spare, and a frame may still be asked for as pixels (the
+    // GPU comes up meanwhile): the page and its scenes are at that scale all the same.
+    tabs.set_dpr(1.25);
+    let d = tabs.open(&format!("{base}/ratio"));
+    tabs.active = d;
+    let first = wait_title(tabs, d, "r|");
+    settle(tabs, d);
+    let wide = tabs.tabs[d].frame_w;
+    check(&format!("pixel frames are drawn at the window's scale ({wide} for 800)"), wide == 1000);
+    tabs.gpu = true;
+    tabs.tabs[d].dirty = true;
+    tabs.request_frame(d);
+    let t = wait_title(tabs, d, "r|1.25");
+    check(&format!("a page in a spare process has the window's scale, pixels first or not ({first}, {t})"), first == "r|1.25" && t == "r|1.25");
+    tabs.gpu = false;
+    tabs.set_dpr(1.0);
+    tabs.close(d);
+
     let a = tabs.open(&format!("{base}/auth"));
     let t0 = Instant::now();
     let mut asked = None;
@@ -516,6 +534,7 @@ pub fn serve(mut s: TcpStream) {
         }
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
+        "/ratio" => ("200 OK", "text/html", "", "<!doctype html><title>x</title><script>document.title = 'r|' + devicePixelRatio; setInterval(() => document.title = 'r|' + devicePixelRatio, 50);</script>".to_string()),
         "/clock" => ("200 OK", "text/html", "", "<title>x</title><script>const n = performance.getEntriesByType('navigation');
 document.title = ['k', Date.now() - performance.timeOrigin < 2000, document.timeline.currentTime < 2000, n[0].responseStart < 2000, n.length].join('|');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),

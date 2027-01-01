@@ -134,7 +134,7 @@ pub struct Tabs {
     cap: usize,
     /// Ask processes for scenes this process rasters on its GPU (ipc/scene.rs) instead of pixels.
     pub gpu: bool,
-    /// The window's device scale; new processes start with it (1 without a GPU).
+    /// The window's device scale; new processes start with it.
     pub dpr: f32,
     /// This process's font-pack mapping: scenes refer to pack fonts by address.
     pub pack: std::sync::Arc<Vec<&'static [u8]>>,

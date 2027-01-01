@@ -247,7 +247,7 @@ impl App {
             tabs.tabs.iter_mut().for_each(|t| t.dirty = true);
         }
         tabs.resize(vw, vh);
-        tabs.set_dpr(if gpu { self.scale() as f32 } else { 1.0 });
+        tabs.set_dpr(self.scale() as f32);
         tabs.active = active.unwrap_or(usize::MAX);
         let (chrome, frame) = tabs.pump();
         self.content_dirty |= frame;
@@ -388,7 +388,11 @@ impl App {
                 }
             }
             Some(t) if t.frame_w > 0 && t.frame.len() >= (t.frame_w * t.frame_h) as usize => {
-                // Pixels are CSS px: scale to the device (nearest; the CPU renderer only).
+                // Pixels: device px at this scale, or CSS px (an older engine, or a view larger
+                // than its section), scaled up (nearest). ponytail: told apart by the width, so a
+                // frame older than a resize of over 10% may show stretched until the next one.
+                let (css, device) = (region.2 as f64, s);
+                let s = if (t.frame_w as f64 - css * s).abs() <= (t.frame_w as f64 - css).abs() { 1.0 } else { s };
                 let (w, h) = ((t.frame_w as f64 * s) as usize, (t.frame_h as f64 * s) as usize);
                 let mut rgba = Vec::with_capacity(w * h * 4);
                 for y in 0..h {
@@ -400,7 +404,7 @@ impl App {
                 }
                 let img = vello::peniko::ImageData { data: rgba.into(), format: vello::peniko::ImageFormat::Rgba8, alpha_type: vello::peniko::ImageAlphaType::Alpha, width: w as u32, height: h as u32 };
                 r.fill(region, 0xffffff);
-                r.draw_image(&img, region.0 as f64 * s, region.1 as f64 * s);
+                r.draw_image(&img, region.0 as f64 * device, region.1 as f64 * device);
             }
             t => r.fill(region, if t.is_some_and(|t| t.proc.is_some()) { 0xffffff } else { 0xe8e8ec }),
         }

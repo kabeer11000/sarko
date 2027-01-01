@@ -493,9 +493,6 @@ fn selftest_run(app: &mut Browser, child: bool) {
         let doc = &root.doc;
         let results = doc.get_element_by_id("results").and_then(|n| doc.get_node(n)).map(|n| n.text_content()).unwrap_or_default();
         println!("title: {}", app.app.tabs[0].title);
-        for line in results.split("PASS").flat_map(|s| s.split("FAIL ")) {
-            let _ = line;
-        }
         println!("results: {}", results.replace("PASS", "\n  PASS").replace("FAIL", "\n  FAIL"));
         println!("js errors: {}", root.js.errors);
         let (ms, bytes) = app.app.sleep(0).expect("hibernate with JS state");
