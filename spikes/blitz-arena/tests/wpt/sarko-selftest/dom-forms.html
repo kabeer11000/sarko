@@ -23,6 +23,16 @@ test(() => {
   assert_throws_dom('HierarchyRequestError', () => d.appendChild(d.createTextNode('t')));
 }, 'a document takes one element and no text');
 
+test(() => {
+  const d = new Document();
+  for (const k of ['append', 'prepend', 'replaceChildren']) {
+    assert_false(Object.prototype.hasOwnProperty.call(d, k), k + ' is inherited');
+    d[k]();
+  }
+  d.append(d.createElement('a'));
+  assert_throws_dom('HierarchyRequestError', () => d.append(d.createElement('b')));
+}, 'an XML document inherits the child members, and they take no arguments');
+
 promise_test(async () => {
   const parent = document.createElement('div'), child = parent.appendChild(document.createElement('p'));
   const seen = [];

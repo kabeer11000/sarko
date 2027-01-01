@@ -751,6 +751,16 @@
   const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'createNodeIterator', 'getElementById', 'getElementsByTagName'];
   const owner = globalThis.__sarko_owner;
   delete globalThis.__sarko_owner;
+  const childRules = new WeakMap(); // made document -> its checks
+  // Once per call: replaceChild and prepend go through insertBefore, mid-way.
+  let inside = false;
+  const guarded = (k, plain) => function (...a) {
+    const rules = !inside && childRules.get(this);
+    if (!rules) return plain().apply(this, a);
+    rules[k](...a);
+    inside = true;
+    try { return plain().apply(this, a); } finally { inside = false; }
+  };
   const asDocument = (d, contentType, url = 'about:blank') => {
     const root = d.root;
     const HTML = 'http://www.w3.org/1999/xhtml';
@@ -835,17 +845,10 @@
         if (types.some((t) => t === 9 || t === 3 || t === 4) || types.filter((t) => t === 1).length > 1 || types.filter((t) => t === 10).length > 1 || (el >= 0 && at > el)) throw new DOMException('A document takes one element and one doctype, the doctype first.', 'HierarchyRequestError');
       },
     };
-    // Once per call: replaceChild and prepend go through insertBefore, mid-way.
-    let inside = false;
+    childRules.set(root, check);
     for (const k in check) {
       const plain = root[k];
-      if (typeof plain !== 'function') continue;
-      props[k] = { value(...a) {
-        if (inside) return plain.apply(this, a);
-        check[k](...a);
-        inside = true;
-        try { return plain.apply(this, a); } finally { inside = false; }
-      }, writable: true, configurable: true };
+      if (typeof plain === 'function') props[k] = { value: guarded(k, () => plain), writable: true, configurable: true };
     }
     Object.defineProperties(root, props);
     return root;
@@ -871,6 +874,12 @@
     while (P && !(p = Object.getOwnPropertyDescriptor(P, k))) P = Object.getPrototypeOf(P);
     if (p && !(k in XMLDocument.prototype)) Object.defineProperty(XMLDocument.prototype, k, p);
   }
+  // XML documents inherit these members (WebIDL), so the child rules sit on their prototype.
+  const RULED = ['insertBefore', 'appendChild', 'replaceChild', 'append', 'prepend', 'replaceChildren'];
+  for (const k of RULED) {
+    const own = Object.getOwnPropertyDescriptor(XMLDocument.prototype, k)?.value;
+    Object.defineProperty(XMLDocument.prototype, k, { value: guarded(k, own ? () => own : () => globalThis.Document.prototype[k]), writable: true, enumerable: true, configurable: true });
+  }
   Object.defineProperty(globalThis, 'XMLDocument', { value: XMLDocument, writable: true, configurable: true });
   // DOMParser's documents are Documents (webstd/shadow.js). Not by prototype: Document.prototype
   // holds members of the window's own document (baseURI, ...).
@@ -892,6 +901,7 @@
     Object.setPrototypeOf(d, XMLDocument.prototype);
     // These are inherited from here on; an own copy would shadow the interface's.
     delete d.createAttribute; delete d.createEvent; delete d.createNodeIterator;
+    for (const k of RULED) delete d[k];
     const create = d.createElement, createNS = d.createElementNS;
     // ponytail: a name with a colon takes the HTML path (createElement does not split it).
     d.createElement = (name) => (String(name).includes(':') ? create(name) : createNS(kind === 'application/xhtml+xml' ? ns : null, name));
