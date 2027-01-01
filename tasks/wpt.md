@@ -42,7 +42,7 @@ Linux VM, `--profile fast`, 8 jobs; before = 12c37c53. No passing subtest lost.
 | selection | 34209 / 34577 | unchanged |
 
 - Typing at the edge of a link keeps the formatting wrapping its content (a link alone in its
-  parent moves inside it, as Gecko does; otherwise the typed text gets copies).
+  parent moves inside it, as the tentative tests expect; otherwise the typed text gets copies).
 - insertParagraph in a `<p>`/`<div>` styled inline puts each half in its own `<div>`.
 - delete / forwarddelete that empties an inline editing host on its own line leaves a `<br>`.
 

@@ -454,7 +454,7 @@ fn leave_link(r: &mut Root, node: N, off: usize) {
 
 /// Put the caret beside `link`, keeping the formatting that wraps its whole content: a link
 /// alone in its parent moves inside that formatting (`<a><b>x</b></a>` -> `<b><a>x</a></b>`,
-/// as Gecko does); beside other content the typed text gets copies of it.
+/// as WPT typing-around-link-element expects); beside other content the typed text gets copies of it.
 fn outside_link(r: &mut Root, link: N, at_end: bool) {
     let Some(mut p) = dom::parent(r, link) else { return };
     let mut wraps = Vec::new();
