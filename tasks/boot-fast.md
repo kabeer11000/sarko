@@ -100,8 +100,11 @@ Reports: .verify/bench/20261214-212648Z / 212915Z (boot before / after), 214128Z
 ## Set-up during the document request (2027-01-01, src/preboot.rs)
 `open_document` sends the request, then makes the next document's arena and runs the boot
 scripts there on an empty document of the requested URL. `document_arrived` takes that arena and
-puts the parsed document in (`attach`: reflectors forgotten, visibility, navigation timing).
-Dropped when the response comes from another origin, the viewport changed, the request failed or
+puts the parsed document in (`attach`: reflectors forgotten, visibility, time origin, navigation
+timing). A spare content process does it while idle, 500 ms after the broker last wrote to it, for
+a secure page of the current view; the first document of its tab then waits for nothing. Cost: the
+one spare holds 36 instead of 10 MB private. Dropped before a revive (slot), on a DevTools command.
+Also dropped when the response is not as secure as the request (isSecureContext), the viewport changed, the request failed or
 became a download, or the page has no `<script` (it stays free of a script heap). Not with an
 embedder, service workers, or scripts off; form posts set up as before. `SARKO_PREBOOT=0` = off.
 
@@ -114,9 +117,18 @@ of 4 alternating runs, ms, off -> on:
 | github | 625 -> 383 | 1280 -> 1145 |
 | guardian | 581 -> 640 (noise) | 1375 -> 1415 (noise) |
 
-ponytail: the set-up (~110 ms with the arena in a new process) blocks the tab's thread, so a
-document that answers in under that waits for it. Without latency (~15 ms responses) load was
-13-139 ms later. Upgrade: run it in slices, or keep one set-up arena per idle process.
+First document of a new tab (set up in the spare), off -> on, medians of 4 (mdn 6):
+
+| site | load, no latency | load, 100 ms latency |
+|---|---|---|
+| wikipedia | 288 -> 172 | 533 -> 446 |
+| github | 769 -> 660 | 1047 -> 975 |
+| mdn | 330 -> 209 | not measured |
+| guardian | 903 -> 837 (6 runs) | 1221 -> 1228 (12 runs, equal) |
+
+ponytail: later navigations in the same tab still set up during the request (~45 ms, on the tab's
+thread), so a document that answers sooner waits for the rest. Upgrade: set up in an idle tab too
+(26 MB each) or in slices.
 
 Found on the way: rendering steps (animation frames, observers, paint timing) ran while first
 paint was still held for stylesheets, so first-contentful-paint was reported too early and the
@@ -185,3 +197,18 @@ bench --only reload
 SARKO_BOOT_PROFILE=1 browser https://example.com/
 SARKO_BOOT_CACHE=0 bench --only boot      # caches off (A/B)
 ```
+
+## What set-up writes to the document (2027-01-01)
+
+`webstd/selection.js` inserts the document's doctype while it boots; made ahead, it went into the
+placeholder and the page had none (selection/addRange-36 1624 -> 1176, dom/idlharness -70).
+`attach` inserts it again (`__sarko_doctype`). A boot script that writes to the document needs the same.
+
+Also found: a `<link>` removed and inserted again never got a second `load` event once a script
+context existed at its first load (`BaseDocument::sarko_sheet_requests`).
+
+WPT with and without (`SARKO_PREBOOT=0`), Windows, no wptserve: dom, ranges, events, selection
+31206 / 31205; custom-elements, shadow-dom, html/dom 83859 / 83861; cssom, cssom-view, web-animations
+10301 / 10295. What still differs: two render-blocking subtests (html/dom/render-blocking/
+{parser,script}-inserted-style-element) that failed in all of 4 further runs of both modes, and timing tests
+that flip in both directions.

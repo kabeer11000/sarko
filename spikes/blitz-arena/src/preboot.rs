@@ -9,7 +9,7 @@
 //!
 //! What the boot scripts read of the document (every native call was traced, 2027-01-01): the
 //! base URL for `isSecureContext`, the viewport, visibility, Navigation Timing, and the
-//! prototypes of the root element and of one node they make. So a secure page does not take what
+//! prototypes of the root element and of one node they make; they write its doctype. So a secure page does not take what
 //! was made for an insecure one, a viewport that changed meanwhile drops the prepared arena (one
 //! boot wasted, off the critical path), and `attach` corrects the rest.
 
@@ -116,5 +116,6 @@ pub fn attach(p: *mut Root, doc: HtmlDocument, scroll: f64, hidden: bool, timing
         "encodedBodySize": timing[3], "decodedBodySize": timing[3], "transferSize": timing[3] + 300.0, "responseStatus": timing[4],
     });
     js::call(ctx, "__sarko_nav_timing", 0.0, Some(&nav.to_string()));
+    js::call(ctx, "__sarko_doctype", 0.0, None);
     js::call(ctx, "__sarko_wa_update", 0.0, None); // document.timeline follows the new time origin
 }

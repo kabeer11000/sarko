@@ -127,7 +127,7 @@ pub struct JsState {
     pub resized: bool,
     /// Wall-clock ms of the last animation frame run in this tab.
     last_frame: f64,
-    /// <link> elements (raw ids) that already got their load/error event.
+    /// <link> elements (raw ids) that got the load/error event of their last request for a URL.
     link_events: HashSet<(u64, String)>,
     /// IntersectionObserver / ResizeObserver targets exist (op 58).
     pub want_observe: bool,
@@ -686,6 +686,10 @@ pub fn resource_done(p: *mut Root, url: &str, ok: bool) {
         }
     }
     let r = root(p);
+    // A link inserted again loads again.
+    for n in std::mem::take(&mut r.doc.sarko_sheet_requests) {
+        r.js.link_events.retain(|(of, _)| *of != n.as_u64());
+    }
     let doc = &r.doc;
     let mut hit = Vec::new();
     for n in links {

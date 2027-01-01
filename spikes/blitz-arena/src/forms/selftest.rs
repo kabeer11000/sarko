@@ -138,7 +138,7 @@ fn digest_ok(r: &Req) -> bool {
 const BOOT: &str = "<!doctype html><html class=real><head><title>b</title><script>
 const nav = performance.getEntriesByType('navigation');
 var seen = [location.href, origin, document.baseURI, isSecureContext,
-  document.documentElement.className === 'real' && document.documentElement.ownerDocument === document, document.visibilityState,
+  document.documentElement.className === 'real' && document.documentElement.ownerDocument === document && document.firstChild === document.doctype && document.childNodes.length === 2, document.visibilityState,
   nav.length, nav[0].name, nav[0].responseStatus].join('|');
 </script></head><body>x</body></html>";
 

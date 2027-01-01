@@ -1755,6 +1755,7 @@ impl<'doc> DocumentMutator<'doc> {
             },
         );
 
+        self.doc.sarko_sheet_requests.push(target_id); // sarko patch: see its docs
         // Like browsers, fetch a stylesheet whose media doesn't match, but don't block
         // rendering on it
         let mut request = crate::net::stylesheet_request(self.doc.build_request(url));

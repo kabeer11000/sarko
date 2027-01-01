@@ -949,8 +949,12 @@
   // child, as in browsers (document.childNodes is [doctype, html]; ranges count it).
   // ponytail: always "html", also for quirks-mode pages; upgrade path: a native doctype node
   // from the parser (vendor/blitz-html append_doctype_to_document).
-  const docType = impl.createDocumentType('html', '', '');
-  document.insertBefore(docType, document.firstChild);
+  let docType;
+  // Called again when a document arrives for scripts set up ahead of it (src/preboot.rs).
+  (globalThis.__sarko_doctype = () => {
+    docType = impl.createDocumentType('html', '', '');
+    document.insertBefore(docType, document.firstChild);
+  })();
   Object.defineProperty(document, 'doctype', { get: () => (docType.parentNode === document ? docType : null), configurable: true });
   Object.assign(globalThis, { AbstractRange, StaticRange, Range, Selection });
 })(globalThis.__sarko_edit_native);

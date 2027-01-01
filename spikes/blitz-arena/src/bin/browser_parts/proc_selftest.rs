@@ -359,6 +359,17 @@ fn features(tabs: &mut Tabs, base: &str, scratch: &Path, check: &mut impl FnMut(
     let saved = std::fs::read_to_string(&file).unwrap_or_default();
     check(&format!("download: saved by the broker, the tab keeps its page ({}; {})", t.note, t.url), saved == "download-bytes" && !t.loading && t.note.starts_with("downloaded") && t.url.ends_with("/f"));
 
+    // The spare has set scripts up long before this tab takes it (preboot.rs): the page's clocks
+    // still start with its navigation.
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_millis(3500) {
+        tabs.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let k = tabs.open(&format!("{base}/clock"));
+    let t = wait_title(tabs, k, "k|");
+    check(&format!("a page in a prepared spare: its clocks start at the navigation ({t})"), t == "k|true|true|true|1");
+
     let a = tabs.open(&format!("{base}/auth"));
     let t0 = Instant::now();
     let mut asked = None;
@@ -505,6 +516,8 @@ pub fn serve(mut s: TcpStream) {
         }
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
+        "/clock" => ("200 OK", "text/html", "", "<title>x</title><script>const n = performance.getEntriesByType('navigation');
+document.title = ['k', Date.now() - performance.timeOrigin < 2000, document.timeline.currentTime < 2000, n[0].responseStart < 2000, n.length].join('|');</script>".to_string()),
         "/dl" => ("200 OK", "text/plain", "Content-Disposition: attachment; filename=\"sarko-dl.txt\"\r\n", "download-bytes".to_string()),
         "/auth" if signed_in => ("200 OK", "text/html", "", "<!doctype html><title>a|ok</title>".to_string()),
         "/auth" => ("401 Unauthorized", "text/html", "WWW-Authenticate: Basic realm=\"sarko\"\r\n", "<!doctype html><title>denied</title>".to_string()),

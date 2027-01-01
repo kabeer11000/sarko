@@ -527,6 +527,9 @@ pub struct BaseDocument {
     /// load/error events to fire, and the last result per element for `complete` /
     /// `naturalWidth`. Cleared for an element when it starts a new load.
     pub sarko_image_events: Vec<(NodeId, bool)>,
+    /// sarko patch: `<link>`s whose style sheet was requested since the embedder last looked: each
+    /// request gets its own load/error event.
+    pub sarko_sheet_requests: Vec<NodeId>,
     pub sarko_image_ok: HashMap<NodeId, bool>,
     /// sarko patch: each `<img>`'s selected source (resolved URL, pixel density, request policy).
     pub(crate) sarko_image_source: HashMap<NodeId, (String, f32, String)>,
@@ -763,6 +766,7 @@ impl BaseDocument {
             image_cache: HashMap::new(),
             pending_images: HashMap::new(),
             sarko_image_events: Vec::new(),
+            sarko_sheet_requests: Vec::new(),
             sarko_image_ok: HashMap::new(),
             sarko_image_source: HashMap::new(),
             sarko_image_shown: HashMap::new(),
