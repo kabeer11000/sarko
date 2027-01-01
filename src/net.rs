@@ -160,6 +160,8 @@ pub trait Interceptor: Send + Sync {
 
 /// Error text of a request whose body became a download (never delivered to the engine).
 pub const DOWNLOADED: &str = "\u{1}downloaded";
+/// The pseudo response header carrying the status message (Fetch statusText).
+pub const STATUS_TEXT: &str = "sarko-status-text";
 
 const HOME: &str = include_str!("home.html");
 
@@ -588,7 +590,15 @@ fn fetch_inner(url: &str, method: &str, body: Option<Vec<u8>>, headers: &[(Strin
         }
         let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
         // Fetch exposes the header list as received (latin-1 bytes; names lowercase in reqwest).
-        let resp_headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.as_bytes().iter().map(|&b| b as char).collect())).collect();
+        let mut resp_headers: Vec<(String, String)> = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.as_bytes().iter().map(|&b| b as char).collect())).collect();
+        // Fetch "status message": HTTP/1's reason phrase, as the pages' statusText (HTTP/2 has
+        // none). It travels (and is cached) with the headers under a name only sarko sees.
+        resp_headers.retain(|(k, _)| k != STATUS_TEXT);
+        if resp.version() < reqwest::Version::HTTP_2 {
+            let phrase = resp.extensions().get::<hyper::ext::ReasonPhrase>().map(|r| r.as_bytes().iter().map(|&b| b as char).collect());
+            let text = phrase.or_else(|| resp.status().canonical_reason().map(String::from));
+            resp_headers.extend(text.map(|t| (STATUS_TEXT.to_string(), t)));
+        }
         let content_type = header("content-type").unwrap_or_else(|| "text/html".into());
         if let Some((ic, info)) = hook.filter(|(_, r)| r.kind == "document" || r.kind == "download") {
             let head = Head { url: url.clone(), status, content_type: content_type.clone(), disposition: header("content-disposition"), length: header("content-length").and_then(|l| l.parse().ok()) };
