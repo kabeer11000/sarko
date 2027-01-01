@@ -1171,7 +1171,8 @@
 
   // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-define
   const ceErr = (msg, name) => new DOMException("Failed to execute 'define' on 'CustomElementRegistry': " + msg, name);
-  const isCtor = (C) => { try { Reflect.construct(String, [], C); return true; } catch (e) { return false; } };
+  // Through a proxy: IsConstructor must not read C.prototype (define's getters are observable).
+  const isCtor = (C) => { try { Reflect.construct(new Proxy(C, { construct: () => ({}) }), []); return true; } catch (e) { return false; } };
   const seq = (v, what) => {
     if (v === undefined) return [];
     if (v === null || typeof v !== 'object' || typeof v[Symbol.iterator] !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': " + what + ' is not iterable.');
@@ -1242,7 +1243,15 @@
       return new Promise((res) => { const l = waiting.get(name) || []; l.push(res); waiting.set(name, l); });
     },
     upgrade(root) { if (root) react([root.__sarko_id], false, true); },
+    // The global registry is already that of every node of this document.
+    initialize(root) {
+      if (!root || root.nodeType === undefined) throw new TypeError("Failed to execute 'initialize' on 'CustomElementRegistry': parameter 1 is not of type 'Node'.");
+      if (root.nodeType === 9 || root.ownerDocument !== document) throw new DOMException("Failed to execute 'initialize' on 'CustomElementRegistry': the global registry cannot initialize this root.", 'NotSupportedError');
+    },
   };
+  // DOM: the registry of a node is the global one in this document, none in any other
+  // (createHTMLDocument, template contents). Scoped registries do not exist yet.
+  const registryOf = { configurable: true, enumerable: true, get() { return (this.nodeType === 9 ? this : this.ownerDocument) === document ? globalThis.customElements : null; } };
   // The members belong to the interface's prototype; only the global registry exists.
   {
     const Registry = function CustomElementRegistry() { throw new TypeError('Scoped custom element registries are not supported'); };
@@ -1253,6 +1262,7 @@
     Object.setPrototypeOf(globalThis.customElements, Registry.prototype);
     globalThis.CustomElementRegistry = Registry;
   }
+  for (const P of [EP, ShadowRoot.prototype, Document.prototype]) Object.defineProperty(P, 'customElementRegistry', registryOf);
 
   EP.attachShadow = function (init) {
     const r = wrap(N(45, this.__sarko_id));
@@ -1896,6 +1906,7 @@
   }
   refl('HTMLFormElement', { action: S('action'), method: S('method'), target: S('target'), noValidate: B('novalidate'), elements: { get() { return this.querySelectorAll('input,select,textarea,button'); } }, submit() {}, reset() {}, requestSubmit() {} });
   refl('HTMLLabelElement', { htmlFor: S('for') });
+  refl('HTMLTemplateElement', { htmlFor: S('for') });
   refl('HTMLMetaElement', { content: S('content'), charset: S('charset') });
   refl('HTMLIFrameElement', { allow: S('allow'), allowFullscreen: B('allowfullscreen'), loading: S('loading'), width: S('width'), height: S('height'), contentWindow: { get() { return null; } }, contentDocument: { get() { return null; } } });
   // prelude's read-only name/type get setters.

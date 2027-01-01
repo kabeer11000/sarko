@@ -10,3 +10,5 @@
 /sarko-selftest/dom-forms.html
 # statusText and pointer button/pressure (all 3 must pass).
 /sarko-selftest/status-pointer.html
+# Geometry quads, element registry, script for/event, scroll rejection (all 4 must pass).
+/sarko-selftest/geometry-registry.html

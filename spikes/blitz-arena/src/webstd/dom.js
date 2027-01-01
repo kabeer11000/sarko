@@ -668,12 +668,14 @@
       if (!s.left.size) { scrolling.delete(s); s.resolve({ interrupted: s.interrupted }); }
     }
   };
-  const scrollWin = (by, method) => function (...a) { const [x, y, b] = scrollArgs(a, by, 'Window', method); return settled(N(OP.scroll, -1, x, y, by ? 1 : 0, b)); };
-  const scrollEl = (by, method) => function (...a) {
+  // WebIDL: an operation that returns a promise rejects for bad arguments, it does not throw.
+  const rejecting = (f) => function (...a) { try { return f.apply(this, a); } catch (e) { return Promise.reject(e); } };
+  const scrollWin = (by, method) => rejecting(function (...a) { const [x, y, b] = scrollArgs(a, by, 'Window', method); return settled(N(OP.scroll, -1, x, y, by ? 1 : 0, b)); });
+  const scrollEl = (by, method) => rejecting(function (...a) {
     const [x, y, b] = scrollArgs(a, by, 'Element', method);
     const viewport = isRoot(this) || (isBody(this) && document.compatMode === 'BackCompat');
     return settled(N(OP.scroll, viewport ? -1 : this.__sarko_id, x, y, by ? 1 : 0, b));
-  };
+  });
   W.scroll = scrollWin(false, 'scroll'); W.scrollTo = scrollWin(false, 'scrollTo'); W.scrollBy = scrollWin(true, 'scrollBy');
   // window.focus()/blur(): one top-level window per tab, always the focused one, so the
   // focusing steps change nothing (https://html.spec.whatwg.org/#dom-window-focus).
@@ -729,6 +731,76 @@
   }
   class DOMPoint extends DOMPointReadOnly {}
   Object.assign(W, { DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly });
+
+  // https://drafts.fxtf.org/geometry/#DOMQuad
+  class DOMQuad {
+    #p;
+    constructor(p1, p2, p3, p4) { this.#p = [p1, p2, p3, p4].map((p) => DOMPoint.fromPoint(p)); }
+    get p1() { return this.#p[0]; }
+    get p2() { return this.#p[1]; }
+    get p3() { return this.#p[2]; }
+    get p4() { return this.#p[3]; }
+    static fromRect(r) {
+      const { x = 0, y = 0, width = 0, height = 0 } = r || {};
+      return new DOMQuad({ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height });
+    }
+    static fromQuad(q) { q = q || {}; return new DOMQuad(q.p1, q.p2, q.p3, q.p4); }
+    getBounds() {
+      const xs = this.#p.map((p) => p.x), ys = this.#p.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
+      return new DOMRect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
+    }
+    toJSON() { return { p1: this.p1, p2: this.p2, p3: this.p3, p4: this.p4 }; }
+  }
+  Object.defineProperty(DOMQuad.prototype, Symbol.toStringTag, { value: 'DOMQuad', configurable: true });
+  Object.defineProperty(W, 'DOMQuad', { value: DOMQuad, writable: true, configurable: true });
+
+  // https://drafts.csswg.org/cssom-view/#the-geometryutils-interface (elements and the document).
+  // ponytail: quads are the axis-aligned boxes of the layout rects, so a rotated or skewed box
+  // reports its bounds; real corners need the accumulated transform from the layout side.
+  const boxRects = (node, box = 'border') => {
+    if (node && node.nodeType === 9) { const e = node.documentElement; return [new DOMRect(0, 0, e.clientWidth, e.clientHeight)]; }
+    if (!node || node.nodeType !== 1) return [];
+    const rects = Array.from(node.getClientRects());
+    if (box === 'border' || !rects.length) return rects;
+    const s = W.getComputedStyle(node), px = (k) => parseFloat(s[k]) || 0;
+    const edge = (side) => (box === 'margin' ? -px('margin' + side)
+      : px('border' + side + 'Width') + (box === 'content' ? px('padding' + side) : 0));
+    const top = edge('Top'), bottom = edge('Bottom'), left = edge('Left'), right = edge('Right');
+    return rects.map((r, i) => {
+      const l = i ? 0 : left, rt = i === rects.length - 1 ? right : 0; // inline fragments: outer edges only
+      return new DOMRect(r.x + l, r.y + top, r.width - l - rt, r.height - top - bottom);
+    });
+  };
+  const originOf = (node, box) => {
+    const r = boxRects(node, box)[0];
+    if (!r) throw new W.DOMException('The node has no box.', 'NotFoundError');
+    return r;
+  };
+  const converter = (to, from, options) => {
+    const a = originOf(from, options && options.fromBox), b = originOf(to, options && options.toBox);
+    const dx = a.x - b.x, dy = a.y - b.y;
+    return (p) => { p = p || {}; return new DOMPoint((p.x || 0) + dx, (p.y || 0) + dy, p.z || 0, p.w ?? 1); };
+  };
+  const geometry = {
+    getBoxQuads(options) {
+      const rects = boxRects(this, options && options.box);
+      const rel = options && options.relativeTo;
+      const o = rel && rects.length ? originOf(rel) : { x: 0, y: 0 };
+      return rects.map((r) => DOMQuad.fromRect({ x: r.x - o.x, y: r.y - o.y, width: r.width, height: r.height }));
+    },
+    convertPointFromNode(point, from, options) { return converter(this, from, options)(point); },
+    convertRectFromNode(rect, from, options) {
+      const q = DOMQuad.fromRect(rect), f = converter(this, from, options);
+      return new DOMQuad(f(q.p1), f(q.p2), f(q.p3), f(q.p4));
+    },
+    convertQuadFromNode(quad, from, options) {
+      const f = converter(this, from, options);
+      return new DOMQuad(f(quad.p1), f(quad.p2), f(quad.p3), f(quad.p4));
+    },
+  };
+  for (const P of [EP, W.Document.prototype]) {
+    for (const k in geometry) Object.defineProperty(P, k, { value: geometry[k], writable: true, enumerable: true, configurable: true });
+  }
 
   // IntersectionObserver / ResizeObserver: webstd/observers.js (observers stream).
   // MutationObserver: platform.js (webcomponents stream; shadow roots, characterData for Shady DOM).
