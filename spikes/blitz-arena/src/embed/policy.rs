@@ -271,7 +271,7 @@ impl Host {
     /// pages get the new values at once.
     pub(super) fn push_page_settings(&mut self) {
         for i in 0..self.eng.app.tabs.len() {
-            if matches!(self.eng.app.tabs[i].state, crate::engine::State::Live(_)) {
+            if self.eng.app.life(i) == crate::api::Life::Live {
                 let p = hooks::page_settings(self.eng.app.tabs[i].id);
                 self.deliver(i, "settings", p);
             }

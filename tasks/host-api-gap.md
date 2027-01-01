@@ -55,6 +55,7 @@ check.sh). But there are three surfaces and no enforced boundary:
 - It never calls `App::listen`; it finds changes by polling `Engine::sig` instead of `TabEvent`.
 
 ## Steps, smallest first (each: cargo check of browser and sarko-host, plus the test named)
+Done 2027-01-01: 1 to 5 (`App::life(i)` added; embed/session.rs state writes are left for step 9).
 1. **FIRST (fewest files outside api/: one, no api/ change).** browser.rs:1803: replace
    `tabs[..].root().is_some()` with `tab_info(..)` life == `Life::Live`. Test `--interaction`.
 2. sarko-host scroll reads/writes use `scroll_pos`/`set_active` (embed/mod.rs:362,370;

@@ -41,7 +41,8 @@ pub use crate::render::{instance_order, GpuDevice as Gpu};
 pub use vello::wgpu;
 
 use crate::embed::session::{self, Saved};
-use crate::engine::{normalize_url, State};
+use crate::api::Life;
+use crate::engine::normalize_url;
 use crate::render::Renderer;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -229,7 +230,7 @@ impl Engine {
                 if !asleep {
                     let app = &mut self.core.app;
                     let i = app.tabs.len() - 1;
-                    let url = app.tabs[i].url().to_string();
+                    let url = app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
                     app.load(i, url, false);
                 }
                 meta.tab
@@ -340,7 +341,7 @@ impl Engine {
 
     /// Is the view's page hibernated?
     pub fn is_hibernated(&self, id: ViewId) -> bool {
-        self.core.tab_index(id.0).is_some_and(|i| matches!(self.core.app.tabs[i].state, State::Asleep(_)))
+        self.core.tab_index(id.0).is_some_and(|i| self.core.app.life(i) == Life::Asleep)
     }
 
     /// One input event for a view (device px of the view). Presses, wheel and keys revive a
@@ -348,13 +349,13 @@ impl Engine {
     pub fn input(&mut self, id: ViewId, ev: &Input) -> Result<Outcome, String> {
         let v = self.view(id)?;
         let i = self.tab(id)?;
-        if matches!(self.core.app.tabs[i].state, State::Asleep(_)) {
+        if self.core.app.life(i) == Life::Asleep {
             if !ev.wakes() {
                 return Ok(Outcome::default());
             }
             self.wake(v, i)?;
         }
-        if !matches!(self.core.app.tabs[i].state, State::Live(_)) {
+        if self.core.app.life(i) != Life::Live {
             return Ok(Outcome::default()); // no document yet
         }
         let g = self.views[v].g;
@@ -381,8 +382,8 @@ impl Engine {
 
     /// The view's current URL and title.
     pub fn url(&self, id: ViewId) -> Option<(&str, &str)> {
-        let t = &self.core.app.tabs[self.core.tab_index(id.0)?];
-        Some((t.url(), &t.title))
+        let t = self.core.app.tab_info(self.core.tab_index(id.0)?)?;
+        Some((t.url, t.title))
     }
 
     /// Document or sub-resources in flight.
@@ -410,7 +411,7 @@ impl Engine {
             Err(e) => {
                 let reason = format!("revive failed ({e}); reloading");
                 self.events.push_back(Event::Crashed { view: id, reason: reason.clone() });
-                let url = self.core.app.tabs[i].url().to_string();
+                let url = self.core.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
                 self.core.app.load(i, url, false);
                 Err(reason)
             }

@@ -9,7 +9,7 @@ use super::html::scroll_to_active;
 use super::pages::{BOOKMARKS, DOWNLOADS, HISTORY, NEWTAB};
 use super::{Menu, MenuKind, ZOOMS, tab_of};
 use super::chrome_h;
-use crate::api::Life;
+use crate::api::{Input, Life, send};
 use crate::engine::{App, HOME, mb};
 use std::time::Instant;
 use crate::input::Mods;
@@ -79,8 +79,10 @@ impl Browser {
             // entry points in input/keyboard.rs if a site cares.
             "m-cut" | "m-paste" => {
                 let (key, code) = if id == "m-cut" { ("x", "KeyX") } else { ("v", "KeyV") };
-                self.app.key_down(key, code, CTRL);
-                self.app.key_up(key, code, CTRL);
+                // The scale only maps pointer coordinates; keys have none.
+                for ev in [Input::KeyDown { key, code, mods: CTRL }, Input::KeyUp { key, code, mods: CTRL }] {
+                    send(&mut self.app, 1.0, &ev);
+                }
             }
             "m-source" => self.view_source(),
             "m-save" => self.save_page(&crate::forms::downloads_dir()),

@@ -3,6 +3,7 @@
 use super::netctl::{self, Answer};
 use super::protocol::*;
 use super::{frames, hooks, page, session, win, Exec, Find, Host, View};
+use crate::api::Life;
 use crate::engine::*;
 use crate::net;
 use serde_json::{json, Value};
@@ -136,7 +137,7 @@ impl Host {
                 }
                 if visible {
                     w.dirty = true;
-                    if matches!(self.eng.app.tabs[i].state, State::Asleep(_)) {
+                    if self.eng.app.life(i) == Life::Asleep {
                         let _ = self.revive(v);
                     }
                 } else {
@@ -488,7 +489,7 @@ impl Host {
                     }
                     let Some(i) = self.eng.tab_index(v.tab) else { continue };
                     let t = &self.eng.app.tabs[i];
-                    out.push(json!({ "view": v.id, "arena_bytes": t.arena().map_or(0, |a| a.used()), "js_heap_bytes": page::js_heap(t), "hibernated": matches!(t.state, State::Asleep(_)) }));
+                    out.push(json!({ "view": v.id, "arena_bytes": t.arena().map_or(0, |a| a.used()), "js_heap_bytes": page::js_heap(t), "hibernated": self.eng.app.life(i) == Life::Asleep }));
                 }
                 if view.is_some() && out.is_empty() {
                     return Err(format!("no view {}", view.unwrap()));

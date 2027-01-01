@@ -9,6 +9,7 @@
 
 use super::protocol::Rect;
 use super::{hooks, Host, View};
+use crate::api::Life;
 use crate::arena::Hibernated;
 use crate::engine::{App, State, Tab};
 use serde::{Deserialize, Serialize};
@@ -117,7 +118,7 @@ pub(crate) fn adopt_tab(app: &mut App, dir: &Path, key: &str, saved: Saved) -> (
 /// the caller adds its own settings and writes it with `write_meta`.
 pub(crate) fn save_tab(app: &mut App, dir: &Path, key: &str, i: usize) -> Meta {
     app.exiting = true; // durable snapshots
-    if matches!(app.tabs[i].state, State::Live(_)) {
+    if app.life(i) == Life::Live {
         let _ = app.sleep(i);
     }
     let snap_path = files(dir, key).1;
@@ -216,7 +217,7 @@ impl Host {
         let v = self.views.len() - 1;
         let i = self.eng.app.tabs.len() - 1;
         if blank {
-            let url = self.eng.app.tabs[i].url().to_string();
+            let url = self.eng.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
             self.load(i, url, false);
         } else if visible {
             let _ = self.revive(v);

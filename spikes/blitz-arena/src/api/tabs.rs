@@ -81,6 +81,11 @@ impl App {
         self.tabs.get(i).map(|t| self.info(i, t))
     }
 
+    /// Tab `i`'s life alone (panics without a tab `i`).
+    pub fn life(&self, i: usize) -> Life {
+        self.info(i, &self.tabs[i]).life
+    }
+
     pub fn tab_infos(&self) -> impl Iterator<Item = TabInfo<'_>> {
         self.tabs.iter().enumerate().map(|(i, t)| self.info(i, t))
     }

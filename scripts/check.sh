@@ -36,8 +36,8 @@ allow() { # <max> <what> <regex> <file>...
   [ "$n" -le "$max" ] || fail "$what: $n raw accesses, $max allowed (use or add an App method)"
   [ "$n" -eq "$max" ] || echo "note: $what is down to $n: lower its number in scripts/check.sh"
 }
-allow 56 "browser.rs tab state" '\b(app|self)\.(app\.)?tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/bin/browser.rs"
-allow 25 "browser.rs app.renderer" '\bapp\.(app\.)?renderer\b' "$src/bin/browser.rs"
+allow 0 "browser.rs tab state" '\b(app|self)\.(app\.)?tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/bin/browser.rs"
+allow 18 "browser.rs app.renderer" '\bapp\.(app\.)?renderer\b' "$src/bin/browser.rs"
 allow 11 "chrome app.renderer" '\bapp\.(app\.)?renderer\b' $(echo "$host" | grep '/chrome/')
 ok "engine / chrome boundary"
 

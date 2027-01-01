@@ -29,7 +29,7 @@ pub mod win;
 #[path = "headless.rs"]
 pub mod win;
 
-use crate::api::{Engine, Geometry};
+use crate::api::{Engine, Geometry, Life};
 use crate::engine::*;
 use crate::net;
 use protocol::*;
@@ -298,7 +298,7 @@ impl Host {
     /// `find` for calls that need the document: revives a hibernated view.
     fn find_doc(&mut self, view: &str) -> Result<(usize, usize), String> {
         let (v, i) = self.find(view)?;
-        if matches!(self.eng.app.tabs[i].state, State::Asleep(_)) {
+        if self.eng.app.life(i) == Life::Asleep {
             self.revive(v)?;
         }
         Ok((v, i))
@@ -344,15 +344,15 @@ impl Host {
     fn deliver(&mut self, i: usize, kind: &str, payload: Value) {
         let code = format!("__sarko_embed({}, {payload})", serde_json::json!(kind));
         let tab = &self.eng.app.tabs[i];
-        match tab.state {
-            State::Asleep(_) => self.queued.entry(tab.id).or_default().push(code),
-            State::Live(_) => {
+        match self.eng.app.life(i) {
+            Life::Asleep => self.queued.entry(tab.id).or_default().push(code),
+            Life::Live => {
                 let _ = page::eval(tab, &code);
                 if let Some(v) = self.views.iter_mut().find(|v| v.tab == tab.id) {
                     v.dirty = true;
                 }
             }
-            State::Blank | State::Remote(_) => {} // embedders run tabs in-process
+            Life::Blank | Life::Remote { .. } => {} // embedders run tabs in-process
         }
     }
 
@@ -392,7 +392,7 @@ impl Host {
 
     fn revive(&mut self, v: usize) -> Result<f64, String> {
         let i = self.eng.tab_index(self.views[v].tab).ok_or("no tab")?;
-        if !matches!(self.eng.app.tabs[i].state, State::Asleep(_)) {
+        if self.eng.app.life(i) != Life::Asleep {
             return Err("view is not hibernated".into());
         }
         self.views[v].dirty = true;
@@ -409,7 +409,7 @@ impl Host {
                 Ok(ms)
             }
             Err(e) => {
-                let url = self.eng.app.tabs[i].url().to_string();
+                let url = self.eng.app.tab_info(i).map_or_else(String::new, |t| t.url.to_string());
                 self.load(i, url, false);
                 Err(format!("revive failed ({e}); reloading"))
             }
@@ -452,7 +452,7 @@ impl Host {
             let Some(i) = self.eng.tab_index(self.views[v].tab) else { continue };
             let view = &self.views[v];
             let idle = !view.pinned && !view.visible && view.hidden_since.elapsed() >= view.idle_after.unwrap_or(self.idle_after);
-            if idle && matches!(self.eng.app.tabs[i].state, State::Live(_)) && !self.eng.loading(i) {
+            if idle && self.eng.app.life(i) == Life::Live && !self.eng.loading(i) {
                 let _ = self.hibernate(v, "idle");
             }
         }
@@ -478,7 +478,7 @@ impl Host {
         }
         let view = &self.views[v];
         let throttled = self.eng.loading(i) && view.last_render.is_some_and(|t| t.elapsed() < LOADING_FRAME);
-        let live = matches!(self.eng.app.tabs[i].state, State::Live(_));
+        let live = self.eng.app.life(i) == Life::Live;
         let target = view.hwnd != 0 || view.frames.is_some();
         if !(view.dirty && view.visible && target && live && !throttled && view.rect.width > 0 && view.rect.height > 0) {
             return;

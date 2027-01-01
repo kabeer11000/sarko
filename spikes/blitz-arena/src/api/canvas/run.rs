@@ -3,7 +3,7 @@
 
 use super::{Engine, Event, Frame, Pump, ViewId};
 use crate::embed::session;
-use crate::engine::State;
+use crate::api::Life;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{Duration, Instant};
 use vello::wgpu;
@@ -61,7 +61,7 @@ impl Engine {
             let loading = self.core.loading(i);
             let view = &self.views[v];
             let idle = !view.visible && view.hidden_since.elapsed() >= self.core.app.idle_after;
-            if idle && matches!(self.core.app.tabs[i].state, State::Live(_)) && !loading && self.hibernate(id).is_ok() {
+            if idle && self.core.app.life(i) == Life::Live && !loading && self.hibernate(id).is_ok() {
                 continue;
             }
             let sig = self.core.sig(i);
@@ -114,7 +114,7 @@ impl Engine {
         if view.last_render.is_some_and(|t| t.elapsed() < LOADING_FRAME) && self.core.loading(i) {
             return None;
         }
-        if matches!(self.core.app.tabs[i].state, State::Asleep(_)) && self.wake(v, i).is_err() {
+        if self.core.app.life(i) == Life::Asleep && self.wake(v, i).is_err() {
             return None;
         }
         if let Some(gpu) = &self.gpu {
