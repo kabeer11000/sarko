@@ -492,13 +492,11 @@
     if (!e) { e = [null, null]; KIDS.set(node, e); N(925, node.__sarko_id); }
     return e[i] || (e[i] = raw.call(node));
   };
-  // New indices are defined, not assigned: HTMLCollection.prototype has index getters (live
-  // collections, below) that a plain assignment would hit instead.
   const refill = (a, raw, node) => {
     if (!a) return;
-    const s = raw.call(node), was = a.length;
+    const s = raw.call(node);
     a.length = s.length;
-    for (let i = 0; i < s.length; i++) { if (i < was) a[i] = s[i]; else Object.defineProperty(a, i, { value: s[i], writable: true, enumerable: true, configurable: true }); }
+    for (let i = 0; i < s.length; i++) a[i] = s[i];
   };
   Object.defineProperty(Node.prototype, 'childNodes', { get() { return kidList(this, 0, rawKids); }, enumerable: true, configurable: true });
   Object.defineProperty(Element.prototype, 'children', { get() { return kidList(this, 1, rawEls); }, enumerable: true, configurable: true });
@@ -506,31 +504,17 @@
   Object.defineProperty(globalThis, '__sarko_kids', { value(id) { const n = wrap(id), e = KIDS.get(n); if (!e) return 0; refill(e[0], rawKids, n); refill(e[1], rawEls, n); return 1; }, configurable: true });
   // A live HTMLCollection (https://dom.spec.whatwg.org/#concept-collection): `query` recomputes
   // its items when the tree changed since the last read (op 920: the tree change counter), and
-  // the collection's own index and named properties follow. No native DOM proxy, whose
-  // handler would live outside the arena: indices are own accessors (read-only, enumerable),
-  // names (id, and name for HTML elements) own non-enumerable values.
-  // ponytail: own properties catch up on the next index, length, item or namedItem read, so
-  // `c.someId` or `i in c` right after a change can be stale (prototype getters cover any
-  // index below the largest length seen); upgrade path: a native exotic object whose handler
-  // sits at a fixed address.
-  const LIVE = new WeakMap();
-  const getters = [];
-  const getter = (i) => {
-    for (let k = getters.length; k <= i; k++) {
-      getters.push(function () { const s = LIVE.get(this); return s ? items(s)[k] : undefined; });
-      Object.defineProperty(HTMLCollection.prototype, k, { get: getters[k], configurable: true });
-    }
-    return getters[i];
-  };
+  // the collection's named properties follow. The collection is a script Proxy (its handler
+  // lives in the arena): indices are answered by the traps and never defined, so making one
+  // costs nothing per element (jQuery makes one before every list re-render); names (id, and
+  // name for HTML elements) are own non-enumerable values on the target.
+  const LIVE = new WeakMap(); // by proxy (methods' `this`) and by target (the traps)
   const items = (s) => {
     const gen = N(920);
     if (s.gen === gen) return s.items;
     s.gen = gen;
-    const c = s.c, was = s.items.length;
+    const c = s.c;
     s.items = Array.from(s.query());
-    const n = s.items.length;
-    for (let i = n; i < was; i++) delete c[i];
-    for (let i = was; i < n; i++) Object.defineProperty(c, i, { get: getter(i), enumerable: true, configurable: true });
     for (const k of s.names) delete c[k];
     s.names = [];
     for (const e of (s.named && s.items.length ? s.named() : s.items)) for (const k of [e.id, e.namespaceURI === HTML_NS ? e.getAttribute('name') : null]) {
@@ -539,14 +523,33 @@
     }
     return s.items;
   };
-  getter(15);
+  // A property key that is an array index, as a number; -1 for any other key.
+  const index = (k) => { if (typeof k !== 'string') return -1; const i = k >>> 0; return '' + i === k && i !== 4294967295 ? i : -1; };
+  // The collection behind a target, its items and named properties brought up to date.
+  const fresh = (t) => { const s = LIVE.get(t); items(s); return s; };
+  // https://webidl.spec.whatwg.org/#es-legacy-platform-objects
+  const traps = {
+    // (the length getter brings the items up to date itself)
+    get(t, k, r) { const i = index(k); if (i >= 0) return fresh(t).items[i]; if (k !== 'length') fresh(t); return Reflect.get(t, k, r); },
+    has(t, k) { const i = index(k), s = fresh(t); return i >= 0 ? i < s.items.length : Reflect.has(t, k); },
+    getOwnPropertyDescriptor(t, k) {
+      const i = index(k), s = fresh(t);
+      if (i < 0) return Reflect.getOwnPropertyDescriptor(t, k);
+      return i < s.items.length ? { value: s.items[i], writable: false, enumerable: true, configurable: true } : undefined;
+    },
+    ownKeys(t) { return Array.from(fresh(t).items, (_, i) => String(i)).concat(Reflect.ownKeys(t)); },
+    defineProperty(t, k, d) { return index(k) < 0 && Reflect.defineProperty(t, k, d); },
+    deleteProperty(t, k) { const i = index(k), s = fresh(t); return i >= 0 ? i >= s.items.length : !s.names.includes(k) && Reflect.deleteProperty(t, k); },
+    preventExtensions: () => false,
+  };
   Object.defineProperty(HTMLCollection.prototype, 'length', { get() { const s = LIVE.get(this); return s ? items(s).length : 0; }, configurable: true });
   const collection = (query, proto = HTMLCollection.prototype, group, named) => {
-    const c = Object.create(proto);
+    const c = Object.create(proto), p = new Proxy(c, traps);
     const s = { c, query, gen: -1, items: [], names: [], group, named };
     LIVE.set(c, s);
+    LIVE.set(p, s);
     items(s);
-    return c;
+    return p;
   };
   Object.defineProperty(globalThis, '__sarko_collection', { value: collection, configurable: true });
   Object.defineProperty(globalThis, '__sarko_length', { value: (c) => { const s = LIVE.get(c); return s ? items(s).length : 0; }, configurable: true });

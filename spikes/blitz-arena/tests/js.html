@@ -475,6 +475,17 @@ body { font-family: sans-serif; margin: 20px }
     const e = document.createElement('p'); e.id = 'cn5'; e.className = 'cnk'; h.prepend(e); h.querySelector('#cn1').remove();
     return before && names() === 'cn5,cn2,cn3,cn4;cn5,cn2;cn5,cn2,cn3';
   })());
+  check('HTMLCollection indices: read-only, and `in`, keys and descriptors follow changes with no read first', (() => {
+    const h = document.createElement('div');
+    h.innerHTML = '<b></b><b></b>';
+    const c = h.getElementsByTagName('b');
+    const d = Object.getOwnPropertyDescriptor(c, 0);
+    const readOnly = d.value === h.firstChild && !d.writable && d.enumerable && !Reflect.set(c, 0, 1) && !Reflect.set(c, 5, 1) && !Reflect.deleteProperty(c, 0);
+    h.appendChild(document.createElement('b'));
+    const grown = 2 in c && Object.keys(c).join() === '0,1,2';
+    h.textContent = '';
+    return readOnly && grown && !(0 in c) && c[0] === undefined && Object.keys(c).length === 0;
+  })());
   // perf: one sheet adopted by several component types is kept once for all of them (Reddit:
   // one 248 KB sheet in 31 types); :host rules still follow each host's tag, rules stay inside
   // the trees that hold the sheet, and the copy in a second type takes over when the first leaves.

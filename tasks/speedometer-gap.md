@@ -64,6 +64,16 @@ a real window; Edge memory; the 09:44 build.
 
 Scripts and raw lines: C:/sarko-build/speedo-exp (run.ps1, split.ps1, *.jsonl).
 
+## HTMLCollection indices without per-element properties (2027-01-02)
+
+The collection is now a script Proxy (platform.js `traps`): indices are answered by the traps, not
+defined one accessor per element. Per 500 elements (browser --probe, idx.html, 3 alternating runs):
+create 0.153 -> 0.055 ms, create + read all 0.25 -> 0.12 ms, reread 0.093 -> 0.055 ms. Slower:
+`length` in a loop condition 0.14 -> 0.16 ms, Array.from 0.16-0.23 -> 0.18-0.20 ms. TodoMVC-jQuery
+(bench, boot JS swapped, 5 alternating rounds, median): 608 -> 561 ms (an earlier run without the
+`length` shortcut: 651 -> 574). Other suites not measured. Also fixes stale `in` / keys right after
+a DOM change.
+
 ## Next (second-model review of code and results, 2027-01-01; no builds run)
 
 Matching Edge's sync time alone would give about 11.9; matching its async time (style, layout,
