@@ -44,6 +44,53 @@ pub(crate) fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Resul
     std::fs::rename(&tmp, path)
 }
 
+/// A session file written off the UI thread: on a busy hard disk the create, fsync and rename
+/// of `write_atomic` take seconds (tasks/revive-quality.md, "Checkpoint stalls").
+#[derive(Default)]
+pub(crate) struct Writer {
+    last: String, // the text written or being written
+    job: Option<std::thread::JoinHandle<bool>>,
+}
+
+impl Writer {
+    const fn new() -> Writer {
+        Writer { last: String::new(), job: None }
+    }
+
+    /// Wait for the write in flight: before anyone else writes the file, and before an exit.
+    pub(crate) fn finish(&mut self) {
+        if let Some(j) = self.job.take() {
+            if !j.join().unwrap_or(false) {
+                self.last.clear(); // failed: the next call writes again
+            }
+        }
+    }
+
+    /// Start writing `text` to `path` if it changed. Skipped while the last write still runs;
+    /// the caller comes round again.
+    pub(crate) fn write(&mut self, path: std::path::PathBuf, text: String) {
+        if self.job.as_ref().is_some_and(|j| !j.is_finished()) {
+            return;
+        }
+        self.finish();
+        if text == self.last {
+            return;
+        }
+        self.last.clone_from(&text);
+        match std::thread::Builder::new().name("session-write".into()).spawn(move || write_atomic(&path, &text).is_ok()) {
+            Ok(j) => self.job = Some(j),
+            Err(_) => self.last.clear(),
+        }
+    }
+}
+
+/// session.txt's checkpoint writer.
+static CHECKPOINTS: std::sync::Mutex<Writer> = std::sync::Mutex::new(Writer::new());
+
+fn checkpoints() -> std::sync::MutexGuard<'static, Writer> {
+    CHECKPOINTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The capture handed over by webstd/pagestate.js (op 1230), copied out of the arena.
 static CAPTURED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -119,6 +166,9 @@ impl App {
         }
         crate::web::flush_profile(); // what pagehide handlers stored
         let out = self.session_text(true);
+        let mut checkpoint = checkpoints();
+        checkpoint.finish(); // an older text must not land on this one
+        checkpoint.last.clear();
         if let Err(e) = write_atomic(&self.dir.join("session.txt"), &out) {
             log::error!(target: "session", "cannot write session.txt: {e}");
         }
@@ -162,19 +212,21 @@ impl App {
     /// tab with `save_session`.
     pub fn checkpoint_session(&mut self) {
         const CHECKPOINT: Duration = Duration::from_secs(30);
-        static LAST: std::sync::Mutex<(Option<Instant>, String)> = std::sync::Mutex::new((None, String::new()));
+        static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
         let Ok(mut last) = LAST.lock() else { return };
-        if last.0.is_some_and(|t| t.elapsed() < CHECKPOINT) || self.tabs.is_empty() {
+        if last.is_some_and(|t| t.elapsed() < CHECKPOINT) || self.tabs.is_empty() {
             return;
         }
         if let Some(r) = self.remote.as_mut() {
             r.write_session();
         }
-        let text = self.session_text(false);
-        if text != last.1 && write_atomic(&self.dir.join("session.txt"), &text).is_err() {
-            return;
-        }
-        *last = (Some(Instant::now()), text);
+        checkpoints().write(self.dir.join("session.txt"), self.session_text(false));
+        *last = Some(Instant::now());
+    }
+
+    /// Wait until the last checkpoint is on disk (selftests).
+    pub fn finish_checkpoint(&self) {
+        checkpoints().finish();
     }
 
     pub fn restore_session(&mut self) -> bool {

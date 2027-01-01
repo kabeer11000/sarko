@@ -143,8 +143,7 @@ pub struct Tabs {
     /// Kept content binaries (ipc/engines.rs) and the id of `exe` (0: unknown).
     store: PathBuf,
     engine: u64,
-    /// The session file as last written.
-    written: String,
+    session: crate::session::Writer,
 }
 
 impl Tabs {
@@ -156,7 +155,7 @@ impl Tabs {
         // Off the start-up path: a copy (no hard link across volumes) takes a moment.
         let (e, st) = (exe.clone(), store.clone());
         let _ = std::thread::Builder::new().name("engine-store".into()).spawn(move || super::engines::keep(&e, &st));
-        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, starting: None, waiting: Vec::new(), defer: false, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, written: String::new() };
+        let mut t = Tabs { tabs: Vec::new(), active: 0, opened: Vec::new(), windows: Vec::new(), cdp: Vec::new(), spare: None, starting: None, waiting: Vec::new(), defer: false, exe, sandbox, seed, data: data.join("tabs"), next_id: 1, w, h, cap, gpu: false, dpr: 1.0, pack: Default::default(), challenges: Vec::new(), store, engine, session: Default::default() };
         t.start_spare();
         t
     }
@@ -772,7 +771,9 @@ impl Tabs {
             (t.proc, t.hibernating) = (None, None);
         }
         log::debug!(target: "startup", "process tabs: snapshots {written:?}, processes ended {:?}", t0.elapsed() - written);
+        self.session.finish();
         self.write_session();
+        self.session.finish(); // on disk before the process ends
         let needed: Vec<u64> = self.tabs.iter().filter_map(|t| crate::arena::peek_writer(t.snapshot.as_deref()?).ok().flatten()).map(|w| w.engine).collect();
         super::engines::gc(&self.store, &needed);
     }
@@ -785,9 +786,7 @@ impl Tabs {
             let snap = t.snapshot.as_ref().map_or("-".into(), |p| p.display().to_string());
             out += &format!("{}\t{snap}\t{}\t{}\n", t.id, t.hist, t.history.join("\u{1f}"));
         }
-        if out != self.written && crate::session::write_atomic(&self.session_path(), &out).is_ok() {
-            self.written = out;
-        }
+        self.session.write(self.session_path(), out);
     }
 
     /// Restore the tabs of the last session (all asleep or unloaded); the caller activates one.

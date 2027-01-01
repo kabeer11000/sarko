@@ -116,6 +116,21 @@ does not use the new write path; known flake), --interaction 0 failed, --process
   images are drawn at level 0); reverted, no dependency bump.
 - Cached WIC factory / warm AVIF decoder: AV1 decode time unchanged; reverted.
 
+## Checkpoint stalls (2027-01-02)
+Laptop telemetry: "slow checkpoint" median 2067 ms (alpha-20270101-1, 2 samples). The
+checkpoint captures no page memory; on the UI thread it read the stamp (8 bytes) from every
+kept snapshot file and did create + fsync + rename of session.txt. While a 64 MB snapshot was
+being flushed on E: (exFAT HDD), median/max ms: read 580/1212, create+write 23/3346, fsync
+192/265, rename 0.2/2614 (C: SSD: all under 15). Fix: `user_word` answers from the header
+words kept at hibernate (no read); session.txt and session-proc.txt are written by
+`session::Writer` threads, which exit waits for. Read + write on the UI thread vs spawning the
+writer under the same load: E: 1054 (max 1990) -> 0.09 ms, C: 3.8 (max 34) -> 0.11 ms.
+
+"slow sleep" (627-930 ms) is not fixed: telemetry does not split it (last-frame capture,
+freeze hooks, snapshot plan and file create / footer invalidation, idle GC). The snapshot file
+create or invalidation on the UI thread is a suspect on a busy disk; get the split first
+(framelog Cause SleepShot/SleepFreeze/SleepWrite) before changing the write order.
+
 ## Open
 - No last frame across processes (restore after restart pays the full first paint); could
   persist a compressed frame next to the snapshot.

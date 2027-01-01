@@ -471,7 +471,7 @@ impl Arena {
             end
         };
         let writable = old.writable;
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false, words: h.user };
         let mut this = self;
         let kept = match (&mut this.backing, path) {
             (Backing::View { file, .. }, Some(path)) => file.take().map(|file| Kept { path: path.to_path_buf(), file, writable, info }),
@@ -528,7 +528,7 @@ impl Arena {
         let p = unsafe { plan(h, base, len, None) };
         // As `write` lays it out: the data chunks, the table, the 16-byte footer.
         let file_len = (p.data_chunks * GRAN + encode_table(&p.layout, &p.modules).len() + 16) as u64;
-        let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false };
+        let info = SnapInfo { slot, code_addr: code_addr(), modules: p.modules.clone(), len, layout: p.layout.clone(), data_chunks: p.data_chunks, file_len, verify: false, words: h.user };
         let job_file = file.try_clone()?;
         let claim = self.write_behind(base, p, job_file, Some((tmp, path.to_path_buf())));
         Ok(Hibernated { claim, kept: Some(Kept { path: path.to_path_buf(), file, writable: true, info }), want: None })
@@ -560,7 +560,7 @@ impl Arena {
         if durable {
             f.sync_all()?;
         }
-        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false };
+        let info = SnapInfo { slot: self.slot(), code_addr: code_addr(), modules: p.modules, len, layout: p.layout, data_chunks: p.data_chunks, file_len: end, verify: false, words: h.user };
         // An earlier failed background write of this slot says nothing about this file.
         WRITE_FAILED[self.slot()].store(false, Ordering::Release);
         Ok((self.release_later(), info))
@@ -581,6 +581,9 @@ pub(super) struct SnapInfo {
     file_len: u64,
     /// Its pages are checked before the arena runs (`sums::due`).
     verify: bool,
+    /// The header's user words as the file stores them: `user_word` must not read the file
+    /// (reading one still being flushed stalled 0.6-1.2 s on a hard disk).
+    words: [usize; 8],
 }
 
 /// Open a snapshot to revive it: (file, writable). Falls back to read and execute access.
@@ -665,7 +668,7 @@ fn read_info_from(f: File, name: &str) -> io::Result<(File, SnapInfo)> {
     if !ordered || !in_bounds || layout.runs.first().map(|r| (r.0, r.2)) != Some((0, 0)) {
         return bad("table does not match the data");
     }
-    Ok((f, SnapInfo { slot, code_addr: h.code_addr, modules, len, layout, data_chunks, file_len, verify: sums::due(meta.modified()) }))
+    Ok((f, SnapInfo { slot, code_addr: h.code_addr, modules, len, layout, data_chunks, file_len, verify: sums::due(meta.modified()), words: h.user }))
 }
 
 /// Per slot: the last background write (`write_later`) failed.
@@ -794,7 +797,7 @@ impl Hibernated {
         self.user_word(i).ok()
     }
 
-    /// Embedder word `i` (`user_word`) as the snapshot stored it, read from the kept file
+    /// Embedder word `i` (`user_word`) as the snapshot stored it, remembered with the kept file
     /// without mapping anything: a caller can check whose snapshot this is before reviving it.
     pub fn user_word(&self, i: usize) -> io::Result<usize> {
         let Some(k) = self.kept.as_ref() else {
@@ -802,7 +805,7 @@ impl Hibernated {
             return self.want.filter(|w| w.0 == i).map(|w| w.1).ok_or_else(|| io::Error::other("snapshot file not open"));
         };
         written(self.claim.0)?;
-        file_word(&k.file, i)
+        Ok(k.info.words[i])
     }
 
     /// Close the snapshot kept open since the hibernate and wait until the slot is unmapped

@@ -532,6 +532,7 @@ pub fn selftest_run(app: &mut Browser, child: bool) {
             let _ = h.wait_written();
         }
         app.app.checkpoint_session();
+        app.app.finish_checkpoint();
         let text = std::fs::read_to_string(app.app.dir.join("session.txt")).unwrap_or_default();
         let snaps: Vec<bool> = text.lines().skip(1).map(|l| !l.starts_with('-')).collect();
         let ok = snaps == [false, false, true] && matches!(app.app.tabs[0].state, State::Live(_) | State::Blank);
