@@ -182,7 +182,7 @@ impl Browser {
             let victim = live
                 .into_iter()
                 .filter_map(|i| Some((i, self.app.tab_info(i)?)))
-                .filter(|&(i, t)| i != self.app.active && !t.loading && !self.app.remote_audible(i))
+                .filter(|&(i, t)| i != self.app.active && !t.loading && !self.app.held_by_media(i))
                 .min_by_key(|(_, t)| t.last_active)
                 .map(|(i, _)| i);
             match victim.map(|i| self.app.sleep(i)) {

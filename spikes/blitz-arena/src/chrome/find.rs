@@ -3,7 +3,6 @@
 //! ponytail: only the current match is highlighted; highlighting every match needs a paint hook (tasks/chrome-ui.md).
 
 use super::Browser;
-use crate::ipc::{page_op, Msg};
 
 #[derive(Default, Clone)]
 pub struct Find {
@@ -27,8 +26,7 @@ impl Browser {
 
     pub fn find_close(&mut self) {
         if self.shell.find.take().is_some() {
-            self.app.remote_input(|| Msg::Page { op: page_op::FIND_CLOSE, n: 0.0, text: String::new() });
-            self.app.find_clear(self.app.active);
+            self.app.find_close();
         }
     }
 
@@ -54,14 +52,9 @@ impl Browser {
     /// Search again and select match `index + step` (0: re-run for an edited query).
     pub fn find_step(&mut self, step: isize) {
         let Some(f) = self.shell.find.clone() else { return };
-        // A tab in its own process searches there; the count comes back as `Found`.
-        if self.app.remote_input(|| Msg::Page { op: page_op::FIND, n: step as f32, text: f.query.clone() }) {
-            self.app.invalidate_chrome();
-            return;
-        }
-        let (count, index) = self.app.find(self.app.active, &f.query, f.index, step);
-        if let Some(f) = &mut self.shell.find {
-            (f.count, f.index) = (count, index);
+        // None: a tab in its own process searches there; the count comes back as `Found`.
+        if let (Some(found), Some(f)) = (self.app.find_in_page(&f.query, f.index, step), &mut self.shell.find) {
+            (f.count, f.index) = found;
         }
         self.app.invalidate_chrome();
     }

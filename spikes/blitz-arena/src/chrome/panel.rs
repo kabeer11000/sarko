@@ -85,9 +85,8 @@ pub fn html(app: &Browser, _wc: f32) -> String {
     let asleep = app.app.tab_infos().filter(|t| t.life == Life::Asleep).count();
     diag += &row("Process", &format!("pid {}, private {}, working set {}", std::process::id(), mb(private), mb(ws)));
     diag += &row("Tabs", &format!("{} ({} hibernated), live arenas {}", app.app.tab_count(), asleep, mb(live)));
-    let backend = app.app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
     diag += &row("Frame", &format!("{:.1} ms, {} fps, chrome build {:.0} ms", sh.stats.frame_ms, sh.stats.fps, sh.stats.chrome_ms));
-    diag += &row("Renderer", backend);
+    diag += &row("Renderer", app.app.renderer_backend());
 
     // Console: newest last, the active tab's lines first in colour, others marked.
     let c = CONSOLE.lock().unwrap_or_else(|e| e.into_inner());

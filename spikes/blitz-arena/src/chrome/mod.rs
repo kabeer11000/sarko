@@ -37,7 +37,7 @@ pub mod win;
 
 use crate::arena::Arena;
 use crate::common;
-use crate::downloads;
+use crate::api::downloads;
 use crate::engine::{App, outside_copy};
 use blitz_dom::{DocumentConfig, local_name};
 use blitz_html::HtmlDocument;
@@ -422,7 +422,7 @@ impl Browser {
         if frame::active() {
             frame::publish(dpi, wc, html::strip_end(self, wc), 6.0, self.shell.menu.is_some());
         }
-        let gpu = self.app.renderer.is_some();
+        let gpu = self.app.has_renderer();
         let geometry = (self.app.w, chrome_h(), dpi.to_bits(), wc.to_bits(), gpu);
         let rect = |r: &(f32, f32, f32, f32)| [r.0, r.1, r.2, r.3].map(f32::to_bits);
         let keys = (

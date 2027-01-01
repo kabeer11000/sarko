@@ -38,7 +38,9 @@ allow() { # <max> <what> <regex> <file>...
 }
 allow 0 "browser.rs tab state" '\b(app|self)\.(app\.)?tabs\b|\.root\(\)|\.arena\(\)|\bState::' "$src/bin/browser.rs"
 allow 18 "browser.rs app.renderer" '\bapp\.(app\.)?renderer\b' "$src/bin/browser.rs"
-allow 11 "chrome app.renderer" '\bapp\.(app\.)?renderer\b' $(echo "$host" | grep '/chrome/')
+allow 5 "chrome app.renderer" '\bapp\.(app\.)?renderer\b' $(echo "$host" | grep '/chrome/')
+# Content processes, clipboard and downloads are reached through src/api.
+allow 0 "chrome engine internals" 'crate::ipc\b|\.remote_(live|audible|input|tab)\b|input::clip_|crate::downloads\b|crate::forms::(save_download|downloads_dir)' $(echo "$host" | grep '/chrome/')
 ok "engine / chrome boundary"
 
 node tools/webidl-gen/gen.mjs --check >/dev/null || fail "webidl-gen output stale (node tools/webidl-gen/gen.mjs)"

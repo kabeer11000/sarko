@@ -84,19 +84,19 @@ pub fn intercept(app: &mut Browser, url: &str) -> Option<(String, bool)> {
             Some((BOOKMARKS.into(), true))
         }
         "downloads/show" | "downloads/open" => {
-            if let Some(d) = param(&p, "id").parse().ok().and_then(crate::downloads::get) {
-                if path == "downloads/open" { crate::downloads::open(&d.path) } else { crate::downloads::show_in_folder(&d.path) }
+            if let Some(d) = param(&p, "id").parse().ok().and_then(crate::api::downloads::get) {
+                if path == "downloads/open" { crate::api::downloads::open(&d.path) } else { crate::api::downloads::show_in_folder(&d.path) }
             }
             None
         }
         "downloads/cancel" => {
             if let Ok(id) = param(&p, "id").parse() {
-                crate::downloads::cancel(id);
+                crate::api::downloads::cancel(id);
             }
             Some((DOWNLOADS.into(), true))
         }
         "downloads/clear" => {
-            crate::downloads::clear_finished();
+            crate::api::downloads::clear_finished();
             Some((DOWNLOADS.into(), true))
         }
         _ => Some((url.to_string(), false)),
@@ -378,11 +378,11 @@ fn bookmarks(app: &Browser) -> String {
 }
 
 fn downloads() -> String {
-    let list = crate::downloads::list();
+    let list = crate::api::downloads::list();
     let mut rows = String::new();
     for d in list.iter().rev() {
         let (state, bar) = match &d.state {
-            crate::downloads::DlState::Running => {
+            crate::api::downloads::DlState::Running => {
                 let pct = d.total.filter(|&t| t > 0).map(|t| (d.received as f64 / t as f64 * 100.0).min(100.0));
                 let size = match d.total {
                     Some(t) => format!("{} of {}", crate::engine::mb(d.received as usize), crate::engine::mb(t as usize)),
@@ -390,15 +390,15 @@ fn downloads() -> String {
                 };
                 (size, format!("<div class='bar'><span style='width:{:.0}%'></span></div>", pct.unwrap_or(30.0)))
             }
-            crate::downloads::DlState::Done if !d.path.exists() => ("Deleted".to_string(), String::new()),
-            crate::downloads::DlState::Done => (crate::engine::mb(d.received as usize), String::new()),
-            crate::downloads::DlState::Failed(e) if e == "cancelled" => ("Cancelled".to_string(), String::new()),
-            crate::downloads::DlState::Failed(e) => (format!("Failed: {e}"), String::new()),
+            crate::api::downloads::DlState::Done if !d.path.exists() => ("Deleted".to_string(), String::new()),
+            crate::api::downloads::DlState::Done => (crate::engine::mb(d.received as usize), String::new()),
+            crate::api::downloads::DlState::Failed(e) if e == "cancelled" => ("Cancelled".to_string(), String::new()),
+            crate::api::downloads::DlState::Failed(e) => (format!("Failed: {e}"), String::new()),
         };
         let link = |what: &str, label: &str| format!("<a class='x' href='sarko://downloads/{what}?id={}'>{label}</a>", d.id);
         let show = match d.state {
-            crate::downloads::DlState::Running => link("cancel", "Cancel"),
-            crate::downloads::DlState::Done if d.path.exists() => link("open", "Open") + &link("show", "Show in folder"),
+            crate::api::downloads::DlState::Running => link("cancel", "Cancel"),
+            crate::api::downloads::DlState::Done if d.path.exists() => link("open", "Open") + &link("show", "Show in folder"),
             _ => String::new(),
         };
         rows += &format!(

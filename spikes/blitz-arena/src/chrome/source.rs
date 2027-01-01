@@ -55,7 +55,7 @@ impl Browser {
             disposition: Some(format!("attachment; filename=\"{}\"", file_name(t.title))),
             length: Some(html.len() as u64),
         };
-        self.app.set_status(match crate::forms::save_download(dir, &head, &mut html.as_bytes()) {
+        self.app.set_status(match crate::api::downloads::save_download(dir, &head, &mut html.as_bytes()) {
             Ok(p) => format!("saved {}", p.display()),
             Err(e) => format!("could not save the page: {e}"),
         });

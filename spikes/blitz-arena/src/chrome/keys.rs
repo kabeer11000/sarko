@@ -135,7 +135,7 @@ impl Browser {
             // ponytail: the page does not get Ctrl+S first; offer it (and preventDefault) if an
             // editor site needs it.
             "S" if m.ctrl && !m.shift && !m.alt => {
-                self.save_page(&crate::forms::downloads_dir());
+                self.save_page(&crate::api::downloads::downloads_dir());
                 true
             }
             "F6" => {
@@ -322,13 +322,13 @@ impl Browser {
             }
             "C" | "X" if m.ctrl => {
                 let Some((a, b)) = self.url_selection() else { return };
-                crate::input::clip_set(&e[byte_at(&e, a)..byte_at(&e, b)]);
+                crate::api::clip_set(&e[byte_at(&e, a)..byte_at(&e, b)]);
                 if key == "X" && self.delete_selection() {
                     self.omni_changed(false);
                 }
             }
             "V" if m.ctrl => {
-                if let Some(t) = crate::input::clip_get() {
+                if let Some(t) = crate::api::clip_get() {
                     self.address_insert(t.trim());
                 }
             }
@@ -348,7 +348,7 @@ impl Browser {
                 self.find_step(0);
             }
             "V" if m.ctrl => {
-                if let Some(t) = crate::input::clip_get() {
+                if let Some(t) = crate::api::clip_get() {
                     f.query.push_str(t.lines().next().unwrap_or_default());
                     self.find_step(0);
                 }

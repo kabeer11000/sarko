@@ -56,6 +56,11 @@ check.sh). But there are three surfaces and no enforced boundary:
 
 ## Steps, smallest first (each: cargo check of browser and sarko-host, plus the test named)
 Done 2027-01-01: 1 to 5 (`App::life(i)` added; embed/session.rs state writes are left for step 9).
+Done 2027-01-02: 6 and 7. New: `App::{awake, held_by_media, find_in_page, find_close,
+request_context, has_renderer, draws_scenes, renderer_backend, frame_stats, open_requests}`,
+`api::{clip_get, clip_set, downloads}`; check.sh gates chrome/ against the old paths. No auth verb
+(the chrome reads none). Left: chrome still draws through `app.renderer` (5 uses, step 12), and
+devtools, console, log summary and view-source/save-page still call their modules directly.
 1. **FIRST (fewest files outside api/: one, no api/ change).** browser.rs:1803: replace
    `tabs[..].root().is_some()` with `tab_info(..)` life == `Life::Live`. Test `--interaction`.
 2. sarko-host scroll reads/writes use `scroll_pos`/`set_active` (embed/mod.rs:362,370;

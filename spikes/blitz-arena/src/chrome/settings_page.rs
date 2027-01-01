@@ -66,7 +66,7 @@ fn update_row(back: &str) -> Row {
     let check = button(back, "s-update-check", "Check for updates", false);
     let (note, control) = match (update::disabled(), update::status()) {
         (_, Status::Ready(tag)) => {
-            let busy = if crate::downloads::running() { " Downloads in progress will be stopped." } else { "" };
+            let busy = if crate::api::downloads::running() { " Downloads in progress will be stopped." } else { "" };
             (format!("sarko {tag} is ready. Restart to use it; your tabs are restored.{busy}"), button(back, "s-restart", "Restart to update", true))
         }
         (Some(why), Status::Idle) => (why.to_string(), String::new()),
@@ -123,7 +123,7 @@ fn rows(app: &Browser, section: &str, back: &str) -> Vec<Row> {
                 v if v % 60 == 0 => format!("{} min", v / 60),
                 v => format!("{:.1} min", v as f64 / 60.0),
             };
-            let gpu_now = app.app.renderer.as_ref().is_some_and(|r| r.backend().starts_with("gpu"));
+            let gpu_now = app.app.renderer_backend().starts_with("gpu");
             let mut renderer = seg(back, [("s-gpu".into(), "GPU".into(), !s.cpu), ("s-cpu".into(), "CPU".into(), s.cpu)]);
             let mut note = String::new();
             if gpu_now == s.cpu {
@@ -152,7 +152,7 @@ fn rows(app: &Browser, section: &str, back: &str) -> Vec<Row> {
             ]
         }
         "about" => {
-            let backend = app.app.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend());
+            let backend = app.app.renderer_backend();
             let live = app.app.tab_infos().filter(|t| t.life == crate::api::Life::Live).count();
             let value = |v: String| format!("<span class='muted'>{}</span>", esc(&v));
             let profile = if cfg!(debug_assertions) { "debug" } else { "optimised" };

@@ -61,7 +61,7 @@ impl Browser {
 fn entries(app: &Browser, kind: MenuKind) -> Vec<(String, String, &'static str, bool)> {
     let e = |id: &str, label: &str, key: &'static str, on: bool| (id.to_string(), label.to_string(), key, on);
     let sep = || (String::new(), String::new(), "", true);
-    let others_live = app.app.tab_infos().enumerate().any(|(j, t)| j != app.app.active && (t.life == Life::Live || app.app.remote_live(j)));
+    let others_live = (0..app.app.tab_count()).any(|j| j != app.app.active && app.app.awake(j));
     let reopen = !app.shell.closed.is_empty();
     match kind {
         MenuKind::Tab(i) => {
@@ -75,7 +75,7 @@ fn entries(app: &Browser, kind: MenuKind) -> Vec<(String, String, &'static str, 
             } else if i == app.app.active {
                 v.push(e("m-roundtrip", "Hibernate and revive", "Ctrl+Alt+H", !t.loading));
             } else {
-                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", (t.life == Life::Live || app.app.remote_live(i)) && !t.loading));
+                v.push(e(&format!("m-sleep-{i}"), "Hibernate tab", "", app.app.awake(i) && !t.loading));
             }
             v.push(e("m-sleep-bg", "Hibernate background tabs", "Ctrl+Shift+H", others_live));
             v.push(sep());

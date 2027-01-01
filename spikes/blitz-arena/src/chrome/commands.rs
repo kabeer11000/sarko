@@ -60,8 +60,8 @@ impl Browser {
                 self.open_from_page(&url);
                 self.switch_tab(i);
             }
-            "m-link-copy" => crate::input::clip_set(&self.shell.ctx_link),
-            "m-copy" => crate::input::clip_set(&self.shell.ctx_text),
+            "m-link-copy" => crate::api::clip_set(&self.shell.ctx_link),
+            "m-copy" => crate::api::clip_set(&self.shell.ctx_text),
             "m-search-sel" => {
                 let q: String = url::form_urlencoded::byte_serialize(self.shell.ctx_text.trim().as_bytes()).collect();
                 self.app.new_tab(&super::settings::search_url(&q));
@@ -85,7 +85,7 @@ impl Browser {
                 }
             }
             "m-source" => self.view_source(),
-            "m-save" => self.save_page(&crate::forms::downloads_dir()),
+            "m-save" => self.save_page(&crate::api::downloads::downloads_dir()),
             "panel-close" if self.shell.panel => self.toggle_panel(),
             "menu" => {
                 let open = self.shell.menu.is_some_and(|m| m.kind == MenuKind::Main);
@@ -118,11 +118,11 @@ impl Browser {
                 crate::console::clear_console();
                 self.shell.console_scroll = 0;
             }
-            "p-copy" => crate::input::clip_set(&crate::console::console_text()),
+            "p-copy" => crate::api::clip_set(&crate::console::console_text()),
             // Log summary of the last 3 days (src/logging/summary.rs) for bug reports.
             "m-diag" => {
                 log::logger().flush();
-                crate::input::clip_set(&crate::logging::summary::summary(&self.app.dir.join("logs"), 3));
+                crate::api::clip_set(&crate::logging::summary::summary(&self.app.dir.join("logs"), 3));
             }
             _ => {
                 if let Some(k) = id.strip_prefix("om-").and_then(|v| v.parse().ok()) {
@@ -286,7 +286,7 @@ impl Browser {
         let t0 = Instant::now();
         let (mut n, mut bytes, mut busy) = (0, 0, 0);
         for j in 0..self.app.tab_count() {
-            if j != self.app.active && (self.app.tab_info(j).is_some_and(|t| t.life == Life::Live) || self.app.remote_live(j)) {
+            if j != self.app.active && self.app.awake(j) {
                 match self.app.sleep(j) {
                     Ok((_, b)) => {
                         n += 1;
@@ -315,7 +315,7 @@ impl Browser {
         self.shell.ctx_link = self.app.link_at(x, y - chrome_h() as f32).or_else(|| self.app.hover_link()).unwrap_or_default();
         (self.shell.ctx_text, self.shell.ctx_editable) = self.app.selection();
         // A page in its own process answers later (remote.rs `remote_tick` fills the menu).
-        self.app.remote_input(|| crate::ipc::Msg::Page { op: crate::ipc::page_op::CONTEXT, n: 0.0, text: String::new() });
+        self.app.request_context();
         self.shell.menu = Some(Menu { kind: MenuKind::Page, x: x, y: y });
         self.app.invalidate_chrome();
     }
@@ -381,7 +381,7 @@ impl Browser {
                 Life::Live => "live",
                 Life::Asleep => "asleep",
                 Life::Blank => "blank",
-                Life::Remote { .. } if self.app.remote_live(k) => "remote",
+                Life::Remote { .. } if self.app.awake(k) => "remote",
                 Life::Remote { .. } => "remote-asleep",
             };
             let busy = if t.loading { " loading" } else { "" };

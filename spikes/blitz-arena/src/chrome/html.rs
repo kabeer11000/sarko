@@ -134,7 +134,7 @@ fn spinner(shell: &Shell) -> String {
 
 /// The load line and spinners are painted over the bar (progress.rs `paint_loads`).
 pub fn loads_painted(app: &Browser) -> bool {
-    app.app.renderer.as_ref().is_some_and(|r| r.draws_scenes())
+    app.app.draws_scenes()
 }
 
 /// The visible tabs' icons: (tab, left, top) in CSS px, 16 px square.
@@ -414,7 +414,7 @@ pub fn bar(app: &Browser, wc: f32) -> String {
         String::new()
     };
     let progress = sh.loads.get(&tab.id).filter(|_| !loads_painted(app)).map_or(String::new(), |b| format!("<div class='load' style='width:{:.1}%;opacity:{:.2}'></div>", b.shown * 100.0, b.opacity()));
-    let dl = match crate::downloads::summary() {
+    let dl = match crate::api::downloads::summary() {
         (false, ..) => String::new(),
         (true, running, frac) => {
             let ink = if running > 0 { colour(sh, "accent") } else { text };

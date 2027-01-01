@@ -5,7 +5,7 @@
 //! Hibernation invariants: all of it is host state outside every arena.
 
 use crate::engine::{App, Files};
-use crate::render::Renderer;
+use crate::render::{FrameStats, Renderer};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -135,6 +135,31 @@ impl App {
     pub fn set_zoom_prefs(&mut self, default: f32, sites: &HashMap<String, f32>) {
         self.overrides.default_zoom = default;
         self.overrides.site_zoom.clone_from(sites);
+    }
+
+    /// False before the first frame, and on the legacy path that rasters without a renderer.
+    pub fn has_renderer(&self) -> bool {
+        self.renderer.is_some()
+    }
+
+    /// The renderer takes scenes, so the host may paint over the page itself.
+    pub fn draws_scenes(&self) -> bool {
+        self.renderer.as_ref().is_some_and(|r| r.draws_scenes())
+    }
+
+    /// The renderer's name, for the host's diagnostics.
+    pub fn renderer_backend(&self) -> &'static str {
+        self.renderer.as_ref().map_or("legacy (in-arena raster)", |r| r.backend())
+    }
+
+    /// The last frame's phase times and GPU milliseconds (zero without a renderer).
+    pub fn frame_stats(&self) -> (FrameStats, f64) {
+        self.renderer.as_ref().map_or((Default::default(), 0.0), |r| (r.last, r.gpu_ms()))
+    }
+
+    /// Documents, sub-resources, scripts and page fetches in flight.
+    pub fn open_requests(&self) -> usize {
+        self.doc_reqs.len() + self.handlers.len() + self.script_reqs.len() + self.js_fetch_reqs.len()
     }
 
     /// Drop tab `id`'s own zoom: it follows the site's and the default again.

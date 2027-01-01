@@ -31,6 +31,15 @@ pub use events::TabEvent;
 pub use view::Insets;
 pub use input::{Button, Ime, Input, Mods, Wheel};
 pub use view::{Geometry, InputEvent, Outcome, Overrides, send};
+/// The clipboard a host's own UI shares with pages.
+pub use crate::input::{clip_get, clip_set};
+
+/// Downloads are process-wide, not a tab's: what a host lists, opens, cancels and adds to.
+pub mod downloads {
+    pub use crate::downloads::{DlState, cancel, clear_finished, get, list, open, running, show_in_folder, summary, take_changed};
+    pub use crate::forms::downloads_dir;
+    pub(crate) use crate::forms::save_download;
+}
 
 use crate::arena::{self, Arena};
 use crate::engine::*;

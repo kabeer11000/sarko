@@ -6,6 +6,7 @@
 //! `js_stats`, which return numbers.
 
 use crate::engine::{App, State, Tab};
+use crate::ipc::{page_op, Msg};
 use crate::net::CacheMode;
 use std::time::Instant;
 
@@ -154,6 +155,37 @@ impl App {
         matches!(self.tabs[i].state, State::Live(_)) || self.remote_tab(i).is_some_and(|t| t.proc.is_some() && t.hibernating.is_none())
     }
 
+    /// Tab `i` has a page running, here or in its process: one `sleep` can hibernate.
+    pub fn awake(&self, i: usize) -> bool {
+        self.tabs.get(i).is_some_and(|t| matches!(t.state, State::Live(_))) || self.remote_live(i)
+    }
+
+    /// Tab `i`'s content process plays media, so it stays in memory.
+    pub fn held_by_media(&self, i: usize) -> bool {
+        self.remote_audible(i)
+    }
+
+    /// `find` in the active page: (count, current match). None: the page is in its own process,
+    /// which searches there and answers later.
+    pub fn find_in_page(&mut self, query: &str, index: usize, step: isize) -> Option<(usize, usize)> {
+        if self.remote_input(|| Msg::Page { op: page_op::FIND, n: step as f32, text: query.into() }) {
+            return None;
+        }
+        Some(self.find(self.active, query, index, step))
+    }
+
+    /// Drop what `find_in_page` selected in the active page.
+    pub fn find_close(&mut self) {
+        self.remote_input(|| Msg::Page { op: page_op::FIND_CLOSE, n: 0.0, text: String::new() });
+        self.find_clear(self.active);
+    }
+
+    /// A context menu opened: a page in its own process sends its link and selection later
+    /// (a local page is read directly with `link_at` / `selection`).
+    pub fn request_context(&mut self) {
+        self.remote_input(|| Msg::Page { op: page_op::CONTEXT, n: 0.0, text: String::new() });
+    }
+
     /// The page scroll of live tab `i`.
     pub fn scroll_info(&self, i: usize) -> Option<Scroll> {
         if let Some(s) = self.remote_scroll(i) {
@@ -286,7 +318,7 @@ impl App {
     /// sub-resource. ponytail: page fetch()/XHR and scripts already requested still arrive,
     /// and the pending URL stays in history (as Chromium shows it).
     pub fn stop(&mut self, i: usize) {
-        let stop = crate::ipc::Msg::Page { op: crate::ipc::page_op::STOP, n: 0.0, text: String::new() };
+        let stop = Msg::Page { op: page_op::STOP, n: 0.0, text: String::new() };
         if self.remote_with(i, |tabs, j| tabs.send(j, &stop)).is_some() {
             return;
         }

@@ -20,7 +20,7 @@ pub fn html(app: &Browser) -> String {
     let st = &app.shell.stats;
     let mut b = String::new();
     b += &row("FPS", format!("{} ({:.1} ms frame), dropped {}", st.fps, st.frame_ms, st.dropped));
-    let (last, gpu) = app.app.renderer.as_ref().map_or((Default::default(), 0.0), |r| (r.last, r.gpu_ms()));
+    let (last, gpu) = app.app.frame_stats();
     b += &row("Phases", format!("layout {:.1}  paint {:.1}  raster {:.1}", last.resolve, last.scene + last.effects, last.raster));
     b += &row("Present", format!("{:.1} ms, GPU {:.1} ms, chrome {:.1} ms", st.present_ms, gpu, st.chrome_ms));
     let tab = app.app.active_tab();
@@ -36,7 +36,7 @@ pub fn html(app: &Browser) -> String {
     let sleep = h.map_or("-".into(), |h| format!("{:.1} ms", h.sleep_ms));
     let wake = h.and_then(|h| h.wake_ms).map_or("-".into(), |ms| format!("{ms:.2} ms"));
     b += &row("Hibernate", format!("{sleep}, revive {wake}"));
-    let net = app.app.doc_reqs.len() + app.app.handlers.len() + app.app.script_reqs.len() + app.app.js_fetch_reqs.len();
+    let net = app.app.open_requests();
     b += &row("Network", format!("{net} requests open"));
     format!(
         r#"<html><head><style>{base}
