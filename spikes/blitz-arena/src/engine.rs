@@ -1779,6 +1779,7 @@ impl App {
                         r.stats.resolve += t0.elapsed().as_secs_f64() * 1e3; // renderperf: frame stats
                     }
                 }
+                let quiet = partial.is_some();
                 match self.renderer.as_mut() {
                     // Painting only reads the document and keeps every cache outside (render.rs).
                     Some(r) => {
@@ -1824,7 +1825,7 @@ impl App {
                 // they scroll in (imagecodec::prefetch; throttled walk, reads the document).
                 let k = vp.scale_f64();
                 let view = (vp.window_size.1 as f64 / k) as f32;
-                if open && crate::imagecodec::prefetch_due(root as *const Root as usize, root.scroll as f32, view) {
+                if open && crate::imagecodec::prefetch_due(root as *const Root as usize, root.scroll as f32, view, quiet) {
                     crate::imagecodec::prefetch(&root.doc, root.scroll as f32, root.scroll as f32 + view, k);
                 }
                 // Animation events run page JS: after the paint, so it never sees a half-resolved tree.

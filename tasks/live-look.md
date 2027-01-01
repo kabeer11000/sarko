@@ -27,10 +27,14 @@ Each has a check in `tests/js.html`. Panes, old and new build alternated 3 times
 
 ## Open
 
-- CSS features Edge has and sarko lacks (CSS.supports on both): container queries and cq units
-  (likely why Notion's hero is a thin strip), `text-wrap: balance`, `@starting-style`,
-  `filter: url()`, `::first-line`, `text-emphasis`, scroll-driven animations, `field-sizing`,
+- CSS features Edge has and sarko lacks (CSS.supports on both): `filter: url()`, painting `::first-line`, `text-emphasis`, scroll-driven animations, `field-sizing`,
   `scrollbar-gutter`, `-webkit-text-stroke`, and media features such as `(display-mode)`.
+- `aspect-ratio`: text, flex and grid items with visible overflow shrink below the width Edge keeps.
+- CSS animations cannot be paused, sought or finished from script (`anim.js` has empty
+  methods): 5 container-query WPT files and any page that drives `getAnimations()`.
+- Rules of constructed style sheets are plain objects (about 20 container-query WPT files);
+  `getClientRects` gives one rect for inline text on several lines.
+- Each animated frame still records the page again to move one layer (about 0.5 ms on Wikipedia).
 - Notion: `Function.prototype.call
   called on incompatible undefined`.
 - Airbnb: hearts drawn solid black.

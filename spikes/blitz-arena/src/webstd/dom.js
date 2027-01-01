@@ -327,19 +327,25 @@
     set(v) { this.style.cssText = v === null ? '' : String(v); },
   });
   // getComputedStyle: resolved values from Stylo and layout (op 53). pseudoElt not starting
-  // with ':' means the element (0); ::before / ::after (also one-colon) are theirs (1, 2);
+  // with ':' means the element (0); ::before / ::after (also one-colon) are theirs (1, 2),
+  // OWN the next ones (3...);
   // other valid pseudo-elements report the element's style (ponytail: no style of their
   // own yet); invalid ones an empty declaration (-1).
   const PSEUDOS = /^::(marker|placeholder|selection|first-line|first-letter|backdrop|file-selector-button|details-content|picker-icon|checkmark|target-text|spelling-error|grammar-error|search-text|scroll-marker|scroll-marker-group|column|picker\(select\)|highlight\([a-z_-][\w-]*\)|view-transition(-(group|image-pair|old|new)\([a-z_-][\w-]*\))?)$/;
+  const OWN = ['::marker', '::first-line', '::first-letter', '::selection', '::placeholder', '::backdrop'];
   const pseudoArg = (pseudo) => {
     const ps = pseudo == null ? '' : String(pseudo).toLowerCase();
     if (ps[0] !== ':') return 0;
     if (/^::?before$/.test(ps)) return 1;
     if (/^::?after$/.test(ps)) return 2;
-    return /^:(first-line|first-letter)$/.test(ps) || PSEUDOS.test(ps) ? 0 : -1;
+    const own = OWN.indexOf(ps.replace(/^::?(?=first-l)/, '::'));
+    return own >= 0 ? own + 3 : PSEUDOS.test(ps) ? 0 : -1;
   };
   W.getComputedStyle = function (el, pseudo) {
     if (!el || el.__sarko_id === undefined) throw new TypeError("Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'.");
+    // An element of another document (a same-origin frame) is known to its own window only.
+    const view = el.ownerDocument && el.ownerDocument.defaultView;
+    if (view && view !== W && view.getComputedStyle !== W.getComputedStyle) return view.getComputedStyle(el, pseudo);
     const ps = pseudoArg(pseudo);
     return declaration({
       ro: true,
@@ -456,7 +462,11 @@
   class CSSConditionRule extends CSSGroupingRule { get conditionText() { return this.__info.attrs.conditionText ?? ''; } }
   class CSSMediaRule extends CSSConditionRule { get media() { return mediaList(this.conditionText); } }
   class CSSSupportsRule extends CSSConditionRule {}
-  class CSSContainerRule extends CSSConditionRule {}
+  class CSSContainerRule extends CSSConditionRule {
+    get conditions() { return Object.freeze((this.__info.attrs.conditions ?? '').split('\n').map((c) => { const [name, query] = c.split('\t'); return { name, query }; })); }
+    get containerName() { const c = this.conditions; return c.length === 1 ? c[0].name : ''; }
+    get containerQuery() { const c = this.conditions; return c.length === 1 ? c[0].query : ''; }
+  }
   class CSSImportRule extends CSSRule {
     get href() { return this.__info.attrs.href ?? ''; }
     get media() { return mediaList(this.__info.attrs.media); }

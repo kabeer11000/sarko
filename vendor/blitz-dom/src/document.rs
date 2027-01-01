@@ -602,6 +602,16 @@ pub(crate) struct DocumentScratch {
     /// sarko patch: an @counter-style in effect changed (Stylo's flush): the next counter walk
     /// runs even if no box is constructed.
     pub(crate) counter_styles_changed: bool,
+    /// sarko patch: the size containers of the document and the size their contents were styled
+    /// for, `None` before the first layout (layout/container_query.rs).
+    pub(crate) containers: std::collections::HashMap<NodeId, Option<crate::layout::container_query::ContainerSize>>,
+    /// sarko patch: see `BaseDocument::sarko_scroll_boxes`.
+    pub(crate) scroll_boxes: std::collections::HashSet<NodeId>,
+    /// sarko patch: the next style pass is the first one that knows a container's size.
+    pub(crate) first_container_size: bool,
+    /// sarko patch: the next style pass is for resized containers: animations inside compute
+    /// their keyframes again (`cqw`).
+    pub(crate) container_resized: bool,
 }
 
 bitflags! {
@@ -2074,6 +2084,12 @@ impl BaseDocument {
         self.flush_pending_device_changes();
         let now = self.animation_time();
         self.resolve_stylist(now);
+        // The styles inside a query container depend on layout.
+        // ponytail: lays out for elements outside containers too; the caller could pass the
+        // element and check SELF_OR_ANCESTOR_HAS_SIZE_CONTAINER_TYPE.
+        if !self.scratch.containers.is_empty() {
+            self.sarko_resolve_forced();
+        }
     }
 
     /// sarko patch: the document's CSS animations and transitions, read by the embedder to

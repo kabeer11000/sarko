@@ -229,7 +229,23 @@ fn rule_attributes(rule: &CssRule, guard: &SharedRwLockReadGuard) -> Vec<(&'stat
             r.media_queries.read_with(guard).to_css_string(),
         )],
         CssRule::Supports(r) => vec![("conditionText", r.condition.to_css_string())],
-        CssRule::Container(r) => vec![("conditionText", r.conditions.to_css_string())],
+        CssRule::Container(r) => vec![
+            ("conditionText", r.conditions.to_css_string()),
+            // One `name<TAB>query` per line (neither is unescaped in CSS text)
+            (
+                "conditions",
+                r.conditions
+                    .0
+                    .iter()
+                    .map(|c| {
+                        let name = if c.name().is_none() { String::new() } else { c.name().to_css_string() };
+                        let query = c.query_condition().map(|q| q.to_css_string()).unwrap_or_default();
+                        format!("{name}\t{query}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        ],
         CssRule::Page(r) => vec![("selectorText", r.read_with(guard).selectors.to_css_string())],
         CssRule::Keyframes(r) => vec![("name", r.read_with(guard).name.to_css_string())],
         CssRule::LayerBlock(r) => vec![(

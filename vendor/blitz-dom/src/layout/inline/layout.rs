@@ -452,6 +452,7 @@ impl LayoutPassState<'_> {
         let overflow = style.overflow();
         let is_scroll_container =
             overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+        let floored = style.min_size().height.is_auto() && !is_scroll_container;
         drop(style);
 
         // Empty content still contributes the box's preferred and minimum sizes.
@@ -858,7 +859,35 @@ impl LayoutPassState<'_> {
                 s.clone_text_wrap_mode() == stylo_to_parley::stylo::TextWrapMode::Wrap
             });
             let flip_in = flip_inline.then_some(width);
+            // sarko patch: `text-wrap: balance`; beside floats the lines stay greedy.
+            let balances = wraps
+                && self.nodes[node_id].primary_styles().is_some_and(|s| {
+                    s.slow_clone_text_wrap_style() == style::values::computed::TextWrapStyle::Balance
+                })
+                && block_ctx.find_content_slot(0.0, 0.0, Clear::None, None).segment_id.is_none();
+            // ponytail: text cut by `line-clamp` stays greedy, as in the browsers; balance the kept
+            // lines when css-text-4 is implemented that far elsewhere
+            let most_lines = match self.nodes[node_id]
+                .primary_styles()
+                .and_then(|style| super::build::line_clamp(&style))
+            {
+                Some((lines, _)) => lines.unwrap_or(0),
+                // Only text that asks for balancing pays for the walk.
+                None if balances
+                    && std::iter::successors(self.nodes[node_id].parent, |id| self.nodes[*id].parent)
+                        .filter_map(|id| self.nodes[id].primary_styles())
+                        .any(|style| super::build::line_clamp(&style).is_some()) =>
+                {
+                    0
+                }
+                None => usize::MAX,
+            };
+            let fit = match balances {
+                true => balanced_advance(&mut inline_layout.layout, max_advance, most_lines),
+                false => f32::INFINITY,
+            };
             let mut breaker = inline_layout.layout.break_lines();
+            breaker.sarko_fit = fit;
             let mut line_slot = block_ctx.find_content_slot(0.0, 0.0, Clear::None, None);
             let mut has_active_floats = line_slot.segment_id.is_some();
             let mut pending_floats: Vec<PendingFloat> = Vec::new();
@@ -1152,14 +1181,20 @@ impl LayoutPassState<'_> {
             .or(node_size)
             .unwrap_or(measured_size + content_box_inset.sum_axes())
             .maybe_clamp(node_min_size, node_max_size);
+        // sarko patch: the ratio decides an automatic height only, within the max size; the text
+        // still makes the box taller unless its automatic minimum size is off.
+        let height = match aspect_ratio {
+            Some(ratio) if inputs.known_dimensions.height.or(node_size.height).is_none() => {
+                let of_width = (clamped_size.width - box_sizing_adjustment.width).max(0.0) / ratio
+                    + box_sizing_adjustment.height;
+                let least = if floored { clamped_size.height } else { 0.0 };
+                of_width.maybe_clamp(node_min_size.height, node_max_size.height).max(least)
+            }
+            _ => clamped_size.height,
+        };
         let final_size = Size {
             width: clamped_size.width,
-            height: f32_max(
-                clamped_size.height,
-                aspect_ratio
-                    .map(|ratio| clamped_size.width / ratio)
-                    .unwrap_or(0.0),
-            ),
+            height,
         }
         .maybe_max(container_pb.sum_axes().map(Some));
 
@@ -1506,4 +1541,36 @@ impl LayoutPassState<'_> {
 #[inline(always)]
 fn f32_max(a: f32, b: f32) -> f32 {
     a.max(b)
+}
+
+/// sarko patch: `text-wrap: balance`: the smallest advance that breaks the text into as many
+/// lines as `max_advance` does, so that they come out about as long as each other. Infinite
+/// (no balancing) for one line, for more than `most_lines` or than Chromium balances, and with
+/// forced breaks or floats.
+fn balanced_advance(
+    layout: &mut parley::Layout<crate::node::TextBrush>,
+    max_advance: f32,
+    most_lines: usize,
+) -> f32 {
+    const MAX_LINES: usize = 6;
+    if layout.floated_boxes().len() > 0 {
+        return f32::INFINITY;
+    }
+    layout.break_all_lines(Some(max_advance));
+    let lines = layout.len();
+    if !(2..=MAX_LINES.min(most_lines)).contains(&lines)
+        || layout.lines().any(|line| line.break_reason() == BreakReason::Explicit)
+    {
+        return f32::INFINITY;
+    }
+    let (mut low, mut high) = (layout.calculate_content_widths().min.min(max_advance), max_advance);
+    while high - low > 1.0 {
+        let middle = (low + high) / 2.0;
+        layout.break_all_lines(Some(middle));
+        match layout.len() <= lines {
+            true => high = middle,
+            false => low = middle,
+        }
+    }
+    high
 }

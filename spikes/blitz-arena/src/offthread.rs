@@ -359,8 +359,6 @@ impl Page {
 
 /// The active tab's page as just painted; None if it may not be moved without the engine.
 /// `acked`: see `Page`.
-// ponytail: walks every node per painted frame (a few hundred us on large pages); keep a count
-// of sticky and scrolling boxes in style resolution if it shows in a profile.
 pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32, f64)>, acked: f64) -> Result<Page, &'static str> {
     use blitz_dom::local_name;
     use style::properties::longhands::position::computed_value::T as Position;
@@ -381,7 +379,7 @@ pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32
     let (max, blocking, slack) = arena.enter(|| {
         let blocking = root.js.has_ctx() && crate::js::call(root.js.ctx as *mut _, "__sarko_wheel_blocking", 0.0, None) != 0.0;
         let html = doc.try_root_element().ok_or("no-document")?;
-        for (_, node) in doc.tree().iter() {
+        for node in doc.sarko_scroll_boxes() {
             let Some(el) = node.element_data() else { continue };
             let Some(style) = node.primary_styles() else { continue };
             if style.get_background().background_attachment.0.iter().any(|a| *a == Attachment::Fixed) {
@@ -425,6 +423,23 @@ pub fn page(app: &crate::engine::App, scrollbar: Option<(f32, f32, f32, f32, f32
 mod tests {
     use super::*;
     use crate::ipc::Msg;
+
+    /// What `page` walks instead of the whole document: every box that scrolls, also one that
+    /// starts to after load, and nothing of a page without any.
+    #[test]
+    fn the_style_pass_lists_the_scroll_boxes() {
+        let html = "<style>.s { overflow: auto } .f::before { content: 'x'; background-attachment: fixed }</style><p>x</p><div id=a class=s>x</div><div id=b>x</div><div class=f>x</div><textarea></textarea>";
+        let mut doc = blitz_html::HtmlDocument::from_html(html, blitz_dom::DocumentConfig::default());
+        doc.resolve_at_time_origin();
+        // The ::before is listed with its element.
+        assert_eq!(doc.sarko_scroll_boxes().count(), 4);
+        let b = doc.query_selector("#b").unwrap().expect("b");
+        doc.mutate().set_attribute(b, blitz_dom::qual_name!("class"), "s");
+        doc.resolve_at_time_origin();
+        assert!(doc.sarko_scroll_boxes().any(|n| n.id == b));
+        doc.mutate().remove_and_drop_node(b);
+        assert!(!doc.sarko_scroll_boxes().any(|n| n.id == b));
+    }
 
     #[test]
     fn a_page_crosses_processes() {

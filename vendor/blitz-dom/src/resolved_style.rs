@@ -17,6 +17,7 @@ use style::properties::{
     PropertyDeclarationId, PropertyId, ShorthandId, SourcePropertyDeclaration,
     parse_one_declaration_into,
 };
+use style::selector_parser::PseudoElement;
 use style::servo_arc::Arc as ServoArc;
 use style::stylesheets::supports_rule::parse_condition_or_declaration;
 use style::stylesheets::{CssRuleType, Origin, OriginSet, UrlExtraData};
@@ -827,6 +828,25 @@ impl BaseDocument {
             Ok(shorthand) => serialize_resolved_shorthand(styles, shorthand),
             Err(declaration_id) => styles.computed_value_to_string(declaration_id),
         };
+        canonicalize_computed_alignment(property_name, css)
+    }
+
+    /// sarko patch: `getComputedStyle(element, pseudo)` for a pseudo-element without a box of
+    /// its own in the tree.
+    pub fn sarko_pseudo_style_value(&self, node_id: NodeId, pseudo: &PseudoElement, property_name: &str) -> String {
+        let (Some(styles), Ok(property_id)) = (
+            self.sarko_pseudo_style(node_id, pseudo),
+            PropertyId::parse_enabled_for_all_content(property_name),
+        ) else {
+            return String::new();
+        };
+        let css = match property_id.as_shorthand() {
+            Ok(shorthand) => serialize_resolved_shorthand(&styles, shorthand),
+            Err(declaration_id) => styles.computed_value_to_string(declaration_id),
+        };
+        if property_name == "content" && css == "normal" && pseudo.is_before_or_after() {
+            return "none".to_string();
+        }
         canonicalize_computed_alignment(property_name, css)
     }
 

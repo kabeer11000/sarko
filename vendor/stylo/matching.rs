@@ -21,7 +21,7 @@ use crate::properties::ComputedValues;
 use crate::properties::PropertyDeclarationBlock;
 use crate::properties::longhands::display::computed_value::T as Display;
 #[cfg(feature = "servo")]
-use crate::rule_tree::RuleCascadeFlags;
+use crate::rule_tree::{RuleCascadeFlags, RuleTree};
 use crate::rule_tree::{CascadeLevel, CascadeOrigin, StrongRuleNode};
 use crate::selector_parser::{PseudoElement, RestyleDamage};
 use crate::shared_lock::Locked;
@@ -326,6 +326,16 @@ trait PrivateMatchMethods: TElement {
         new_style: &ComputedValues,
         pseudo_element: Option<PseudoElement>,
     ) -> bool {
+        // sarko patch: see `TraversalFlags::FirstContainerSize`.
+        #[cfg(feature = "servo")]
+        if context
+            .shared
+            .traversal_flags
+            .contains(TraversalFlags::FirstContainerSize)
+        {
+            return false;
+        }
+
         let old_style = match old_style {
             Some(v) => v,
             None => return false,
@@ -703,6 +713,46 @@ trait PrivateMatchMethods: TElement {
             .set(&pseudo_element, new_style.0);
     }
 
+    /// sarko patch: the style with the `@starting-style` rules, for an element or pseudo-element
+    /// that had no box until now and has transitions.
+    #[cfg(feature = "servo")]
+    fn starting_style(
+        &self,
+        context: &mut StyleContext<Self>,
+        old_values: Option<&ComputedValues>,
+        new_values: &Arc<ComputedValues>,
+        pseudo: Option<(&PseudoElement, &crate::style_resolver::PrimaryStyle)>,
+    ) -> Option<Arc<ComputedValues>> {
+        if !new_values.get_ui().specifies_transitions()
+            || new_values.get_display().is_none()
+            || old_values.is_some_and(|old| !old.get_display().is_none())
+            || !RuleTree::has_starting_style(new_values.rules())
+        {
+            return None;
+        }
+        let mut resolver = StyleResolverForElement::new(
+            *self,
+            context,
+            RuleInclusion::All,
+            PseudoElementResolution::IfApplicable,
+        );
+        let style = match pseudo {
+            None => resolver.resolve_starting_style(new_values)?,
+            Some((pseudo, primary)) => {
+                let inputs = CascadeInputs {
+                    rules: Some(new_values.rules().clone()),
+                    visited_rules: new_values.visited_rules().cloned(),
+                    flags: new_values.flags.for_cascade_inputs(),
+                    included_cascade_flags: RuleCascadeFlags::STARTING_STYLE,
+                };
+                resolver.cascade_style_and_visited_for_pseudo_with_default_parents(
+                    inputs, pseudo, primary,
+                )
+            },
+        };
+        (!style.style().get_display().is_none()).then_some(style.0)
+    }
+
     #[cfg(feature = "servo")]
     fn process_animations_for_style(
         &self,
@@ -716,6 +766,15 @@ trait PrivateMatchMethods: TElement {
         use crate::animation::{AnimationSetKey, AnimationState};
         use crate::properties::longhands::animation_fill_mode::computed_value::single_value::T as AnimationFillMode;
 
+        // sarko patch: `@starting-style`: what an element that had no box transitions from.
+        let starting_style = self.starting_style(
+            context,
+            old_values.as_deref(),
+            new_values,
+            pseudo_element.as_ref().zip(primary),
+        );
+        let transition_from = if starting_style.is_some() { &starting_style } else { old_values };
+
         // We need to call this before accessing the `ElementAnimationSet` from the
         // map because this call will do a RwLock::read().
         let needs_animations_update = self.needs_animations_update(
@@ -727,7 +786,7 @@ trait PrivateMatchMethods: TElement {
 
         let might_need_transitions_update = self.might_need_transitions_update(
             context,
-            old_values.as_deref(),
+            transition_from.as_deref(),
             new_values,
             pseudo_element,
         );
@@ -797,7 +856,7 @@ trait PrivateMatchMethods: TElement {
         animation_set.update_transitions_for_new_style(
             might_need_transitions_update,
             &shared_context,
-            old_values.as_ref(),
+            transition_from.as_ref(),
             after_change_style.as_ref().unwrap_or(new_values),
         );
 
@@ -886,7 +945,12 @@ trait PrivateMatchMethods: TElement {
         if new_container_name != old_values.get_container_name() {
             // If we're becoming or stopped to become a named container, we need to potentially
             // restyle children.
-            children_hint |= RestyleHint::RESTYLE_IF_AFFECTED_BY_NAMED_STYLE_CONTAINER;
+            // sarko patch: of size and name-only queries too, for which no flag exists.
+            children_hint |= if cfg!(feature = "servo") {
+                RestyleHint::restyle_subtree()
+            } else {
+                RestyleHint::RESTYLE_IF_AFFECTED_BY_NAMED_STYLE_CONTAINER
+            };
         } else if custom_properties_changed {
             // Custom property changes affect style queries. How specifically depends on whether
             // we're a named container (more expensive, need to check the subtree) or not.
@@ -1160,6 +1224,12 @@ pub trait MatchMethods: TElement {
         {
             // Stopped being a size container. Re-evaluate container queries and units on all our descendants.
             // Changes into and between different size containment is handled in `UpdateContainerQueryStyles`.
+            child_restyle_hint |= RestyleHint::restyle_subtree();
+        } else if cfg!(feature = "servo")
+            && new_container_type.is_size_container_type()
+            && !old_primary_style.writing_mode_equals(new_primary_style)
+        {
+            // sarko patch: the logical axes of its queries turned.
             child_restyle_hint |= RestyleHint::restyle_subtree();
         } else if old_container_type.is_size_container_type()
             && !old_primary_style.is_display_contents()

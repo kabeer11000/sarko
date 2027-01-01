@@ -1,4 +1,5 @@
 //! Computes the [flexbox](https://css-tricks.com/snippets/css/a-guide-to-flexbox/) layout algorithm on [`TaffyTree`](crate::TaffyTree) according to the [spec](https://www.w3.org/TR/css-flexbox-1/)
+use crate::compute::common::aspect_ratio::RatioHeight;
 use crate::compute::common::alignment::{
     child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
 };
@@ -261,6 +262,12 @@ pub fn compute_flexbox_layout(
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
     let style = tree.get_flexbox_container_style(node);
+
+    // sarko patch: `aspect-ratio` with a width from the parent
+    if let Some(ratio) = RatioHeight::of(&style, &inputs, |val, basis| tree.calc(val, basis)) {
+        drop(style);
+        return ratio.lay_out(inputs, |inputs| compute_flexbox_layout(tree, node, inputs));
+    }
 
     // Pull these out earlier to avoid borrowing issues
     let contain = style.contain();
@@ -2058,27 +2065,41 @@ fn determine_hypothetical_cross_size(
         };
 
         let child_inner_cross = child_cross.unwrap_or_else(|| {
-            tree.compute_child_layout(
-                child.node,
-                LayoutInput {
-                    run_mode: RunMode::ComputeSize,
-                    sizing_mode: SizingMode::ContentSize,
-                    axis: constants.dir.cross_axis().into(),
-                    known_dimensions: Size {
-                        width: if constants.is_row { child.target_size.width.into() } else { child_cross },
-                        height: if constants.is_row { child_cross } else { child.target_size.height.into() },
-                    },
-                    known_dimensions_are_definite: item_known_dimension_definiteness(constants, child),
-                    parent_size: constants.node_inner_size,
-                    available_space: Size {
-                        width: if constants.is_row { child_available_main } else { child_available_cross },
-                        height: if constants.is_row { child_available_cross } else { child_available_main },
-                    },
-                    vertical_margins_are_collapsible: Line::FALSE,
+            let measure = LayoutInput {
+                run_mode: RunMode::ComputeSize,
+                sizing_mode: SizingMode::ContentSize,
+                axis: constants.dir.cross_axis().into(),
+                known_dimensions: Size {
+                    width: if constants.is_row { child.target_size.width.into() } else { child_cross },
+                    height: if constants.is_row { child_cross } else { child.target_size.height.into() },
                 },
-            )
-            .size
-            .get_abs(constants.dir.cross_axis())
+                known_dimensions_are_definite: item_known_dimension_definiteness(constants, child),
+                parent_size: constants.node_inner_size,
+                available_space: Size {
+                    width: if constants.is_row { child_available_main } else { child_available_cross },
+                    height: if constants.is_row { child_available_cross } else { child_available_main },
+                },
+                vertical_margins_are_collapsible: Line::FALSE,
+            };
+            // sarko patch: an automatic height follows from the width through `aspect-ratio`
+            let ratio = if constants.is_row && child.aspect_ratio.is_some() {
+                let style = tree.get_flexbox_child_style(child.node);
+                let inputs = LayoutInput { sizing_mode: SizingMode::InherentSize, ..measure };
+                RatioHeight::of(&style, &inputs, |val, basis| tree.calc(val, basis))
+            } else {
+                None
+            };
+            match ratio {
+                Some(RatioHeight { height, floor_limit: None }) => height,
+                _ => {
+                    let content =
+                        tree.compute_child_layout(child.node, measure).size.get_abs(constants.dir.cross_axis());
+                    match ratio {
+                        Some(RatioHeight { height, floor_limit: Some(limit) }) => content.min(limit).max(height),
+                        _ => content,
+                    }
+                }
+            }
             .maybe_clamp(transferred_min_cross, transferred_max_cross)
             .max(padding_border_sum)
         });

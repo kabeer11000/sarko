@@ -27,6 +27,7 @@ use taffy::{
 pub(crate) mod construct;
 mod anchor; // sarko patch
 pub(crate) mod clamp; // sarko patch
+pub(crate) mod container_query; // sarko patch
 pub(crate) mod containment; // sarko patch
 pub(crate) mod counter_style; // sarko patch
 pub(crate) mod counters; // sarko patch
@@ -316,9 +317,9 @@ impl LayoutPassState<'_> {
         // sarko patch: size containment (containment.rs): the box is sized as if it were empty
         let mut inputs = inputs;
         // sarko patch: a multi-column box applies it itself (its columns and gaps remain).
-        if let Some((intrinsic, skipped)) =
+        if let Some(containment::Contained { size: intrinsic, skipped, inline_only }) =
             containment::size_containment(&self.nodes[dom_node_id(node_id)])
-                .filter(|&(_, skipped)| skipped || !is_multicol_box(&self.nodes[dom_node_id(node_id)]))
+                .filter(|c| c.skipped || !is_multicol_box(&self.nodes[dom_node_id(node_id)]))
         {
             let node = &self.nodes[dom_node_id(node_id)];
             let output = compute_leaf_layout(
@@ -330,7 +331,10 @@ impl LayoutPassState<'_> {
             if skipped {
                 return output;
             }
-            inputs.known_dimensions = output.size.map(Some);
+            inputs.known_dimensions.width = Some(output.size.width);
+            if !inline_only {
+                inputs.known_dimensions.height = Some(output.size.height);
+            }
         }
 
         let orthogonal_percent_basis = self.orthogonal_percent_basis_of(dom_node_id(node_id));

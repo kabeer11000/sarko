@@ -31,6 +31,16 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.has-selector.enabled", true);
         // sarko patch: `@scope`; without it whole design systems are dropped (Notion)
         style_config::set_pref!("layout.css.at-scope.enabled", true);
+        // sarko patch: container queries (layout/container_query.rs)
+        style_config::set_pref!("layout.css.container-queries.enabled", true);
+        style_config::set_pref!("layout.css.style-queries.enabled", true);
+        // sarko patch: `::first-line` parses, so that it does not drop the rule it is listed in
+        // ponytail: it has a computed style but is not painted.
+        style_config::set_pref!("layout.css.first-line.enabled", true);
+        // sarko patch: `@starting-style` (stylo matching.rs)
+        style_config::set_pref!("layout.css.starting-style-at-rules.enabled", true);
+        // sarko patch: `text-wrap: balance` (layout/inline/layout.rs)
+        style_config::set_pref!("layout.css.text-wrap-style.balance.enabled", true);
         // sarko patch: `:nth-child(An+B of S)` (Selectors 4; mutator.rs keeps the NTH_OF flag).
         style_config::set_pref!("layout.css.nth-child-of.enabled", true);
         #[cfg(feature = "writing-mode")]

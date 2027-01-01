@@ -2,6 +2,7 @@
 //! <https://www.w3.org/TR/css-grid-1>
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
+use super::common::aspect_ratio::RatioHeight;
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
@@ -232,6 +233,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
+    // sarko patch: `aspect-ratio` with a width from the parent
+    if let Some(ratio) = RatioHeight::of(&style, &inputs, |val, basis| tree.calc(val, basis)) {
+        drop(style);
+        return ratio.lay_out(inputs, |inputs| compute_grid_layout(tree, node, inputs));
+    }
     let constants = compute_container_constants(tree, &style, inputs);
     // sarko patch: grid lanes containers run this algorithm with a single stacking-axis track (lanes.rs)
     let lanes = lanes::Lanes::from_style(&style);

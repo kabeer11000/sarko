@@ -435,7 +435,7 @@ pub fn overflow(input: stylo::Overflow) -> taffy::Overflow {
 }
 
 #[inline]
-pub fn contain(input: stylo::Contain, display: stylo::Display) -> taffy::Contain {
+pub fn contain(input: stylo::Contain, container_type: style::values::specified::box_::ContainerType, display: stylo::Display) -> taffy::Contain {
     // Layout and paint containment do not apply to non-atomic inline-level boxes
     // (https://drafts.csswg.org/css-contain-1/#containment-layout)
     if display.outside() == stylo::DisplayOutside::Inline
@@ -449,6 +449,10 @@ pub fn contain(input: stylo::Contain, display: stylo::Display) -> taffy::Contain
     }
     if input.contains(stylo::Contain::PAINT) {
         result |= taffy::Contain::PAINT;
+    }
+    // sarko patch: a size container is an independent formatting context
+    if container_type.is_size_container_type() {
+        result |= taffy::Contain::FORMATTING_CONTEXT;
     }
     result
 }
@@ -1003,7 +1007,7 @@ pub fn to_taffy_style(style: &stylo::ComputedValues) -> taffy::Style<Atom> {
         },
         direction: self::direction(style.clone_direction()),
         scrollbar_width: 0.0,
-        contain: self::contain(style.clone_contain(), style.clone_display()),
+        contain: self::contain(style.clone_contain(), style.get_box().container_type, style.clone_display()),
 
         #[cfg(feature = "floats")]
         float: self::float(style.clone_float(), style.writing_mode.is_bidi_ltr()),

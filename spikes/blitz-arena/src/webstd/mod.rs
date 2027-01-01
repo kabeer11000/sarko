@@ -26,6 +26,7 @@ use crate::engine::Root;
 use crate::js::{Arg, Ret};
 use blitz_dom::{BaseDocument, NodeId};
 use std::sync::atomic::{AtomicU8, Ordering};
+use style::selector_parser::PseudoElement;
 
 /// Fullscreen API (webstd/fullscreen.js), ops 1200..=1209: 1200 setFullscreen(node, on) sets
 /// the element's fullscreen flag (`:fullscreen`; the UA sheet makes it fill the viewport).
@@ -187,7 +188,7 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             ])
         }
         53 => {
-            // (element, property, pseudo: 0 none, 1 ::before, 2 ::after)
+            // (element, property, pseudo: 0 none, 1 ::before, 2 ::after, 3.. see below)
             crate::html::before_style(root(p));
             let doc: &mut BaseDocument = &mut root(p).doc;
             // Pseudo-element boxes are made at box construction, so they need the full pass.
@@ -201,8 +202,23 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
                 let el = doc.get_node(id).and_then(|n| n.element_data());
                 match el.and_then(|e| if pseudo == 1 { e.before } else { e.after }) {
                     Some(pid) => id = pid,
-                    None => return Ret::Str(String::new()), // ponytail: no box, no style
+                    None => {
+                        let which = if pseudo == 1 { PseudoElement::Before } else { PseudoElement::After };
+                        return Ret::Str(doc.sarko_pseudo_style_value(id, &which, arg(1).str().trim()));
+                    }
                 }
+            }
+            let which = match arg(2).int() {
+                3 => Some(PseudoElement::Marker),
+                4 => Some(PseudoElement::FirstLine),
+                5 => Some(PseudoElement::FirstLetter),
+                6 => Some(PseudoElement::Selection),
+                7 => Some(PseudoElement::Placeholder),
+                8 => Some(PseudoElement::Backdrop),
+                _ => None,
+            };
+            if let Some(which) = which {
+                return Ret::Str(doc.sarko_pseudo_style_value(id, &which, arg(1).str().trim()));
             }
             Ret::Str(computed_value(doc, id, arg(1).str()))
         }

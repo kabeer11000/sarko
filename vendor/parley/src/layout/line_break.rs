@@ -1062,6 +1062,9 @@ pub struct BreakLines<'a, B: Brush> {
     ///
     /// This is `f32::INFINITY` if we're breaking the line for the first time.
     step_back_max_advance: f32,
+    /// sarko patch: lines break at this advance at the latest but keep their box of
+    /// `line_max_advance`, which they are aligned in (`text-wrap: balance`).
+    pub sarko_fit: f32,
     done: bool,
 }
 
@@ -1082,6 +1085,7 @@ impl<'a, B: Brush> BreakLines<'a, B> {
             state: BreakerState::default(),
             prev_state: None,
             step_back_max_advance: f32::INFINITY,
+            sarko_fit: f32::INFINITY,
             done: false,
         };
         this.reset_line();
@@ -1360,7 +1364,7 @@ impl<'a, B: Brush> BreakLines<'a, B> {
         let line_indent = self.resolve_indent();
 
         let max_advance = self.state.line_max_advance - line_indent;
-        let fit_max_advance = max_advance.min(self.step_back_max_advance);
+        let fit_max_advance = max_advance.min(self.step_back_max_advance).min(self.sarko_fit - line_indent);
 
         // The text index of the next floated box.
         let floated_box_yield_index = self

@@ -2,7 +2,7 @@
 //! `content-visibility: auto` is treated as `visible`: nothing is skipped while off screen.
 
 use style::computed_values::content_visibility::T as ContentVisibility;
-use style::values::computed::{Contain, ContainIntrinsicSize, Display, Size};
+use style::values::computed::{Contain, ContainIntrinsicSize, ContainerType, Display, Size};
 use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
 use crate::Node;
@@ -22,15 +22,26 @@ pub(crate) fn skips_contents(node: &Node) -> bool {
     })
 }
 
-/// For a box with size containment: the content size it is laid out with, and whether its
-/// contents are skipped
-pub(crate) fn size_containment(node: &Node) -> Option<(taffy::Size<f32>, bool)> {
+/// A box with size or inline-size containment, in the axes of its own writing mode
+#[derive(Clone, Copy)]
+pub(crate) struct Contained {
+    /// The content size it is laid out with
+    pub size: taffy::Size<f32>,
+    /// Its contents are skipped (`content-visibility: hidden`)
+    pub skipped: bool,
+    /// Only the inline size ignores the contents: the height is theirs
+    pub inline_only: bool,
+}
+
+pub(crate) fn size_containment(node: &Node) -> Option<Contained> {
     node.element_data()?;
     let style = node.primary_styles()?;
     let skipped = style.get_box().content_visibility == ContentVisibility::Hidden;
-    if !(skipped || style.get_box().contain.contains(Contain::SIZE))
-        || !takes_containment(style.get_box().display)
-    {
+    // A query container has the containment of the axes it can be queried on
+    let (contain, container) = (style.get_box().contain, style.get_box().container_type);
+    let both = skipped || contain.contains(Contain::SIZE) || container.contains(ContainerType::SIZE);
+    let inline = contain.contains(Contain::INLINE_SIZE) || container.contains(ContainerType::INLINE_SIZE);
+    if !(both || inline) || !takes_containment(style.get_box().display) {
         return None;
     }
     // A canvas with one side set keeps the aspect ratio of its bitmap, as in browsers
@@ -56,5 +67,5 @@ pub(crate) fn size_containment(node: &Node) -> Option<(taffy::Size<f32>, bool)> 
         true => intrinsic.transpose(),
         false => intrinsic,
     };
-    Some((intrinsic, skipped))
+    Some(Contained { size: intrinsic, skipped, inline_only: !both })
 }

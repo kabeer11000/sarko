@@ -102,43 +102,21 @@ impl BaseDocument {
         // accumulated since the last resolve as a single device rebuild.
         self.flush_pending_device_changes();
 
-        // we need to resolve stylist first since it will need to drive our layout bits
-        self.resolve_stylist(current_time_for_animations);
-        timer.record_time("style");
-
-        // Non-incremental mode is "every node is damaged every frame": mark the
-        // whole tree and let the same damage pipeline reconstruct and relayout
-        // everything.
-        if !self.incremental_layout {
-            self.mark_all_damaged();
-            timer.record_time("mark_all");
-        }
-
-        // Propagate damage flags (from mutation and restyles) up and down the tree
-        self.propagate_damage_flags(root_node_id);
-        // sarko patch: counters and list markers; nodes whose generated text changed are
-        // damaged, which the second (flag-gated, so short) propagation spreads.
-        if crate::layout::counters::resolve_counters(self, root_node_id) {
-            self.propagate_damage_flags(root_node_id);
-        }
-        timer.record_time("damage");
-
-        // Fix up tree for layout (insert anonymous blocks as necessary, etc)
-        self.resolve_layout_children();
-        #[cfg(debug_assertions)]
-        self.assert_layout_parents_consistent();
-        timer.record_time("construct");
-
-        self.resolve_deferred_tasks();
-        // Flush background/mask images from style to dedicated storage on the
-        // nodes whose style changed (queued by the style traversal and by
-        // pseudo-element box construction), fetching any not-yet-loaded images.
-        self.flush_pending_style_images();
-        timer.record_time("pconstruct");
+        self.sarko_style_and_construct(root_node_id, current_time_for_animations);
+        timer.record_time("style+construct");
 
         // Next we resolve layout with the data resolved by stlist
         self.remove_position_offsets(); // sarko patch: layout/sticky.rs
         self.resolve_layout();
+        // sarko patch: container queries. Each pass settles one more level of nested containers.
+        // ponytail: deeper nesting settles in the next frames.
+        for _ in 0..16 {
+            if !self.restyle_resized_containers() {
+                break;
+            }
+            self.sarko_style_and_construct(root_node_id, current_time_for_animations);
+            self.resolve_layout();
+        }
         self.clamp_viewport_scroll();
         self.clamp_scroll_animation();
         self.apply_position_offsets(); // sarko patch: after the scroll clamp
@@ -206,6 +184,47 @@ impl BaseDocument {
         timer.record_time("subdocs");
 
         timer.print_times(&format!("Resolve({}): ", self.id()));
+    }
+
+    /// Style, damage and box construction: everything a layout needs (sarko patch: split from
+    /// `resolve_at_frame_time`, which repeats it for container queries).
+    fn sarko_style_and_construct(&mut self, root_node_id: NodeId, now: f64) {
+        debug_timer!(timer, feature = "log-phase-times");
+
+        // we need to resolve stylist first since it will need to drive our layout bits
+        self.resolve_stylist(now);
+        timer.record_time("style");
+
+        // Non-incremental mode is "every node is damaged every frame": mark the
+        // whole tree and let the same damage pipeline reconstruct and relayout
+        // everything.
+        if !self.incremental_layout {
+            self.mark_all_damaged();
+            timer.record_time("mark_all");
+        }
+
+        // Propagate damage flags (from mutation and restyles) up and down the tree
+        self.propagate_damage_flags(root_node_id);
+        // sarko patch: counters and list markers; nodes whose generated text changed are
+        // damaged, which the second (flag-gated, so short) propagation spreads.
+        if crate::layout::counters::resolve_counters(self, root_node_id) {
+            self.propagate_damage_flags(root_node_id);
+        }
+        timer.record_time("damage");
+
+        // Fix up tree for layout (insert anonymous blocks as necessary, etc)
+        self.resolve_layout_children();
+        #[cfg(debug_assertions)]
+        self.assert_layout_parents_consistent();
+        timer.record_time("construct");
+
+        self.resolve_deferred_tasks();
+        // Flush background/mask images from style to dedicated storage on the
+        // nodes whose style changed (queued by the style traversal and by
+        // pseudo-element box construction), fetching any not-yet-loaded images.
+        self.flush_pending_style_images();
+        timer.record_time("pconstruct");
+        timer.print_times("  style and construct: ");
     }
 
     fn resolve_transforms(&mut self, node_id: NodeId, resolve_all: bool) -> Rect {

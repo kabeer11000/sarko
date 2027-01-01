@@ -319,6 +319,7 @@ impl BlockContext<'_> {
     }
 }
 
+use super::common::aspect_ratio::RatioHeight;
 use super::common::alignment::{apply_alignment_fallback, child_first_baseline, compute_alignment_offset};
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::{
@@ -585,9 +586,14 @@ fn compute_inner(
     // while probing intrinsic sizes, so measure passes stay content-based. Only a
     // newly-filled axis is adopted (and clamped); an incoming known size is left
     // as the parent resolved it (re-clamping would undo padding/border overrides).
+    let ratio = RatioHeight::of(&style, &inputs, |val, basis| tree.calc(val, basis));
+    let ratio_floor = ratio.and_then(|ratio| ratio.floor_limit);
     let known_dimensions = {
         let derived = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
-        Size { width: known_dimensions.width.or(derived.width), height: known_dimensions.height.or(derived.height) }
+        // sarko patch: with `content-box` the ratio is that of the content box, and the box is at least
+        // as tall as its contents (`ratio_floor`, below). Not in `ContentSize`: that asks for the contents
+        let derived_height = ratio.map(|ratio| ratio.height);
+        Size { width: known_dimensions.width.or(derived.width), height: known_dimensions.height.or(derived_height) }
     };
     let percentage_basis_dimensions = Size {
         width: known_dimensions.width,
@@ -647,7 +653,8 @@ fn compute_inner(
     });
 
     // Short-circuit if computing size and both dimensions known
-    if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
+    if let (RunMode::ComputeSize, Some(container_outer_height), None) = (run_mode, known_dimensions.height, ratio_floor)
+    {
         return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
     }
 
@@ -714,6 +721,7 @@ fn compute_inner(
 
     let container_outer_height = known_dimensions
         .height
+        .maybe_max(ratio_floor.map(|limit| intrinsic_outer_height.min(limit)))
         .unwrap_or(intrinsic_outer_height.maybe_clamp(min_size.height, max_size.height))
         .maybe_max(Some(padding_border_size.height));
     let final_outer_size = Size { width: container_outer_width, height: container_outer_height };

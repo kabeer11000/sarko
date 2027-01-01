@@ -151,12 +151,19 @@ pub fn prefetch(doc: &blitz_dom::BaseDocument, top: f32, bottom: f32, scale: f64
 }
 
 /// Throttle for `prefetch`: true when document `doc` (an address, compared only) is new, the
-/// view scrolled a quarter viewport since the last walk, or 250 ms passed.
-pub fn prefetch_due(doc: usize, scroll: f32, view: f32) -> bool {
+/// view scrolled a quarter viewport since the last walk, or 250 ms passed. `quiet`: this frame
+/// only moved an animation, so time alone is no reason once a walk has followed the last other
+/// frame (Wikipedia's pulsating dot walked the page four times a second).
+pub fn prefetch_due(doc: usize, scroll: f32, view: f32, quiet: bool) -> bool {
     static LAST: std::sync::Mutex<(usize, f32, Option<std::time::Instant>)> = std::sync::Mutex::new((0, 0.0, None));
+    static OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !quiet {
+        OWED.store(true, Relaxed);
+    }
     let Ok(mut l) = LAST.lock() else { return false };
-    let due = l.0 != doc || (scroll - l.1).abs() >= view / 4.0 || l.2.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250));
+    let due = l.0 != doc || (scroll - l.1).abs() >= view / 4.0 || (OWED.load(Relaxed) && l.2.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250)));
     if due {
+        OWED.store(false, Relaxed);
         *l = (doc, scroll, Some(std::time::Instant::now()));
     }
     due

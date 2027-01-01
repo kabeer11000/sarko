@@ -9,8 +9,9 @@ use crate::node::Node;
 use style::animation::AnimationState;
 use style::global_style_data::STYLE_THREAD_POOL;
 use style::invalidation::element::restyle_hints::RestyleHint;
-use style::properties::ComputedValues;
-use style::selector_parser::RestyleDamage;
+use style::data::ElementStyles;
+use style::properties::{ComputedValues, StyleBuilder};
+use style::selector_parser::{PseudoElement, RestyleDamage};
 use style::{
     Atom,
     context::{
@@ -154,7 +155,13 @@ impl crate::document::BaseDocument {
 
         // Build the style context used by the style traversal
         let context = SharedStyleContext {
-            traversal_flags: if rules_changed { TraversalFlags::ForCSSRuleChanges } else { TraversalFlags::empty() },
+            traversal_flags: {
+                let mut flags = TraversalFlags::empty();
+                let resized = std::mem::take(&mut self.scratch.container_resized);
+                flags.set(TraversalFlags::ForCSSRuleChanges, rules_changed || resized);
+                flags.set(TraversalFlags::FirstContainerSize, std::mem::take(&mut self.scratch.first_container_size));
+                flags
+            },
             stylist: &self.stylist,
             options: GLOBAL_STYLE_DATA.options.clone(),
             guards,
@@ -218,6 +225,16 @@ impl crate::document::BaseDocument {
             }
             nodes_needing_style_image_flush =
                 std::mem::take(traverser.nodes_needing_style_image_flush.get_mut().unwrap());
+            for id in std::mem::take(traverser.size_containers.get_mut().unwrap()) {
+                self.scratch.containers.entry(id).or_insert(None);
+            }
+            let scroll_boxes = std::mem::take(traverser.scroll_boxes.get_mut().unwrap());
+            if !scroll_boxes.is_empty() {
+                self.scratch.scroll_boxes.extend(scroll_boxes);
+                if self.scratch.scroll_boxes.len() > 1024 {
+                    self.scratch.scroll_boxes.retain(|id| self.nodes.contains_key(*id));
+                }
+            }
             // A subtree that becomes `display: none` skips the out-of-flow pass.
             // Clear its hoisted lists so rounding won't visit boxes from the
             // last visible layout that have lost their styles or been removed.
@@ -328,6 +345,16 @@ impl crate::document::BaseDocument {
         self.nodes[id].children.iter().all(|&child| !self.nodes[child].is_element() || self.sarko_count_elements(child, budget))
     }
 
+    /// sarko patch: the elements and pseudo-elements that may scroll by themselves or keep a
+    /// scroll from just moving the picture (fixed backgrounds), and some that no longer do: the
+    /// caller checks. Kept by the style pass, so asking on every frame walks no tree.
+    pub fn sarko_scroll_boxes(&self) -> impl Iterator<Item = &Node> {
+        self.scratch.scroll_boxes.iter().filter_map(|id| self.nodes.get(*id)).flat_map(|node| {
+            let pseudos = [node.before(), node.after()].into_iter().flatten();
+            std::iter::once(node).chain(pseudos.filter_map(|id| self.nodes.get(id)))
+        })
+    }
+
     /// Compute the style of an element which the regular style traversal
     /// skipped because it lives inside a `display: none` subtree.
     ///
@@ -337,6 +364,42 @@ impl crate::document::BaseDocument {
     /// (styling any unstyled ancestors along the way) without storing it on the
     /// node. Returns `None` for non-elements and elements outside the document.
     pub fn resolve_undisplayed_style(&self, node_id: NodeId) -> Option<Arc<ComputedValues>> {
+        Some(self.resolve_style_now(node_id, None)?.primary().clone())
+    }
+
+    /// sarko patch: the computed style of a pseudo-element, whether or not it has a box: what
+    /// `getComputedStyle(element, "::before")` reads. Without rules of its own it inherits.
+    pub fn sarko_pseudo_style(&self, node_id: NodeId, pseudo: &PseudoElement) -> Option<Arc<ComputedValues>> {
+        let node = self.nodes.get(node_id).filter(|node| node.is_element() && node.flags.is_in_document())?;
+        let parent = match node.primary_styles() {
+            Some(style) => style.clone(),
+            None => self.resolve_undisplayed_style(node_id)?,
+        };
+        let own = if pseudo.is_before_or_after() {
+            // Forced: the cascade keeps no style for one without `content`
+            self.resolve_style_now(node_id, Some(pseudo))?.pseudos.get(pseudo).cloned()
+        } else if pseudo.is_eager() {
+            node.try_stylo_element_data()
+                .and_then(|data| data.get()?.styles.pseudos.get(pseudo).cloned())
+        } else {
+            let guard = self.guard.read();
+            self.stylist.lazily_compute_pseudo_element_style(
+                &StylesheetGuards::same(&guard),
+                BlitzNode(node),
+                pseudo,
+                RuleInclusion::All,
+                &parent,
+                false,
+                None,
+            )
+        };
+        Some(own.unwrap_or_else(|| {
+            let device = self.stylist.device();
+            StyleBuilder::for_inheritance(device, Some(&self.stylist), Some(&parent), Some(pseudo)).build()
+        }))
+    }
+
+    fn resolve_style_now(&self, node_id: NodeId, pseudo: Option<&PseudoElement>) -> Option<ElementStyles> {
         let node = self.nodes.get(node_id)?;
         if !node.is_element() || !node.flags.is_in_document() {
             return None;
@@ -371,14 +434,14 @@ impl crate::document::BaseDocument {
                 &mut context,
                 BlitzNode(node),
                 RuleInclusion::All,
-                None,
+                pseudo,
                 None,
             )
         };
 
         style::thread_state::exit(ThreadState::LAYOUT);
 
-        Some(styles.primary().clone())
+        Some(styles)
     }
 }
 
@@ -399,6 +462,10 @@ pub struct RecalcStyle<'a> {
     /// because their style changed during this traversal.
     nodes_needing_style_image_flush: Mutex<Vec<NodeId>>,
     newly_hidden_nodes: Mutex<Vec<NodeId>>,
+    /// sarko patch: the styled elements that are size containers (layout/container_query.rs).
+    size_containers: Mutex<Vec<NodeId>>,
+    /// sarko patch: the styled elements `is_scroll_box` names.
+    scroll_boxes: Mutex<Vec<NodeId>>,
     /// sarko patch: `StyleArena::current` of the thread that started a parallel traversal.
     arena: Option<usize>,
     /// sarko patch: the starting thread's pool index, and whether any other thread styled an
@@ -413,6 +480,8 @@ impl<'a> RecalcStyle<'a> {
             context,
             nodes_needing_style_image_flush: Mutex::new(Vec::new()),
             newly_hidden_nodes: Mutex::new(Vec::new()),
+            size_containers: Mutex::new(Vec::new()),
+            scroll_boxes: Mutex::new(Vec::new()),
             arena: None,
             caller: rayon::current_thread_index(),
             shared_out: AtomicBool::new(false),
@@ -517,6 +586,15 @@ impl<'dom> RecalcStyle<'_> {
             );
             if let Some(style) = data.styles.get_primary() {
                 el.record_out_of_flow(style);
+                if style.get_box().container_type.is_size_container_type() {
+                    self.size_containers.lock().unwrap().push(el.id);
+                }
+                let pseudos = data.styles.pseudos.as_optional_array();
+                if is_scroll_box(el.0, style)
+                    || pseudos.is_some_and(|all| all.iter().flatten().any(|style| is_scroll_box(el.0, style)))
+                {
+                    self.scroll_boxes.lock().unwrap().push(el.id);
+                }
             }
 
             if !data.damage.is_empty() {
@@ -624,6 +702,18 @@ fn sync_pseudo_element_styles(
         pe_data.styles.primary = Some(pe_style);
         pe_data.set_restyled();
     }
+}
+
+/// sarko patch: see `BaseDocument::sarko_scroll_boxes`.
+fn is_scroll_box(node: &Node, style: &ComputedValues) -> bool {
+    use markup5ever::local_name;
+    use style::properties::longhands::background_attachment::single_value::computed_value::T as Attachment;
+    use style::values::computed::Overflow;
+    matches!(style.get_box().overflow_y, Overflow::Auto | Overflow::Scroll)
+        || style.get_background().background_attachment.0.contains(&Attachment::Fixed)
+        || node.element_data().is_some_and(|el| {
+            matches!(el.name.local, local_name!("iframe") | local_name!("textarea") | local_name!("select"))
+        })
 }
 
 /// Whether a node's `background-image`/`mask-image` layers need flushing to

@@ -226,6 +226,29 @@ body { font-family: sans-serif; margin: 20px }
   app.innerHTML = '<div style="opacity:0.1"></div>';
   const adds = [0.2, 0.3].map((o) => { const a = app.firstChild.animate({ opacity: [o, o], composite: 'add' }, 1000); a.pause(); return a; }), added = +getComputedStyle(app.firstChild).opacity;
   check('animations with composite: add build on each other', Math.abs(added - 0.6) < 0.001, added); adds.forEach((a) => a.cancel());
+  // Container queries: size features, units, names, nesting, a resize, pseudo-elements; the
+  // first size starts no transition.
+  app.innerHTML = '<style>.cqA { container-type: inline-size; width: 400px } .cqB { container: inner / size; width: 50%; height: 80px } .cqA p { margin: 0; height: 10px; width: 25cqw; transition: opacity 9s; opacity: 0.5 } @container (min-width: 300px) { .cqA > p { height: 30px; opacity: 1 } } @container inner (width < 150px) { .cqB > p { height: 5px } } .cqB::before { content: " "; display: block; width: 10cqh; height: 1px } .cqF { float: left; container-type: inline-size; border: 1px solid }</style><div class=cqA><p></p><div class=cqB><p></p></div></div><div class=cqF>text</div>';
+  const cqA = app.querySelector('.cqA'), cqP = app.querySelectorAll('p'), cqNow = () => [cqP[0].offsetWidth, getComputedStyle(cqP[0]).height, getComputedStyle(cqP[0]).opacity, cqP[1].offsetWidth, cqP[1].offsetHeight, cqA.offsetHeight].join();
+  const cqWide = cqNow(); cqA.style.width = '200px'; const cqSlim = getComputedStyle(cqP[0]).height + cqNow();
+  check('container queries: first size, units, nested, names', cqWide === '100,30px,1,50,10,110', cqWide);
+  check('container queries: a resized container', cqSlim === '10px50,10px,1,25,5,90', cqSlim);
+  check('container queries: pseudo-elements and inline-size containment', getComputedStyle(app.querySelector('.cqB'), '::before').width === '8px' && app.querySelector('.cqF').offsetWidth === 2);
+  check('container queries: CSS.supports', CSS.supports('container-type: inline-size') && CSS.supports('width: 1cqw'));
+  // aspect-ratio sets the automatic height of any box whose width comes from its parent; taller
+  // contents win only without a clipped overflow, an explicit or maximum height always does.
+  app.innerHTML = '<style>.arO { width: 400px } .arO > * { aspect-ratio: 8 / 5; box-sizing: border-box } .arO p { margin: 0; height: 300px }</style><div class=arO>' + ['grid', 'flex', 'block'].map((d) => `<div style="display:${d};overflow:hidden"><p></p></div><div style="display:${d}"><p></p></div><div style="display:${d};max-height:90px">x</div><div style="display:${d};height:60px">x</div>`).join('') + '</div>';
+  const arH = [...app.querySelectorAll('.arO > *')].map((e) => e.offsetHeight).join();
+  check('aspect-ratio of grid, flex and block boxes', arH === '250,300,90,60,250,300,90,60,250,300,90,60', arH);
+  // text-wrap: balance keeps the number of lines and evens them out; centred text stays centred.
+  app.innerHTML = '<p style="font:16px Arial;width:400px;margin:0;text-align:center">' + 'This headline has a few words more than fit on its first line'.split(' ').map((w) => '<b>' + w + '</b>').join(' ') + '</p>';
+  const twLines = () => { const m = new Map(); for (const b of app.querySelectorAll('b')) { const r = b.getBoundingClientRect(), l = m.get(r.top) || [1e9, 0]; m.set(r.top, [Math.min(l[0], r.left), Math.max(l[1], r.right)]); } return [...m.values()]; };
+  const twG = twLines(); app.firstChild.style.textWrap = 'balance'; const twB = twLines(), twX = app.firstChild.getBoundingClientRect().left + 200;
+  check('text-wrap: balance', twG.length === 2 && twB.length === 2 && twB[1][1] - twB[1][0] > (twG[1][1] - twG[1][0]) * 1.5 && twB.every(([l, r]) => Math.abs((l + r) / 2 - twX) < 3), JSON.stringify([twG, twB]));
+  // @starting-style: what an element that gets its first box, or is shown again, transitions from.
+  app.innerHTML = '<style>.ssA { opacity: 1; transition: opacity 9s linear } @starting-style { .ssA { opacity: 0.25 } }</style><i class=ssA>a</i>';
+  const ssA = app.querySelector('.ssA'), ssNow = () => +getComputedStyle(ssA).opacity, ssFirst = ssNow(); ssA.style.display = 'none'; ssNow(); ssA.style.display = ''; const ssAgain = ssNow();
+  check('@starting-style', ssFirst < 0.3 && ssAgain < 0.3 && CSS.supports('transition-behavior: allow-discrete'), ssFirst + ' ' + ssAgain);
   app.remove();
   // Hit testing respects overflow clipping: the second tile's image reaches back over the first
   // tile but is clipped to its own tile (reCAPTCHA's image grid).

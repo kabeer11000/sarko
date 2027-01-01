@@ -260,11 +260,11 @@ impl LayoutPassState<'_> {
         let known = inputs.known_dimensions.or(size.maybe_clamp(min, max));
 
         // Size containment: sized as if it had no content.
-        let contained = crate::layout::containment::size_containment(&self.nodes[id]).map(|(size, _)| size);
+        let contained = crate::layout::containment::size_containment(&self.nodes[id]);
         let outer_width = match known.width {
             Some(width) => width,
             None => {
-                let intrinsic = self.multicol_intrinsic_width(id, inputs, &columns, pb_sum.width, contained.map(|s| s.width));
+                let intrinsic = self.multicol_intrinsic_width(id, inputs, &columns, pb_sum.width, contained.as_ref().map(|c| c.size.width));
                 Some(intrinsic).maybe_clamp(min.width, max.width).unwrap_or(intrinsic)
             }
         }
@@ -391,7 +391,7 @@ impl LayoutPassState<'_> {
         let height = known
             .height
             .unwrap_or_else(|| {
-                let auto = contained.map_or(content_height, |s| s.height) + pb_sum.height;
+                let auto = contained.filter(|c| !c.inline_only).map_or(content_height, |c| c.size.height) + pb_sum.height;
                 Some(auto).maybe_clamp(min.height, max.height).unwrap_or(auto)
             })
             .max(pb_sum.height);

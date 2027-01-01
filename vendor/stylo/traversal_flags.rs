@@ -27,6 +27,10 @@ bitflags! {
         /// when we have other non-throttled work to do. With this flag, we
         /// unconditionally tick and process them.
         const FlushThrottledAnimations = 1 << 8;
+        /// sarko patch: the contents of a size container are styled for its first size: the
+        /// styles they had until now were never seen, so no transition starts from them.
+        #[cfg(feature = "servo")]
+        const FirstContainerSize = 1 << 9;
 
     }
 }
