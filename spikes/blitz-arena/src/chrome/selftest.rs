@@ -696,7 +696,7 @@ fn ux(app: &mut Browser, c: &mut Checks, fixture: &str) {
     }
     c.check("sarko://newtab hibernates and revives (same and cross-process)", slept && ok, format!("same-process {slept}"));
 
-    let _ = std::fs::write(app.app.dir.join("session.txt"), "active\t2\n-\t0\tdata:text/html,a\n-\t1\tdata:text/html,b\u{1f}data:text/html,c\n-\t0\tsarko://history\npinned\t2\n");
+    let _ = std::fs::write(app.app.dir.join("session.txt"), "active\t2\n-\t0\thttps://example.com/\n-\t1\tdata:text/html,b\u{1f}data:text/html,c\n-\t0\tsarko://history\npinned\t2\n");
     let out = std::process::Command::new(crate::common::child_exe()).args(["--selftest-child", "--chrome"]).env("OLD_SESSION", "1").output();
     let ok = out.as_ref().is_ok_and(|o| o.status.success());
     if let Ok(o) = &out {
@@ -716,10 +716,12 @@ fn ux(app: &mut Browser, c: &mut Checks, fixture: &str) {
 
 /// Child process: a session.txt as earlier builds wrote it restores, pins included.
 fn old_session_child(app: &mut Browser) -> bool {
+    app.shell.profile.visit("https://example.com/", "Example Domain");
+    app.shell.profile.title("https://example.com/", "https://example.com/"); // as while it loads
     let restored = app.restore_browser_session(0, |_| {});
     let urls: Vec<&str> = app.app.tabs.iter().map(|t| t.url()).collect();
-    let ok = restored && urls == ["data:text/html,a", "data:text/html,c", "sarko://history"] && app.pinned() == 2 && app.app.active == 2 && app.app.tabs[1].hist == 1;
-    println!("  {} child: an old session file restores (pinned {}, {urls:?})", if ok { "PASS" } else { "FAIL" }, app.pinned());
+    let ok = restored && app.app.tabs[0].title == "Example Domain" && urls == ["https://example.com/", "data:text/html,c", "sarko://history"] && app.pinned() == 2 && app.app.active == 2 && app.app.tabs[1].hist == 1;
+    println!("  {} child: an old session file restores, tabs by their titles (pinned {}, {urls:?}, {:?})", if ok { "PASS" } else { "FAIL" }, app.pinned(), app.app.tabs[0].title);
     ok
 }
 

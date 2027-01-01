@@ -183,6 +183,10 @@ impl Profile {
     pub fn title(&mut self, url: &str, title: &str) {
         let Some(&i) = self.index.get(key(url)) else { return };
         let t = clean(title);
+        // A page that loads again is called by its address until it has a title.
+        if t == clean(url) {
+            return;
+        }
         if self.history[i].title != t {
             self.history[i].title = t;
             self.save_history();

@@ -194,6 +194,12 @@ impl App {
         Some(JsStats { heap: crate::js::heap_size(r.js.ctx as *mut _), scripts: r.js.scripts.len(), errors: r.js.errors })
     }
 
+    /// Call tab `i` `title` until its page says otherwise (a restored tab).
+    pub(crate) fn name_tab(&mut self, i: usize, title: String) {
+        self.remote_with(i, |tabs, j| tabs.tabs[j].title.clone_from(&title));
+        self.tabs[i].title = title;
+    }
+
     /// The icon tab `i`'s page names: from its document, or as its process said.
     pub fn page_icon(&self, i: usize) -> Option<String> {
         let t = self.tabs.get(i)?;

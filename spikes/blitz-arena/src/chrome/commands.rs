@@ -224,6 +224,13 @@ impl Browser {
         App::restore_session_into(self, strikes, |br| {
             let n = br.app.host_lines.iter().find_map(|l| l.strip_prefix("pinned\t")?.parse().ok()).unwrap_or(0);
             br.shell.pinned = br.app.tab_infos().take(n).map(|t| t.id).collect();
+            // The session names tabs by their address: history knows their titles.
+            for i in 0..br.app.tab_count() {
+                let title = br.app.tab_info(i).and_then(|t| br.shell.profile.entry(t.url)).map(|v| v.title.clone());
+                if let Some(title) = title.filter(|t| !t.is_empty()) {
+                    br.app.name_tab(i, title);
+                }
+            }
             listed(br);
         })
     }

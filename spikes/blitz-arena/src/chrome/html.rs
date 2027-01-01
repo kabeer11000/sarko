@@ -341,7 +341,7 @@ pub fn bar(app: &Browser, wc: f32) -> String {
         tabs += &format!(
             "<div class='{class}' id='tab-{i}'><span class='ic' id='icon-{i}'>{}</span>{zz}<span class='t' id='tab-{i}-t'>{}</span>{x}</div>",
             tab_icon(app, i),
-            esc(&ellipsize(t.title, max_chars))
+            esc(&ellipsize(if t.title == t.url { &t.url[super::omnibox::stripped_at(t.url)..] } else { t.title }, max_chars))
         );
     }
     let arrows = if overflow {

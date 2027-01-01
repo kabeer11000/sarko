@@ -97,7 +97,7 @@ fn starts_ci(hay: &str, needle: &str) -> bool {
 }
 
 /// Byte offset where a URL's typed form starts (after the scheme and "www.").
-fn stripped_at(url: &str) -> usize {
+pub(super) fn stripped_at(url: &str) -> usize {
     let after = url.find("://").map_or(0, |i| i + 3);
     after + if url[after..].starts_with("www.") { 4 } else { 0 }
 }
