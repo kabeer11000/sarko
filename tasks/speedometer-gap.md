@@ -33,3 +33,33 @@ Together 2-4 might give 1.2-1.5x (about 7-8). Not 19.
 
 Known smaller lead: React-Stockcharts re-serializes and re-parses every SVG chart on each
 redraw (vendor/blitz-dom/src/node/serialize.rs), about 20% of that suite.
+
+## Results (2027-01-01, owner's Windows laptop, experiments 1-4)
+
+Setup: `bench.exe --child-speedometer` (release build of 06:00, so without the later merges; boot
+JS from the working tree via SARKO_BOOT_JS_DIR), offscreen GPU; Edge headless through a copy of
+edge.mjs. Both: a fresh process per suite, 3 iterations, 3 alternating rounds, all 20 suites.
+Score = 1000 / geomean of suite totals. No cargo/rustc during runs; the owner's sarko was open;
+CPU load median 6%, max 54%. No page errors.
+
+**Like for like: sarko 5.98 (5.93-6.01), Edge 14.63 (14.31-14.73). Edge is 2.45x faster.**
+Worst: Lit-Complex 4.2x, jQuery 3.8x, Stockcharts 3.7x, WebComponents 3.2x. Best: CodeMirror 1.4x.
+
+| switch | score change (3 rounds) | verdict |
+|---|---|---|
+| conform-last.js len/brand wrappers off | +0.5% (-1.9 to +0.7) | not the problem; do not build for speed |
+| SARKO_SM_GC=21=8 + ARENA_DECOMMIT=0 | -14% (-16 to -13); jQuery 4x slower, ES6-Complex 2.3x | do not build |
+| SARKO_SM_GC=21=8 alone (*) | 0% (-1.1 to 0) | no gain |
+| SARKO_ARENA_DECOMMIT=0 alone (*) | -11% (-12 to -11); jQuery 4x slower, peak 436 to 541 MB | keep decommit on |
+| SARKO_SM_JIT=27=0 (no JIT write protection) | +2.3% (+0.8 to +3.4) | small; not worth the security cost |
+
+(*) Separate run, 18 suites (Stockcharts and Perf-Dashboard cut for time), base 6.75 on that set.
+Unexplained: ES6-Complex is +134% with both GC switches, +28% with decommit off alone and -1% with
+the GC parameter alone. jQuery's slowdown with decommit off is worth a look: its innerHTML churn
+depends on how freed large blocks are handled.
+
+Not measured: experiments 5 and 6; native createElement/ownerDocument/childNodes/innerHTML/events
+(only the wrapper layer was switched; constructor wrappers and prelude.js inline checks stayed);
+a real window; Edge memory; the 09:44 build.
+
+Scripts and raw lines: C:/sarko-build/speedo-exp (run.ps1, split.ps1, *.jsonl).
