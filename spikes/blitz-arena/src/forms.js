@@ -107,7 +107,7 @@ const typeOf = (el) => {
   return el.localName === 'select' ? (el.hasAttribute('multiple') ? 'select-multiple' : 'select-one') : el.localName;
 };
 const isSubmitter = (el) => (el.localName === 'button' && typeOf(el) === 'submit') || (el.localName === 'input' && (typeOf(el) === 'submit' || typeOf(el) === 'image'));
-const isDisabled = (el) => { for (let e = el; e && e.nodeType === 1; e = e.parentNode) if (e.hasAttribute('disabled') && (e === el || e.localName === 'fieldset')) return true; return false; };
+const isDisabled = (el) => !!el && el.nodeType === 1 && (el.hasAttribute('disabled') || !!el.parentElement?.closest('fieldset[disabled]'));
 function formOf(el) {
   // The form attribute counts only while the element is connected (HTML "reset the form owner").
   const id = attr(el, 'form');
@@ -713,6 +713,8 @@ function onClick(ev) {
   if (ev.defaultPrevented || (ev.button && ev.button !== 0)) return;
   // closest(): Blitz renders parts of some controls (file inputs) as child elements.
   const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
+  // A checkbox or radio has nothing to do here (its toggle is in Input's dispatchEvent).
+  if (t && t.localName === 'input') { const ty = typeOf(t); if (ty === 'checkbox' || ty === 'radio') return; }
   // https://html.spec.whatwg.org/#the-label-element activation behaviour for script clicks
   // (real ones are Blitz's): nothing from inside interactive content, else click the control.
   if (!ev.isTrusted && t && t.nodeType === 1 && typeof t.closest === 'function') {
@@ -811,6 +813,8 @@ function anchor(a, ev) {
 function onKey(ev) {
   if (ev.defaultPrevented || ev.key !== 'Enter' || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
   const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
+  // A checkbox or radio has nothing to do here (its toggle is in Input's dispatchEvent).
+  if (t && t.localName === 'input') { const ty = typeOf(t); if (ty === 'checkbox' || ty === 'radio') return; }
   if (!t || t.localName !== 'input' || !TEXTY.includes(typeOf(t))) return;
   const form = t.form;
   if (!form) return;
