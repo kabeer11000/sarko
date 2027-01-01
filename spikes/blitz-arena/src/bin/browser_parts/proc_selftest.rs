@@ -260,6 +260,10 @@ fn storage(exe: &Path, dir: &Path, scratch: &Path, check: &mut impl FnMut(&str, 
         let mt = wait_title(&mut tabs, m, "m|");
         let want = format!("m|{}", blitz_arena::media::can_play("video/webm; codecs=\"vp9\""));
         check(&format!("media: canPlayType in a sandboxed process matches the broker ({mt}, want {want})"), mt == want);
+        // AVIF goes through the system codec, which the sandbox refuses too: the broker decodes.
+        let m = tabs.open(&format!("{base}/avif"));
+        let mt = wait_title(&mut tabs, m, "i|");
+        check(&format!("image: an AVIF has its size and pixels in a sandboxed process ({mt})"), mt == "i|64|48|255");
     }
     let b = tabs.open(&format!("{base}/bench"));
     let bt = wait_title(&mut tabs, b, "b|");
@@ -590,6 +594,9 @@ pub fn serve(mut s: TcpStream) {
         }
         "/tall" => ("200 OK", "text/html", "", format!("<!doctype html><title>tall</title>{}", (0..400).map(|i| format!("<p>line {i}</p>")).collect::<String>())),
         "/media" => ("200 OK", "text/html", "", "<!doctype html><title>media</title><script>document.title = 'm|' + document.createElement('video').canPlayType('video/webm; codecs=\"vp9\"');</script>".to_string()),
+        "/avif" => ("200 OK", "text/html", "", "<!doctype html><title>avif</title><img src=/m/sample.avif><script>const i = document.images[0];
+i.onerror = () => document.title = 'i|error'; i.onload = () => { const c = document.createElement('canvas').getContext('2d'); c.drawImage(i, 0, 0);
+document.title = ['i', i.naturalWidth, i.naturalHeight, c.getImageData(30, 20, 1, 1).data[3]].join('|'); };</script>".to_string()),
         "/ratio" => ("200 OK", "text/html", "", "<!doctype html><title>x</title><script>document.title = 'r|' + devicePixelRatio; setInterval(() => document.title = 'r|' + devicePixelRatio, 50);</script>".to_string()),
         "/tone" => ("200 OK", "text/html", "", "<!doctype html><title>x</title><script>const c = new AudioContext(), o = c.createOscillator(), g = c.createGain();
 g.gain.value = 1e-5; o.connect(g).connect(c.destination); o.start();
@@ -631,6 +638,7 @@ fn serve_media(mut s: TcpStream, name: &str) {
         }
         Some("js") => "text/javascript",
         Some("png") => "image/png",
+        Some("avif") => "image/avif",
         Some("webm") => "video/webm",
         _ => "video/mp4",
     };

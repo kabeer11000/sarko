@@ -49,6 +49,11 @@ pub fn remote_out(_: u32, _: f64, _: (u32, u32)) -> Option<std::sync::Arc<crate:
     None
 }
 pub const OP_FETCH: u16 = 230;
+pub const OP_IMAGE_SIZE: u16 = 234;
+pub const OP_IMAGE: u16 = 235;
+pub fn image(_: u16, _: &[u8], _: usize) -> Option<Vec<u8>> {
+    None
+}
 pub fn cuts_videos() -> bool {
     false
 }

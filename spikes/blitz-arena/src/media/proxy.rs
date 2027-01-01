@@ -21,6 +21,9 @@ const OP_OPEN_BYTES: u16 = 232;
 /// A block of a Web Audio stream (webstd/webaudio/output.rs): stream `a`, rate `b` (0 closes),
 /// `sb` channels, interleaved f32 samples.
 const OP_AUDIO: u16 = 233;
+/// An AVIF, HEIF or JPEG XL image (imagecodec.rs): its size, and its pixels from byte `a` on.
+pub const OP_IMAGE_SIZE: u16 = 234;
+pub const OP_IMAGE: u16 = 235;
 /// Pieces a content process may have waiting in the broker.
 const MAX_PARTS: usize = 1 << 30;
 /// Broker side: the pieces that arrived, by owner.
@@ -108,6 +111,14 @@ pub(super) fn run(req: Req) -> Reply {
     }
 }
 
+/// Content side: an image op for the broker (imagecodec.rs reads the answer).
+pub fn image(op: u16, bytes: &[u8], from: usize) -> Option<Vec<u8>> {
+    if bytes.len() > CHUNK {
+        return None; // no real image in these formats is this large
+    }
+    remote()?(Req { op, h: 0.0, sb: 0, a: from as f64, b: 0.0, data: bytes }, true)
+}
+
 /// This is a content process: the broker holds its devices.
 pub fn has_broker() -> bool {
     remote().is_some()
@@ -176,6 +187,9 @@ pub fn serve(pid: u32, req: Req) -> Option<Vec<u8>> {
     let slot = owner(pid);
     if req.op == OP_AUDIO {
         return serve_audio(slot, &req);
+    }
+    if matches!(req.op, OP_IMAGE_SIZE | OP_IMAGE) {
+        return arena::outside(|| crate::imagecodec::serve(req.data, (req.op == OP_IMAGE).then_some(req.a as usize)));
     }
     let (mine, count) = arena::outside(|| {
         let mut all = PLAYERS.lock().unwrap();

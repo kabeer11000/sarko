@@ -526,9 +526,6 @@ fn step<T>(r: windows::core::Result<T>, what: &str) -> Option<T> {
 unsafe fn wic_frame(bytes: &[u8]) -> Option<(IWICImagingFactory, windows::Win32::Graphics::Imaging::IWICBitmapFrameDecode)> {
     // Safety: plain COM calls on this thread; the caller drops every interface before `bytes`.
     unsafe {
-        if crate::ipc::os::com_blocked() {
-            return None; // sandboxed content process: WIC formats stay undecoded
-        }
         // S_FALSE / RPC_E_CHANGED_MODE (already initialised, maybe as STA) are fine: WIC works
         // in either apartment.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -547,8 +544,51 @@ fn sane(w: u32, h: u32) -> bool {
     w != 0 && h != 0 && (w as u64) * (h as u64) <= 64 << 20
 }
 
+/// Pixel bytes in one answer of the broker (a pipe frame holds 40 MiB).
+const ANSWER: usize = 32 << 20;
+
+/// Broker side of a content process's image: width and height, then with `from` the pixels from
+/// that byte on, up to `ANSWER`. COM does not load under the win32k lockdown, so a content
+/// process cannot decode these formats itself.
+/// ponytail: the broker runs the system codec on untrusted bytes, as it does for media; the
+/// upgrade is an AV1 decoder of our own inside the sandbox. An image over 8 Mpx is decoded once
+/// per answer.
+pub fn serve(bytes: &[u8], from: Option<usize>) -> Option<Vec<u8>> {
+    if !sniff(bytes) {
+        return None;
+    }
+    let head = |w: u32, h: u32| [w.to_le_bytes(), h.to_le_bytes()].concat();
+    let Some(from) = from else { return size(bytes).map(|(w, h)| head(w, h)) };
+    let (w, h, px) = wic(bytes)?;
+    let mut out = head(w, h);
+    out.extend_from_slice(px.get(from..px.len().min(from.saturating_add(ANSWER)))?);
+    Some(out)
+}
+
+/// Content side of `serve`.
+#[cfg(windows)]
+fn brokered(bytes: &[u8], pixels: bool) -> Option<(u32, u32, Vec<u8>)> {
+    use crate::media::{image, OP_IMAGE, OP_IMAGE_SIZE};
+    let mut px = Vec::new();
+    loop {
+        let part = image(if pixels { OP_IMAGE } else { OP_IMAGE_SIZE }, bytes, px.len())?;
+        let (head, data) = part.split_at_checked(8)?;
+        let (w, h) = (u32::from_le_bytes(head[..4].try_into().ok()?), u32::from_le_bytes(head[4..].try_into().ok()?));
+        px.extend_from_slice(data);
+        if !pixels || px.len() >= w as usize * h as usize * 4 {
+            return Some((w, h, px));
+        }
+        if data.is_empty() {
+            return None;
+        }
+    }
+}
+
 #[cfg(windows)]
 fn wic_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if crate::ipc::os::com_blocked() {
+        return brokered(bytes, false).map(|(w, h, _)| (w, h));
+    }
     // Safety: as `wic_frame`; the frame is released before returning.
     unsafe {
         let (_, frame) = wic_frame(bytes)?;
@@ -560,6 +600,80 @@ fn wic_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 #[cfg(windows)]
 fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if crate::ipc::os::com_blocked() {
+        return brokered(bytes, true);
+    }
+    let (w, h, mut px) = wic_primary(bytes)?;
+    // WIC leaves out the alpha of an AVIF: it is an image item of its own, which the same codec
+    // decodes (as grey) once the file names it the primary one.
+    if let Some((_, _, alpha)) = alpha_as_primary(bytes).and_then(|b| wic_primary(&b)).filter(|a| (a.0, a.1) == (w, h)) {
+        for (p, a) in px.chunks_exact_mut(4).zip(alpha.chunks_exact(4)) {
+            p[3] = a[0];
+        }
+    }
+    Some((w, h, px))
+}
+
+/// The boxes of an ISO-BMFF payload: type, content, and where the content starts in `b`.
+/// Stops at the first malformed one.
+#[cfg(any(windows, test))]
+fn boxes(b: &[u8]) -> impl Iterator<Item = (&[u8], &[u8], usize)> {
+    let mut at = 0usize;
+    std::iter::from_fn(move || {
+        let h = b.get(at..at.checked_add(8)?)?;
+        let (mut len, mut head) = (u32::from_be_bytes(h[..4].try_into().ok()?) as usize, 8);
+        match len {
+            0 => len = b.len() - at,
+            1 => (len, head) = (u64::from_be_bytes(b.get(at + 8..at + 16)?.try_into().ok()?).try_into().ok()?, 16),
+            _ => {}
+        }
+        let (start, end) = (at + head, at.checked_add(len)?);
+        let content = b.get(start..end)?;
+        at = end;
+        Some((&h[4..], content, start))
+    })
+}
+
+/// `bytes` with the alpha image of its primary item as the primary item; None without one.
+/// ponytail: `prem` (colours already multiplied by alpha) is not undone; encoders rarely write it.
+#[cfg(any(windows, test))]
+fn alpha_as_primary(bytes: &[u8]) -> Option<Vec<u8>> {
+    const URNS: [&[u8]; 2] = [b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0", b"urn:mpeg:hevc:2015:auxid:1\0"];
+    let (_, meta, meta_at) = boxes(bytes).find(|b| b.0 == b"meta")?;
+    let children = meta.get(4..)?; // a full box: version and flags first
+    let child = |t: &[u8]| boxes(children).find(|b| b.0 == t);
+    let (_, iprp, _) = child(b"iprp")?;
+    let (_, ipco, _) = boxes(iprp).find(|b| b.0 == b"ipco")?;
+    if !boxes(ipco).any(|b| b.0 == b"auxC" && b.1.get(4..).is_some_and(|u| URNS.iter().any(|n| u.starts_with(n)))) {
+        return None; // a depth or gain map, or nothing
+    }
+    // Item ids are 16 bits in version 0 of these boxes, else 32.
+    let id = |b: &[u8], at: usize, wide: bool| -> Option<u32> {
+        Some(if wide { u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) } else { u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32 })
+    };
+    let (_, pitm, pitm_at) = child(b"pitm")?;
+    let pitm_wide = *pitm.first()? != 0;
+    let primary = id(pitm, 4, pitm_wide)?;
+    let (_, iref, _) = child(b"iref")?;
+    let wide = *iref.first()? != 0;
+    let size = if wide { 4 } else { 2 };
+    // An `auxl` reference: from item, count, to items.
+    let alpha = boxes(iref.get(4..)?).filter(|b| b.0 == b"auxl").find_map(|(_, r, _)| {
+        let n = u16::from_be_bytes(r.get(size..size + 2)?.try_into().ok()?) as usize;
+        (0..n).any(|i| id(r, size + 2 + i * size, wide) == Some(primary)).then(|| id(r, 0, wide)).flatten()
+    })?;
+    let mut out = bytes.to_vec();
+    let at = meta_at + 4 + pitm_at + 4;
+    match pitm_wide {
+        true => out.get_mut(at..at + 4)?.copy_from_slice(&alpha.to_be_bytes()),
+        false => out.get_mut(at..at + 2)?.copy_from_slice(&u16::try_from(alpha).ok()?.to_be_bytes()),
+    }
+    Some(out)
+}
+
+/// The primary image, without its alpha.
+#[cfg(windows)]
+fn wic_primary(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     // Safety: as `wic_frame`; every interface is released before returning.
     unsafe {
         let (factory, frame) = wic_frame(bytes)?;
@@ -579,6 +693,20 @@ fn wic(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+    /// Transparent at the left, opaque at the right; cut short anywhere it must not panic.
+    #[test]
+    fn avif_alpha() {
+        let avif = std::fs::read(crate::tests_dir().join("media/alpha.avif")).unwrap();
+        let (w, h, px) = super::decode(&avif).expect("avif");
+        let a = |x: u32| px[((h / 2 * w + x) * 4 + 3) as usize];
+        assert!(a(4) < 8 && a(w - 5) > 247, "alpha {} {}", a(4), a(w - 5));
+        for n in 0..avif.len() {
+            let _ = super::alpha_as_primary(&avif[..n]);
+        }
+        let opaque = std::fs::read(crate::tests_dir().join("media/sample.avif")).unwrap();
+        assert!(super::alpha_as_primary(&opaque).is_none());
+    }
+
     /// The native decoders (WIC, or dav1d + jxl-oxide): the jstest AVIF fixture and a tiny JPEG
     /// XL codestream (jxl-oxide's doc example).
     #[test]

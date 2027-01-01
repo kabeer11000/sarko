@@ -138,8 +138,9 @@ impl Content {
                             let _ = send(&mut *tx.lock().unwrap(), &Msg::CallDone { id, res: Ok(res) });
                         }
                     };
-                    // A poster fetch waits for the network; nothing else here blocks.
-                    if op == crate::media::OP_FETCH {
+                    // A poster fetch waits for the network and an image decode takes up to
+                    // 300 ms; nothing else here blocks.
+                    if matches!(op, crate::media::OP_FETCH | crate::media::OP_IMAGE) {
                         std::thread::spawn(serve);
                     } else {
                         serve();
