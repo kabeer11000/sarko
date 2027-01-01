@@ -359,7 +359,7 @@ impl Host {
     /// Scroll so that document span (y, h) (CSS px) is visible, a third down the view.
     fn scroll_into_view(&mut self, v: usize, i: usize, y: f64, h: f64) {
         let vh = self.views[v].rect.height as f64 / self.views[v].eff_scale() as f64;
-        let cur = self.eng.app.tabs[i].root().map_or(0.0, |r| r.scroll);
+        let cur = self.eng.app.scroll_pos(i);
         if y < cur || y + h > cur + vh {
             self.scroll_by(i, y - vh / 3.0 - cur);
         }

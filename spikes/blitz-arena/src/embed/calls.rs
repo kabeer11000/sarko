@@ -318,10 +318,10 @@ impl Host {
                     (None, Some(sel)) => page::element_y(&self.eng.app.tabs[i], &sel)?.ok_or_else(|| format!("no element matches '{sel}'"))?,
                     (None, None) => return Err("scroll_to needs y or selector".into()),
                 };
-                let cur = self.eng.app.tabs[i].root().map_or(0.0, |r| r.scroll);
+                let cur = self.eng.app.scroll_pos(i);
                 self.scroll_by(i, target - cur);
                 self.views[v].dirty = true;
-                Ok(json!({ "scroll_y": self.eng.app.tabs[i].root().map_or(0.0, |r| r.scroll) }))
+                Ok(json!({ "scroll_y": self.eng.app.scroll_pos(i) }))
             }
             Call::SetPreload { view, preload, trusted } => {
                 let (v, _) = self.find(&view)?;

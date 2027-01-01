@@ -1800,7 +1800,7 @@ fn run() {
             let (vw, vh) = app.app.view();
             api::send(&mut app.app, dpr, &Input::Wheel { x: vw as f32 / 2.0 * dpr, y: (vh / 2) as f32 * dpr, delta: wheel(autoscroll) });
             // A content process's scroll is not known here: its page goes one way only.
-            if app.app.tabs[app.app.active].root().is_some() && app.app.scroll_pos(app.app.active) == before {
+            if app.app.tab_info(app.app.active).is_some_and(|t| t.life == blitz_arena::api::Life::Live) && app.app.scroll_pos(app.app.active) == before {
                 autoscroll = -autoscroll; // bounce at the ends
             }
         }
