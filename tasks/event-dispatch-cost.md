@@ -4,6 +4,21 @@ Correction to speedometer-gap.md item 2: click events are NOT parent-made. bench
 `node.click()` (one cross-compartment call); the method and `new PointerEvent` run in the frame. D.make
 (platform.js:946) and B.path's reflector (bindings/sm.rs:473) do not re-make wrappers that already exist.
 
+## Measured (2027-01-01, release build, windowless probe, microseconds per call, 2 runs)
+| call | first 100 | after 3000 |
+|---|---|---|
+| new Event | 7 | 0.4 |
+| new MouseEvent | 11-16 | 2-3 |
+| dispatch prebuilt, detached | 9-13 | 0.4-0.6 |
+| dispatch prebuilt, attached | 19-28 | 3-5 |
+| div.click() | 43-71 | 7 |
+| checkbox.click() | 78-81 | 20 |
+
+The cost is cold code: the JavaScript-implemented event path is 7-20x slower before it warms up,
+and each Speedometer suite runs in a fresh frame. Edge's 100 checkbox clicks took about 7.5 us
+each from cold. So shortening the JS helps in proportion; the large gain needs event
+construction and dispatch in native code.
+
 ## Path (Preact TodoMVC: 3 dispatches per click; depth ~10 with window, guess)
 1. forms.js:353 `click`: typeOf (101), isDisabled (110: JS walk to the root), new PointerEvent.
 2. events.js:189 ctor chain + prelude.js:288 Event: ~31 dictionary fields, performance.now(), 10 modifier names (events.js:197).
