@@ -733,6 +733,20 @@ body { font-family: sans-serif; margin: 20px }
   })());
   check('getComputedStyle from Stylo', getComputedStyle(grid).display === 'grid' && getComputedStyle(results).getPropertyValue('font-family').length > 0);
   check('offset/client geometry', grid.offsetWidth > 0 && grid.clientWidth > 0 && grid.offsetParent !== undefined);
+  check('style sheets keyed by the last class or an :is()/:where() list reach existing elements', (() => {
+    const host = document.createElement('div'), root = document.documentElement, left = (n) => getComputedStyle(host.children[n]).left;
+    host.innerHTML = '<i class=zk1></i><i class=zk2></i><i class=zk3></i><i id=zk4></i><i class=zk5 data-zk></i><i><b class=zk6></b></i>';
+    document.body.append(host); root.setAttribute('data-zkroot', 'a');
+    void host.offsetWidth; // styled before the sheet arrives
+    const s = document.createElement('style');
+    s.textContent = '[data-zkroot=a] .zk1 { left: 1px } :where(.zk2) { left: 2px } body :is(.zk3, #zk4):not(.no) { left: 3px } :where(.zk5):where([data-zk]) { left: 5px } :where(.zk1, :is(b.zk6))::before { content: "q" }';
+    document.head.append(s);
+    const on = [0, 1, 2, 3, 4].map(left).join() === '1px,2px,3px,3px,5px' && getComputedStyle(host.querySelector('b'), '::before').content === '"q"';
+    root.removeAttribute('data-zkroot'); const moved = left(0) === 'auto';
+    s.remove(); const off = [0, 1, 2, 3, 4].map(left).join() === 'auto,auto,auto,auto,auto';
+    host.remove();
+    return on && moved && off;
+  })());
   check('style sheets keyed by attribute apply to existing elements', (() => {
     const host = document.createElement('div'); host.setAttribute('dir', 'LTR'); host.innerHTML = '<p>x</p><span data-k>y</span><a href=#q>l</a><a>n</a>';
     const other = document.createElement('div'); other.innerHTML = '<p>z</p><input>';

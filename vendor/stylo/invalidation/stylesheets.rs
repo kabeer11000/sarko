@@ -534,6 +534,7 @@ impl StylesheetInvalidationSet {
 
         let mut scan_for_element_invalidation = true;
         let mut scan_for_subtree_invalidation = false;
+        let mut lists = Vec::new(); // sarko patch: see below
 
         let mut iter = selector.iter();
 
@@ -541,6 +542,9 @@ impl StylesheetInvalidationSet {
             for component in &mut iter {
                 if scan_for_element_invalidation {
                     Self::scan_component(component, &mut element_invalidation);
+                    if let Component::Where(ref list) | Component::Is(ref list) = *component {
+                        lists.push(list);
+                    }
                 } else if scan_for_subtree_invalidation {
                     Self::scan_component(component, &mut subtree_invalidation);
                 }
@@ -552,6 +556,29 @@ impl StylesheetInvalidationSet {
                 },
             }
             scan_for_element_invalidation = false;
+        }
+
+        // sarko patch: an element the selector matches has the last compound's id or class, so
+        // that is key enough, and it restyles that element only. The ancestor is often on the
+        // root (`[data-color-mode] .x`, `body .x`, `.js .x`): one such rule restyled the page.
+        // A shadow sheet keeps its own trees' key (`scan_component`).
+        let own = |s: &Invalidation| matches!(s, Invalidation::AttrName { name, .. } if name.0.starts_with("sarko-c-"));
+        if element_invalidation.is_some_and(|e| e.is_id_or_class()) && !subtree_invalidation.as_ref().is_some_and(own) {
+            subtree_invalidation = None;
+        }
+
+        // sarko patch: `:where(.x)`, `:is(.a, .b):hover` with no key of its own: what it matches
+        // matches one of the list, whose keys do.
+        if subtree_invalidation.is_none() && !element_invalidation.is_some_and(|e| !e.is_state()) {
+            if let Some(list) = lists.first() {
+                for s in list.slice() {
+                    self.collect_invalidations(s, quirks_mode);
+                    if self.style_fully_invalid {
+                        return;
+                    }
+                }
+                return;
+            }
         }
 
         if let Some(s) = subtree_invalidation {

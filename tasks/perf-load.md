@@ -794,3 +794,15 @@ overlapping runs (largest: 0.64 -> 0.90 ms). Worse in every run: frames-page pre
 slower). Not compared: the first and proc suites (network).
 Speedometer 3.1 `--quick`, 5 runs: base 5.39 (5.03..5.54), new 5.55 (5.39..5.59): +3%, runs
 overlap, no regression.
+
+### 13. Sheets keyed by the last compound (2027-01-01, vendor/stylo invalidation/stylesheets.rs)
+A selector's key was its innermost ancestor's (subtree restyle) even when the last compound has a
+class or id. With the ancestor on the root (`[data-color-mode] .x`, `body .x`, `.js .x`: 150+
+selectors in github's sheets) one late sheet restyled the page. Now a class or id of the last
+compound is the key and restyles the element only; shadow sheets keep their tree key. `:where(.x)`
+and `:is(.a, .b):hover` had no key at all (Primer React): they take the keys of their list.
+Logged on github, guardian and wikipedia: no full restyle after the first styling.
+Load, old -> new build, medians of 7 alternating, replay, no latency: github 917 -> 846 (new lower
+in all 7 pairs), guardian 1247 -> 1220 and wikipedia 330 -> 335 (noise), mdn 396 -> 333 (noisy).
+WPT css/{selectors,css-cascade,css-nesting,css-pseudo,css-conditional,cssom,css-values}: 4131 ->
+4132 of 4454. Check: `--jstest` "style sheets keyed by the last class or an :is()/:where() list".
