@@ -1242,8 +1242,26 @@ fn list(ids: impl IntoIterator<Item = NodeId>) -> Ret {
 /// element is in the HTML namespace (HTML document); SVG and MathML names keep their case
 /// (`viewBox`, `preserveAspectRatio`).
 /// https://dom.spec.whatwg.org/#dom-element-setattribute (step 2)
+/// The name `setAttribute(name)` writes: the attribute with that qualified name (whatever its
+/// namespace), else a new one without a namespace.
 pub(crate) fn attr_name(doc: &BaseDocument, n: NodeId, name: &str) -> QualName {
-    QualName::new(None, ns!(), attr_local(doc, n, name))
+    match qualified_attr(doc, n, name) {
+        Some(a) => a.name.clone(),
+        None => QualName::new(None, ns!(), attr_local(doc, n, name)),
+    }
+}
+
+/// The first attribute whose qualified name ("prefix:local") is `name`, ASCII-lowercased for
+/// HTML elements (https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name).
+fn qualified_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Option<&'d blitz_dom::node::Attribute> {
+    let e = doc.get_node(n)?.element_data()?;
+    let html = e.name.ns == ns!(html);
+    let same = |l: &str, name: &[u8]| l.len() == name.len() && if html { l.bytes().zip(name).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l.as_bytes() == name };
+    let name = name.as_bytes();
+    e.attrs.iter().find(|a| match a.name.prefix.as_deref() {
+        None | Some("") => same(&a.name.local, name),
+        Some(p) => name.get(p.len()) == Some(&b':') && same(p, &name[..p.len()]) && same(&a.name.local, &name[p.len() + 1..]),
+    })
 }
 
 pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName {
@@ -1254,10 +1272,15 @@ pub(crate) fn attr_local(doc: &BaseDocument, n: NodeId, name: &str) -> LocalName
 /// The value of attribute `name` of element `n` by the same rule as `attr_local`, without
 /// allocating or atomizing the name (getAttribute/hasAttribute are hot).
 pub(crate) fn find_attr<'d>(doc: &'d BaseDocument, n: NodeId, name: &str) -> Option<&'d str> {
-    let e = doc.get_node(n)?.element_data()?;
-    let html = e.name.ns == ns!(html);
-    let same = |l: &str| l.len() == name.len() && if html { l.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase()) } else { l == name };
-    e.attrs.iter().find(|a| same(&a.name.local)).map(|a| &*a.value)
+    qualified_attr(doc, n, name).map(|a| &*a.value)
+}
+
+/// "prefix:local" (the local name when there is no prefix).
+fn qualified(name: &QualName) -> String {
+    match name.prefix.as_deref() {
+        None | Some("") => name.local.to_string(),
+        Some(p) => format!("{p}:{}", &*name.local),
+    }
 }
 
 /// A custom element candidate: an autonomous name, or an `is` attribute (customized built-in).
@@ -1885,9 +1908,39 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         }
         34 => Ret::Str(
             node_ok(doc, 0)
-                .and_then(|n| doc.get_node(n)?.element_data().map(|e| e.attrs.iter().map(|a| a.name.local.to_string()).collect::<Vec<_>>().join("\u{1f}")))
+                .and_then(|n| doc.get_node(n)?.element_data().map(|e| e.attrs.iter().map(|a| qualified(&a.name)).collect::<Vec<_>>().join("\u{1f}")))
                 .unwrap_or_default(),
         ),
+        // Namespaced attributes (platform.js, *AttributeNS): (node, mode, ns, local, value,
+        // prefix). Modes: 0 value, 1 set, 2 remove, 3 "ns\x1fprefix\x1flocal" of the
+        // attribute with the qualified name `local`, 4 the qualified name of (ns, local).
+        930 => {
+            let Some(n) = node_ok(doc, 0) else { return Ret::Undef };
+            let (mode, ns, local) = (arg(1).int(), arg(2).string(), arg(3).string());
+            if mode == 3 {
+                return qualified_attr(doc, n, &local).map_or(Ret::Undef, |a| Ret::Str(format!("{}\u{1f}{}\u{1f}{}", &*a.name.ns, a.name.prefix.as_deref().unwrap_or(""), &*a.name.local)));
+            }
+            let found = doc.get_node(n).and_then(|x| x.element_data()).and_then(|e| e.attrs.iter().find(|a| *a.name.ns == *ns && *a.name.local == *local)).map(|a| (a.name.clone(), a.value.to_string()));
+            match (mode, found) {
+                (0, Some((_, value))) => Ret::Str(value),
+                (4, Some((name, _))) => Ret::Str(qualified(&name)),
+                (1, found) => {
+                    let name = found.map(|f| f.0).unwrap_or_else(|| {
+                        let prefix = arg(5).string();
+                        QualName::new((!prefix.is_empty()).then(|| blitz_dom::Prefix::from(prefix.as_str())), blitz_dom::Namespace::from(ns.as_str()), LocalName::from(local.as_str()))
+                    });
+                    doc.mutate().set_attribute(n, name, &arg(4).string());
+                    r.js.dirty = true;
+                    Ret::Undef
+                }
+                (2, Some((name, _))) => {
+                    doc.mutate().clear_attribute(n, name);
+                    r.js.dirty = true;
+                    Ret::Undef
+                }
+                _ => Ret::Undef,
+            }
+        }
         35 => {
             let id = node_ok(doc, 0);
             crate::webstd::fresh_for(doc, id); // forced layout: the rect must reflect DOM changes so far

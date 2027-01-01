@@ -6,3 +6,5 @@
 /sarko-selftest/pass.html
 # Editing check (all 3 must pass): designMode, typing in a frame, contenteditable undo/redo.
 /sarko-selftest/editing.html
+# DOM and forms check (all 5 must pass).
+/sarko-selftest/dom-forms.html

@@ -712,6 +712,16 @@ function onClick(ev) {
   if (ev.defaultPrevented || (ev.button && ev.button !== 0)) return;
   // closest(): Blitz renders parts of some controls (file inputs) as child elements.
   const t = ev.__origin || ev.target; // shadow-dom: the un-retargeted target
+  // https://html.spec.whatwg.org/#the-label-element activation behaviour for script clicks
+  // (real ones are Blitz's): nothing from inside interactive content, else click the control.
+  if (!ev.isTrusted && t && t.nodeType === 1 && typeof t.closest === 'function') {
+    const hit = t.closest(INTERACTIVE);
+    if (hit && hit.localName === 'label' && hit.namespaceURI === 'http://www.w3.org/1999/xhtml') {
+      const c = hit.control;
+      // (no control: the label is inert, and a link around it is followed)
+      if (c) return void c.click();
+    }
+  }
   let el = t && t.nodeType === 1 && typeof t.closest === 'function' ? t.closest('a,area,button,input,summary') : null;
   if (!el) return;
   // <summary> activation for script clicks (summary.click()); Blitz toggles on real ones.
@@ -723,8 +733,14 @@ function onClick(ev) {
   const outer = el.parentNode && el.parentNode.nodeType === 1 ? el.parentNode.closest('input') : null;
   if (outer) el = outer;
   if (el.localName === 'a' || el.localName === 'area') return anchor(el, ev);
-  return control(el, ev);
+  control(el, ev);
+  // A control inside a link that did nothing follows the link, as other engines do
+  // (https://github.com/whatwg/html/issues/10032).
+  const link = !ev.isTrusted && !ev.defaultPrevented && el.parentElement && el.parentElement.closest('a[href],area[href]');
+  if (link && !['checkbox', 'radio'].includes(typeOf(el)) && !el.hasAttribute('popovertarget') && !el.hasAttribute('commandfor')) anchor(link, ev);
 }
+// https://html.spec.whatwg.org/#interactive-content
+const INTERACTIVE = 'a[href],audio[controls],button,details,embed,iframe,img[usemap],input:not([type=hidden i]),label,select,textarea,video[controls]';
 function control(el, ev) {
   if (isDisabled(el)) return;
   const t = typeOf(el);

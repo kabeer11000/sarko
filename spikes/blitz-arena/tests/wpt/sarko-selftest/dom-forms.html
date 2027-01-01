@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- Namespaced attributes, document child rules, transient observers, label activation. -->
+<meta charset="utf-8">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="host"></div>
+<script>
+const XLINK = 'http://www.w3.org/1999/xlink';
+test(() => {
+  const el = document.createElement('div');
+  el.setAttributeNS(XLINK, 'x:href', 'a');
+  assert_equals(el.getAttributeNS(XLINK, 'href'), 'a');
+  assert_equals(el.getAttribute('x:href'), 'a');
+  assert_equals(el.getAttribute('href'), null);
+  assert_equals(el.getAttributeNodeNS(XLINK, 'href').prefix, 'x');
+  el.removeAttributeNS(XLINK, 'href');
+  assert_false(el.hasAttributes());
+}, 'namespaced attributes keep their namespace and prefix');
+
+test(() => {
+  const d = document.implementation.createHTMLDocument('');
+  assert_throws_dom('HierarchyRequestError', () => d.appendChild(d.createElement('a')));
+  assert_throws_dom('HierarchyRequestError', () => d.appendChild(d.createTextNode('t')));
+}, 'a document takes one element and no text');
+
+test(() => {
+  const d = new Document();
+  for (const k of ['append', 'prepend', 'replaceChildren']) {
+    assert_false(Object.prototype.hasOwnProperty.call(d, k), k + ' is inherited');
+    d[k]();
+  }
+  d.append(d.createElement('a'));
+  assert_throws_dom('HierarchyRequestError', () => d.append(d.createElement('b')));
+}, 'an XML document inherits the child members, and they take no arguments');
+
+promise_test(async () => {
+  const parent = document.createElement('div'), child = parent.appendChild(document.createElement('p'));
+  const seen = [];
+  new MutationObserver((r) => seen.push(...r)).observe(parent, { attributes: true, subtree: true });
+  child.remove();
+  child.setAttribute('data-x', '1');
+  await Promise.resolve();
+  assert_equals(seen.length, 1);
+}, 'a removed subtree is observed until delivery');
+
+test(() => {
+  const host = document.getElementById('host');
+  host.innerHTML = '<label><button type="button"></button><span></span></label>';
+  let clicks = 0;
+  host.querySelector('button').addEventListener('click', () => clicks++);
+  host.querySelector('span').click();
+  assert_equals(clicks, 1);
+  host.innerHTML = '';
+}, 'a script click in a label clicks its control');
+</script>

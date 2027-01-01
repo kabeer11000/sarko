@@ -528,6 +528,7 @@
 
   // https://html.spec.whatwg.org/#dialog-focusing-steps
   function dialogFocusingSteps(subject) {
+    N(1173); // no page autofocus after a dialog was shown
     if (hasA(subject, 'autofocus') && tryFocus(subject)) return;
     if (focusDelegate(subject)) return;
     tryFocus(subject);

@@ -751,6 +751,16 @@
   const docMethods = ['createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'importNode', 'adoptNode', 'createTreeWalker', 'createNodeIterator', 'getElementById', 'getElementsByTagName'];
   const owner = globalThis.__sarko_owner;
   delete globalThis.__sarko_owner;
+  const childRules = new WeakMap(); // made document -> its checks
+  // Once per call: replaceChild and prepend go through insertBefore, mid-way.
+  let inside = false;
+  const guarded = (k, plain) => function (...a) {
+    const rules = !inside && childRules.get(this);
+    if (!rules) return plain().apply(this, a);
+    rules[k](...a);
+    inside = true;
+    try { return plain().apply(this, a); } finally { inside = false; }
+  };
   const asDocument = (d, contentType, url = 'about:blank') => {
     const root = d.root;
     const HTML = 'http://www.w3.org/1999/xhtml';
@@ -797,6 +807,49 @@
     for (const k of docMethods) if (typeof d[k] === 'function') props[k] = { value: /^(create(Element|TextNode|Comment|DocumentFragment)|importNode|adoptNode)/.test(k) ? made(d[k]) : d[k], writable: true, configurable: true };
     props.createAttribute = { value: document.createAttribute, writable: true, configurable: true };
     props.createEvent = { value: (type) => document.createEvent(type), writable: true, configurable: true };
+    // https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity, the document
+    // parent's child rules (natively the root is a plain node). The rest is the native check.
+    const validate = (nodes, child, replaced) => {
+      if (child && child.parentNode !== root) return;
+      const fail = () => { throw new DOMException('A document takes one element and one doctype, the doctype first.', 'HierarchyRequestError'); };
+      const kids = Array.from(root.childNodes).filter((c) => c !== replaced && !nodes.includes(c)); // (a move)
+      let elements = kids.filter((c) => c.nodeType === 1).length, doctypes = kids.filter((c) => c.nodeType === 10).length;
+      let doctypeAfter = false;
+      for (let c = replaced ? child.nextSibling : child; c && !doctypeAfter; c = c.nextSibling) doctypeAfter = c.nodeType === 10;
+      let elementBefore = false;
+      for (let c = child ? child.previousSibling : root.lastChild; c && !elementBefore; c = c.previousSibling) elementBefore = c.nodeType === 1;
+      for (const node of nodes) {
+        if (!isNode(node)) continue;
+        const list = node.nodeType === 11 ? Array.from(node.childNodes) : [node];
+        for (const n of list) {
+          const t = n.nodeType;
+          if (t === 9 || t === 3 || t === 4 || t === 11) fail();
+          if (t === 1 && (elements++ || doctypeAfter)) fail();
+          if (t === 10 && (doctypes++ || elementBefore)) fail();
+        }
+      }
+    };
+    // (by shape: a frame's nodes have their own Node)
+    const isNode = (n) => !!n && typeof n.nodeType === 'number';
+    const asNode = (n) => (isNode(n) ? n : d.createTextNode(String(n)));
+    const check = {
+      insertBefore: (node, child) => validate([node], child),
+      appendChild: (node) => validate([node], null),
+      replaceChild: (node, child) => { if (child && child.parentNode === root) validate([node], child, child); },
+      append: (...nodes) => validate(nodes.map(asNode), null),
+      prepend: (...nodes) => validate(nodes.map(asNode), root.firstChild),
+      replaceChildren: (...nodes) => {
+        const list = nodes.flatMap((n) => (!isNode(n) ? [asNode(n)] : n.nodeType === 11 ? Array.from(n.childNodes) : [n]));
+        const types = list.map((n) => n.nodeType);
+        const at = types.indexOf(10), el = types.indexOf(1);
+        if (types.some((t) => t === 9 || t === 3 || t === 4) || types.filter((t) => t === 1).length > 1 || types.filter((t) => t === 10).length > 1 || (el >= 0 && at > el)) throw new DOMException('A document takes one element and one doctype, the doctype first.', 'HierarchyRequestError');
+      },
+    };
+    childRules.set(root, check);
+    for (const k in check) {
+      const plain = root[k];
+      if (typeof plain === 'function') props[k] = { value: guarded(k, () => plain), writable: true, configurable: true };
+    }
     Object.defineProperties(root, props);
     return root;
   };
@@ -821,6 +874,12 @@
     while (P && !(p = Object.getOwnPropertyDescriptor(P, k))) P = Object.getPrototypeOf(P);
     if (p && !(k in XMLDocument.prototype)) Object.defineProperty(XMLDocument.prototype, k, p);
   }
+  // XML documents inherit these members (WebIDL), so the child rules sit on their prototype.
+  const RULED = ['insertBefore', 'appendChild', 'replaceChild', 'append', 'prepend', 'replaceChildren'];
+  for (const k of RULED) {
+    const own = Object.getOwnPropertyDescriptor(XMLDocument.prototype, k)?.value;
+    Object.defineProperty(XMLDocument.prototype, k, { value: guarded(k, own ? () => own : () => globalThis.Document.prototype[k]), writable: true, enumerable: true, configurable: true });
+  }
   Object.defineProperty(globalThis, 'XMLDocument', { value: XMLDocument, writable: true, configurable: true });
   // DOMParser's documents are Documents (webstd/shadow.js). Not by prototype: Document.prototype
   // holds members of the window's own document (baseURI, ...).
@@ -842,6 +901,7 @@
     Object.setPrototypeOf(d, XMLDocument.prototype);
     // These are inherited from here on; an own copy would shadow the interface's.
     delete d.createAttribute; delete d.createEvent; delete d.createNodeIterator;
+    for (const k of RULED) delete d[k];
     const create = d.createElement, createNS = d.createElementNS;
     // ponytail: a name with a colon takes the HTML path (createElement does not split it).
     d.createElement = (name) => (String(name).includes(':') ? create(name) : createNS(kind === 'application/xhtml+xml' ? ns : null, name));
