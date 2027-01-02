@@ -61,6 +61,26 @@ impl<'a> Dom<'a> {
         })
     }
 
+    /// What decides the interface of a node that no custom element definition can claim: one
+    /// number per HTML tag and one for text. None for everything platform.js must look at (other
+    /// namespaces, prefixes, hyphenated names, `is`) and for names outside the static atom set,
+    /// whose data is a pointer.
+    pub(super) fn plain_kind(&self, id: Id) -> Option<u64> {
+        match &self.doc().get_node(self.node(id)?)?.data {
+            NodeData::Text(_) => Some(super::sm::TEXT_KIND),
+            NodeData::Element(e) => {
+                let n = &e.name;
+                let plain = n.ns == ns!(html)
+                    && n.prefix.is_none()
+                    && !n.local.is_dynamic()
+                    && !n.local.contains('-')
+                    && e.attrs().iter().all(|a| &*a.name.local != "is");
+                plain.then(|| n.local.unsafe_data())
+            }
+            _ => None,
+        }
+    }
+
     /// JS id -> node (0 is the document); None for anything else or a node that is gone.
     pub(super) fn node(&self, id: Id) -> Option<NodeId> {
         let doc = self.doc();

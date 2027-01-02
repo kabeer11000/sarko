@@ -946,6 +946,9 @@
   let creating = false; // document.createElement in progress: upgrade at creation
   // HTML elements whose interface is HTMLElement itself (other unlisted names are unknown).
   const PLAIN = new Set(('abbr acronym address article aside b basefont bdi bdo big center cite code dd dfn dt em figcaption figure footer header hgroup i kbd main mark nav nobr noembed noframes noscript plaintext rb rp rt rtc ruby s samp search section small strike strong sub summary sup tt u var wbr').split(' '));
+  // bindings/reflect.js, the last to change `tagClass`, deletes the global. Own properties only:
+  // a plain read asks the window's named elements, which makes reflectors.
+  const hasOwn = Object.hasOwn, booted = () => !hasOwn(globalThis, '__sarko_tagClass');
   D.make = (id, t) => {
     let o;
     if (t === 1) {
@@ -955,14 +958,14 @@
       // ponytail: MathML and other namespaces stay HTMLElement (style, dataset) until MathMLElement exists.
       let C = tag === 'sarko-fragment' || tag === '#document-fragment' ? DocumentFragment : tag === 'sarko-shadow-root' ? ShadowRoot : tagClass[tag];
       if (C === undefined || svgClass[tag] !== undefined) { const ns = N(63, id); C = ns === SVG_NS ? svgClass[tag] || SVGElement : C || (ns === 'http://www.w3.org/1999/xhtml' ? (PLAIN.has(tag) || /^[a-z][^A-Z]*-[^A-Z]*$/.test(tag) ? HTMLElement : globalThis.HTMLUnknownElement) : ns === 'http://www.w3.org/1998/Math/MathML' ? HTMLElement : Element); }
-      o = B.reflect(id, C.prototype);
+      o = B.reflect(id, C.prototype, booted());
       if (pendingIs !== null) { o.__is = pendingIs; pendingIs = null; noAttr(id); N(OP.defined, id, 0); } // an is value: undefined until upgraded
       // Upgrade when first seen only if created now (createElement) or connected; detached
       // trees and template contents stay undefined until connected (see react()).
       if (autoUpgrade && registry.size && (tag.includes('-') || local.size) && (creating || N(47, id))) { const D2 = defFor(tag, tag.includes('-') ? null : isOf(o, id)); if (D2) upgrade(o, D2); }
       return o;
     }
-    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : t === 7 ? ProcessingInstruction : Node).prototype);
+    return B.reflect(id, (t === 3 ? Text : t === 8 ? Comment : t === 7 ? ProcessingInstruction : Node).prototype, booted());
   };
   D.path = (id) => N(49, id);
 

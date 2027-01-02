@@ -198,6 +198,9 @@ pub struct RealmDom {
     groups: Groups,
     /// Interned node names (convert.rs `Name`): (local key, prefix key, kind, pinned atom).
     pub(super) names: std::cell::RefCell<Vec<(u64, u64, u8, *mut JSString)>>,
+    /// Prototypes boot JS chose, by `Dom::plain_kind`: later reflectors of the kind need no
+    /// script (`reflector`). Boxed: the post barriers keep the cells' addresses.
+    protos: Vec<(u64, Box<Heap<*mut JSObject>>)>,
 }
 
 const HOOKS: usize = super::generated::dom::HOOK_NAMES.len();
@@ -241,6 +244,9 @@ impl RealmDom {
         use mozjs::gc::Traceable;
         unsafe {
             self.make.trace(trc);
+            for (_, h) in &self.protos {
+                h.trace(trc);
+            }
             for h in &self.hooks {
                 h.trace(trc);
             }
@@ -469,13 +475,25 @@ unsafe fn dom_of(obj: *mut JSObject) -> Option<(Dom<'static>, *mut SmCtx)> {
     }
 }
 
-/// The reflector for node `id` of `ctx`'s realm: cached, else built by boot JS (`wrap`).
+/// The reflector for node `id` of `ctx`'s realm: cached, else made with the prototype boot JS
+/// chose for an earlier node of its kind, else built by boot JS (`wrap`).
 pub(super) unsafe fn reflector(cx: *mut JSContext, ctx: *mut SmCtx, id: Id, out: MutableHandleValue) -> bool {
     unsafe {
         let o = (*ctx).dom.get(id);
         if !o.is_null() {
             out.set(ObjectValue(o));
             return true;
+        }
+        // jQuery asks for every element of each list it draws: 2 us a call into script each.
+        let host = (*ctx).host;
+        if let Some(kind) = (!host.is_null()).then(|| Dom::of(host).plain_kind(id)).flatten() {
+            if let Some((_, proto)) = (*ctx).dom.protos.iter().find(|p| p.0 == kind) {
+                rooted!(in(cx) let proto = proto.get());
+                let _realm = mozjs::jsapi::JSAutoRealm::new(cx, proto.get()); // as the call below
+                let o = new_reflector(cx, ctx, id, kind != TEXT_KIND, proto.handle().into());
+                out.set(if o.is_null() { UndefinedValue() } else { ObjectValue(o) });
+                return !o.is_null();
+            }
         }
         rooted!(in(cx) let f = (*ctx).dom.make.get());
         rooted!(in(cx) let args = mozjs::gc::ValueArray::new([DoubleValue(id)]));
@@ -487,7 +505,24 @@ pub(super) unsafe fn reflector(cx: *mut JSContext, ctx: *mut SmCtx, id: Id, out:
 // ---------------------------------------------------------------------------------------
 // The `__sarko_b` natives used by boot JS (prelude.js, platform.js)
 
-/// Make `obj` the reflector of `id` in the current realm (its class must fit the node).
+/// `Dom::plain_kind` of text nodes (no tag's: as atom data it is the empty name).
+pub(super) const TEXT_KIND: u64 = 1;
+
+/// A new object of our classes for node `id`, entered in the table; null if out of memory.
+unsafe fn new_reflector(cx: *mut JSContext, ctx: *mut SmCtx, id: Id, element: bool, proto: HandleObject) -> *mut JSObject {
+    unsafe {
+        let o = mozjs::jsapi::JS_NewObjectWithGivenProto(cx, if element { &ELEMENT_CLASS } else { &NODE_CLASS }, proto);
+        if !o.is_null() {
+            mozjs::jsapi::JS_SetReservedSlot(o, SLOT_ID, &DoubleValue(id));
+            mozjs::jsapi::JS_SetReservedSlot(o, SLOT_CTX, &PrivateValue(ctx as *const c_void));
+            (*ctx).dom.set(id, o);
+        }
+        o
+    }
+}
+
+/// `reflect(id, proto, settled)`: a new reflector of `id` in the current realm. `settled`: boot
+/// is over and `proto` is that of every plain node of this kind (`Dom::plain_kind`).
 unsafe extern "C" fn reflect(cx: *mut JSContext, argc: u32, vp: *mut Value) -> bool {
     unsafe {
         let args = CallArgs::from_vp(vp, argc);
@@ -499,13 +534,18 @@ unsafe extern "C" fn reflect(cx: *mut JSContext, argc: u32, vp: *mut Value) -> b
         let id = id.to_number();
         let element = matches!(Dom::of((*ctx).host).kind(id), Some(1 | 9));
         rooted!(in(cx) let proto = proto.to_object());
-        let o = mozjs::jsapi::JS_NewObjectWithGivenProto(cx, if element { &ELEMENT_CLASS } else { &NODE_CLASS }, proto.handle().into());
+        let o = new_reflector(cx, ctx, id, element, proto.handle().into());
         if o.is_null() {
             return false;
         }
-        mozjs::jsapi::JS_SetReservedSlot(o, SLOT_ID, &DoubleValue(id));
-        mozjs::jsapi::JS_SetReservedSlot(o, SLOT_CTX, &PrivateValue(ctx as *const c_void));
-        (*ctx).dom.set(id, o);
+        if (*args.get(2).ptr).is_boolean() && (*args.get(2).ptr).to_boolean() {
+            let protos = &mut (*ctx).dom.protos;
+            if let Some(kind) = Dom::of((*ctx).host).plain_kind(id).filter(|k| protos.iter().all(|p| p.0 != *k)) {
+                let cell = Box::new(Heap::<*mut JSObject>::default());
+                cell.set(proto.get());
+                protos.push((kind, cell));
+            }
+        }
         args.rval().set(ObjectValue(o));
         true
     }
@@ -661,7 +701,7 @@ pub unsafe fn define(cx: *mut JSContext, global: HandleObject, name: &CStr) -> b
             (c"tokens", super::tokens::native, 4),
             (c"hasCustom", has_custom, 1),
             (c"hasCustomBelow", has_custom_below, 1),
-            (c"reflect", reflect, 2),
+            (c"reflect", reflect, 3),
             (c"cached", cached, 1),
             (c"setMake", set_make, 1),
             (c"install", install, 0),
