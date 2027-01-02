@@ -136,6 +136,15 @@ idle_gc. Under the same load on E:, whichever file operation came first took the
 `hibernate_inner` opens the file before planning and `Kept` holds the handle; process mode
 needs `ask_hibernate` and `commit_snapshot` (child wait, rename) off the UI thread. Wait for
 the laptop's split first.
+Profile flush (localStorage, IndexedDB, cookies.txt; every 2 s from the loop) wrote on the UI
+thread under the profile lock. Now `store::flush_later` builds the text under the lock and a
+`profile-write` thread writes it, one at a time; `store::flush` (exit, clear browsing data) waits.
+1 MB area + cookie on E: under a 64 MB fsync loop, 30 rounds, median/max: 1.90/2464.8 ms inline,
+0.78/0.9 ms with the thread. `--selftest --forms` checks that data written just before exit is
+there in the next process. Process-mode sleep (`commit_snapshot`) is unchanged: after the child
+exits, its pipe reports "disconnected" and a tab without process or snapshot reloads, so moving
+the rename off-thread needs a "committing" tab state across `ipc/tabs.rs`.
+
 ## Open
 - No last frame across processes (restore after restart pays the full first paint); could
   persist a compressed frame next to the snapshot.
