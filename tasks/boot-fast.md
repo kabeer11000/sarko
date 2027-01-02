@@ -190,6 +190,27 @@ Seen on the baseline build too (1 of 1 runs); new build 1 hit in 4 runs.
 Fix belongs in js_sm/statics.rs audit (skip values below the lowest private mapping a real
 pointer can have, or this symbol).
 
+## Tried and reverted: conform-last's argument and brand checks as natives (2027-01-02)
+`required` / `brand` replaced by one native pass (js_sm/conform.rs), each check a function with
+the original and the interface in its two reserved slots. Behaviour matched (25,339 recorded
+facts: names, lengths, descriptors, toString, thrown and rejected errors; only own-key order of
+`length`/`name` differed, and the `call`/`apply` the JS version leaves on aliases went away).
+Reverted: the boot saving is under 3 ms and every checked member gets much slower.
+
+Same binary, old JS via SARKO_BOOT_JS_DIR, release, `bench --only boot`, median of 3
+alternating pairs, noisy machine, ms:
+
+| page | conform-last before | after | whole boot before | after | arena MB before | after |
+|---|---|---|---|---|---|---|
+| example | 15.6 | 13.0 | 56.6 | 56.0 | 18.8 | 17.7 |
+| wikipedia | 13.7 | 12.9 | 54.6 | 52.9 | 48.4 | 48.4 |
+
+ns per call (100k calls, best of 3, two runs): classList.contains 119 -> 299, children 30 ->
+119, getBoundingClientRect 400 -> 560, offsetWidth 390 -> 506, history.state 24 -> 108,
+performance.now 153 -> 220. Members without a wrapper did not change. A JS wrapper inlines; a
+native that calls back into JS (JS::Call) cannot. What would remove both costs: the check
+inside the function itself (generated bindings, or inline as prelude's argChecked).
+
 ## Reproduce
 ```
 bench --only boot [--quick]
