@@ -1404,13 +1404,14 @@ body { font-family: sans-serif; margin: 20px }
     // unhandledrejection a task later; handling it afterwards fires rejectionhandled; a promise
     // handled in time fires nothing.
     // A failed fetch rejects with a bare TypeError("Failed to fetch") on the page and in a
-    // worker: the network stack's error text (DNS, certificates) never reaches the page.
+    // worker: the network stack's error text (DNS, certificates) never reaches the page. No dead name here:
+    // Windows takes 1-3 s to say one does not exist; connecting to 0.0.0.0 fails at once.
     // navigator.deviceMemory (secure contexts): the real RAM as a power of two in 0.25..8, the
     // same in workers (Cloudflare's challenge worker compares them).
     later('fetch network errors are a bare TypeError; navigator.deviceMemory on pages and workers', (() => {
       const pow2 = (m) => m >= 0.25 && m <= 8 && Math.log2(m) === Math.round(Math.log2(m));
-      const page = fetch('https://sarko-test.invalid/').then(() => 'resolved', (e) => e instanceof TypeError && e.message === 'Failed to fetch');
-      const src = 'onmessage = () => fetch("https://sarko-test.invalid/").then(() => postMessage(["resolved", navigator.deviceMemory]), (e) => postMessage([e instanceof TypeError && e.message, navigator.deviceMemory]));';
+      const page = fetch('https://0.0.0.0:1/').then(() => 'resolved', (e) => e instanceof TypeError && e.message === 'Failed to fetch');
+      const src = 'onmessage = () => fetch("https://0.0.0.0:1/").then(() => postMessage(["resolved", navigator.deviceMemory]), (e) => postMessage([e instanceof TypeError && e.message, navigator.deviceMemory]));';
       const inWorker = new Promise((ok) => { const w = new Worker(URL.createObjectURL(new Blob([src]))); w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.postMessage(1); });
       return Promise.all([page, inWorker]).then(([p, [wm, wd]]) => p === true && wm === 'Failed to fetch' && (isSecureContext ? pow2(navigator.deviceMemory) && wd === navigator.deviceMemory : !('deviceMemory' in navigator)));
     })()),
