@@ -1,5 +1,18 @@
 # Lead handoff (resume point)
 
+## 2027-01-02 11:30: full WPT on 28b61de3 (not released)
+- Linux VM: 371622/393616 = 94.41% (10340 files, css-animations and css-transitions now
+  imported: 923/1450 and 1248/3454). Same files as 9b5d2a50: 95.06% -> 95.06%, 313 gained,
+  63 lost; the lost ones pass alone except the run-to-run style-change-events subtests.
+  Saved: C:/sarko-build/wpt-agent/full-linux-28b61de3.json.gz.
+- A run is only valid with the WPT checkout on the NVMe (wiped on every VM stop); without
+  it pyserve dies and the total reads about 1100 passes low. Reftests were not run.
+- Linux: jstest 185/1 and chrome 91/1 (both known), jsrevive, forms, interaction, selftest,
+  cargo test -p sarko pass. VM shut down from inside (AWS login expired, state unconfirmed).
+- Release-profile measurements (not adopted yet, Windows selftests needed): fat LTO with one
+  codegen unit is Speedometer +5-7%, DOM about 10% faster, build time 2x. See .verify/relopt.
+- Native conform-last wrappers tried and reverted (tasks/boot-fast.md).
+
 ## 2027-01-02 06:10: released alpha-20270102-1 (commit 9b5d2a50)
 - Host API steps 8-11, checkpoint writes off the UI thread, slow-sleep steps in telemetry,
   HTMLCollection as a Proxy, sarko-54's container queries.
