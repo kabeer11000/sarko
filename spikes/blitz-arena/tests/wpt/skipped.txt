@@ -109,6 +109,7 @@ css/CSS2/normal-flow	reftest server (.sub) 1
 css/CSS2/other-formats/xml	reftest xhtml/svg 1
 css/CSS2/selectors	reftest server (.headers) 1
 css/CSS2/syntax	reftest server (.headers) 15
+css/css-conditional/container-queries	server (.headers) 2
 css/css-contain/content-visibility	reftest server (https/h2/www) 2
 css/css-fonts	reftest server (.headers) 15, reftest server (.py handler) 2
 css/css-fonts/font-display	reftest server (.headers) 4
@@ -127,6 +128,7 @@ css/css-text/white-space	reftest server (.headers) 1
 css/css-text/word-spacing	reftest server (.headers) 2, reftest server (.py handler) 2
 css/css-transforms	reftest reference needs the server 2
 css/css-transforms/animation	reftest server (.headers) 17
+css/css-transitions	server (.headers) 1
 css/css-ui	reftest server (.py handler) 16
 css/css-ui/compute-kind-widget-generated	reftest server (.py handler) 802
 css/css-view-transitions	reftest server (.sub) 1

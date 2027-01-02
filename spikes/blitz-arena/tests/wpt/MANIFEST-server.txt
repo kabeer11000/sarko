@@ -447,6 +447,9 @@ cookies/schemeful-same-site/schemeful-websockets.sub.tentative.html
 cookies/secure/set-from-dom.sub.html
 cookies/secure/set-from-http.sub.html
 cookies/secure/set-from-ws.sub.html
+css/css-conditional/container-queries/container-inner-at-rules.html
+css/css-conditional/container-queries/style-range-dynamic.html
+css/css-transitions/starting-style-name-defining-rules.html
 css/cssom/getComputedStyle-realm.html
 css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html
 css/cssom/stylesheet-same-origin.sub.html
