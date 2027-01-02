@@ -168,11 +168,26 @@ pub(super) unsafe fn release(addr: usize, _len: usize) {
     unsafe { VirtualFree(addr as *mut c_void, 0, MEM_RELEASE) };
 }
 
+/// The end of each slot's highest snapshot view, 0 without one. A page call needs to ask the
+/// system what it is about to change only below it: that question (`VirtualQuery`, one or two per
+/// large block and JIT code write) was 3.4% of all script time in Speedometer.
+static VIEW_END: [std::sync::atomic::AtomicUsize; MAX_SLOTS] = [const { std::sync::atomic::AtomicUsize::new(0) }; MAX_SLOTS];
+
+/// Whether everything from `addr` to the end of its slot is private memory, no snapshot view.
+/// A call over it can still fail: a revived slot has several reservations, and none spans two.
+pub fn all_private(addr: usize) -> bool {
+    slot_of(addr).is_some_and(|s| addr >= VIEW_END[s].load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Give back the memory of pages whose contents no longer matter (free allocator blocks):
 /// private pages are decommitted; pages of a revived copy-on-write view, which cannot be
 /// decommitted in place, go no-access (a written copy stays until the view goes).
 /// `recommit` makes them read-write again, contents unspecified.
 pub(super) unsafe fn decommit(addr: usize, len: usize) {
+    // Safety: as in the loop below.
+    if all_private(addr) && len > 0 && unsafe { VirtualFree(addr as *mut c_void, len, MEM_DECOMMIT) } != 0 {
+        return;
+    }
     let mut at = addr;
     while let Some(mi) = (at < addr + len).then(|| query(at)).flatten() {
         let end = (mi.base + mi.region_size).min(addr + len);
@@ -192,6 +207,10 @@ pub(super) unsafe fn decommit(addr: usize, len: usize) {
 /// Undo `decommit`: only pages that are not read-write cost a call. False when the system
 /// cannot commit more memory.
 pub(super) unsafe fn recommit(addr: usize, len: usize) -> bool {
+    // Safety: as in `decommit`. Committed pages keep their contents and become read-write.
+    if all_private(addr) && len > 0 && !unsafe { VirtualAlloc(addr as *mut c_void, len, MEM_COMMIT, PAGE_READWRITE) }.is_null() {
+        return true;
+    }
     let mut at = addr;
     while let Some(mi) = (at < addr + len).then(|| query(at)).flatten() {
         let end = (mi.base + mi.region_size).min(addr + len);
@@ -541,7 +560,10 @@ impl Drop for Mapping {
 }
 
 /// Unmap a revived arena's views and reservations.
-pub(super) unsafe fn unmap(_base: usize, v: View) -> Mapping {
+pub(super) unsafe fn unmap(base: usize, v: View) -> Mapping {
+    if let Some(s) = slot_of(base) {
+        VIEW_END[s].store(0, std::sync::atomic::Ordering::Relaxed);
+    }
     unsafe {
         for a in v.views {
             UnmapViewOfFile(a as *const c_void);
@@ -667,6 +689,10 @@ pub(super) unsafe fn map_snapshot(file: &File, base: usize, len: usize, runs: &[
                     return Err(fail(&views, &allocs, mapping, e));
                 }
             }
+        }
+        if let Some(s) = slot_of(base) {
+            let end = runs.iter().map(|&(g0, n, _)| (g0 + n) * GRAN).max().map_or(0, |end| base + end);
+            VIEW_END[s].store(end, std::sync::atomic::Ordering::Relaxed);
         }
         Ok(View { mapping, views, allocs })
     }

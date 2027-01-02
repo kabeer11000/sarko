@@ -129,6 +129,11 @@ fn cow(p: u32) -> u32 {
 }
 
 unsafe fn commit(a: usize, len: usize, prot: u32) -> bool {
+    // Every JIT code write changes protections twice through here.
+    // Safety: as below.
+    if arena::all_private(a) && !unsafe { VirtualAlloc()(a as _, len, MEM_COMMIT, prot) }.is_null() {
+        return true;
+    }
     let mut ok = true;
     regions(a, len, |lo, hi, view| {
         let mut old = 0;
@@ -161,6 +166,10 @@ unsafe fn commit(a: usize, len: usize, prot: u32) -> bool {
 }
 
 unsafe fn decommit(a: usize, len: usize) {
+    // Safety: as below.
+    if arena::all_private(a) && unsafe { VirtualFree()(a as _, len, MEM_DECOMMIT) } != 0 {
+        return;
+    }
     regions(a, len, |lo, hi, view| {
         let mut old = 0;
         // Safety: as in `commit`. Decommitted pages must read as zero when recommitted (`commit`).

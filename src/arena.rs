@@ -150,6 +150,8 @@ fn readable(state: u32) -> bool {
 #[cfg(windows)]
 #[path = "arena_os/windows.rs"]
 mod os;
+#[cfg(windows)]
+pub use os::all_private; // the SpiderMonkey page hooks (js_sm/hooks/windows.rs)
 #[cfg(target_os = "linux")]
 #[path = "arena_os/linux.rs"]
 mod os;
