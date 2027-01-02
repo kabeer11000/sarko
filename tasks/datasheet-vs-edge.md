@@ -36,39 +36,51 @@ Behind Edge, largest first (numbers marked * are from 2026-12-31, not rerun):
 6. Scrolling panes: 60 fps, late 2.6%; a busy page no longer stops scrolling (tasks/compositor.md, 2027-01-01)
 7. Memory after scrolling (below): panes, youtube
 8. WebGL: MAX_TEXTURE_SIZE 8192, missing extensions
-## Memory, private working set in MB (Task Manager "Memory")
+## Memory, private working set in MB (Task Manager "Memory"), 2027-01-02
 
-| site | sarko idle | edge idle | ratio | sarko after scroll | edge after scroll | ratio |
-|---|---|---|---|---|---|---|
-| panes | 382 | 302 | 1.27x | 745 | 317 | 2.35x |
-| icon-kitchen | 260 | 510 | 0.51x | 385 | 525 | 0.73x |
-| bing | 175 | 213 | 0.82x | 245 | 231 | 1.06x |
-| bing-images | 197 | 315 | 0.62x | 282 | 270 | 1.04x |
-| youtube | 387 | 298 | 1.30x | 415 | 289 | 1.43x |
-| wikipedia | 165 | 293 | 0.56x | 248 | 300 | 0.82x |
-| github | 260 | 268 | 0.97x | 342 | 277 | 1.24x |
-| guardian | 270 | 346 | 0.78x | 411 | 321 | 1.28x |
-| mdn | 177 | 442 | 0.40x | 247 | 376 | 0.66x |
-| reddit | 352 | 613 | 0.57x | 451 | 484 | 0.93x |
-| x | 200 | 455 | 0.44x | 253 | 419 | 0.60x |
+Binary: C:\sarko-build\lead\release\deps\browser.exe of 2027-01-02 10:42:45 (a copy of it, with its
+.map). Median of 3 runs each, order per round: sarko process per tab (`SARKO_PROCESS=1`, the Windows
+default), sarko single process (`=0`), Edge headless. Same replay proxy, one tab, fresh profile,
+1200x767 at scale 1.25, whole process tree for all three (scripts/gate/browsers.mjs `treeStats`).
+"idle" = 8 s after the load event; then the gate's scroll down and up; "scroll" = right after;
+"10 s" = 10 s later. No screenshots, no warm-up load for Edge (so not the older edge.json method;
+the throwaway driver was not kept). All 99 runs loaded, no errors.
 
-Ratio is sarko / Edge. Idle: sarko is lower on 9 of 11 (loses panes, youtube). After scroll it
-loses on panes, youtube, guardian and github, with bing and bing-images about level. sarko grows
-on scroll while Edge mostly holds or falls, so what scrolling allocates and never frees is the
-first thing to attribute.
+Load: CPU during a run median 24% (7-87%), free RAM 4.8-7.7 GB; another agent's WPT run, the
+owner's sarko and a dev server were running. Idle runs of a case mostly agree within 15 MB
+(youtube process mode 423/457/458).
 
+| site | idle proc | idle single | idle Edge | scroll proc | scroll single | scroll Edge | 10 s proc | 10 s single | 10 s Edge |
+|---|---|---|---|---|---|---|---|---|---|
+| panes | 404 | 303 | 322 | 592 | 414 | 378 | 439 | 305 | 310 |
+| icon-kitchen | 361 | 294 | 356 | 407 | 354 | 358 | 405 | 348 | 307 |
+| bing | 253 | 192 | 270 | 270 | 185 | 269 | 271 | 189 | 216 |
+| bing-images | 258 | 187 | 289 | 275 | 203 | 300 | 275 | 188 | 245 |
+| youtube | 457 | 376 | 369 | 471 | 380 | 356 | 439 | 350 | 312 |
+| wikipedia | 236 | 175 | 271 | 253 | 184 | 267 | 251 | 184 | 215 |
+| github | 357 | 294 | 315 | 387 | 286 | 319 | 387 | 286 | 264 |
+| guardian | 307 | 256 | 314 | 364 | 323 | 321 | 326 | 260 | 274 |
+| mdn | 248 | 191 | 318 | 268 | 186 | 322 | 268 | 186 | 271 |
+| reddit | 431 | 361 | 418 | 465 | 378 | 427 | 458 | 366 | 362 |
+| x | 341 | 276 | 401 | 343 | 276 | 376 | 343 | 254 | 316 |
+
+youtube and x did not scroll (no scroll range in any browser), so their later columns are only later
+samples. Processes: sarko 3 (single: 1), Edge 17-20.
+
+- Process mode idle against Edge: over on panes 1.25x, youtube 1.24x, github 1.13x; level on
+  icon-kitchen and reddit; under on the other 6.
+- Process mode 10 s after scroll: over Edge on 10 of 11 (github 1.47x, panes 1.42x, youtube 1.41x,
+  icon-kitchen 1.32x); level on mdn. Edge gives back 30-70 MB in those 10 s; sarko mostly does not
+  (panes excepted).
+- Process mode costs 51-101 MB over single process (measured). Likely the spare content process
+  (ipc/tabs.rs) and per-process runtime and caches (inferred, not attributed per process).
+- Not measured: several tabs, hibernated background tabs, live or logged-in sites, 60 s and longer,
+  GPU memory, commit, nightly-tier sites, google.
 ## CPU and timing
 
 Gate results: target-agents/gate-runs/mem-sheet/results.json. The load numbers there were not comparable (tasks/first-load.md, "Load event vs Edge"): measured cold on both, Edge is still ahead on x, reddit, guardian, github, bing-images and wikipedia.
 Idle CPU swings widely between runs on this loaded machine (wikipedia 67 then 129 ms/s against
 Edge 7; panes 437 then 878 against 172), so it needs repeated quiet runs before ranking.
-
-## Update 19:04
-
-The after-scroll column above is inflated for github, guardian and youtube: the gate's own
-screenshot kept about 80 MB alive (fixed, the screenshot renderer is now dropped). After the video
-suspend and image fixes (tasks/memory.md), after-scroll / Edge: panes 473 (355 after 10 s) / 317,
-youtube 350 / 289, github 262 / 277, guardian 297 / 346. Full 11-site rerun still to do.
 
 ## A new document's script set-up (2027-01-01)
 

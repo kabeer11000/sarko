@@ -9,8 +9,9 @@
   it pyserve dies and the total reads about 1100 passes low. Reftests were not run.
 - Linux: jstest 185/1 and chrome 91/1 (both known), jsrevive, forms, interaction, selftest,
   cargo test -p sarko pass. VM shut down from inside (AWS login expired, state unconfirmed).
-- Release-profile measurements (not adopted yet, Windows selftests needed): fat LTO with one
-  codegen unit is Speedometer +5-7%, DOM about 10% faster, build time 2x. See .verify/relopt.
+- Release-profile measurements: fat LTO with one codegen unit is Speedometer +5-7%, DOM about
+  10% faster, build time 2x. Now set in release-alpha.sh only (e6e5c1ab); NOT yet built on
+  Windows, and it may need more RAM to link there than this PC has free. See .verify/relopt.
 - Native conform-last wrappers tried and reverted (tasks/boot-fast.md).
 
 ## 2027-01-02 06:10: released alpha-20270102-1 (commit 9b5d2a50)
