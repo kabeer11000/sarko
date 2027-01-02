@@ -214,6 +214,10 @@ impl BaseDocument {
 
         // Fix up tree for layout (insert anonymous blocks as necessary, etc)
         self.resolve_layout_children();
+        #[cfg(feature = "svg")]
+        if !self.sarko_forced {
+            self.sarko_parse_svgs(); // sarko patch
+        }
         #[cfg(debug_assertions)]
         self.assert_layout_parents_consistent();
         timer.record_time("construct");

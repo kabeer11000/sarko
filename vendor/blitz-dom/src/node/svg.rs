@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use blitz_traits::node_id::NodeId;
+use markup5ever::local_name;
 use usvg::roxmltree;
 
 /// Dimensions declared on the root `<svg>` element, before any resolution.
@@ -351,7 +353,63 @@ pub(crate) fn view_box_transform(
 /// ponytail: cleared when full instead of LRU; an LRU if pages cycle through more distinct icons.
 const SVG_CACHE_MAX: usize = 256;
 
+/// sarko patch: at most this many `<svg>`s wait for the next frame: a page that never gets one
+/// (a hidden tab) can build and drop charts forever.
+const UNPARSED_MAX: usize = 1024;
+
 impl crate::BaseDocument {
+    /// sarko patch: (re)build the image of the inline `<svg>` `id`. Parsing one costs in
+    /// proportion to its content, and a chart library that measures its labels while it draws
+    /// forces a layout per label, each after a change inside the `<svg>` (Speedometer's
+    /// Stockcharts: ten parses of the whole chart per step, over half of its time). A forced
+    /// layout reads boxes only, so where the root alone decides the size, parse just the root
+    /// and leave the content to the next frame (`sarko_parse_svgs`).
+    pub(crate) fn sarko_build_svg(&mut self, id: NodeId) {
+        if self.sarko_forced {
+            let shell = self.nodes[id].svg_shell_source();
+            if let Ok(svg) = self.parse_inline_svg(&shell) {
+                let sized = svg.intrinsic_dimensions.view_box.is_some()
+                    || svg.intrinsic_width().is_some() && svg.intrinsic_height().is_some();
+                if sized {
+                    self.set_svg(id, svg);
+                    self.sarko_unparsed_svgs.insert(id);
+                    if self.sarko_unparsed_svgs.len() > UNPARSED_MAX {
+                        self.sarko_parse_svgs();
+                    }
+                    return;
+                }
+            }
+        }
+        self.sarko_unparsed_svgs.remove(&id);
+        // Include `<use>` targets from other `<svg>`s (icon sprites).
+        let source = self.nodes[id].svg_source_with_external_refs(|id| self.get_element_by_id(id));
+        match self.parse_inline_svg(&source) {
+            Ok(svg) => self.set_svg(id, svg),
+            Err(_err) => {
+                #[cfg(feature = "tracing")]
+                tracing::warn!(node_id = ?id, html = source, error = ?_err, "SVG parse failed");
+            }
+        }
+    }
+
+    /// sarko patch: parse what forced layouts left unparsed, before it is painted.
+    pub(crate) fn sarko_parse_svgs(&mut self) {
+        let forced = std::mem::replace(&mut self.sarko_forced, false);
+        for id in std::mem::take(&mut self.sarko_unparsed_svgs) {
+            // Skips nodes removed since.
+            if self.nodes.get(id).is_some_and(|n| n.flags.is_in_document() && n.data.is_element_with_tag_name(&local_name!("svg"))) {
+                self.sarko_build_svg(id);
+            }
+        }
+        self.sarko_forced = forced;
+    }
+
+    fn set_svg(&mut self, id: NodeId, svg: SvgImageData) {
+        if let Some(el) = self.nodes[id].element_data_mut() {
+            el.special_data = crate::node::SpecialElementData::Image(Box::new(crate::node::ImageData::Svg(svg)));
+        }
+    }
+
     /// sarko patch: parse an inline `<svg>` from its serialized source, through a per-document
     /// cache keyed by that source. Box construction re-parsed every rebuilt `<svg>` (moves,
     /// re-renders, ancestors' display changes) and icon-heavy shells hold hundreds of copies of
@@ -432,5 +490,18 @@ mod tests {
         doc.mutate().set_attribute(rect_b, q(ns!(), "width"), "7");
         doc.resolve_at_frame_time();
         assert!(!Arc::ptr_eq(&tree(&doc, a), &tree(&doc, b)), "a changed icon kept the old parse");
+        // A forced layout sizes the box from the root and leaves the content to the frame.
+        let size = doc.nodes[b].final_layout().size;
+        doc.mutate().set_attribute(rect_b, q(ns!(), "width"), "9");
+        doc.sarko_resolve_forced();
+        assert_eq!(doc.nodes[b].final_layout().size, size);
+        assert!(tree(&doc, b).root().children().is_empty(), "a forced layout parsed the content");
+        doc.resolve_at_frame_time();
+        let parsed = tree(&doc, b);
+        assert_eq!(parsed.root().abs_bounding_box().map(|b| b.width()), Some(9.0 * parsed.size().width() / 10.0));
+        // Without dimensions or a `viewBox` the content decides the size.
+        doc.mutate().clear_attribute(b, q(ns!(), "viewBox"));
+        doc.sarko_resolve_forced();
+        assert!(!tree(&doc, b).root().children().is_empty(), "the content sizes this one");
     }
 }

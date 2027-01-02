@@ -30,6 +30,8 @@ struct SerializeOpts {
     /// `.trail path { fill: none; stroke: ... }` were lost (paths filled black). The computed
     /// values already include presentation attributes and the inline style.
     computed_paint: bool,
+    /// sarko patch: leave the children out (`Node::svg_shell_source`).
+    root_only: bool,
 }
 
 impl SerializeOpts {
@@ -41,6 +43,7 @@ impl SerializeOpts {
             skip_root_transform: false,
             skip_root_background: false,
             computed_paint: false,
+            root_only: false,
         }
     }
 }
@@ -294,6 +297,18 @@ impl Node {
     /// `currentColor` resolved against each element's computed `color`.
     #[cfg(feature = "svg")]
     pub fn svg_source(&self) -> String {
+        self.svg_source_in(false)
+    }
+
+    /// sarko patch: `svg_source` without the children: all that sizes the box of an `<svg>`
+    /// whose root declares its dimensions or a `viewBox` (`BaseDocument::sarko_build_svg`).
+    #[cfg(feature = "svg")]
+    pub(crate) fn svg_shell_source(&self) -> String {
+        self.svg_source_in(true)
+    }
+
+    #[cfg(feature = "svg")]
+    fn svg_source_in(&self, root_only: bool) -> String {
         let mut output = String::new();
         let opts = SerializeOpts {
             style: OutputStyle::Normal,
@@ -302,6 +317,7 @@ impl Node {
             skip_root_transform: true,
             skip_root_background: true,
             computed_paint: true,
+            root_only,
         };
         self.write_outer_html_in_style(&mut output, opts, 0);
         output
@@ -368,7 +384,7 @@ impl Node {
     fn write_outer_html_in_style(&self, writer: &mut String, opts: SerializeOpts, nesting: usize) {
         const INDENT: &str = "  ";
         let style = opts.style;
-        let has_children = !self.children.is_empty();
+        let has_children = !opts.root_only && !self.children.is_empty();
         let current_color = opts
             .resolve_current_color
             .then(|| self.primary_styles())

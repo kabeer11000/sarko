@@ -441,6 +441,12 @@ pub struct BaseDocument {
     /// sarko patch: parsed inline `<svg>`s by serialized source (node/svg.rs `parse_inline_svg`).
     #[cfg(feature = "svg")]
     pub(crate) svg_cache: HashMap<Box<str>, crate::node::SvgImageData>,
+    /// sarko patch: inline `<svg>`s built by a forced layout, which has only their size
+    /// (node/svg.rs `sarko_build_svg`); the next frame's resolve parses them.
+    #[cfg(feature = "svg")]
+    pub(crate) sarko_unparsed_svgs: std::collections::BTreeSet<NodeId>,
+    /// sarko patch: inside `sarko_resolve_forced`: nothing is painted from this resolve.
+    pub(crate) sarko_forced: bool,
     /// Map of `<style>` and `<link>` node IDs to their associated stylesheet
     pub(crate) nodes_to_stylesheet: BTreeMap<NodeId, DocumentStyleSheet>,
     /// sarko patch: the owners in `nodes_to_stylesheet` in document order, the order of the cascade
@@ -705,6 +711,9 @@ impl BaseDocument {
             tag_index: HashMap::new(),
             #[cfg(feature = "svg")]
             svg_cache: Default::default(),
+            #[cfg(feature = "svg")]
+            sarko_unparsed_svgs: Default::default(),
+            sarko_forced: false,
             viewport,
             media_type,
             pending_device_changes: DeviceChanges::empty(),
@@ -1624,7 +1633,10 @@ impl BaseDocument {
         if drag_references_node {
             self.drag_mode = DragMode::None;
         }
-        self.scrollbar_activity.remove(&node_id);
+        // sarko patch: `remove` hashes the id even when the map is empty, for every node dropped.
+        if !self.scrollbar_activity.is_empty() {
+            self.scrollbar_activity.remove(&node_id);
+        }
     }
 
     pub(crate) fn drop_node_ignoring_parent(&mut self, node_id: NodeId) -> Option<Node> {
@@ -2068,7 +2080,9 @@ impl BaseDocument {
     pub fn sarko_resolve_forced(&mut self) {
         self.handle_messages();
         let pending = std::mem::take(&mut self.pending_critical_resources);
+        self.sarko_forced = true;
         self.resolve_at_frame_time();
+        self.sarko_forced = false;
         self.pending_critical_resources = pending;
     }
 
