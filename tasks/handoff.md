@@ -1,5 +1,17 @@
 # Lead handoff (resume point)
 
+## 2027-01-02 06:10: released alpha-20270102-1 (commit 9b5d2a50)
+- Host API steps 8-11, checkpoint writes off the UI thread, slow-sleep steps in telemetry,
+  HTMLCollection as a Proxy, sarko-54's container queries.
+- Full Linux WPT with wptserve: 369201/388367 = 95.06% (10018 files), saved
+  C:/sarko-build/wpt-agent/full-linux-9b5d2a50.json.gz. Real loss: none found; the
+  single-activation and DocumentTimeline style-change failures happen on 4333da67 too.
+- Release gates passed (selftest, jstest, jsrevive, live smoke). VM stopped.
+- The release was run in the background and reaped for low RAM; its bash children survived and
+  one smoke browser was left open (taskkill failed). Run releases in the foreground.
+- Watch: telemetry "session: stage sleep_file / sleep_commit" from the owner's laptop decides
+  the slow-sleep fix (tasks/revive-quality.md).
+
 ## 2027-01-01 22:25: full WPT on 4333da67 (alpha-20270101-2 code): 368279/387379 = 95.07%
 - Linux VM, 9854 files, with wptserve. Against d1c0fee2: 1473 gained, 18 lost; every lost one
   passes alone except two webgl texture-switch perf subtests, two port-named webgl subtests and
