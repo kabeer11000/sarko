@@ -577,6 +577,11 @@ pub fn run(app: &mut App, child: bool) -> bool {
     c.check("text control selection set", sel == "2,7,backward,3,backward", &sel);
     pump(app, 30);
     let hist = app.tabs[0].history.clone();
+    // Written right before the exit, with a background write still running: the exit waits for
+    // it, and the later values must win.
+    eval(app, "(localStorage.setItem('late', 'old'), localStorage.setItem('big', 'x'.repeat(4 << 20)), 1)");
+    crate::web::store::flush_later();
+    eval(app, "(localStorage.setItem('late', 'kept'), document.cookie = 'late=kept; max-age=600', 1)");
     app.save_session();
     let out = std::process::Command::new(crate::common::child_exe())
         .args(["--selftest-child", "--forms"])
@@ -616,6 +621,8 @@ fn run_child(app: &mut App, c: &mut Checks) -> bool {
     c.check("child: history.state survived", eval(app, "history.state && history.state.s") == "kept", eval(app, "JSON.stringify(history.state)"));
     eval(app, "(() => { const r = new FileReader(); r.onload = () => { window.__fr = r.result; }; r.readAsBinaryString(file.files[0]); return 1; })()");
     pump(app, 50);
+    let late = eval(app, "[localStorage.getItem('late'), (localStorage.getItem('big') || '').length, document.cookie.includes('late=kept')].join()");
+    c.check("child: storage and cookies written just before exit are there", late == format!("kept,{},true", 4 << 20), &late);
     let want: String = FILE_BYTES.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
     let got = eval(app, "file.files[0].name + '|' + Array.from(window.__fr).map((ch) => ch.charCodeAt(0)).join(',')");
     c.check("child: chosen file and its bytes survived", got == format!("a.txt|{want}"), &got);

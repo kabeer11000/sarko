@@ -112,8 +112,33 @@ struct Profile {
     areas: HashMap<(String, &'static str), Area>,
     /// (origin, database name) -> its revision and write lock.
     dbs: HashMap<(String, String), Db>,
-    cookies: String,
+    /// The jar as last handed to a write; None: that write failed, write again.
+    cookies: Option<String>,
     flushed: Instant,
+    /// The background write in flight; returns what it could not write.
+    writer: Option<std::thread::JoinHandle<Vec<Key>>>,
+}
+
+/// An area's (origin, kind); None: the cookie jar.
+type Key = Option<(String, &'static str)>;
+
+/// A file to replace, or to remove (text None).
+struct Job {
+    key: Key,
+    path: PathBuf,
+    text: Option<String>,
+}
+
+fn write_files(jobs: Vec<Job>) -> Vec<Key> {
+    let write = |j: &Job| match &j.text {
+        None => std::fs::remove_file(&j.path).or(Ok(())),
+        Some(t) => {
+            // Write-then-rename so a crash never leaves a truncated file (or loses every login).
+            let tmp = j.path.with_extension("tmp");
+            j.path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&tmp, t)).and_then(|_| std::fs::rename(&tmp, &j.path))
+        }
+    };
+    jobs.into_iter().filter_map(|j| write(&j).is_err().then_some(j.key)).collect()
 }
 
 static PROFILE: Mutex<Option<Profile>> = Mutex::new(None);
@@ -129,35 +154,67 @@ impl Profile {
         self.areas.entry((origin.to_string(), kind)).or_insert_with(|| Area::new(std::fs::read_to_string(dir.join(file_name(origin, kind))).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
     }
 
-    fn flush(&mut self) {
+    fn new(dir: PathBuf, cookies: String) -> Profile {
+        Profile { dir, areas: HashMap::new(), dbs: HashMap::new(), cookies: Some(cookies), flushed: Instant::now(), writer: None }
+    }
+
+    /// Write what changed. `wait`: it is on disk on return (exit, and whoever reads or deletes
+    /// the files next). Else a writer thread does the disk work, which takes seconds on a busy
+    /// hard disk; one at a time, so writes to a file stay in order.
+    fn flush(&mut self, wait: bool) {
+        if !wait && self.writer.as_ref().is_some_and(|w| !w.is_finished()) {
+            return; // stays dirty: the next frame comes round again
+        }
+        self.finish();
         let dir = self.dir.join("webstorage");
+        let mut jobs = Vec::new();
         for ((origin, kind), a) in self.areas.iter_mut().filter(|(_, a)| a.dirty) {
-            let _ = std::fs::create_dir_all(&dir);
-            let path = dir.join(file_name(origin, kind));
-            let res = if a.map.is_empty() {
-                std::fs::remove_file(&path).or(Ok(()))
+            let text = if a.map.is_empty() {
+                None
             } else {
-                serde_json::to_string(&a.map).map_err(std::io::Error::other).and_then(|t| {
-                    // Write-then-rename so a crash never leaves a truncated file.
-                    let tmp = path.with_extension("tmp");
-                    std::fs::write(&tmp, t)?;
-                    std::fs::rename(&tmp, &path)
-                })
+                let Ok(t) = serde_json::to_string(&a.map) else { continue };
+                Some(t)
             };
-            if res.is_ok() {
-                a.dirty = false;
-            }
+            a.dirty = false;
+            jobs.push(Job { key: Some((origin.clone(), *kind)), path: dir.join(file_name(origin, kind)), text });
         }
         let jar = net::save_cookies();
-        if jar != self.cookies {
-            // Write-then-rename: a crash mid-write must not lose every login.
-            let path = self.dir.join("cookies.txt");
-            let tmp = path.with_extension("tmp");
-            if std::fs::write(&tmp, &jar).and_then(|_| std::fs::rename(&tmp, &path)).is_ok() {
-                self.cookies = jar;
-            }
+        if self.cookies.as_ref() != Some(&jar) {
+            self.cookies = Some(jar.clone());
+            jobs.push(Job { key: None, path: self.dir.join("cookies.txt"), text: Some(jar) });
         }
         self.flushed = Instant::now();
+        if wait {
+            let failed = write_files(jobs);
+            self.retry(failed);
+        } else if !jobs.is_empty() {
+            let keys: Vec<Key> = jobs.iter().map(|j| j.key.clone()).collect();
+            match std::thread::Builder::new().name("profile-write".into()).spawn(move || write_files(jobs)) {
+                Ok(w) => self.writer = Some(w),
+                Err(_) => self.retry(keys),
+            }
+        }
+    }
+
+    /// Wait for the write in flight.
+    fn finish(&mut self) {
+        if let Some(w) = self.writer.take() {
+            let failed = w.join().unwrap_or_else(|_| self.areas.keys().cloned().map(Some).chain([None]).collect());
+            self.retry(failed);
+        }
+    }
+
+    fn retry(&mut self, failed: Vec<Key>) {
+        for key in failed {
+            match key {
+                Some(k) => {
+                    if let Some(a) = self.areas.get_mut(&k) {
+                        a.dirty = true;
+                    }
+                }
+                None => self.cookies = None,
+            }
+        }
     }
 }
 
@@ -191,19 +248,29 @@ pub fn frame(dir: &Path) {
                 let cookies = load_cookies(dir);
                 // The HTTP cache lives beside the cookies (network threads use it, never pages).
                 net::set_cache_dir(Some(dir.join("http-cache")));
-                *g = Some(Profile { dir: dir.to_path_buf(), areas: HashMap::new(), dbs: HashMap::new(), cookies, flushed: Instant::now() });
+                *g = Some(Profile::new(dir.to_path_buf(), cookies));
             }
-            Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(),
+            Some(p) if p.flushed.elapsed() >= FLUSH_EVERY => p.flush(false),
             _ => {}
         }
     });
 }
 
+/// Write pending storage and cookies; on disk on return.
 pub fn flush() {
+    flush_wait(true);
+}
+
+/// `flush` without waiting for the disk (what `frame` does every FLUSH_EVERY).
+pub fn flush_later() {
+    flush_wait(false);
+}
+
+fn flush_wait(wait: bool) {
     arena::outside(|| {
         if let Ok(mut g) = PROFILE.lock() {
             if let Some(p) = g.as_mut() {
-                p.flush();
+                p.flush(wait);
             }
         }
     });
@@ -222,7 +289,7 @@ fn with_profile<R>(f: impl FnOnce(&mut Profile) -> R) -> R {
     arena::outside(|| {
         let mut g = PROFILE.lock().unwrap_or_else(|e| e.into_inner());
         // Engines without a frame() call (unit tests) get a profile in the data folder.
-        f(g.get_or_insert_with(|| Profile { dir: crate::engine::data_dir(), areas: HashMap::new(), dbs: HashMap::new(), cookies: String::new(), flushed: Instant::now() }))
+        f(g.get_or_insert_with(|| Profile::new(crate::engine::data_dir(), String::new())))
     })
 }
 
