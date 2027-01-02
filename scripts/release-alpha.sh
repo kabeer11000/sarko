@@ -31,6 +31,9 @@ tag="alpha-$(date +%Y%m%d)-$n"
 export SARKO_RELEASE_TAG=$tag
 # DevTools front end, pinned and checksummed; build.rs refuses a release build without it.
 bash scripts/fetch-devtools.sh
+# Releases only, so everyday builds stay quick: fat LTO measured on Linux at Speedometer +5-7%,
+# DOM about 10% faster, build time about 2x, CPU-renderer scrolling 5% slower.
+export CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 cargo build -p blitz-arena --release --bin browser
 rel="$CARGO_TARGET_DIR/release"
 # One file: embed the SpiderMonkey statics layout (parsed from the linker map that only exists
