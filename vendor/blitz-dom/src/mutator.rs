@@ -369,15 +369,12 @@ impl DocumentMutator<'_> {
                 SpecialElementData::TextInput(crate::node::TextInputData::new(is_multiline));
         }
         let input_data = element.text_input_data_mut().unwrap();
-        let changed = input_data.editor.raw_text() != value;
-        {
-        let font_ctx = &mut self.doc.font_ctx.lock().unwrap();
-        input_data.set_text(font_ctx, &mut self.doc.layout_ctx, value);
-        if changed {
+        if input_data.editor.raw_text() != value {
             // A new value puts the text cursor at its end (HTML value setter).
-            input_data.editor.driver(font_ctx, &mut self.doc.layout_ctx).move_to_text_end();
+            input_data.editor.set_text_cursor_end(value);
         }
-        }
+        // Box construction lays the text out.
+        let changed = input_data.editor.try_layout().is_none();
         input_data.dirty = dirty;
         input_data.user_edited = false;
         self.mutations_occurred |= node_is_in_document;

@@ -1585,7 +1585,8 @@ impl ElementCx<'_, '_> {
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
                 scene,
-                input_data.editor.try_layout().unwrap().lines().filter(visible),
+                // No layout: the value changed in a box layout has not reached since.
+                input_data.editor.try_layout().into_iter().flat_map(|layout| layout.lines()).filter(visible),
                 self.context.dom,
                 transform,
                 TextPaintOptions {

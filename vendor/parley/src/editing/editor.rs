@@ -943,6 +943,15 @@ where
         self.compose = None;
     }
 
+    /// sarko patch: replace the whole text and put the cursor after it, without a layout (the
+    /// driver's `move_to_text_end` needs one): a form that sets a value and clears it again
+    /// shaped every one of them for nothing.
+    pub fn set_text_cursor_end(&mut self, is: &str) {
+        self.set_text(is);
+        let affinity = if is.is_empty() { Affinity::Downstream } else { Affinity::Upstream };
+        self.set_selection(Cursor { index: is.len(), affinity }.into());
+    }
+
     /// Set the width of the layout.
     pub fn set_width(&mut self, width: Option<f32>) {
         self.width = width;
