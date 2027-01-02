@@ -82,7 +82,6 @@ fn paint_only(id: PropertyDeclarationId) -> bool {
 /// The boxes this frame's running CSS animations and transitions paint, or `Full`.
 pub fn frame_damage(doc: &BaseDocument) -> Damage {
     let sets = doc.sarko_animations().sets.read();
-    let live = |s: &AnimationState| matches!(s, AnimationState::Running | AnimationState::Pending);
     let mut out: Option<Damage> = None;
     for (key, set) in sets.iter() {
         if !set.needs_animation_ticks() {
@@ -111,9 +110,12 @@ pub fn frame_damage(doc: &BaseDocument) -> Damage {
     out.unwrap_or(Damage::Full)
 }
 
+fn live(s: &AnimationState) -> bool {
+    matches!(s, AnimationState::Running | AnimationState::Pending)
+}
+
 /// Whether all that runs is animations with `animation-iteration-count: infinite`.
 pub(crate) fn endless(doc: &BaseDocument) -> bool {
-    let live = |s: &AnimationState| matches!(s, AnimationState::Running | AnimationState::Pending);
     let sets = doc.sarko_animations().sets.read();
     sets.values().filter(|set| set.needs_animation_ticks()).all(|set| {
         set.animations.iter().filter(|a| live(&a.state)).all(|a| matches!(a.iteration_state, KeyframesIterationState::Infinite(_))) && !set.transitions.iter().any(|t| live(&t.state))
@@ -127,7 +129,7 @@ pub const CALM_FPS: f64 = 20.0;
 /// box `d` (Wikipedia's pulsing dot redrew the page 60 times a second). A spinner is faster.
 pub(crate) fn calm(doc: &BaseDocument, d: Damage) -> bool {
     let small = matches!(d, Damage::Rect(r) if r[2] - r[0] <= 64.0 && r[3] - r[1] <= 64.0);
-    small && endless(doc) && doc.sarko_animations().sets.read().values().all(|set| set.animations.iter().all(|a| a.duration >= 2.0))
+    small && endless(doc) && doc.sarko_animations().sets.read().values().all(|set| set.animations.iter().filter(|a| live(&a.state)).all(|a| a.duration >= 2.0))
 }
 
 /// The one element the compositor can animate by itself (render/anim_layer.rs): the only
@@ -136,7 +138,6 @@ pub(crate) fn calm(doc: &BaseDocument, d: Damage) -> bool {
 pub(crate) fn composited(doc: &BaseDocument) -> Option<(NodeId, f64)> {
     const COMPOSITED: [&str; 5] = ["opacity", "transform", "translate", "rotate", "scale"];
     let ok = |id: PropertyDeclarationId| matches!(id, PropertyDeclarationId::Longhand(l) if COMPOSITED.contains(&l.name()));
-    let live = |s: &AnimationState| matches!(s, AnimationState::Running | AnimationState::Pending);
     let sets = doc.sarko_animations().sets.read();
     let mut found = None;
     for (key, set) in sets.iter().filter(|(_, set)| set.needs_animation_ticks()) {

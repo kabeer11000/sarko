@@ -866,16 +866,9 @@ trait PrivateMatchMethods: TElement {
             .transitions
             .retain(|transition| transition.state != AnimationState::Finished);
 
-        // Finished animations still need to be kept around if they are filling
-        // forwards, since their end values keep applying to the element
-        // (animation-fill-mode: forwards / both). Otherwise they can be dropped.
-        animation_set.animations.retain(|animation| {
-            animation.state != AnimationState::Finished ||
-            matches!(
-                animation.fill_mode,
-                AnimationFillMode::Forwards | AnimationFillMode::Both
-            )
-        });
+        // sarko patch: a finished animation stays until the style no longer names it, filling or
+        // not (css-animations-1). Dropped ones started anew at the next change of an animation
+        // property, and script could not seek or play them again.
 
         // If the ElementAnimationSet is empty, and don't store it in order to
         // save memory and to avoid extra processing later.

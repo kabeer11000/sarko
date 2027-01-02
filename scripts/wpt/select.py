@@ -21,7 +21,7 @@ DIRS = """
 dom html/dom html/webappapis html/infrastructure html/semantics html/syntax html/editing
 html/interaction html/user-activation
 url encoding webidl console hr-time performance-timeline user-timing FileAPI IndexedDB
-css/cssom css/cssom-view css/css-conditional/container-queries uievents pointerevents intersection-observer resize-observer
+css/cssom css/cssom-view css/css-conditional/container-queries css/css-animations css/css-transitions uievents pointerevents intersection-observer resize-observer
 webmessaging xhr compression WebCryptoAPI fetch streams shadow-dom custom-elements webstorage
 selection editing input-events wasm/jsapi web-animations navigation-timing resource-timing
 workers eventsource clipboard-apis media-source webaudio paint-timing

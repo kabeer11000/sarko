@@ -1669,64 +1669,31 @@
   // Constructable stylesheets. Adopting one (document or shadow root adoptedStyleSheets)
   // materialises it as a <style> element there, kept in sync on change; inside a shadow
   // tree that <style> is scoped like any other (jsdom.rs scope_css).
-  // The top-level rules of a style sheet's text (comments dropped; braces inside strings kept).
-  function splitRules(text) {
-    const t = String(text).replace(/("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\/\*[\s\S]*?\*\//g, (m, str) => str || ' ');
-    const out = [], re = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[{};]/g;
-    let depth = 0, from = 0, m;
-    const cut = (to) => { const r = t.slice(from, to).trim(); if (r) out.push(r); from = to; };
-    while ((m = re.exec(t))) {
-      if (m[0] === '{') depth++;
-      else if (m[0] === '}') { if (--depth <= 0) { depth = 0; cut(re.lastIndex); } }
-      else if (m[0] === ';' && !depth) cut(re.lastIndex);
-    }
-    cut(t.length);
-    return out;
-  }
-  // A constructed sheet's rule. Style rules get a live `style` (a detached element's
-  // declaration block; writes go back into the sheet's adopters).
-  function rule(sheet, text) {
-    const open = text.indexOf('{');
-    if (open < 0 || text[0] === '@') return { cssText: text };
-    const selectorText = text.slice(0, open).trim(), el = document.createElement('div');
-    el.setAttribute('style', text.slice(open + 1, text.lastIndexOf('}')));
-    const style = new Proxy({}, {
-      get(_, k) {
-        if (k === 'setProperty' || k === 'removeProperty') return (...a) => { const r = el.style[k](...a); sheet._sync(); return r; };
-        const v = el.style[k];
-        return typeof v === 'function' ? v.bind(el.style) : v;
-      },
-      set(_, k, v) { el.style[k] = v; sheet._sync(); return true; },
-    });
-    return { type: 1, selectorText, style, parentStyleSheet: sheet, get cssText() { return selectorText + ' { ' + el.style.cssText + ' }'; } };
-  }
-  // CSSOM's base interface; the attributes of both are webstd/dom.js.
+  // CSSOM's base interface. Everything about rules (both kinds of sheet) is webstd/dom.js.
   class StyleSheet { constructor() { if (new.target === StyleSheet) throw new TypeError('Illegal constructor'); } }
   class CSSStyleSheet extends StyleSheet {
-    // Rule objects are parsed from the text on first cssRules access (most sheets never ask).
-    constructor(o = {}) { super(); this._text = ''; this._rules = null; this._owners = new Set(); this.__dis = !!(o && o.disabled); }
-    get cssRules() { return this._rules || (this._rules = splitRules(this._text).map((r) => rule(this, r))); }
-    get _css() { return this.__dis ? '' : this._rules ? this._rules.map((r) => r.cssText).join('\n') : this._text; }
+    constructor(o = {}) { super(); this._text = ''; this._owners = new Set(); this.__dis = !!(o && o.disabled); this.__media = String((o && o.media) ?? ''); }
+    // The text adopters get: the parsed rules once there are any (__flat, webstd/dom.js; it
+    // also drops @import, which a constructed sheet must not load).
+    get _css() { return this.__dis ? '' : this.__el || /@import/i.test(this._text) ? this.__flat() : this._text; }
     _sync() { if (this._owners.size) { const css = this._css; for (const el of this._owners) el.textContent = css; } }
-    replaceSync(t) { this._text = String(t); this._rules = null; this._sync(); }
-    replace(t) { this.replaceSync(t); return Promise.resolve(this); }
-    insertRule(r, i) { i = i || 0; this.cssRules.splice(i, 0, rule(this, String(r))); this._sync(); return i; }
-    deleteRule(i) { this.cssRules.splice(i, 1); this._sync(); }
-    addRule(sel, body) { return this.insertRule(sel + '{' + body + '}', this.cssRules.length); }
   }
+  // Kept off the object: pages fingerprint document's own property names.
+  const adoptions = new WeakMap(); // document -> { sheets, els }
   const adopted = {
-    get() { return this.__adopted || []; },
+    get() { return adoptions.get(this)?.sheets || []; },
     set(list) {
-      const where = this === document ? document.head : this;
-      for (const el of this.__adoptedEls || []) { el.remove(); for (const sh of this.__adopted) sh._owners.delete(el); }
-      this.__adopted = Array.from(list || []);
-      this.__adoptedEls = this.__adopted.map((sheet) => {
+      const where = this === document ? document.head : this, old = adoptions.get(this);
+      for (const el of old?.els || []) { el.remove(); for (const sh of old.sheets) sh._owners.delete(el); }
+      const sheets = Array.from(list || []);
+      const els = sheets.map((sheet) => {
         const st = document.createElement('style');
         st.textContent = sheet._css;
         sheet._owners.add(st);
         where.appendChild(st);
         return st;
       });
+      adoptions.set(this, { sheets, els });
     },
     configurable: true,
   };

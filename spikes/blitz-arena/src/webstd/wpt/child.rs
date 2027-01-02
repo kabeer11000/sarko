@@ -26,9 +26,12 @@ pub fn run_one(app: &mut App, base: &str, url: &str, limit: Duration) -> Value {
     while t0.elapsed() < limit {
         app.pump_network();
         app.tick_js();
-        // Animation and transition events are sent after a rendered frame: render while one runs.
-        if frame.elapsed() >= Duration::from_millis(16) && app.tabs[i].root().is_some_and(|r| r.doc.sarko_needs_frames()) {
+        // Frames as in the browser: after a change, which may start an animation, and while one
+        // runs. Their events are sent after a rendered frame, so one falls between any two
+        // animation frame callbacks.
+        if frame.elapsed() >= Duration::from_millis(8) && (app.content_dirty || app.tabs[i].root().is_some_and(|r| r.doc.sarko_needs_frames())) {
             frame = Instant::now();
+            app.content_dirty = false;
             pixels.resize(app.w * app.h, 0);
             app.render_content(&mut pixels);
         }

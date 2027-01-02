@@ -2098,6 +2098,34 @@ impl BaseDocument {
         &self.animations
     }
 
+    /// sarko patch: change the animations or transitions of an element (script control): `edit`
+    /// gets each of its sets and the timeline time (s) and says whether it changed one.
+    pub fn sarko_edit_animations(
+        &mut self,
+        node_id: NodeId,
+        mut edit: impl FnMut(&style::animation::AnimationSetKey, &mut style::animation::ElementAnimationSet, f64) -> bool,
+    ) {
+        let now = self.animation_time();
+        let id = match self.nodes.get(node_id) {
+            Some(node) => node.opaque(),
+            None => return,
+        };
+        let mut changed = false;
+        for (key, set) in self.animations.sets.write().iter_mut().filter(|(key, _)| key.node == id) {
+            changed |= edit(key, set, now);
+            self.has_active_animations |= set.needs_animation_ticks();
+        }
+        if changed {
+            self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
+            self.change_gen += 1;
+        }
+    }
+
+    /// sarko patch: the time (s) of the animation timeline.
+    pub fn sarko_animation_time(&self) -> f64 {
+        self.animation_time()
+    }
+
     /// sarko patch: replace the stylesheet holding the @keyframes rules of the embedder's
     /// Web Animations. It is an author sheet that no DOM node owns, so pages never see it.
     pub fn sarko_set_anim_sheet(&mut self, css: &str) {
@@ -3781,6 +3809,13 @@ impl BaseDocument {
         self.nodes.set_viewport_scroll(scroll);
     }
 
+    /// sarko patch: put the viewport at `y`, which the embedder keeps, leaving the horizontal
+    /// scroll as it is.
+    pub fn sarko_set_scroll_y(&mut self, y: f64) {
+        let x = self.viewport_scroll().x;
+        self.set_viewport_scroll(crate::Point { x, y });
+    }
+
     /// Find the node targeted by a URL fragment (the `#...` part of a URL).
     ///
     /// Per the HTML spec, this is the element whose `id` matches the fragment, falling
@@ -3892,12 +3927,7 @@ impl BaseDocument {
         // the union of their per-line-box fragment rects.
         if let Some(rects) = self.inline_fragment_rects(node_id) {
             let r = rects.reduce(BoundingRect::union)?;
-            // sarko patch: fragments are client rects; transform them in document space.
-            let root = self.get_node(node_id)?.inline_root_ancestor()?.id;
-            let scroll = self.client_scroll_offset(&self.nodes[root]);
-            let r = BoundingRect { x: r.x + scroll.x, y: r.y + scroll.y, ..r };
-            let r = self.transformed_bounds(root, r);
-            return Some(BoundingRect { x: r.x - scroll.x, y: r.y - scroll.y, ..r });
+            return self.sarko_transformed_fragment(node_id, r);
         }
 
         let node = self.get_node(node_id)?;
@@ -3929,6 +3959,29 @@ impl BaseDocument {
             width: snap_to_layout_unit(r.width),
             height: snap_to_layout_unit(r.height),
         })
+    }
+
+    /// sarko patch: fragments are client rects; transform them in document space.
+    fn sarko_transformed_fragment(&self, node_id: NodeId, r: BoundingRect) -> Option<BoundingRect> {
+        let root = self.get_node(node_id)?.inline_root_ancestor()?.id;
+        let scroll = self.client_scroll_offset(&self.nodes[root]);
+        let r = BoundingRect { x: r.x + scroll.x, y: r.y + scroll.y, ..r };
+        let r = self.transformed_bounds(root, r);
+        Some(BoundingRect { x: r.x - scroll.x, y: r.y - scroll.y, ..r })
+    }
+
+    /// sarko patch: CSSOM View `getClientRects()`: one rect per line box fragment of an inline
+    /// box, else the bounding rect.
+    pub fn sarko_client_rects(&self, node_id: NodeId) -> Vec<BoundingRect> {
+        if self.get_node(node_id).is_some() && self.sarko_generates_box_chain(node_id) {
+            if let Some(rects) = self.inline_fragment_rects(node_id) {
+                let all: Vec<_> = rects.filter_map(|r| self.sarko_transformed_fragment(node_id, r)).collect();
+                if !all.is_empty() {
+                    return all;
+                }
+            }
+        }
+        self.get_client_bounding_rect(node_id).into_iter().collect()
     }
 
     /// sarko patch: the bounding box of document-space `rect` after the CSS transforms

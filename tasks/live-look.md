@@ -30,10 +30,8 @@ Each has a check in `tests/js.html`. Panes, old and new build alternated 3 times
 - CSS features Edge has and sarko lacks (CSS.supports on both): `filter: url()`, painting `::first-line`, `text-emphasis`, scroll-driven animations, `field-sizing`,
   `scrollbar-gutter`, `-webkit-text-stroke`, and media features such as `(display-mode)`.
 - `aspect-ratio`: text, flex and grid items with visible overflow shrink below the width Edge keeps.
-- CSS animations cannot be paused, sought or finished from script (`anim.js` has empty
-  methods): 5 container-query WPT files and any page that drives `getAnimations()`.
-- Rules of constructed style sheets are plain objects (about 20 container-query WPT files);
-  `getClientRects` gives one rect for inline text on several lines.
+- A page wider than the window: an image or gradient page background is painted on the root
+  box only, so it ends at the first window width (solid colours cover all).
 - Each animated frame still records the page again to move one layer (about 0.5 ms on Wikipedia).
 - Notion: `Function.prototype.call
   called on incompatible undefined`.

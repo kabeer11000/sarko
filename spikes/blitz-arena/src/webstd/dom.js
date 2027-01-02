@@ -392,9 +392,9 @@
     items: () => split(S(6, ownerOf(rule), pathOf(rule))),
     get: (k) => split(S(7, ownerOf(rule), pathOf(rule), k))[0] || '',
     prio: (k) => split(S(7, ownerOf(rule), pathOf(rule), k))[1] === 'important',
-    set: (k, v, imp) => { S(8, ownerOf(rule), pathOf(rule), k, v, imp ? 1 : 0); },
-    remove: (k) => { S(9, ownerOf(rule), pathOf(rule), k); },
-    setCss: (v) => { S(11, ownerOf(rule), pathOf(rule), v); },
+    set: (k, v, imp) => { S(8, ownerOf(rule), pathOf(rule), k, v, imp ? 1 : 0); changed(rule.__sheet); },
+    remove: (k) => { S(9, ownerOf(rule), pathOf(rule), k); changed(rule.__sheet); },
+    setCss: (v) => { S(11, ownerOf(rule), pathOf(rule), v); changed(rule.__sheet); },
   }, proto));
   const withStyle = (C) => def(C.prototype, 'style', { get() { return styleOf(this); }, set(v) { this.style.cssText = String(v); } });
   // A container's (sheet's or grouping rule's) live CSSRuleList.
@@ -423,6 +423,7 @@
     Object.defineProperties(r, { __sheet: { value: sheet }, __container: { value: container }, __parentRule: { value: parentRule } });
     return r;
   };
+  const changed = (sheet) => { if (sheet._owners) sheet._sync(); }; // constructed: re-text adopters
   // The rule objects of container `c` (path `path` in `sheet`).
   const containerRules = (c, sheet, parentRule, path) => {
     const owner = sheet.__el.__sarko_id;
@@ -440,6 +441,7 @@
     index = index === undefined ? 0 : Number(index) >>> 0;
     const i = check(S(3, sheet.__el.__sarko_id, path, String(rule), index));
     list.splice(i, 0, makeRule(split(S(2, sheet.__el.__sarko_id, sub(path, i)))[0], sheet, c, parentRule));
+    changed(sheet);
     return i;
   };
   const deleteFrom = (c, sheet, path, index) => {
@@ -447,6 +449,7 @@
     index = Number(index) >>> 0;
     check(S(4, sheet.__el.__sarko_id, path, index));
     list.splice(index, 1);
+    changed(sheet);
   };
   class CSSGroupingRule extends CSSRule {
     __rules() { return containerRules(this, this.__sheet, this, pathOf(this)); }
@@ -455,7 +458,7 @@
     deleteRule(index) { need(1, arguments, 'deleteRule', 'CSSGroupingRule'); deleteFrom(this, this.__sheet, pathOf(this), index); }
   }
   // Invalid selectors are ignored (CSSOM selectorText setter).
-  const selectorText = { get: at('selectorText'), set(v) { S(10, ownerOf(this), pathOf(this), String(v)); } };
+  const selectorText = { get: at('selectorText'), set(v) { S(10, ownerOf(this), pathOf(this), String(v)); changed(this.__sheet); } };
   class CSSStyleRule extends CSSGroupingRule {}
   def(CSSStyleRule.prototype, 'selectorText', selectorText);
   withStyle(CSSStyleRule);
@@ -558,35 +561,60 @@
   const P = PlatformSheet.prototype, SP = W.StyleSheet.prototype;
   const crossOrigin = (s) => { try { return isLink(s) && new URL(s.__el.href, location.href).origin !== location.origin; } catch (e) { return true; } };
   const ownRules = (s) => { if (crossOrigin(s)) fail("Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules", 'SecurityError'); };
-  P.__rules = function () { return containerRules(this, this, null, ''); };
-  // Constructed sheets (platform.js) keep their own rule array.
-  const constructed = Object.getOwnPropertyDescriptor(P, 'cssRules');
-  def(P, 'cssRules', { get() { if (!this.__el) return constructed.get.call(this); ownRules(this); return this.__cr || (this.__cr = ruleList(this)); } });
+  // A constructed sheet (platform.js, it has `_owners`) keeps its rules in the inert sheet of
+  // a detached <style>, made on first use, so its rules are the same objects as any sheet's.
+  const constructed = (s) => s._owners !== undefined;
+  const newStyle = document.createElement.bind(document, 'style');
+  const parse = (s) => { s.__el.textContent = s._text; S(14, s.__el.__sarko_id, ''); };
+  const made = (s) => {
+    if (!constructed(s) || s.__el) return s;
+    Object.defineProperties(s, { __el: { value: newStyle() }, __list: { value: null, writable: true }, __reparsed: { value: 0, writable: true }, __gen: { value: () => s.__reparsed } });
+    parse(s);
+    return s;
+  };
+  P.__rules = function () { return containerRules(made(this), this, null, ''); };
+  // The text a constructed sheet's adopters get.
+  P.__flat = function () {
+    const id = made(this).__el.__sarko_id, out = [];
+    for (let i = 0, n = S(1, id, ''); i < n; i++) out.push(split(S(2, id, String(i)))[2]);
+    return out.join('\n');
+  };
+  def(P, 'cssRules', { get() { made(this); ownRules(this); return this.__cr || (this.__cr = ruleList(this)); } });
   def(P, 'rules', { get() { return this.cssRules; } });
-  def(SP, 'href', { get() { if (!this.__el || !isLink(this)) return null; return this.__el.href || null; } });
-  def(SP, 'media', { get() { return mediaList(this.__el ? this.__el.getAttribute('media') : ''); } });
-  def(SP, 'title', { get() { return this.__el ? this.__el.getAttribute('title') : null; } });
+  // The attributes a <style> or <link> gives its sheet; a constructed one has none.
+  const ownerEl = (s) => (constructed(s) ? null : s.__el);
+  def(SP, 'href', { get() { return isLink(this) ? this.__el.href || null : null; } });
+  def(SP, 'media', { get() { const el = ownerEl(this); return mediaList(el ? el.getAttribute('media') : this.__media); } });
+  def(SP, 'title', { get() { const el = ownerEl(this); return el ? el.getAttribute('title') : null; } });
   def(SP, 'type', { get() { return 'text/css'; } });
   def(P, 'ownerRule', { get() { return null; } });
   def(SP, 'parentStyleSheet', { get() { return null; } });
-  def(SP, 'ownerNode', { get() { return this.__el || null; } });
-  def(SP, 'disabled', { get() { return this.__el ? !!S(12, this.__el.__sarko_id, '') : !!this.__dis; }, set(v) { if (this.__el) S(13, this.__el.__sarko_id, '', v ? 1 : 0); else if (this.__dis !== !!v) { this.__dis = !!v; this._sync(); } } });
-  const origInsert = P.insertRule, origDelete = P.deleteRule, origAdd = P.addRule;
-  const need = (n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
+  def(SP, 'ownerNode', { get() { return ownerEl(this) || null; } });
+  def(SP, 'disabled', { get() { const el = ownerEl(this); return el ? !!S(12, el.__sarko_id, '') : !!this.__dis; }, set(v) { const el = ownerEl(this); if (el) S(13, el.__sarko_id, '', v ? 1 : 0); else if (this.__dis !== !!v) { this.__dis = !!v; this._sync(); } } });
+  const need =(n, args, method, iface) => { if (args.length < n) throw new TypeError("Failed to execute '" + method + "' on '" + iface + "': " + n + ' argument required, but only ' + args.length + ' present.'); };
   P.insertRule = function (rule, index) {
     need(1, arguments, 'insertRule', 'CSSStyleSheet');
-    if (!this.__el) return origInsert.call(this, rule, index);
-    ownRules(this);
+    made(this); ownRules(this);
     return insertInto(this, this, null, '', rule, index);
   };
   P.deleteRule = function (index) {
     need(1, arguments, 'deleteRule', 'CSSStyleSheet');
-    if (!this.__el) return origDelete.call(this, index);
-    ownRules(this);
+    made(this); ownRules(this);
     deleteFrom(this, this, '', index);
   };
+  P.replaceSync = function (text) {
+    need(1, arguments, 'replaceSync', 'CSSStyleSheet');
+    if (!constructed(this)) fail("Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.", 'NotAllowedError');
+    this._text = String(text);
+    if (this.__el) { this.__reparsed++; parse(this); }
+    this._sync();
+  };
+  P.replace = async function replace(text) {
+    need(1, arguments, 'replace', 'CSSStyleSheet');
+    this.replaceSync(text);
+    return this;
+  };
   P.addRule = function (sel, body, index) {
-    if (!this.__el) return origAdd.call(this, sel, body, index);
     this.insertRule(String(sel) + ' { ' + String(body) + ' }', index === undefined ? this.__rules().length : index);
     return -1;
   };
@@ -642,7 +670,8 @@
   def(HP, 'offsetWidth', { enumerable: true, get() { return Math.round(G(this)[2] || 0); } });
   def(HP, 'offsetHeight', { enumerable: true, get() { return Math.round(G(this)[3] || 0); } });
   def(HP, 'offsetParent', { enumerable: true, get() { if (isRoot(this) || isBody(this)) return null; const p = G(this)[4]; return p >= 0 ? wrap(p) : null; } });
-  def(EP, 'clientLeft', { get() { return Math.round(G(this)[5] || 0); } });
+  // client* are 0 for an inline box (op 52 reports none for it).
+  def(EP, 'clientLeft',{ get() { return Math.round(G(this)[5] || 0); } });
   def(EP, 'clientTop', { get() { return Math.round(G(this)[6] || 0); } });
   def(EP, 'clientWidth', { get() { return isRoot(this) ? vp(0) : Math.round(G(this)[7] || 0); } });
   def(EP, 'clientHeight', { get() { return isRoot(this) ? vp(1) : Math.round(G(this)[8] || 0); } });
@@ -722,10 +751,12 @@
   }
   class DOMRect extends DOMRectReadOnly {}
   const rectOf = (el) => { const r = N(OP.rect, el.__sarko_id); return new DOMRect(r[0], r[1], r[2], r[3]); };
+  // One rect per box fragment (an inline box has one per line).
+  const fragmentsOf = (el) => { const r = N(OP.rect, el.__sarko_id, 1), l = []; for (let i = 0; i < r.length; i += 4) l.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3])); return l; };
   EP.getBoundingClientRect = function () { return rectOf(this); };
   // CSSOM View: every box has a rect, an empty inline included (jQuery's :visible relies on it).
   // ponytail: a zero-size box is told from no box by checkVisibility (ancestor walk).
-  EP.getClientRects = function () { const r = rectOf(this); const l = r.width || r.height || (this.localName !== 'option' && this.localName !== 'optgroup' && this.checkVisibility()) ? [r] : []; l.item = (i) => l[i] || null; return l; };
+  EP.getClientRects = function () { let l = fragmentsOf(this); const r = l[0]; if (l.length < 2 && !(r.width || r.height || (this.localName !== 'option' && this.localName !== 'optgroup' && this.checkVisibility()))) l = []; l.item = (i) => l[i] || null; return l; };
   // https://drafts.fxtf.org/geometry/#DOMPoint: (x, y, z, w) with defaults 0, 0, 0, 1.
   class DOMPointReadOnly {
     constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }

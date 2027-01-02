@@ -139,8 +139,7 @@ pub(crate) fn scroll_steps(p: *mut Root, now: f64) {
     if !r.doc.sarko_scrolling() {
         return;
     }
-    let x = r.doc.viewport_scroll().x;
-    r.doc.set_viewport_scroll(blitz_dom::Point { x, y: r.scroll });
+    r.doc.sarko_set_scroll_y(r.scroll);
     let moved = r.doc.sarko_step_scrolls(now, crate::vsync::period_ms());
     r.scroll = r.doc.viewport_scroll().y;
     r.js.dirty |= moved;
@@ -216,7 +215,7 @@ impl App {
             r.doc.set_shell_provider(Arc::new(Shell));
             ensure_shim(r);
             if r.doc.viewport_scroll().y != r.scroll {
-                r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+                r.doc.sarko_set_scroll_y(r.scroll);
             }
             crate::anim::resolve(id, &mut r.doc); // advances the animation clock (anim.rs)
             // A panic inside Blitz or a handler must not take the whole browser down.

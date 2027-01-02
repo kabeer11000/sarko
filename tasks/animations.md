@@ -53,7 +53,7 @@ count. The browser loop paces frames (60 fps target / vsync present).
 - `getAnimations()` (element and document): flushes style and lists Stylo's sets (op 1162), so
   it works before the first frame (2026-12-30: it returned [] then, random reftest timeouts in
   css-backgrounds/animations). Each CSSAnimation/CSSTransition object is made by the first of
-  getAnimations() or the start event; plus Web Animations.
+  getAnimations(); plus Web Animations (see "Script control" below).
 - `element.animate(keyframes, options)`: keyframes (array or property-indexed, offsets,
   per-keyframe easing) compile to an `@keyframes __sarko_waN` rule in one sarko `<style>` and
   an entry in the element's inline `animation` list, so Stylo interpolates, ticks and
@@ -152,3 +152,31 @@ PROBE_PNG=out.png browser.exe --selftest --probe https://panes.kabeers.network/
 - Compositor-style fast path (re-raster only the animated layer): Blitz already skips
   relayout for transform/opacity; paint is still a full repaint per frame. Belongs with the
   render stream's damage tracking / layer caching.
+
+## Script control, events (2027-01-02)
+Ops 1163 (`control`) and 1164 (`timing`), `anim/css.js`, `Animation::sarko_control` in
+vendor/stylo/servo/animation.rs.
+- pause, play, seek, finish, reverse, cancel, playbackRate of CSSAnimation and CSSTransition
+  objects work. Until script touches one, Stylo is the truth and JS copies it on each read; then
+  the JS object is, and each change is pushed. A call is one step (`hooks.change`): an internal
+  read in the middle of `finish()` used to copy the old time back.
+- Events follow the phase tables of css-animations-2 (before, active, after), so seeking sends
+  them too, and a paused animation sends `animationstart`.
+- A finished CSS animation stays in Stylo's set until the style no longer names it. It was
+  dropped, so the next change of any animation property started it again.
+- A transition shorter than a frame that a style flush had started sent no events, and its
+  `finished` never settled (`Seen::fresh`).
+- An element removed while it animates gets its cancel event (the target was looked up through
+  an event that had to bubble to the window).
+- `animationstart` of a page's own elements waits for the parser-blocking scripts
+  (`jsdom::parser_waits`): the page is shown before they load, and their listeners came late.
+- Cost: 5,000 finished animations beside one endless spinner: 235 -> 310 ms/s in the page
+  process (520 before `stamp`). The rest is Stylo and Blitz walking all sets each frame.
+- WPT css-animations 999 -> 1044 and css-transitions 1322 -> 1366 (of 1583 and 1662). These two
+  folders were never imported, so the 95 % total did not count them.
+
+Open: changed effects (updateTiming, setKeyframes) are not pushed to Stylo; an ended transition
+cannot be played again; `event.animation`; `pending` is false before the first frame;
+getKeyframes() without the default easing and the implied 0 % / 100 % frames; zero-duration
+animations are skipped; `animation-range`; events are not sorted by scheduled time;
+style-change-events.html fails at random, on old builds too.

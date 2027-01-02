@@ -29,7 +29,7 @@ fn attr(name: &str) -> QualName {
 fn layout(r: &mut Root) {
     let doc = &mut r.doc;
     doc.handle_messages();
-    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+    doc.sarko_set_scroll_y(r.scroll);
     doc.resolve_at_time_origin();
 }
 

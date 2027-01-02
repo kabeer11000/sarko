@@ -637,9 +637,83 @@ pub struct Animation {
     /// Whether or not this animation is new and or has already been tracked
     /// by the script thread.
     pub is_new: bool,
+
+    /// sarko patch: page script set this animation's time or play state
+    /// (`sarko_control`), so `animation-play-state` and `animation-delay` no longer do.
+    pub sarko_script: SarkoScript,
+}
+
+/// sarko patch: what page script did to a CSS animation (Web Animations API).
+#[derive(Clone, Copy, Debug, Default, MallocSizeOf, PartialEq)]
+pub enum SarkoScript {
+    /// Nothing: the style decides.
+    #[default]
+    None,
+    /// It decides the time and play state.
+    Held,
+    /// It canceled the animation, which has no effect but stays listed here so that the style
+    /// does not start it again.
+    Canceled,
+}
+
+/// sarko patch: what `Animation::sarko_control` and `Transition::sarko_control` do.
+#[derive(Clone, Copy, Debug)]
+pub enum SarkoControl {
+    /// Go on from this local time (seconds, with the delay).
+    Play(f64),
+    /// Stay at this local time.
+    Pause(f64),
+    /// Take the effect away.
+    Cancel,
 }
 
 impl Animation {
+    /// sarko patch: page script controls the animation (`Animation.play()` and the like).
+    pub fn sarko_control(&mut self, control: SarkoControl, now: f64) {
+        let (local, paused) = match control {
+            SarkoControl::Cancel => {
+                self.sarko_script = SarkoScript::Canceled;
+                self.state = AnimationState::Paused(0.);
+                return;
+            },
+            SarkoControl::Play(local) => (local, false),
+            SarkoControl::Pause(local) => (local, true),
+        };
+        self.sarko_script = SarkoScript::Held;
+        // From the first iteration again, then ahead to the one `local` is in.
+        match self.iteration_state {
+            KeyframesIterationState::Finite(ref mut current, _)
+            | KeyframesIterationState::Infinite(ref mut current) => *current = 0.,
+        }
+        self.current_direction = match self.direction {
+            AnimationDirection::Normal | AnimationDirection::Alternate => AnimationDirection::Normal,
+            _ => AnimationDirection::Reverse,
+        };
+        self.started_at = now - local + self.delay;
+        self.state = AnimationState::Running;
+        let progress = (local - self.delay) / self.duration;
+        let left = progress - self.iterate_by(progress);
+        if paused {
+            self.state = AnimationState::Paused(left);
+        } else if self.started_at > now {
+            self.state = AnimationState::Pending;
+        } else if matches!(self.iteration_state, KeyframesIterationState::Finite(_, max) if progress >= max) {
+            // Not `has_ended(now)`: `now - started_at` can round to just before the end.
+            self.state = AnimationState::Finished;
+        }
+    }
+
+    /// sarko patch: the local time (seconds, with the delay; `Animation.currentTime`) at `now`.
+    pub fn sarko_local_time(&self, now: f64) -> f64 {
+        let (KeyframesIterationState::Finite(current, _) | KeyframesIterationState::Infinite(current)) =
+            self.iteration_state;
+        let in_iteration = match self.state {
+            AnimationState::Paused(progress) => progress * self.duration,
+            _ => now - self.started_at,
+        };
+        self.delay + current * self.duration + in_iteration
+    }
+
     /// sarko patch: the properties this animation changes (the embedder repaints only the
     /// boxes of animations that change paint-only properties).
     pub fn sarko_properties_changed(&self) -> &PropertyDeclarationIdSet {
@@ -792,6 +866,14 @@ impl Animation {
         let old_direction = self.current_direction;
         let old_state = self.state.clone();
         let old_iteration_state = self.iteration_state.clone();
+        // sarko patch: script decides the time and state; the style still the keyframes.
+        if self.sarko_script != SarkoScript::None {
+            self.computed_steps = other.computed_steps.clone();
+            self.properties_changed = other.properties_changed.clone();
+            self.number_of_animating_properties = other.number_of_animating_properties;
+            self.fill_mode = other.fill_mode;
+            return;
+        }
 
         *self = other.clone();
         self.current_direction = old_direction;
@@ -885,7 +967,7 @@ impl Animation {
     /// Fill in an `AnimationValueMap` with values calculated from this animation at
     /// the given time value.
     fn get_property_declaration_at_time(&self, now: f64, map: &mut AnimationValueMap) {
-        if self.computed_steps.is_empty() {
+        if self.computed_steps.is_empty() || self.sarko_script == SarkoScript::Canceled {
             // Nothing to do.
             return;
         }
@@ -1201,16 +1283,53 @@ impl Transition {
         }
     }
 
+    /// sarko patch: page script controls the transition.
+    pub fn sarko_control(&mut self, control: SarkoControl, now: f64) {
+        match control {
+            SarkoControl::Cancel => self.state = AnimationState::Canceled,
+            SarkoControl::Pause(local) => {
+                let duration = self.property_animation.duration.max(f64::MIN_POSITIVE);
+                self.state = AnimationState::Paused((local - self.delay) / duration);
+            },
+            SarkoControl::Play(local) => {
+                self.start_time = now - local + self.delay;
+                self.state = if self.start_time > now {
+                    AnimationState::Pending
+                } else if local - self.delay >= self.property_animation.duration {
+                    AnimationState::Finished
+                } else {
+                    AnimationState::Running
+                };
+            },
+        }
+    }
+
+    /// sarko patch: as `Animation::sarko_local_time`.
+    pub fn sarko_local_time(&self, now: f64) -> f64 {
+        self.delay
+            + match self.state {
+                AnimationState::Paused(progress) => progress * self.property_animation.duration,
+                _ => now - self.start_time,
+            }
+    }
+
     /// Whether or not this animation has ended at the provided time. This does
     /// not take into account canceling i.e. when an animation or transition is
     /// canceled due to changes in the style.
     pub fn has_ended(&self, time: f64) -> bool {
+        // sarko patch
+        if let AnimationState::Paused(progress) = self.state {
+            return progress >= 1.;
+        }
         time >= self.start_time + (self.property_animation.duration)
     }
 
     /// Update the given animation at a given point of progress.
     pub fn calculate_value(&self, time: f64) -> AnimationValue {
-        let progress = if time < self.start_time {
+        // sarko patch
+        let progress = if let AnimationState::Paused(progress) = self.state {
+            progress.clamp(0., 1.)
+        } else if time < self.start_time {
             0.0
         } else if self.property_animation.duration == 0.0 {
             1.0
@@ -2000,6 +2119,7 @@ pub fn maybe_start_animations<E>(
             current_direction: initial_direction,
             number_of_animating_properties,
             is_new: true,
+            sarko_script: SarkoScript::None,
         };
 
         // If we started with a negative delay, make sure we iterate the animation if

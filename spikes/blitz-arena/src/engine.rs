@@ -1689,7 +1689,7 @@ impl App {
         let (d, calm, w, h) = a.enter(|| {
             // SAFETY: p is the active tab's live root; page work runs inside its arena.
             let r = unsafe { &mut *p };
-            r.doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: r.scroll });
+            r.doc.sarko_set_scroll_y(r.scroll);
             crate::anim::note(r);
             crate::anim::resolve(tab_id, &mut r.doc);
             self.anim_frames.endless = crate::anim::damage::endless(&r.doc);
@@ -1764,7 +1764,7 @@ impl App {
                             doc.set_viewport(vp.clone()); // size, DPI, zoom (src/chrome)
                         }
                         doc.handle_messages();
-                        doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: root.scroll });
+                        doc.sarko_set_scroll_y(root.scroll);
                         crate::anim::resolve(tab_id, doc);
                         if measure {
                             let now = doc.sarko_needs_frames().then(|| crate::anim::damage::frame_damage(doc));

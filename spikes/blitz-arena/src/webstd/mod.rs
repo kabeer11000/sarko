@@ -137,7 +137,7 @@ pub fn elements_from_point(p: *mut Root, x: f64, y: f64, all: bool) -> Ret {
     let doc: &mut BaseDocument = &mut root(p).doc;
     fresh(doc);
     // The page scroll as of now (a script may have scrolled since the last frame set it).
-    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
+    doc.sarko_set_scroll_y(scroll);
     let (x, y) = (x as f32, y as f32);
     let ids: Vec<NodeId> = if all { doc.elements_from_point(x, y) } else { doc.element_from_point(x, y).into_iter().collect() };
     Ret::List(ids.into_iter().map(|n| n.as_u64() as f64).collect())
@@ -152,7 +152,7 @@ pub fn caret_from_point(p: *mut Root, x: f64, y: f64) -> Ret {
     let scroll = root(p).scroll;
     let doc: &mut BaseDocument = &mut root(p).doc;
     fresh(doc);
-    doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
+    doc.sarko_set_scroll_y(scroll);
     let r = root(p);
     let hit = r.doc.find_text_position(x as f32, (y + scroll) as f32);
     match hit.and_then(|(inline_root, off)| crate::editing::caret::to_dom(r, inline_root, off)) {
@@ -180,9 +180,11 @@ pub fn native(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
             // as in other engines.
             let collapsed = matches!(n.element_data().map(|e| &e.special_data), Some(blitz_dom::node::SpecialElementData::TableRoot(t)) if t.collapsed.is_some());
             let client = if collapsed { (l.size.width, l.size.height) } else { (n.client_width(), n.client_height()) };
+            // CSSOM View: clientTop/Left/Width/Height of an inline box are 0.
+            let [left, top, width, height] = if n.is_non_atomic_inline() { [0.0; 4] } else { [l.border.left, l.border.top, client.0, client.1] };
             Ret::List(vec![
                 off.0, off.1, off.2, off.3, parent,
-                l.border.left as f64, l.border.top as f64, client.0 as f64, client.1 as f64,
+                left as f64, top as f64, width as f64, height as f64,
                 n.scroll_width() as f64, n.scroll_height() as f64, sc.x, sc.y,
                 l.padding.left as f64, l.padding.top as f64, l.padding.right as f64, l.padding.bottom as f64,
             ])

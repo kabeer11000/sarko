@@ -19,7 +19,8 @@
   const { slot: effectSlot, KeyframeEffect, AnimationEffect, computeTiming, keyframesRule, enumOf } = I;
   const WANT_FRAME = 60; // prelude OP.wantFrame
   const S = new WeakMap(); // Animation -> slots
-  const slot = (o) => { const s = S.get(o); if (!s) throw new TypeError('Illegal invocation'); return s; };
+  const hooks = {}; // css.js: sync(slots) and push(animation, slots) of a CSS animation (slots.css)
+  const slot = (o) => { const s = S.get(o); if (!s) throw new TypeError('Illegal invocation'); if (s.css) hooks.sync(s); return s; };
   const abortError = () => new DOMException('The operation was aborted.', 'AbortError');
   const handled = (p) => { p.catch(() => {}); return p; };
 
@@ -283,6 +284,19 @@
   }
   for (const k of ['_currentTime', '_effectiveRate', '_timingChanged', '_keyframesChanged', '_targetChanged']) Object.defineProperty(Animation.prototype, k, { enumerable: false });
 
+  // What changes a CSS animation is one step for css.js: it reads Stylo's state before and
+  // pushes the new one after, not while the state is half changed.
+  for (const k of ['effect', 'timeline', 'startTime', 'currentTime', 'playbackRate', 'cancel', 'finish', 'play', 'pause', 'updatePlaybackRate', 'reverse']) {
+    const d = Object.getOwnPropertyDescriptor(Animation.prototype, k), part = d.set ? 'set' : 'value', f = d[part];
+    d[part] = function (...args) {
+      const s = S.get(this);
+      return s && s.css ? hooks.change(this, s, () => f.apply(this, args)) : f.apply(this, args);
+    };
+    Object.defineProperty(d[part], 'name', { value: f.name, configurable: true });
+    Object.defineProperty(d[part], 'length', { value: f.length, configurable: true });
+    Object.defineProperty(Animation.prototype, k, d);
+  }
+
   function setHandler(a, type, f) {
     const s = slot(a);
     const v = typeof f === 'function' || (typeof f === 'object' && f !== null) ? f : null;
@@ -538,6 +552,7 @@
   // Re-render the animation's target after any change of its state.
   function render(a) {
     const s = S.get(a);
+    if (s.css && hooks.push(a, s)) return;
     const target = s.effect && effectSlot(s.effect).target;
     if (s.rendered && s.rendered !== target) {
       const old = s.rendered;
@@ -578,9 +593,17 @@
     const targets = new Set();
     for (const a of [...all]) {
       const s = S.get(a);
-      if (s.task !== null && timeOf(s.timeline) !== null) runPendingTask(a, timeOf(s.timeline));
+      const ready = s.task !== null && timeOf(s.timeline) !== null;
+      if (ready) runPendingTask(a, timeOf(s.timeline));
       updateFinished(a, false, false);
       const st = playState(s);
+      if (s.css) {
+        // Stylo plays it; other rates are seeked every frame.
+        if (ready || (s.rate !== 1 && st !== 'idle')) hooks.push(a, s);
+        if (st === 'running') framesWanted = true;
+        else all.delete(a);
+        continue;
+      }
       if (s.rendered) targets.add(s.rendered);
       if (st === 'running' || s.task !== null) framesWanted = true;
       else all.delete(a);
@@ -646,12 +669,13 @@
     const rate = s.rate;
     return (c.phase === 'active' && st !== 'finished') || (rate > 0 && c.phase === 'before') || (rate < 0 && c.phase === 'after');
   };
-  const css = () => (W.__sarko_css_anims ? W.__sarko_css_anims() : []); // anim.js: CSS animations/transitions
+  const css = () => (W.__sarko_css_anims ? W.__sarko_css_anims(W.__sarko_anim_node) : []); // css.js: CSS animations/transitions
   function collect(filter) {
     const seen = new Set(all);
     for (const set of byTarget.values()) for (const a of set) seen.add(a);
     const out = [];
     for (const a of seen) {
+      if (S.get(a).css) continue; // css()
       const e = S.get(a).effect && effectSlot(S.get(a).effect);
       if (e && e.target && filter(e) && relevant(a)) out.push(a);
     }
@@ -660,7 +684,7 @@
   function getAnimations(options = undefined) {
     const subtree = !!(options && options.subtree);
     const el = this;
-    const own = css().filter(([t]) => t === el || (subtree && el.contains(t))).map(([, a]) => a);
+    const own = css().filter(([t, a]) => (subtree ? el.contains(t) : t === el && !S.get(a).css.pseudo)).map(([, a]) => a);
     return own.concat(collect((e) => (e.target === el && (!e.pseudo || subtree)) || (subtree && el !== e.target && el.contains(e.target))));
   }
   const EP = W.Element.prototype;
@@ -686,4 +710,5 @@
   Object.defineProperty(DocumentTimeline, 'length', { value: 0 });
   Object.defineProperty(AnimationTimeline, 'length', { value: 0 });
   void enumOf;
+  W.__sarko_wa_css = { N, S, slot, hooks, Animation, KeyframeEffect, timeOf, currentTime, playState, endOf, updateFinished, setEffect, render, relevant, wantFrames, all };
 })();

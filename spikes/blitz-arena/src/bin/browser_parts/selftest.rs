@@ -334,11 +334,12 @@ pub fn selftest_run(app: &mut Browser, child: bool) {
         let path = blitz_arena::tests_dir().join("js.html");
         let url = format!("file:///{}", path.display().to_string().replace('\\', "/"));
         app.app.new_tab(&url);
+        let text = |app: &Browser, id: &str| app.app.tabs[0].root().and_then(|r| r.doc.get_node(r.doc.get_element_by_id(id)?).map(|n| n.text_content())).unwrap_or_default();
         let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(10) {
+        while t0.elapsed() < Duration::from_secs(20) {
             app.app.pump_network();
             app.app.tick_js();
-            if app.app.tabs[0].title.starts_with("JS DONE") {
+            if text(app, "title").starts_with("JS DONE") {
                 break;
             }
             app.app.invalidate_content();
@@ -346,12 +347,14 @@ pub fn selftest_run(app: &mut Browser, child: bool) {
             app.app.render_content(&mut buf);
             std::thread::sleep(Duration::from_millis(10));
         }
+        let (done, results) = (text(app, "title"), text(app, "results"));
         let root = app.app.tabs[0].root().expect("tab live");
-        let doc = &root.doc;
-        let results = doc.get_element_by_id("results").and_then(|n| doc.get_node(n)).map(|n| n.text_content()).unwrap_or_default();
-        println!("title: {}", app.app.tabs[0].title);
+        println!("title: {}, {done}", app.app.tabs[0].title);
         println!("results: {}", results.replace("PASS", "\n  PASS").replace("FAIL", "\n  FAIL"));
         println!("js errors: {}", root.js.errors);
+        if !done.starts_with("JS DONE") {
+            println!("  FAIL js.html ended early: an error in its script, or a check that never settled");
+        }
         let (ms, bytes) = app.app.sleep(0).expect("hibernate with JS state");
         println!("hibernated {} in {ms:.1} ms", mb(bytes));
         let ms = app.app.wake(0).expect("revive");

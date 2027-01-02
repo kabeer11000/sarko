@@ -323,6 +323,7 @@ pub fn ensure_ctx(p: *mut Root) -> *mut js::Context {
         js::eval(ctx, boot_js!("anim/anim.js"), "sarko:anim"); // animations stream: events, WAAPI
         js::eval(ctx, boot_js!("anim/effect.js"), "sarko:anim-effect"); // Web Animations: effects, timing
         js::eval(ctx, boot_js!("anim/waapi.js"), "sarko:waapi"); // Web Animations: Animation, timelines
+        js::eval(ctx, boot_js!("anim/css.js"), "sarko:anim-css"); // CSSAnimation, CSSTransition
         laps.lap("anim");
         crate::web::install(ctx); // web stream (src/web): storage, canvas, sockets, workers
         laps.lap("web");
@@ -897,15 +898,22 @@ pub(crate) fn frame_may_start(p: *mut Root, node: u64) -> bool {
     if r.js.yielded || r.js.compiling {
         return false;
     }
-    let parser_blocking = |i: usize| {
-        let s = &r.js.scripts[i];
-        let free = |n: &blitz_dom::Node| s.url.is_some() && (n.attr(local_name!("async")).is_some() || n.attr(local_name!("defer")).is_some());
-        s.kind == Kind::Classic && s.node != 0 && !r.doc.get_node(NodeId::from_u64(s.node)).is_some_and(free)
-    };
     let waiting = r.js.order.get(r.js.next_script..).unwrap_or(&[]);
     !r.js.parsed_iframes.contains(&node)
-        || waiting.first().is_some_and(|&i| !parser_blocking(i))
-        || !waiting.iter().any(|&i| r.js.scripts[i].node < node && parser_blocking(i))
+        || waiting.first().is_some_and(|&i| !parser_blocking(r, i))
+        || !waiting.iter().any(|&i| r.js.scripts[i].node < node && parser_blocking(r, i))
+}
+
+/// Whether a browser's parser would stop at script `i` until it ran.
+fn parser_blocking(r: &Root, i: usize) -> bool {
+    let s = &r.js.scripts[i];
+    let free = |n: &blitz_dom::Node| s.url.is_some() && (n.attr(local_name!("async")).is_some() || n.attr(local_name!("defer")).is_some());
+    s.kind == Kind::Classic && s.node != 0 && !r.doc.get_node(NodeId::from_u64(s.node)).is_some_and(free)
+}
+
+/// Whether the next script to run is one a browser's parser would be waiting for.
+pub(crate) fn parser_waits(r: &Root) -> bool {
+    r.js.order.get(r.js.next_script).is_some_and(|&i| parser_blocking(r, i))
 }
 
 /// The window `load` event: after DOMContentLoaded, when no `<img>` request or event, no
@@ -1958,11 +1966,16 @@ fn dispatch(p: *mut Root, op: i32, a: &[Arg]) -> Ret {
         35 => {
             let id = node_ok(doc, 0);
             crate::webstd::fresh_for(doc, id); // forced layout: the rect must reflect DOM changes so far
-            let rect = id.and_then(|n| doc.get_client_bounding_rect(n));
-            Ret::List(match rect {
-                Some(b) => vec![b.x, b.y, b.width, b.height],
-                None => vec![0.0; 4],
-            })
+            // (node, all): the bounding box, or with `all` every fragment (getClientRects);
+            // four numbers each, zeros for no box.
+            let mut rects = match id {
+                Some(n) if arg(1).int() != 0 => doc.sarko_client_rects(n),
+                _ => id.and_then(|n| doc.get_client_bounding_rect(n)).into_iter().collect(),
+            };
+            if rects.is_empty() {
+                rects.push(blitz_dom::BoundingRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+            }
+            Ret::List(rects.iter().flat_map(|b| [b.x, b.y, b.width, b.height]).collect())
         }
         39 => {
             cancel_fetch(p, arg(0).int() as u32);

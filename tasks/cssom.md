@@ -91,3 +91,17 @@ python -I scripts/wpt/report.py compare run.json
 - Properties missing in Stylo's servo build (above) need stylo work.
 - cssom-view: scroll behaviour/promises (most TIMEOUTs), geometry utils (getBoxQuads,
   convert*FromNode), table client/offset props.
+
+## Constructed sheets, getClientRects, inline client* (2027-01-02)
+- A `new CSSStyleSheet()` keeps its rules in the inert Stylo sheet of a detached `<style>`,
+  made on first `cssRules`/`insertRule` (or `@import` in the text), so rules are the same
+  classes as a document sheet's. platform.js only keeps the text and the adopters.
+- `getClientRects`: one rect per line fragment (op 35 with `all`, `sarko_client_rects`).
+- `clientTop/Left/Width/Height` of an inline box are 0 (op 52).
+- `document.adoptedStyleSheets` state is in a WeakMap (document's own property names).
+- WPT, before -> after: css-conditional/container-queries 956/1106 -> 1153/1306, cssom
+  4147 -> 4168 of 4454, cssom-view 2361 -> 2364 of 2698, shadow-dom and reftests unchanged
+  (after build also held uncommitted animation work).
+- Open: an inline holding only an atomic box reports that box's height (rects use the line or
+  box extent, not the font's content area); block-in-inline is one rect; `Range.getClientRects`
+  is still one rect (webstd/selection.js).

@@ -245,6 +245,39 @@ body { font-family: sans-serif; margin: 20px }
   const twLines = () => { const m = new Map(); for (const b of app.querySelectorAll('b')) { const r = b.getBoundingClientRect(), l = m.get(r.top) || [1e9, 0]; m.set(r.top, [Math.min(l[0], r.left), Math.max(l[1], r.right)]); } return [...m.values()]; };
   const twG = twLines(); app.firstChild.style.textWrap = 'balance'; const twB = twLines(), twX = app.firstChild.getBoundingClientRect().left + 200;
   check('text-wrap: balance', twG.length === 2 && twB.length === 2 && twB[1][1] - twB[1][0] > (twG[1][1] - twG[1][0]) * 1.5 && twB.every(([l, r]) => Math.abs((l + r) / 2 - twX) < 3), JSON.stringify([twG, twB]));
+  check('constructed sheet rules are CSSOM rule objects', (() => {
+    const s = new CSSStyleSheet();
+    s.replaceSync('@import "x.css"; @container a (min-width: 1px) { p { color: red } } .cs { width: 3px }');
+    const [c, r] = s.cssRules, el = document.body.appendChild(document.createElement('div'));
+    el.className = 'cs'; document.adoptedStyleSheets = [s];
+    const w = el.offsetWidth; r.style.width = '5px'; const w2 = el.offsetWidth;
+    s.insertRule('.cs { width: 7px }', s.cssRules.length); const w3 = el.offsetWidth;
+    const ok = s.cssRules.length === 3 && c instanceof CSSContainerRule && c.containerName === 'a' && c.containerQuery === '(min-width: 1px)' && r instanceof CSSStyleRule && r.parentStyleSheet === s && s.ownerNode === null && [w, w2, w3].join() === '3,5,7';
+    document.adoptedStyleSheets = []; el.remove();
+    return ok;
+  })());
+  {
+    const box = document.body.appendChild(document.createElement('div'));
+    box.style.cssText = 'width: 60px; font: 16px/20px monospace';
+    box.innerHTML = '<span style="border: 2px solid; padding: 1px">aaaa bbbb cccc</span>';
+    const s = box.firstChild, rects = s.getClientRects(), b = s.getBoundingClientRect();
+    check('getClientRects: one rect per line of a wrapped inline (' + rects.length + ')', rects.length === 3 && rects[1].top > rects[0].top && rects[2].bottom === b.bottom);
+    check('client* of an inline box are 0', s.clientWidth + s.clientHeight + s.clientTop + s.clientLeft === 0 && box.clientWidth === 60);
+    box.remove();
+  }
+  // CSS animations and transitions from script: getAnimations(), pause, seek, play, finish, cancel.
+  app.innerHTML = '<style>@keyframes caK { from { opacity: 0 } to { opacity: 0.8 } } .caA { opacity: 0.9; animation: caK 1s linear 2 alternate } .caT { opacity: 1; transition: opacity 2s linear }</style><i class=caA>a</i><i class=caT>b</i>';
+  const caEl = app.querySelector('.caA'), caTo = app.querySelector('.caT'), caOp = (e) => Math.round(getComputedStyle(e).opacity * 1000) / 1000;
+  const caA = caEl.getAnimations()[0], caNow = [];
+  check('CSS animation objects', caA instanceof CSSAnimation && caA instanceof Animation && caA.animationName === 'caK' && caA.playState === 'running' && caA.effect.getTiming().iterations === 2 && caA.effect.getComputedTiming().endTime === 2000 && caA.effect.getKeyframes().map((k) => k.opacity).join() === '0,0.8' && caEl.getAnimations()[0] === caA);
+  caA.pause(); for (const t of [250, 1000, 1750, 500]) { caA.currentTime = t; caNow.push(caOp(caEl)); }
+  caEl.style.color = 'red'; caNow.push(caOp(caEl), caA.currentTime, caA.playState);
+  caA.finish(); caNow.push(caOp(caEl), caA.playState, caEl.getAnimations().length);
+  caA.currentTime = 250; caA.playbackRate = 0; caNow.push(caOp(caEl)); caA.playbackRate = 1;
+  caA.cancel(); caNow.push(caOp(caEl), caA.playState, caA.currentTime, caEl.getAnimations().length);
+  check('CSS animations: pause, seek, finish, cancel', caNow.join() === '0.2,0.8,0.2,0.4,0.4,500,paused,0.9,finished,0,0.2,0.9,idle,,0', caNow.join());
+  caOp(caTo); caTo.style.opacity = 0; const caT = caTo.getAnimations()[0]; caT.pause(); caT.currentTime = 500; const caMid = caOp(caTo); caT.finish();
+  check('CSS transitions: pause, seek, finish', caT instanceof CSSTransition && caT.transitionProperty === 'opacity' && caMid === 0.75 && caOp(caTo) === 0 && caTo.getAnimations().length === 0, caMid + ' ' + caOp(caTo));
   // @starting-style: what an element that gets its first box, or is shown again, transitions from.
   app.innerHTML = '<style>.ssA { opacity: 1; transition: opacity 9s linear } @starting-style { .ssA { opacity: 0.25 } }</style><i class=ssA>a</i>';
   const ssA = app.querySelector('.ssA'), ssNow = () => +getComputedStyle(ssA).opacity, ssFirst = ssNow(); ssA.style.display = 'none'; ssNow(); ssA.style.display = ''; const ssAgain = ssNow();
@@ -1115,6 +1148,38 @@ body { font-family: sans-serif; margin: 20px }
     setTimeout(() => res(log[0] === 'micro' && log.includes('msg:1') && log.indexOf('t1') < log.indexOf('t2')), 50);
   });
   const all = [
+    later('an element removed while it animates gets animationcancel', (async () => {
+      const d = document.body.appendChild(document.createElement('div'));
+      d.innerHTML = '<style>@keyframes caX { to { opacity: 0 } }</style><p style="animation: caX 9s">x</p>';
+      const p = d.lastChild, on = (t) => new Promise((r) => p.addEventListener(t, r));
+      await on('animationstart');
+      const canceled = on('animationcancel');
+      p.remove(); d.remove();
+      return (await canceled).target === p;
+    })()),
+    later('a transition shorter than a frame sends its events', (async () => {
+      const d = document.body.appendChild(document.createElement('div')), got = [];
+      for (const t of ['transitionrun', 'transitionstart', 'transitionend']) d.addEventListener(t, () => got.push(t));
+      d.style.cssText = 'opacity: 0'; void getComputedStyle(d).opacity;
+      d.style.cssText = 'opacity: 1; transition: opacity 1ms'; void getComputedStyle(d).opacity;
+      await d.getAnimations()[0].finished; await new Promise((r) => setTimeout(r, 50));
+      d.remove();
+      if (got.join() !== 'transitionrun,transitionstart,transitionend') throw got.join();
+      return true;
+    })()),
+    later('a CSS animation that ended plays again from script', (async () => {
+      const d = document.body.appendChild(document.createElement('div'));
+      d.innerHTML = '<style>@keyframes caR { from { opacity: 0 } to { opacity: 0.8 } }</style><p style="opacity: 0.9; animation: caR 40ms linear">x</p>';
+      const p = d.lastChild, a = p.getAnimations()[0], op = () => Math.round(getComputedStyle(p).opacity * 1000) / 1000;
+      await a.finished; await new Promise((r) => setTimeout(r, 60));
+      const got = [op(), a.playState, p.getAnimations().length];
+      p.style.animationTimingFunction = 'ease'; got.push(op()); p.style.animationTimingFunction = 'linear'; // does not start it anew
+      a.pause(); a.currentTime = 20; got.push(op(), a.playState, p.getAnimations()[0] === a);
+      a.cancel(); got.push(op());
+      d.remove();
+      if (got.join() !== '0.9,finished,0,0.9,0.4,paused,true,0.9') throw got.join();
+      return true;
+    })()),
     later('Fullscreen API: requestFullscreen without activation rejects; exitFullscreen without one rejects', (() => {
       const d = document.createElement('div'); box.appendChild(d);
       let err = 0; d.addEventListener('fullscreenerror', () => err++);
