@@ -44,3 +44,7 @@ Each has a check in `tests/js.html`. Panes, old and new build alternated 3 times
 - Bing: a blob module fails to load; the temperature chart is black.
 - Netflix: font of the language menu, `gtag is not defined`.
 - Spotify: cards wider than in Edge.
+- File inputs: their internal button and label are visible to `querySelectorAll` (built in
+  vendor/blitz-dom/src/mutator.rs, needs hidden children).
+- Dead host names take 1-3 s to fail the first time. That is Windows' own lookup (Node is the same),
+  not sarko. Refused loopback ports take 2 s (Node: 3 ms, it turns SYN retries off).

@@ -93,3 +93,30 @@ paint) alone about 6.9. So script/DOM comes first. The three below add up to rou
 The large-block change (tasks/alloc-large-blocks.md) is safe if the VirtualQuery loop stays as
 fallback and a test covers a range spanning a view and private memory. Its gain at the default
 setting is unproven: take a profile on defaults before building it.
+
+## Batch 5: chart SVG, large blocks, inputs, wrappers (2027-01-02)
+
+Equal-weight profile of all 20 suites first: Rust 49.5%, JIT code 23%, mozjs 13.7%; layout and style
+17.8%, DOM ops about 22%.
+
+- Inline SVG (blitz-dom node/svg.rs): a forced layout parses only the root tag when it gives the
+  size; the next normal resolve parses the rest. Stockcharts about 489 -> 246 ms (ten forced
+  layouts per step each reparsed the chart).
+- Large blocks (arena_os/windows.rs, js_sm/hooks/windows.rs): commit and decommit go straight to
+  Windows when no snapshot view lies above the address; see alloc-large-blocks.md.
+- `input.value = x` no longer lays the text out at once (parley editor.rs, blitz-dom mutator.rs).
+- Plain HTML and text wrappers are made natively (bindings/sm.rs, dom.rs; platform.js D.make).
+
+Against a build that already had the SVG change, best of 2, quiet machine: jQuery -32%, ES6 -14%,
+Backbone -12%, ES5 -9%, WebComponents -7%, others within 5%. Score 6.24-6.38 against 5.85-6.29.
+No clean "before the whole batch" run exists. Edge: 14.63.
+
+Checks: default, jstest 188, forms, interaction, jsrevive, sleep, process 90, anim, chrome, media,
+popups, pagestate, async-scroll, partial, sarko-host 108; lib tests blitz-arena 213, blitz-dom 153,
+sarko 58. Reftests old vs new identical per test in svg, html/rendering, html/semantics,
+shadow-dom and css-ui, -images, -sizing, -overflow, -pseudo, -masking. WPT equal or better in dom/nodes,
+shadow-dom, custom-elements, the-input-element, cssom-view. bench hib,mem within earlier reports;
+idle CPU is too noisy to call (20 live tabs 7.9 ms/s, earlier reports 4.9-8.3). Full WPT not run.
+
+Next: node table growth copies (about 9% of jQuery), `transition: all` expansion in Stylo,
+attribute and append hooks in JS, calls across compartments (32% inclusive).

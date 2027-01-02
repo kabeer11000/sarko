@@ -51,3 +51,9 @@ CPU sample (WPR/ETW, needs admin) of the jQuery suite on the existing build, def
 if `run/bench.exe` is still there, not checked). Confirmed if `NtQueryVirtualMemory` under
 `recommit` takes most of the extra time. Refuted if it is small: then look at commit-charge or
 working-set effects instead. The default run also gives the most the fix can gain today.
+
+## Done (2027-01-02)
+Built with a stricter guard than proposed: each slot records where its highest snapshot view ends
+(`VIEW_END`), and only addresses above it (`all_private`) skip the query loop. Views therefore never
+reach the direct calls, and a failed call still falls back to the loop. The GC hook has the same
+shortcut. Keeping freed blocks committed is still not done.
